@@ -160,21 +160,8 @@ fn import_symbols(
         if imports.contains_key(&key) {
             continue;
         }
-        let import = match SymbolTable::decode(image, key.0, key.1) {
-            Some(Symbol::Helper(helper)) => helper_import(isa, helper)?,
-            // The runtime exports the byte by name; the system linker resolves the word to it.
-            Some(Symbol::Attention) => NativeFunction::Import {
-                name: quench_runtime::execution_interrupt::ATTENTION_SYMBOL.into(),
-                signature: ir::Signature::new(isa.default_call_conv()),
-            },
-            // The runtime exports the narrow decode's table by name: one table for every image.
-            Some(Symbol::NarrowUpperWords) => NativeFunction::Import {
-                name: quench_runtime::staged::value_encoding::NARROW_UPPER_WORDS_SYMBOL.into(),
-                signature: ir::Signature::new(isa.default_call_conv()),
-            },
-            Some(Symbol::BasePc { .. } | Symbol::CallRecord { .. }) => continue,
-            Some(symbol) => return Err(format!("{symbol:?} has no object form yet")),
-            None => return Err("an AOT image names an unknown symbol".into()),
+        let Some(import) = import_for(isa, SymbolTable::decode(image, key.0, key.1))? else {
+            continue;
         };
         imports.insert(
             key,
@@ -183,6 +170,31 @@ fn import_symbols(
         functions.push(import);
     }
     Ok(imports)
+}
+
+/// The native import of a symbol a body names, or `None` for a symbol the object defines itself
+/// (a base body's PC, a call record).
+fn import_for(
+    isa: &dyn TargetIsa,
+    symbol: Option<Symbol>,
+) -> Result<Option<NativeFunction>, String> {
+    let import = match symbol {
+        Some(Symbol::Helper(helper)) => helper_import(isa, helper)?,
+        // The runtime exports the byte by name; the system linker resolves the word to it.
+        Some(Symbol::Attention) => NativeFunction::Import {
+            name: quench_runtime::execution_interrupt::ATTENTION_SYMBOL.into(),
+            signature: ir::Signature::new(isa.default_call_conv()),
+        },
+        // The runtime exports the narrow decode's table by name: one table for every image.
+        Some(Symbol::NarrowUpperWords) => NativeFunction::Import {
+            name: quench_runtime::staged::value_encoding::NARROW_UPPER_WORDS_SYMBOL.into(),
+            signature: ir::Signature::new(isa.default_call_conv()),
+        },
+        Some(Symbol::BasePc { .. } | Symbol::CallRecord { .. }) => return Ok(None),
+        Some(symbol) => return Err(format!("{symbol:?} has no object form yet")),
+        None => return Err("an AOT image names an unknown symbol".into()),
+    };
+    Ok(Some(import))
 }
 
 /// The import of lane helper `helper`, by its name (`compiled::lane_helper_symbol`), which the
@@ -427,55 +439,12 @@ fn entry_table(
     if pointer_bytes != std::mem::size_of::<usize>() {
         return Err("native image pointer width differs from host".into());
     }
-    let (header, count) = (quench_runtime::NATIVE_JS_IMAGE_HEADER_WORDS, bases.len());
-    let offset = |word: usize| {
-        u32::try_from(word * pointer_bytes)
-            .map_err(|_| "native entry table exceeds relocation offsets")
-    };
-    let mut addresses = vec![NativeFunctionAddress {
-        offset: 0,
-        function: ABI_DECLARATION,
-    }];
-    for id in 0..count {
-        addresses.push(NativeFunctionAddress {
-            offset: offset(header + id)?,
-            function: first + id as u32,
-        });
-        addresses.push(NativeFunctionAddress {
-            offset: offset(header + count + id)?,
-            function: bases[id],
-        });
-    }
+    let header = quench_runtime::NATIVE_JS_IMAGE_HEADER_WORDS;
+    let count = bases.len();
+    let addresses = entry_function_addresses(bases, first, pointer_bytes)?;
     let tail = header + ENTRY_WORDS_PER_FUNCTION * count;
-    let data_addresses = vec![
-        NativeDataAddress {
-            offset: offset(tail)?,
-            data: IMAGE_RECORD,
-            addend: 0,
-        },
-        NativeDataAddress {
-            offset: offset(tail + TAIL_CALL_RECORDS)?,
-            data: CALL_RECORDS_RECORD,
-            addend: 0,
-        },
-        NativeDataAddress {
-            offset: offset(tail + TAIL_HELPERS)?,
-            data: HELPERS_RECORD,
-            addend: 0,
-        },
-        NativeDataAddress {
-            offset: offset(tail + TAIL_REGEXPS)?,
-            data: REGEXPS_RECORD,
-            addend: 0,
-        },
-    ];
-    let mut bytes = vec![0; (tail + TAIL_WORDS) * pointer_bytes];
-    bytes[(tail + TAIL_REGEXPS_COUNT) * pointer_bytes..(tail + TAIL_WORDS) * pointer_bytes]
-        .copy_from_slice(&regexps.to_ne_bytes());
-    bytes[(tail + TAIL_FILE_LENGTH) * pointer_bytes..(tail + TAIL_CALL_RECORDS) * pointer_bytes]
-        .copy_from_slice(&file_length.to_ne_bytes());
-    bytes[(tail + TAIL_HELPERS_COUNT) * pointer_bytes..(tail + TAIL_REGEXPS) * pointer_bytes]
-        .copy_from_slice(&crate::compiled::LaneHelper::COUNT.to_ne_bytes());
+    let data_addresses = entry_data_addresses(tail, pointer_bytes)?;
+    let bytes = entry_tail_bytes(tail, pointer_bytes, file_length, regexps);
     Ok(NativeData {
         name: format!("{namespace}_entries"),
         bytes,
@@ -484,4 +453,82 @@ fn entry_table(
         function_addresses: addresses,
         data_addresses,
     })
+}
+
+/// The byte offset of word `word` of the entry table, which must fit a relocation offset.
+fn entry_offset(word: usize, pointer_bytes: usize) -> Result<u32, &'static str> {
+    u32::try_from(word * pointer_bytes).map_err(|_| "native entry table exceeds relocation offsets")
+}
+
+/// The function addresses of the entry table: the ABI declaration, then each function's entry
+/// and base body, in function order.
+fn entry_function_addresses(
+    bases: &[u32],
+    first: u32,
+    pointer_bytes: usize,
+) -> Result<Vec<NativeFunctionAddress>, String> {
+    let header = quench_runtime::NATIVE_JS_IMAGE_HEADER_WORDS;
+    let count = bases.len();
+    let mut addresses = vec![NativeFunctionAddress {
+        offset: 0,
+        function: ABI_DECLARATION,
+    }];
+    for id in 0..count {
+        addresses.push(NativeFunctionAddress {
+            offset: entry_offset(header + id, pointer_bytes)?,
+            function: first + id as u32,
+        });
+        addresses.push(NativeFunctionAddress {
+            offset: entry_offset(header + count + id, pointer_bytes)?,
+            function: bases[id],
+        });
+    }
+    Ok(addresses)
+}
+
+/// The data addresses of the entry table's tail: the image record and the call records, helpers
+/// and regexps records.
+fn entry_data_addresses(
+    tail: usize,
+    pointer_bytes: usize,
+) -> Result<Vec<NativeDataAddress>, String> {
+    Ok(vec![
+        NativeDataAddress {
+            offset: entry_offset(tail, pointer_bytes)?,
+            data: IMAGE_RECORD,
+            addend: 0,
+        },
+        NativeDataAddress {
+            offset: entry_offset(tail + TAIL_CALL_RECORDS, pointer_bytes)?,
+            data: CALL_RECORDS_RECORD,
+            addend: 0,
+        },
+        NativeDataAddress {
+            offset: entry_offset(tail + TAIL_HELPERS, pointer_bytes)?,
+            data: HELPERS_RECORD,
+            addend: 0,
+        },
+        NativeDataAddress {
+            offset: entry_offset(tail + TAIL_REGEXPS, pointer_bytes)?,
+            data: REGEXPS_RECORD,
+            addend: 0,
+        },
+    ])
+}
+
+/// The bytes of the entry table's tail: the regexp count, file length and helper count words.
+fn entry_tail_bytes(
+    tail: usize,
+    pointer_bytes: usize,
+    file_length: usize,
+    regexps: usize,
+) -> Vec<u8> {
+    let mut bytes = vec![0; (tail + TAIL_WORDS) * pointer_bytes];
+    bytes[(tail + TAIL_REGEXPS_COUNT) * pointer_bytes..(tail + TAIL_WORDS) * pointer_bytes]
+        .copy_from_slice(&regexps.to_ne_bytes());
+    bytes[(tail + TAIL_FILE_LENGTH) * pointer_bytes..(tail + TAIL_CALL_RECORDS) * pointer_bytes]
+        .copy_from_slice(&file_length.to_ne_bytes());
+    bytes[(tail + TAIL_HELPERS_COUNT) * pointer_bytes..(tail + TAIL_REGEXPS) * pointer_bytes]
+        .copy_from_slice(&crate::compiled::LaneHelper::COUNT.to_ne_bytes());
+    bytes
 }
