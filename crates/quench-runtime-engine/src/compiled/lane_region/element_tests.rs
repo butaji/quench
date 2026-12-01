@@ -7,8 +7,11 @@ use cranelift_codegen::{
     dominator_tree::DominatorTree, flowgraph::ControlFlowGraph, loop_analysis::LoopAnalysis,
 };
 use quench_runtime::bytecode::Class;
+#[path = "element_tests/comparisons_and_bounds.rs"]
 mod comparisons_and_bounds;
+#[path = "element_tests/conversions_and_widths.rs"]
 mod conversions_and_widths;
+#[path = "element_tests/holes_and_hoists.rs"]
 mod holes_and_hoists;
 
 pub(crate) const SUM: &str =

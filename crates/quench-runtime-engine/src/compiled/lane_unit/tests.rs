@@ -2,8 +2,11 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Class, Op};
+#[path = "tests/hints.rs"]
 mod hints;
+#[path = "tests/liveness_and_bindings.rs"]
 mod liveness_and_bindings;
+#[path = "tests/terminal_calls.rs"]
 mod terminal_calls;
 
 fn check_method_hint(definition: &str, expected: usize) {

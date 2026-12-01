@@ -4,8 +4,11 @@ use crate::ext_traits::*;
 use super::*;
 use cranelift_codegen::ir::condcodes::FloatCC;
 use quench_runtime::value::EXACT_I64_TRUNCATION_LIMIT;
+#[path = "tests/calls_and_callbacks.rs"]
 mod calls_and_callbacks;
+#[path = "tests/capture_entries.rs"]
 mod capture_entries;
+#[path = "tests/comparisons_and_numbers.rs"]
 mod comparisons_and_numbers;
 
 fn assert_entry_projection_admitted(

@@ -103,7 +103,6 @@ fn assert_comparison_join_results(
 }
 
 #[test]
-#[test]
 fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
     let program = quench_runtime::Engine::specialize(
         "function words(x){x=x|0;return x|0;}",

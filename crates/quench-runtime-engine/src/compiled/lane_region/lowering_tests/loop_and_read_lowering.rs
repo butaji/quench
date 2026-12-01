@@ -73,7 +73,7 @@ fn unavailable_fault_page_declines_before_changing_canonical_registers() {
 #[test]
 fn own_field_reads_take_no_arena_bound() {
     let program = quench_runtime::Engine::specialize(
-        include_str!("../../../../quench-runtime/tests/fixtures/own-slot-proofs.js"),
+        include_str!("../../../../../quench-runtime/tests/fixtures/own-slot-proofs.js"),
         "own-slot-proofs.js",
     )
     .unwrap();
@@ -170,7 +170,7 @@ fn own_field_reads_take_no_arena_bound() {
 #[test]
 fn number_loops_keep_f64_values_and_proofs_across_the_backedge() {
     let program = quench_runtime::Engine::specialize(
-        include_str!("../../../../quench-runtime/tests/fixtures/typed-lane-numbers.js"),
+        include_str!("../../../../../quench-runtime/tests/fixtures/typed-lane-numbers.js"),
         "typed-lane-numbers.js",
     )
     .unwrap();

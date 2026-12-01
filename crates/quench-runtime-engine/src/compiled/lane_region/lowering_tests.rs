@@ -2,7 +2,9 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Class;
+#[path = "lowering_tests/barrier_and_shape_stores.rs"]
 mod barrier_and_shape_stores;
+#[path = "lowering_tests/loop_and_read_lowering.rs"]
 mod loop_and_read_lowering;
 
 /// The constant `value` is in `native`, where an `iconst` defines it.

@@ -4,6 +4,7 @@ use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;
 use quench_runtime::{Engine, JitMode};
+#[path = "tests/field_and_property_access.rs"]
 mod field_and_property_access;
 
 #[path = "tests/inlined.rs"]

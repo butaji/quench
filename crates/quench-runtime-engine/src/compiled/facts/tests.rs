@@ -3,8 +3,11 @@ use super::*;
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Class;
 use quench_runtime::typed_ir::IntRange;
+#[path = "tests/inductive_integers.rs"]
 mod inductive_integers;
+#[path = "tests/native_calls.rs"]
 mod native_calls;
+#[path = "tests/overflow_proofs.rs"]
 mod overflow_proofs;
 
 fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {

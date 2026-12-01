@@ -63,12 +63,12 @@ fn a_simple_loop_is_planned_by_the_region_specializer() {
     };
     let pending = start_osr_region(
         &region,
-        super::super::ElementViews::Dense,
+        super::super::super::ElementViews::Dense,
         &observation,
-        super::super::tier_policy::STATIC_ROWS,
+        super::super::super::tier_policy::STATIC_ROWS,
         &program,
         id,
-        super::super::compiled::process_lane_helpers(),
+        super::super::super::compiled::process_lane_helpers(),
         &mut |_, _| Default::default(),
         (&[], None),
         RegionCalls::default(),

@@ -1,7 +1,9 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+#[path = "tests/lane_unit_loops.rs"]
 mod lane_unit_loops;
+#[path = "tests/region_specialized_loops.rs"]
 mod region_specialized_loops;
 
 /// Runs `source` compiled, with OSR diagnostics, to the value it throws, and the native

@@ -8,6 +8,7 @@ use quench_runtime::vm::CallContext;
 use quench_runtime::vm::Vm;
 use quench_runtime::{Engine, WasmCallableType, WasmFunctionBody, WasmTypes, WasmValue};
 use wasmparser::{BinaryReaderError, FuncType, Operator, ValType};
+#[path = "wasm_stitch_tests/memory_and_bulk.rs"]
 mod memory_and_bulk;
 
 fn body(

@@ -32,7 +32,7 @@ fn native_call_retires_conditional_shapes_in_cfg_facts() {
                 call,
                 Operation::<u64, ()>::of(call).as_ref(),
                 &program.constants,
-                &super::super::lane_region::writes,
+                &super::super::super::lane_region::writes,
                 true
             ),
             Flow::Next
@@ -68,7 +68,7 @@ fn native_construction_continues_like_a_call() {
             construct,
             Operation::<u64, ()>::of(construct).as_ref(),
             &program.constants,
-            &super::super::lane_region::writes,
+            &super::super::super::lane_region::writes,
             true
         ),
         Flow::Next
@@ -85,7 +85,7 @@ fn native_construction_continues_like_a_call() {
             construct,
             Operation::<u64, ()>::of(construct).as_ref(),
             &program.constants,
-            &super::super::lane_region::writes,
+            &super::super::super::lane_region::writes,
             false
         ),
         Flow::Leaves
@@ -109,14 +109,14 @@ fn a_direct_call_result_takes_the_type_its_callee_summary_observed() {
         .position(|instruction| instruction.op().is_call())
         .unwrap();
     let result = instructions[call_pc].result_register();
-    let leaders = super::super::lane_region::leaders(&instructions);
+    let leaders = super::super::super::lane_region::leaders(&instructions);
     let initial = vec![Type::ANY; usize::from(function.registers)];
     let text = Text {
         entry: 0,
         instructions: &instructions,
         leaders: &leaders,
         constants: &program.constants,
-        written: &super::super::lane_region::writes,
+        written: &super::super::super::lane_region::writes,
         own_shape: &|_| None,
         native_calls: true,
         raises: &[],

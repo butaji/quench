@@ -5,7 +5,7 @@ use super::*;
 /// A `Return` inside the loop completes the activation through the lane unit, not an
 /// exit: the loop's native run count stays above its exits and the result matches.
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+fn function_index_named(program: &quench_runtime::bytecode::ResidualProgram, name: &str) -> usize {
     program
         .functions
         .iter()
@@ -57,11 +57,11 @@ fn a_return_inside_a_loop_completes_through_the_lane_unit() {
     let function_id = function_index_named(&program, "cmp");
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(super::super::super::program_store::ProgramId::MAIN)
         .unwrap();
     let osr = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(super::super::super::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     assert!(
@@ -99,14 +99,14 @@ fn an_inlining_region_maps_onto_a_lane_unit() {
         .constants
         .iter()
         .map(|constant| {
-            super::super::facts::immediate(constant).unwrap_or(quench_runtime::Value::UNDEFINED)
+            super::super::super::facts::immediate(constant).unwrap_or(quench_runtime::Value::UNDEFINED)
         })
         .collect();
     let live = program.register_root_masks(caller_id).unwrap();
     let callee = program.function(callee_id as usize);
-    let mut resolve = |_chain: &[super::super::FieldUse],
-                       _source: super::super::osr_loop::CalleeSource| {
-        Some(super::super::osr_loop::InlineCallee {
+    let mut resolve = |_chain: &[super::super::super::FieldUse],
+                       _source: super::super::super::osr_loop::CalleeSource| {
+        Some(super::super::super::osr_loop::InlineCallee {
             callee: quench_runtime::Value::UNDEFINED,
             function: callee_id,
             params: callee.params,
@@ -125,7 +125,7 @@ fn an_inlining_region_maps_onto_a_lane_unit() {
                 .then(|| (instruction.jump_target(), pc as u32))
         })
         .expect("the caller has a loop");
-    let region = super::super::osr_loop::inline_region(
+    let region = super::super::super::osr_loop::inline_region(
         function,
         &decoded,
         &constants,
