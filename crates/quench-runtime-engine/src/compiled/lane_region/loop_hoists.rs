@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "loop_hoists/typed.rs"]
+mod typed;
+
 #[path = "loop_hoists/helpers.rs"]
 mod helpers;
 
@@ -611,19 +614,7 @@ impl Lowering<'_, '_> {
                     exit,
                 );
                 if let (Some(register), Some(native)) = (register, kind) {
-                    let (values, length) = (
-                        self.builder.use_var(variables.values),
-                        self.builder.use_var(variables.length),
-                    );
-                    state.proofs.typed.retain(|view| view.register != register);
-                    state.proofs.typed.push(TypedProof {
-                        register,
-                        kind: native.kind,
-                        values,
-                        length,
-                        writable: array.writable,
-                        kept: false,
-                    });
+                    self.record_typed_proof(state, (register, native), array.writable, variables);
                 }
             }
         }
