@@ -5,11 +5,7 @@ use super::flow::FunctionFlow;
 use super::value::{Fact, Key, Origin, PrototypeBase};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The fewest members a candidate set has.
-const MIN_CANDIDATE_MEMBERS: usize = 2;
-
 /// The most closures a method read's closed set may hold (`candidates`): a test per arm.
-
 pub(crate) const MAX_CANDIDATES: usize = 8;
 
 /// Every binding write of the program, counted.
@@ -167,7 +163,7 @@ impl Census {
         };
         self.members
             .get(&atom)
-            .filter(|set| (MIN_CANDIDATE_MEMBERS..=MAX_CANDIDATES).contains(&set.len()))
+            .filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
     }
 
     /// The function whose `prototype` a `prototype` read off `base` takes.

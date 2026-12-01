@@ -189,67 +189,78 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     if world == World::Open {
         return AotFacts::default();
     }
+    // Code added as global code (`World::Locals`) may write any global or named member, so no
+    // binding of either names one closure (`Census::open_to_global_code`).
+    let census_of = |flows: &[FunctionFlow]| {
+        let mut census = Census::of(flows);
+        if world == World::Locals {
+            census.open_to_global_code();
+        }
+        census
+    };
     let scope = Scope::of(program);
+    let analyze_typed =
+        |resolved: &std::collections::BTreeMap<super::aot_facts::value::Key, u32>,
+         types: Option<&types::Types>|
+         -> Vec<FunctionFlow> {
+            (0..program.function_count())
+                .map(|id| {
+                    program.with_record(id, |function| {
+                        flow::analyze_function(
+                            id as u32,
+                            function,
+                            (
+                                &scope,
+                                crate::staged::DecodeContext::of(program),
+                                &program.method_arguments,
+                            ),
+                            resolved,
+                            types,
+                        )
+                    })
+                })
+                .collect()
+        };
+    let analyze = |resolved: &std::collections::BTreeMap<super::aot_facts::value::Key, u32>| {
+        analyze_typed(resolved, None)
+    };
     // The first pass finds the bindings that hold one closure; the second reads their loads as
     // that closure, so a class object or prototype reached through a binding keeps its identity
     // and its methods prove per class, not per property name.
-    let first = analyze_flows(program, &scope, &BTreeMap::new(), None);
-    let resolved = census_of(&first, world).singles();
-    let flows = analyze_flows(program, &scope, &resolved, None);
-    let census = census_of(&flows, world);
+    let first = analyze(&std::collections::BTreeMap::new());
+    let resolved = census_of(&first).singles();
+    let flows = analyze(&resolved);
+    let census = census_of(&flows);
     let mut facts = AotFacts::default();
-    record_call_facts(&flows, &census, &mut facts);
-    let (found, settled) = solve_types(program, &scope, &resolved, &flows, &facts, &census);
-    trace_types(program, &found, settled);
-    if settled {
-        resolve_method_targets(program, &scope, &resolved, &found, &census, &mut facts);
-        settle_field_types(found, &mut facts);
-    }
-    trace_facts(program, world, &facts);
-    facts
-}
-
-/// The closed-world census of `flows`: under global code (`World::Locals`) any global or named
-/// member may be written, so no binding names one closure (`Census::open_to_global_code`).
-fn census_of(flows: &[FunctionFlow], world: World) -> Census {
-    let mut census = Census::of(flows);
-    if world == World::Locals {
-        census.open_to_global_code();
-    }
-    census
-}
-
-/// The flows of every function of `program`, with the `resolved` bindings and the types `types`.
-fn analyze_flows(
-    program: &ResidualProgram,
-    scope: &Scope,
-    resolved: &BTreeMap<value::Key, u32>,
-    types: Option<&types::Types>,
-) -> Vec<FunctionFlow> {
-    (0..program.function_count())
-        .map(|id| {
-            program.with_record(id, |function| {
-                flow::analyze_function(
-                    id as u32,
-                    function,
-                    (
-                        scope,
-                        crate::staged::DecodeContext::of(program),
-                        &program.method_arguments,
-                    ),
-                    resolved,
-                    types,
-                )
-            })
-        })
-        .collect()
-}
-
-/// Records each function's call targets, closed sets, prototype fields and numbers in `facts`.
-fn record_call_facts(flows: &[FunctionFlow], census: &Census, facts: &mut AotFacts) {
     for (id, flow) in flows.iter().enumerate() {
         let id = id as u32;
-        record_call_targets(flow, id, census, facts);
+        for call in flow
+            .calls
+            .iter()
+            .filter(|call| call.target == flow::Target::Register)
+        {
+            if !call.construct
+                && let Some(set) = census.candidates(call.callee)
+            {
+                facts
+                    .call_candidates
+                    .insert((id, call.pc), set.iter().copied().collect());
+            }
+            let Some(target) = census.target(call.callee) else {
+                continue;
+            };
+            let guessed = census.guessed(call.callee);
+            if call.construct {
+                if !guessed {
+                    facts.construct_targets.insert((id, call.pc), target);
+                }
+            } else {
+                facts.call_targets.insert((id, call.pc), target);
+                if guessed {
+                    facts.guessed_calls.insert((id, call.pc));
+                }
+            }
+        }
         for &(base, atom) in &flow.prototype_writes {
             let Some(owner) = census.prototype_owner(base) else {
                 continue;
@@ -263,70 +274,19 @@ fn record_call_facts(flows: &[FunctionFlow], census: &Census, facts: &mut AotFac
             facts.numbers.insert(id, flow.numbers.clone());
         }
     }
-}
-
-/// Records the call targets and closed sets of the register calls of the function `id`.
-fn record_call_targets(flow: &FunctionFlow, id: u32, census: &Census, facts: &mut AotFacts) {
-    for call in flow
-        .calls
-        .iter()
-        .filter(|call| call.target == flow::Target::Register)
-    {
-        if !call.construct
-            && let Some(set) = census.candidates(call.callee)
-        {
-            facts
-                .call_candidates
-                .insert((id, call.pc), set.iter().copied().collect());
-        }
-        let Some(target) = census.target(call.callee) else {
-            continue;
-        };
-        let guessed = census.guessed(call.callee);
-        if call.construct {
-            if !guessed {
-                facts.construct_targets.insert((id, call.pc), target);
-            }
-        } else {
-            facts.call_targets.insert((id, call.pc), target);
-            if guessed {
-                facts.guessed_calls.insert((id, call.pc));
-            }
-        }
-    }
-}
-
-/// The field, return, parameter and binding types, solved from the bottom (`types`): each pass
-/// reads the types the one before found, and the call targets the passes above proved; the least
-/// solution is the first pass that changes nothing. A solve that does not settle in `TYPE_PASSES`
-/// keeps no type. Also whether the solve settled.
-fn solve_types(
-    program: &ResidualProgram,
-    scope: &Scope,
-    resolved: &BTreeMap<value::Key, u32>,
-    flows: &[FunctionFlow],
-    facts: &AotFacts,
-    census: &Census,
-) -> (types::Types, bool) {
-    let mut found = types::Types::of(flows, facts, census).bottom();
+    // The field, return, parameter and binding types, solved from the bottom (`types`): each pass reads
+    // the types the one before found, and the call targets the passes above proved; the least solution is
+    // the first pass that changes nothing. A solve that does not settle in `TYPE_PASSES` keeps no type.
+    let mut found = types::Types::of(&flows, &facts, &census).bottom();
     let mut settled = false;
     for _ in 0..types::TYPE_PASSES {
-        let next = types::Types::of(
-            &analyze_flows(program, scope, resolved, Some(&found)),
-            facts,
-            census,
-        );
+        let next = types::Types::of(&analyze_typed(&resolved, Some(&found)), &facts, &census);
         settled = next == found;
         found = next;
         if settled {
             break;
         }
     }
-    (found, settled)
-}
-
-/// The solve's trace (`QUENCH_DEV=aot-lanes`): whether it settled, and what it found.
-fn trace_types(program: &ResidualProgram, found: &types::Types, settled: bool) {
     if crate::trace::Channel::AotLanes.on() {
         let name = |id: u32| {
             program
@@ -344,11 +304,6 @@ fn trace_types(program: &ResidualProgram, found: &types::Types, settled: bool) {
                 .collect::<Vec<_>>()
         );
     }
-    trace_classes(program, found);
-}
-
-/// The solve's classes, traced (`QUENCH_DEV=aot-lanes`).
-fn trace_classes(program: &ResidualProgram, found: &types::Types) {
     if crate::trace::Channel::AotLanes.on() {
         let named = |atom: u32| {
             program
@@ -372,89 +327,56 @@ fn trace_classes(program: &ResidualProgram, found: &types::Types) {
                 .collect::<Vec<_>>()
         );
     }
-}
-
-/// A method read off a value whose class the solve found (`value::Class`, a field holding
-/// instances of one class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes
-/// above found no target for take it from a flow over the settled types.
-fn resolve_method_targets(
-    program: &ResidualProgram,
-    scope: &Scope,
-    resolved: &BTreeMap<value::Key, u32>,
-    found: &types::Types,
-    census: &Census,
-    facts: &mut AotFacts,
-) {
     // A method read off a value whose class the solve found (`value::Class`, a field holding instances of one
     // class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes above found no target for
     // take it from a flow over the settled types.
-
-    for (id, flow) in analyze_flows(program, scope, resolved, Some(found))
-        .iter()
-        .enumerate()
-    {
-        resolve_flow_methods(flow, id as u32, found, census, facts);
-    }
-}
-
-/// The field owners, the `this` class and the calls of the function `id` that the settled types
-/// resolve per class.
-fn resolve_flow_methods(
-    flow: &FunctionFlow,
-    id: u32,
-    found: &types::Types,
-    census: &Census,
-    facts: &mut AotFacts,
-) {
-    for (&pc, &class) in &flow.field_owners {
-        if let value::Class::One { class, .. } = class {
-            facts.field_owners.insert((id, pc), class);
+    if settled {
+        for (id, flow) in analyze_typed(&resolved, Some(&found)).iter().enumerate() {
+            let id = id as u32;
+            for (&pc, &class) in &flow.field_owners {
+                if let value::Class::One { class, .. } = class {
+                    facts.field_owners.insert((id, pc), class);
+                }
+            }
+            if let value::Class::One { class, .. } = found.this_class(id) {
+                facts.this_classes.insert(id, class);
+            }
+            for call in flow
+                .calls
+                .iter()
+                .filter(|call| call.target == flow::Target::Register && !call.construct)
+            {
+                if facts.call_targets.contains_key(&(id, call.pc)) {
+                    continue;
+                }
+                let Some(target) = census.target(call.callee) else {
+                    continue;
+                };
+                facts.call_targets.insert((id, call.pc), target);
+                if census.guessed(call.callee) {
+                    facts.guessed_calls.insert((id, call.pc));
+                }
+                facts.call_candidates.remove(&(id, call.pc));
+            }
         }
     }
-    if let value::Class::One { class, .. } = found.this_class(id) {
-        facts.this_classes.insert(id, class);
+    // A field no write of reaches (`Type::NEVER` at the fixpoint) is one the analysis sees no value of: any value.
+    if settled {
+        facts.field_types = found
+            .fields
+            .into_iter()
+            .map(|(atom, ty)| {
+                (
+                    atom,
+                    if ty == crate::typed_ir::Type::NEVER {
+                        crate::typed_ir::Type::ANY
+                    } else {
+                        ty
+                    },
+                )
+            })
+            .collect();
     }
-    for call in flow
-        .calls
-        .iter()
-        .filter(|call| call.target == flow::Target::Register && !call.construct)
-    {
-        if facts.call_targets.contains_key(&(id, call.pc)) {
-            continue;
-        }
-        let Some(target) = census.target(call.callee) else {
-            continue;
-        };
-        facts.call_targets.insert((id, call.pc), target);
-        if census.guessed(call.callee) {
-            facts.guessed_calls.insert((id, call.pc));
-        }
-        facts.call_candidates.remove(&(id, call.pc));
-    }
-}
-
-/// Settles the field types the solve found, where a field no write of reaches (`Type::NEVER` at
-/// the fixpoint) is one the analysis sees no value of: any value.
-fn settle_field_types(found: types::Types, facts: &mut AotFacts) {
-    facts.field_types = found
-        .fields
-        .into_iter()
-        .map(|(atom, ty)| {
-            (
-                atom,
-                if ty == crate::typed_ir::Type::NEVER {
-                    crate::typed_ir::Type::ANY
-                } else {
-                    ty
-                },
-            )
-        })
-        .collect();
-}
-
-/// The facts' trace (`QUENCH_DEV=aot-lanes`): the field types, the any-typed fields, and the
-/// counts of each fact.
-fn trace_facts(program: &ResidualProgram, world: World, facts: &AotFacts) {
     if crate::trace::Channel::AotLanes.on() {
         let named = |atom: &u32| {
             program
@@ -482,4 +404,5 @@ fn trace_facts(program: &ResidualProgram, world: World, facts: &AotFacts) {
             facts.this_classes.len()
         );
     }
+    facts
 }
