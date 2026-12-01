@@ -25,14 +25,16 @@ for f in $FIXTURES; do
     [ -z "$d" ] || { echo "VARIANCE $name: runs differ: $d"; echo "$a"; echo "$b"; exit 3; } }
   echo "$a" >> "$OUT"
 done
+# The census is fixed work, so it repeats exactly: each V8 benchmark runs 100 times (RunSuites would loop for 1000 ms of
+# wall clock, so the compiled set followed host speed), compiles synchronously, with ASLR off and a fresh cache per run.
 # Jones census (user rule 2026-11-29): no residual row may compute what the static input determines. Each compiled
 # u-jit region and body reports its Static-only rows and static-trip loops (QUENCH_TRACE=jones, static_loops::static_rows);
 # the total over the fixtures and the V8 v7 benches is shrink-only, recorded as the baseline's "jones total N" line.
 V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7; JW=$(mktemp -d)
 jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
-    { cat "$V8/base.js" "$V8/$b.js"; echo 'BenchmarkSuite.RunSuites({ NotifyResult: function() {}, NotifyError: function(n, e) { throw e; }, NotifyScore: function() {} });'; } > "$JW/$b.js"
+    { cat "$V8/base.js" "$V8/$b.js"; echo 'BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 100; i++) b.run(); b.TearDown(); }); });'; } > "$JW/$b.js"
     echo "$JW/$b.js"; done; } | while read -r js; do for m in --u-jit ""; do
-    QUENCH_TRACE=jones XDG_CACHE_HOME="$JW/xdg" "$Q" $m "$js" 2 2>&1 | awk -v js="$(basename "$js") ${m:-default}" '/^QUENCH_JONES/ && !seen[$0]++ {
+    QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile QUENCH_TRACE=jones XDG_CACHE_HOME="$JW/xdg-$(basename "$js")$m" setarch -R "$Q" $m "$js" 2 2>&1 | awk -v js="$(basename "$js") ${m:-default}" '/^QUENCH_JONES/ && !seen[$0]++ {
       split($0, a, "static_rows="); split(a[2], b, " "); split($0, c, "static_trips="); split(c[2], d, " "); n = b[1] + d[1]; if (n) print "JONES " js ": " $0; t += n }
       /^QUENCH_CHECKS/ && !seen[$0]++ { split($0, k, "checks="); split(k[2], v, " "); h += v[1] }
       END {print "jones " t+0; print "checks " h+0}'; done; done | awk '/^JONES/ {print; next} $1=="jones" {t += $2} $1=="checks" {h += $2}
