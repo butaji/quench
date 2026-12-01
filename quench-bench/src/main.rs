@@ -2919,12 +2919,15 @@ fn fail(message: &str) -> ! {
 }
 
 #[cfg(test)]
+#[path = "main/fixture_selection_tests.rs"]
 mod fixture_selection_tests;
 
 #[cfg(test)]
+#[path = "main/jit_wasm_root_only_tests.rs"]
 mod jit_wasm_root_only_tests;
 
 #[cfg(test)]
+#[path = "main/jit_wasm_selective_ab_tests.rs"]
 mod jit_wasm_selective_ab_tests;
 
 #[cfg(test)]
