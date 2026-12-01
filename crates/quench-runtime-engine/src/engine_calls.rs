@@ -50,7 +50,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_hot_loop
 fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool { <Vm as DispatchFastVm6>::runs_call_in_lane(view) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_runs_call_in_lane = quench_engine_vm_runs_call_in_lane;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_tier_may_run(this: &Vm, tiers: &[crate::compiled::admission::Tier]) -> bool { <Vm as CompiledVm4>::tier_may_run(this, tiers) }
+fn quench_engine_vm_tier_may_run(this: &Vm, tiers: &[crate::compiled::admission::Tier]) -> bool { <Vm as CompiledJsTierVm>::tier_may_run(this, tiers) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_tier_may_run = quench_engine_vm_tier_may_run;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_view_any_in_lane(this: &Vm, program: ProgramId, function: u32) -> Option<*const LaneView> { <Vm as DispatchFastVm2>::view_any_in_lane(this, program, function) }
@@ -68,7 +68,7 @@ fn quench_engine_vm_run_fast_lane(this: &mut Vm, code: &ResidualProgram, program
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_fast_lane = quench_engine_vm_run_fast_lane;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_js_tier_frame_entry(this: &mut Vm, program: &ResidualProgram, frame: usize) -> Option<usize> { <Vm as CompiledVm4>::js_tier_frame_entry(this, program, frame) }
+fn quench_engine_vm_js_tier_frame_entry(this: &mut Vm, program: &ResidualProgram, frame: usize) -> Option<usize> { <Vm as CompiledJsTierVm>::js_tier_frame_entry(this, program, frame) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_js_tier_frame_entry = quench_engine_vm_js_tier_frame_entry;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_trap_result_error(this: &mut Vm, p: &ResidualProgram, pending: &PendingGeneralCall, frame: usize, value: Value) -> Option<(u32, JsError)> { <Vm as DispatchFastProxyTrapsVm>::trap_result_error(this, p, pending, frame, value) }
@@ -77,7 +77,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_trap_res
 fn quench_engine_vm_completed_call_value(this: &Vm, completion: &CallCompletion, caller: usize, destination: quench_runtime::bytecode::Register, value: Value) -> Value { <Vm as DispatchFastSettersVm>::completed_call_value(this, completion, caller, destination, value) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_completed_call_value = quench_engine_vm_completed_call_value;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) -> () { <Vm as CompiledVm4>::record_native_execution_rejection(this) }
+fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) -> () { <Vm as CompiledJsTierVm>::record_native_execution_rejection(this) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_record_native_execution_rejection = quench_engine_vm_record_native_execution_rejection;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_runs_windows_in_lane(this: &Vm) -> bool { <Vm as DispatchFastVm2>::runs_windows_in_lane(this) }
@@ -151,16 +151,16 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_callee_r
 fn quench_engine_vm_deferred_callback_in_lane(this: &mut Vm, callee: Value, receiver: Value, args: &[Value]) -> Option<Result<Value, JsError>> { <Vm as DispatchFastVm6>::deferred_callback_in_lane(this, callee, receiver, args) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_deferred_callback_in_lane = quench_engine_vm_deferred_callback_in_lane;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode { <Vm as CompiledVm4>::execution_mode(this) }
+fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode { <Vm as CompiledJsTierVm>::execution_mode(this) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_execution_mode = quench_engine_vm_execution_mode;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> () { <Vm as CompiledAheadLanesVm>::load_ahead_images(this, images) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_load_ahead_images = quench_engine_vm_load_ahead_images;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) -> () { <Vm as CompiledVm4>::set_execution_mode(this, mode) }
+fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) -> () { <Vm as CompiledJsTierVm>::set_execution_mode(this, mode) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_set_execution_mode = quench_engine_vm_set_execution_mode;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_enable_lane_methods(this: &mut Vm) -> () { <Vm as CompiledVm4>::enable_lane_methods(this) }
+fn quench_engine_vm_enable_lane_methods(this: &mut Vm) -> () { <Vm as CompiledJsTierVm>::enable_lane_methods(this) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_enable_lane_methods = quench_engine_vm_enable_lane_methods;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) -> () {
@@ -170,7 +170,7 @@ fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) -> () {
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_compile_wasm_eagerly = quench_engine_vm_compile_wasm_eagerly;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_native_execution_rejections(this: &Vm) -> u64 { <Vm as CompiledVm4>::native_execution_rejections(this) }
+fn quench_engine_vm_native_execution_rejections(this: &Vm) -> u64 { <Vm as CompiledJsTierVm>::native_execution_rejections(this) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_native_execution_rejections = quench_engine_vm_native_execution_rejections;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_set_native_program_resolver_boxed(this: &mut Vm, resolver: Box<NativeProgramResolver>) -> () { <Vm as NativeProgramVm>::set_native_program_resolver_boxed(this, resolver) }
