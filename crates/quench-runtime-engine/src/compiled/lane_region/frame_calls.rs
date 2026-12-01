@@ -13,7 +13,7 @@ use crate::compiled::regions;
 use crate::ext_traits::*;
 #[path = "frame_calls/allocation.rs"]
 mod allocation;
-use allocation::allocate_slow;
+use allocation::{allocate_slow, bump_of};
 #[path = "frame_calls/writes.rs"]
 mod writes;
 use cranelift_codegen::ir;
@@ -358,7 +358,7 @@ fn allocate_template(
     arguments: &[ir::Value],
     proof: EmitProof,
 ) -> Option<ir::Value> {
-    use quench_runtime::staged::bump::{Template as Bump, bump_record};
+    use quench_runtime::staged::bump::bump_record;
     let EmitProof::Allocation { miss } = proof else {
         return None;
     };
@@ -370,13 +370,7 @@ fn allocate_template(
     let slow = stage.builder.create_block();
     let joined = stage.builder.create_block();
     let made = stage.builder.append_block_param(joined, types::I64);
-    let bump = Bump {
-        records,
-        record_size: template.record_size as u64,
-        layout,
-        words,
-        tag: template.tag,
-    };
+    let bump = bump_of(template, (records, layout, words));
     let value = bump_record(stage, cursor, bump, slow).expect("an Emit guard always continues");
     stage.goto(joined, &[value]);
 

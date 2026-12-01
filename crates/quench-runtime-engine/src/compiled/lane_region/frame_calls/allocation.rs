@@ -23,3 +23,17 @@ pub(super) fn allocate_slow(
     );
     stage.goto(joined, &[value]);
 }
+
+/// The bump record of a template whose records, layout and words are the values given.
+pub(super) fn bump_of(
+    template: Template,
+    (records, layout, words): (ir::Value, ir::Value, ir::Value),
+) -> quench_runtime::staged::bump::Template<ir::Value> {
+    quench_runtime::staged::bump::Template {
+        records,
+        record_size: template.record_size as u64,
+        layout,
+        words,
+        tag: template.tag,
+    }
+}
