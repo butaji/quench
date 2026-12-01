@@ -2048,24 +2048,53 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Whether the function `id` may not finish early: the bindings around it are dynamic, or
+    /// its code has a dynamic access, a `with`, or binding sites.
+    fn early_finish_blocked(&self, id: u32) -> bool {
+        if !self.replayable_source || self.dynamic_binding_scopes != 0 {
+            return true;
+        }
+        let exit = self.function_exits.at(id).functions as usize;
+        self.function_facts
+            .range(id, exit as u32)
+            .iter()
+            .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
+    }
+
+    /// The capture layout of the function `id` finished early, whose code is `function` and whose
+    /// span ends at `exit`.
+    fn early_capture_layout(
+        &self,
+        id: u32,
+        function: &crate::bytecode::Function,
+        exit: usize,
+    ) -> capture_layout::LayoutInputs {
+        let captured = capture_layout::captured_by(
+            id as usize,
+            self.function_facts.as_slice(),
+            id as usize + 1..exit,
+        );
+        capture_layout::LayoutInputs {
+            captured: capture_layout::complete_captured(
+                captured,
+                capture_layout::mapped_arguments(function),
+            ),
+            dynamic_descendant: false,
+            split_root: false,
+            declared_captures: Vec::new(),
+        }
+    }
+
     fn finish_early(&mut self, id: u32) {
         #[cfg(feature = "profile-aggregate")]
         if crate::vm::switches::profile_retain_bytecode() {
             // A function-level profile needs each replayable function's instruction records.
             return;
         }
-        if !self.replayable_source || self.dynamic_binding_scopes != 0 {
+        if self.early_finish_blocked(id) {
             return;
         }
         let exit = self.function_exits.at(id).functions as usize;
-        if self
-            .function_facts
-            .range(id, exit as u32)
-            .iter()
-            .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
-        {
-            return;
-        }
         let Some(mut function) = self.functions.take(id) else {
             return;
         };
@@ -2073,20 +2102,7 @@ impl<'a> Compiler<'a> {
             .replay_calls
             .remove(&id)
             .expect("an early-finished function has a replay call");
-        let captured = capture_layout::captured_by(
-            id as usize,
-            self.function_facts.as_slice(),
-            id as usize + 1..exit,
-        );
-        let layout = capture_layout::LayoutInputs {
-            captured: capture_layout::complete_captured(
-                captured,
-                capture_layout::mapped_arguments(&function),
-            ),
-            dynamic_descendant: false,
-            split_root: false,
-            declared_captures: Vec::new(),
-        };
+        let layout = self.early_capture_layout(id, &function, exit);
         let arguments_slot = function.arguments_slot;
         capture_layout::apply_function(&mut function, id as usize, &layout, &self.atoms);
         let rewrite = self.start_rewrite(&mut function);
