@@ -92,11 +92,7 @@ fn an_equality_of_a_constant_the_frame_has_no_word_for_is_unresolved() {
     ));
 }
 
-/// A strict test is identity with its constant, whichever nullish value it names; the edge where
-/// the register equals it carries the register's exact type, and a jump that `negate`s the test
-/// takes the other edge.
-#[test]
-fn a_strict_nullish_test_is_identity_and_refines_the_edge_where_it_holds() {
+fn nullish_values() -> [Value; 5] {
     let values = [
         Value::NULL,
         Value::UNDEFINED,
@@ -104,6 +100,15 @@ fn a_strict_nullish_test_is_identity_and_refines_the_edge_where_it_holds() {
         Value::TRUE,
         Value::number(0.5),
     ];
+    values
+}
+
+/// A strict test is identity with its constant, whichever nullish value it names; the edge where
+/// the register equals it carries the register's exact type, and a jump that `negate`s the test
+/// takes the other edge.
+#[test]
+fn a_strict_nullish_test_is_identity_and_refines_the_edge_where_it_holds() {
+    let values = nullish_values();
     for (expected, constant) in [
         (ValueType::Null, Value::NULL),
         (ValueType::Undefined, Value::UNDEFINED),
