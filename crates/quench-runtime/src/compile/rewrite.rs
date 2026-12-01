@@ -8,6 +8,8 @@ use crate::bytecode::{
 mod copies;
 use copies::forward_move_sources;
 use dead_moves::*;
+mod transfers;
+use transfers::fresh_transfers;
 mod coalesce;
 mod dead_moves;
 mod loop_constants;
@@ -1841,27 +1843,4 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
             ]
         );
     }
-}
-
-/// The transfer masks of `function`'s code, computed into the scratch buffer; `None` (the buffer
-/// recycled) where the code has no transfer masks.
-fn fresh_transfers(
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    scratch: &mut CompileScratch,
-) -> Option<Vec<(RegisterSet, RegisterSet)>> {
-    let mut transfers = std::mem::take(&mut scratch.transfers);
-    if !liveness::buffers::transfers_into(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        &mut transfers,
-    ) {
-        scratch.recycle_transfers(transfers);
-        return None;
-    }
-    Some(transfers)
 }
