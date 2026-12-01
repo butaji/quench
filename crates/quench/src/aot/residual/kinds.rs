@@ -39,6 +39,11 @@ pub(super) enum Val {
     Argv,
     /// An element of `process.argv`: its bytes, or `undefined` past its end.
     Argument,
+    /// A string an edge row wrote (a Number's `toFixed` text): its bytes' address and length.
+    Bytes,
+    /// Method `NUMBER_METHODS[i]` of `Number.prototype`, read from a Number, a Static value: its call formats the
+    /// receiver through an edge row (`ops::NUMBER_METHODS`).
+    NumberMethod(u8),
     /// A string built of texts and values captured where it was built.
     Concat(Rc<[Piece]>),
     Null,
@@ -199,6 +204,11 @@ impl Val {
         }
     }
 
+    /// Whether the image holds it as a string's bytes and length (`Held::Bytes`): an argument, or an edge row's text.
+    pub(super) fn held_bytes(&self) -> bool {
+        matches!(self, Self::Argument | Self::Bytes)
+    }
+
     pub(super) fn of_rank(rank: u8) -> Self {
         if rank == RANK_INT32 {
             INT32
@@ -234,6 +244,7 @@ impl Val {
                 | Self::Math
                 | Self::DateClass
                 | Self::MathFunction(_)
+                | Self::NumberMethod(_)
                 | Self::Console
                 | Self::Log
                 | Self::Argv
@@ -258,6 +269,7 @@ impl Val {
             | Self::Math
             | Self::DateClass
             | Self::MathFunction(_)
+            | Self::NumberMethod(_)
             | Self::Date
             | Self::Console
             | Self::Log

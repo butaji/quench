@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 16] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 18] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -44,6 +44,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 16] = [
     ("quench_time_value", &[], &[T::F64]),
     ("quench_math_log", &[T::F64], &[T::F64]),
     ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
+    ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
+    ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -65,6 +67,8 @@ pub(super) enum Edge {
     TimeValue,
     MathLog,
     MathPow,
+    NumberFixed,
+    NumberPrecision,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -133,7 +137,7 @@ impl Module<'_> {
         }
         let abi = |value: &Val| -> Result<Option<T>, String> {
             match value {
-                Val::Argument | Val::Concat(_) | Val::Top | Val::Method(_) => {
+                Val::Argument | Val::Bytes | Val::Concat(_) | Val::Top | Val::Method(_) => {
                     Err(format!("function {index} passes {value:?}"))
                 }
                 value if value.is_pointer() => Ok(Some(T::P)),

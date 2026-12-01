@@ -650,8 +650,8 @@ pub(super) fn mark_regions(
             .any(Val::is_pointer);
         kinds.region = constructs && !carries;
     }
-    // A function that pushes or keeps an environment record, or calls one that may, owns nothing: the push edge
-    // allocates the values of an array that outlives the function, and a record outlives it in its closures (an
+    // A function that pushes, formats a Number or keeps an environment record, or calls one that may, owns nothing:
+    // the push edge allocates the values of an array that outlives the function, a format edge its text, and a record outlives it in its closures (an
     // arena release at its return would free them).
     let pushes = pushing(bodies, functions, facts);
     for (kinds, pushes) in functions.iter_mut().zip(pushes) {
@@ -686,7 +686,8 @@ fn pushing(
                     continue;
                 };
                 match state.get(usize::from(instruction.register_b())) {
-                    Some(Val::Push(_)) => push = true,
+                    // A push's values and a Number method's text are arena memory that outlives the call.
+                    Some(Val::Push(_) | Val::NumberMethod(_)) => push = true,
                     Some(Val::Closure(function) | Val::Bound(function)) => callees.push(*function),
                     Some(Val::Method(_)) => any = true,
                     _ => {}

@@ -8,6 +8,10 @@ mod edges;
 #[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;
+/// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
+#[path = "../../../../quench-runtime/src/number_format.rs"]
+#[allow(dead_code)]
+mod number_format;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
 
@@ -28,7 +32,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 16] = [
+    let rows: [(&str, usize); 18] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -92,6 +96,14 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_math_pow",
             edges::quench_math_pow as *const () as usize,
+        ),
+        (
+            "quench_number_fixed",
+            edges::quench_number_fixed as *const () as usize,
+        ),
+        (
+            "quench_number_precision",
+            edges::quench_number_precision as *const () as usize,
         ),
     ];
     rows.iter()
