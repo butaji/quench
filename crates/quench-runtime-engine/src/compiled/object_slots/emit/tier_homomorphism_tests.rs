@@ -203,46 +203,6 @@ fn return_defined(
     }
 }
 
-fn three_word_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 3]);
-    signature.returns.push(AbiParam::new(types::I64));
-    signature
-}
-
-fn defined_destination(
-    stage: &mut Emit<'_, '_>,
-    frame: &mut EmitNumberFrame,
-    operation: NumberOperation,
-) -> Option<(ir::Value, Domain)> {
-    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
-        stage,
-        frame,
-        staged::Operation::Number(operation),
-    );
-    match step {
-        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
-            Some((predicate, Domain::Int32))
-        }
-        staged::Step::Value(_) => Some(frame.values[2].expect("a row defines its destination")),
-        staged::Step::Unresolved => None,
-        staged::Step::Control(_) => panic!("a Number row transfers no control"),
-    }
-}
-
-fn mismatch_line(
-    label: &str,
-    left: impl std::fmt::Debug,
-    right: impl std::fmt::Debug,
-    expected: impl std::fmt::Debug,
-    actual: impl std::fmt::Debug,
-) -> String {
-    format!(
-        "{}: left {left:?} right {right:?}: Concrete {expected:?}, Emit {actual:?}",
-        label
-    )
-}
-
 /// Native code running `operation` on operands of the representations `kinds`, passed as words
 /// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
 /// representation with the word stored at `result`. A relation defines its predicate as an int32.
@@ -251,7 +211,9 @@ fn compiled_row(
     operation: NumberOperation,
     kinds: [Domain; 2],
 ) -> CodeMemory {
-    let signature = three_word_signature(isa);
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 3]);
+    signature.returns.push(AbiParam::new(types::I64));
     let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
@@ -274,7 +236,19 @@ fn compiled_row(
         values: [Some(left), Some(right), None],
         miss,
     };
-    let defined = defined_destination(&mut stage, &mut frame, operation);
+    let step = staged::step_of::<{ staged::op_kind::NUMBER }, _, _>(
+        &mut stage,
+        &mut frame,
+        staged::Operation::Number(operation),
+    );
+    let defined = match step {
+        staged::Step::Value(predicate) if matches!(operation, NumberOperation::Relation { .. }) => {
+            Some((predicate, Domain::Int32))
+        }
+        staged::Step::Value(_) => Some(frame.values[2].expect("a row defines its destination")),
+        staged::Step::Unresolved => None,
+        staged::Step::Control(_) => panic!("a Number row transfers no control"),
+    };
     return_defined(&mut builder, defined, result, miss);
     builder.switch_to_block(miss);
     let left = builder.ins().iconst(types::I64, LEFT as i64);
@@ -380,7 +354,10 @@ fn emitted_number_rows_agree_with_concrete() {
                 allowed += 1;
                 continue;
             }
-            mismatches.push(mismatch_line(&row.label, left, right, expected, actual));
+            mismatches.push(format!(
+                "{}: left {left:?} right {right:?}: Concrete {expected:?}, Emit {actual:?}",
+                row.label
+            ));
         }
     }
     report_emitted_rows(rows, compiled, states, leaves, allowed, cases);

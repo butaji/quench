@@ -44,77 +44,15 @@ fn objects_of_every_form(heap: &mut Heap) -> Vec<(Value, Vec<Value>)> {
     objects
 }
 
-fn two_word_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 2]);
-    signature.returns.push(AbiParam::new(types::I64));
-    signature
-}
-
-fn deleted_miss(builder: &mut FunctionBuilder, miss: ir::Block) {
-    builder.switch_to_block(miss);
-    let deleted = builder
-        .ins()
-        .iconst(types::I64, Value::DELETED.to_bits() as i64);
-    builder.ins().return_(&[deleted]);
-}
-
-fn loop_blocks(builder: &mut FunctionBuilder) -> (ir::Block, ir::Block, ir::Block, ir::Block) {
-    (
-        builder.create_block(),
-        builder.create_block(),
-        builder.create_block(),
-        builder.create_block(),
-    )
-}
-
-fn header_params(builder: &mut FunctionBuilder, header: ir::Block) -> (ir::Value, ir::Value) {
-    (
-        builder.append_block_param(header, types::I64),
-        builder.append_block_param(header, types::I64),
-    )
-}
-
-fn return_total(builder: &mut FunctionBuilder, exit: ir::Block, total: ir::Value) {
-    builder.switch_to_block(exit);
-    builder.ins().return_(&[total]);
-}
-
-fn record_field(builder: &mut FunctionBuilder, payload: ir::Value, index: ir::Value) -> ir::Value {
-    let base = super::super::emit_js_record_base(
-        builder,
-        payload,
-        std::mem::offset_of!(super::super::JsStepDispatch, head.object_record_base),
-    );
-    let record = builder.ins().iadd(base, index);
-    Emit {
-        builder,
-        property_values: None,
-        gate: None,
-        payload: None,
-    }
-    .load_u64(Region::ObjectSlots.mutable(), record, 8)
-}
-
-fn call_sig_helper(
-    builder: &mut FunctionBuilder,
-    helper: ir::SigRef,
-    payload: ir::Value,
-    index: ir::Value,
-) {
-    let target = builder.ins().iconst(types::I64, 8);
-    builder
-        .ins()
-        .call_indirect(helper, target, &[payload, index]);
-}
-
 /// Native code reading `slot` of a record proved to be in `form`, or `DELETED` where it leaves.
 fn compiled_own_read(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     form: Form,
     slot: u16,
 ) -> CodeMemory {
-    let signature = two_word_signature(isa);
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 2]);
+    signature.returns.push(AbiParam::new(types::I64));
     let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
@@ -142,7 +80,11 @@ fn compiled_own_read(
     .unwrap();
     let value = read_slot(&mut stage, layout, slot, Representation::Tagged);
     builder.ins().return_(&[value]);
-    deleted_miss(&mut builder, miss);
+    builder.switch_to_block(miss);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
+    builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     compile_native_function(native, isa, usize::MAX, CodeMemory::new).unwrap()
@@ -183,7 +125,11 @@ fn compiled_char_code_at(isa: &dyn cranelift_codegen::isa::TargetIsa) -> CodeMem
     let code = quench_runtime::staged::strings::string_char_code_at(&mut stage, flat, index, miss)
         .unwrap();
     builder.ins().return_(&[code]);
-    deleted_miss(&mut builder, miss);
+    builder.switch_to_block(miss);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
+    builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     compile_native_function(native, isa, usize::MAX, CodeMemory::new).unwrap()
@@ -192,14 +138,24 @@ fn compiled_char_code_at(isa: &dyn cranelift_codegen::isa::TargetIsa) -> CodeMem
 /// A function summing the 32-bit word at offset 8 of its first parameter, read through
 /// `Emit` in the body of a counted loop over its second.
 fn word_summed_in_a_loop(isa: &dyn cranelift_codegen::isa::TargetIsa, at: Access) -> ir::Function {
-    let signature = two_word_signature(isa);
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 2]);
+    signature.returns.push(AbiParam::new(types::I64));
     let mut function = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
     regions::declare_regions(&mut function);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let (entry, header, body, exit) = loop_blocks(&mut builder);
+    let (entry, header, body, exit) = (
+        builder.create_block(),
+        builder.create_block(),
+        builder.create_block(),
+        builder.create_block(),
+    );
     builder.append_block_params_for_function_params(entry);
-    let (sum, index) = header_params(&mut builder, header);
+    let (sum, index) = (
+        builder.append_block_param(header, types::I64),
+        builder.append_block_param(header, types::I64),
+    );
     let total = builder.append_block_param(exit, types::I64);
     builder.switch_to_block(entry);
     let [base, count] = builder.block_params(entry).try_into().unwrap();
@@ -221,7 +177,8 @@ fn word_summed_in_a_loop(isa: &dyn cranelift_codegen::isa::TargetIsa, at: Access
     builder
         .ins()
         .jump(header, &[next_sum.into(), next_index.into()]);
-    return_total(&mut builder, exit, total);
+    builder.switch_to_block(exit);
+    builder.ins().return_(&[total]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     function
@@ -247,16 +204,26 @@ fn record_base_loads_after_optimizing(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     with_call: bool,
 ) -> (usize, usize) {
-    let signature = two_word_signature(isa);
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 2]);
+    signature.returns.push(AbiParam::new(types::I64));
     let mut function =
         ir::Function::with_name_signature(UserFuncName::user(0, 0), signature.clone());
     regions::declare_regions(&mut function);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let helper = builder.import_signature(signature);
-    let (entry, header, body, exit) = loop_blocks(&mut builder);
+    let (entry, header, body, exit) = (
+        builder.create_block(),
+        builder.create_block(),
+        builder.create_block(),
+        builder.create_block(),
+    );
     builder.append_block_params_for_function_params(entry);
-    let (sum, index) = header_params(&mut builder, header);
+    let (sum, index) = (
+        builder.append_block_param(header, types::I64),
+        builder.append_block_param(header, types::I64),
+    );
     let total = builder.append_block_param(exit, types::I64);
     builder.switch_to_block(entry);
     let [payload, count] = builder.block_params(entry).try_into().unwrap();
@@ -266,16 +233,32 @@ fn record_base_loads_after_optimizing(
     let more = builder.ins().icmp(IntCC::UnsignedLessThan, index, count);
     builder.ins().brif(more, body, &[], exit, &[sum.into()]);
     builder.switch_to_block(body);
-    let field = record_field(&mut builder, payload, index);
+    let base = super::super::emit_js_record_base(
+        &mut builder,
+        payload,
+        std::mem::offset_of!(super::super::JsStepDispatch, head.object_record_base),
+    );
+    let record = builder.ins().iadd(base, index);
+    let field = Emit {
+        builder: &mut builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    }
+    .load_u64(Region::ObjectSlots.mutable(), record, 8);
     let sum_next = builder.ins().iadd(sum, field);
     if with_call {
-        call_sig_helper(&mut builder, helper, payload, index);
+        let target = builder.ins().iconst(types::I64, 8);
+        builder
+            .ins()
+            .call_indirect(helper, target, &[payload, index]);
     }
     let index_next = builder.ins().iadd_imm_u(index, 1);
     builder
         .ins()
         .jump(header, &[sum_next.into(), index_next.into()]);
-    return_total(&mut builder, exit, total);
+    builder.switch_to_block(exit);
+    builder.ins().return_(&[total]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     record_base_loads_kept(function, isa)
@@ -312,7 +295,9 @@ fn record_base_loads_kept(
     (inside, outside)
 }
 
-fn float_update_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
+/// Native code running `record.slot0 -= dx * record.slot1 * mag` over a record whose arena values
+/// are raw doubles (`Representation::Float64`), and its CLIF.
+fn compiled_float_update(isa: &dyn cranelift_codegen::isa::TargetIsa) -> (CodeMemory, String) {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([
         AbiParam::new(types::I64),
@@ -320,43 +305,13 @@ fn float_update_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signat
         AbiParam::new(types::F64),
         AbiParam::new(types::F64),
     ]);
-    signature
-}
-
-fn entry_params(builder: &mut FunctionBuilder) -> [ir::Value; 4] {
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    builder.block_params(entry).try_into().unwrap()
-}
-
-fn integrate_velocity(
-    stage: &mut Emit<'_, '_>,
-    record: ir::Value,
-    velocity: ir::Value,
-    mass: ir::Value,
-    dx: ir::Value,
-    mag: ir::Value,
-) {
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        record,
-        quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.payload_offset as i32,
-    );
-    let pull = stage.builder.ins().fmul(dx, mass);
-    let pull = stage.builder.ins().fmul(pull, mag);
-    let updated = stage.builder.ins().fsub(velocity, pull);
-    store_flat(stage, payload, 0, (updated, Representation::Float64));
-}
-
-/// Native code running `record.slot0 -= dx * record.slot1 * mag` over a record whose arena values
-/// are raw doubles (`Representation::Float64`), and its CLIF.
-fn compiled_float_update(isa: &dyn cranelift_codegen::isa::TargetIsa) -> (CodeMemory, String) {
-    let signature = float_update_signature(isa);
     let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
-    let [record, base, dx, mag] = entry_params(&mut builder);
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let [record, base, dx, mag] = builder.block_params(entry).try_into().unwrap();
     let miss = builder.create_block();
     let mut stage = Emit {
         builder: &mut builder,
@@ -377,7 +332,15 @@ fn compiled_float_update(isa: &dyn cranelift_codegen::isa::TargetIsa) -> (CodeMe
     .unwrap();
     let velocity = read_slot(&mut stage, layout, 0, Representation::Float64);
     let mass = read_slot(&mut stage, layout, 1, Representation::Float64);
-    integrate_velocity(&mut stage, record, velocity, mass, dx, mag);
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.payload_offset as i32,
+    );
+    let pull = stage.builder.ins().fmul(dx, mass);
+    let pull = stage.builder.ins().fmul(pull, mag);
+    let updated = stage.builder.ins().fsub(velocity, pull);
+    store_flat(&mut stage, payload, 0, (updated, Representation::Float64));
     builder.ins().return_(&[]);
     builder.switch_to_block(miss);
     builder.ins().return_(&[]);
@@ -413,7 +376,9 @@ fn clif_immediate(value: u64) -> String {
 /// single-shape field read with a hint: `IcOp::GuardLayout` of the id, then the slot read in
 /// the form the id names (`ic::form_of_layout`).
 fn formed_own_read_clif(isa: &dyn cranelift_codegen::isa::TargetIsa, id: u32, slot: u16) -> String {
-    let signature = two_word_signature(isa);
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 2]);
+    signature.returns.push(AbiParam::new(types::I64));
     let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut native, &mut context);
@@ -440,7 +405,11 @@ fn formed_own_read_clif(isa: &dyn cranelift_codegen::isa::TargetIsa, id: u32, sl
     let value = ic::run(&mut stage, &ops, ic::Reached::bare(record), None, miss)
         .expect("a load ends the read");
     builder.ins().return_(&[value]);
-    deleted_miss(&mut builder, miss);
+    builder.switch_to_block(miss);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
+    builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     native.display().to_string()
