@@ -12,15 +12,19 @@ use crate::ext_traits::*;
 impl Lowering<'_, '_> {
     /// The products whose loop is the one at `header`, held from the counter's value on its entering
     /// edge from `state`.
-    pub(crate) fn start_inductions(&mut self, state: &mut State, header: usize) {
-        let inductions: Vec<Induction> = self
-            .analysis
+    /// The inductions whose span starts at the loop `header`.
+    fn header_inductions(&self, header: usize) -> Vec<Induction> {
+        self.analysis
             .ranges
             .inductions()
             .iter()
             .copied()
             .filter(|induction| induction.span.0 == header)
-            .collect();
+            .collect()
+    }
+
+    pub(crate) fn start_inductions(&mut self, state: &mut State, header: usize) {
+        let inductions = self.header_inductions(header);
         if inductions.is_empty() {
             return;
         }

@@ -100,6 +100,15 @@ pub(crate) struct LoweringJob<'p> {
 
 impl LoweringJob<'_> {
     /// The lowered body, `None` where it does not lower.
+    /// The body's unit admitted without facts, or none when admission refuses it.
+    fn admit_body(&self) -> Option<CompiledUnit> {
+        super::admission::specialize(super::admission::UnitRequest {
+            kind: super::admission::UnitKind::Body,
+            facts: Default::default(),
+        })
+        .compiled()
+    }
+
     pub(crate) fn run(&self) -> Option<lane_region::LoweredLane> {
         let instanceofs = |constructor: Value| self.tables.instanceof(constructor);
         let names = |site: u16, atom| self.tables.name(site, atom);
@@ -121,11 +130,7 @@ impl LoweringJob<'_> {
             construct_plans: Some(&construct_plans),
             ..self.facts
         };
-        let admitted = super::admission::specialize(super::admission::UnitRequest {
-            kind: super::admission::UnitKind::Body,
-            facts: Default::default(),
-        })
-        .compiled()?;
+        let admitted = self.admit_body()?;
         lane_region::lower_body(lane_region::BodyRequest {
             program: &self.program,
             function_id: self.function,
