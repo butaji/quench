@@ -39,6 +39,14 @@ fn matmul_indices_are_computed_in_integer_words_with_no_conversion_in_the_loop()
     );
 }
 
+fn all_instructions(function: &ir::Function) -> Vec<ir::Inst> {
+    function
+        .layout
+        .blocks()
+        .flat_map(|block| function.layout.block_insts(block))
+        .collect()
+}
+
 #[test]
 fn an_index_that_may_be_a_negative_zero_is_still_an_integer_word() {
     use quench_runtime::tier_surface::TypedArrayKind as Kind;
@@ -53,11 +61,7 @@ fn an_index_that_may_be_a_negative_zero_is_still_an_integer_word() {
     );
     let body = loop_body(&function);
     assert_eq!(conversions(&function, &body), 0, "{function}");
-    let everything: Vec<ir::Inst> = function
-        .layout
-        .blocks()
-        .flat_map(|block| function.layout.block_insts(block))
-        .collect();
+    let everything = all_instructions(&function);
     let words = |instructions: &[ir::Inst]| {
         wide_operations(
             &function,
@@ -184,11 +188,7 @@ fn a_loop_nest_proves_the_views_of_its_arrays_once_where_their_bases_are_invaria
         ElementViews::Typed(Some(Kind::Float64)),
     );
     let kind = Kind::Float64 as u64;
-    let everything: Vec<ir::Inst> = function
-        .layout
-        .blocks()
-        .flat_map(|block| function.layout.block_insts(block))
-        .collect();
+    let everything = all_instructions(&function);
     assert!(
         compares_with(&function, &everything, kind) >= 3,
         "each of `a`, `b` and `c` is proved: {function}"

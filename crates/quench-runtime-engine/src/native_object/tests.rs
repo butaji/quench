@@ -25,25 +25,7 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
     builder.switch_to_block(entry);
     builder.seal_block(entry);
     let result = if let Some(target) = target {
-        let signature = builder.import_signature(signature());
-        let name = builder
-            .func
-            .declare_imported_user_function(ir::UserExternalName::new(
-                NATIVE_FUNCTION_NAMESPACE,
-                target,
-            ));
-        let target = builder.import_function(ir::ExtFuncData {
-            name: ir::ExternalName::user(name),
-            signature,
-            colocated: false,
-            patchable: false,
-        });
-        // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
-        quench_runtime::staged::machine::MachineAccess::call_function(
-            crate::compiled::emit_machine::raw(&mut builder),
-            target,
-            &[],
-        )[0]
+        call_target_result(&mut builder, target)
     } else {
         builder.ins().iconst(types::I32, PROGRAM_EXIT_STATUS)
     };
@@ -54,6 +36,28 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
         name: name.into(),
         function,
     }
+}
+
+fn call_target_result(builder: &mut FunctionBuilder, target: u32) -> ir::Value {
+    let signature = builder.import_signature(signature());
+    let name = builder
+        .func
+        .declare_imported_user_function(ir::UserExternalName::new(
+            NATIVE_FUNCTION_NAMESPACE,
+            target,
+        ));
+    let target = builder.import_function(ir::ExtFuncData {
+        name: ir::ExternalName::user(name),
+        signature,
+        colocated: false,
+        patchable: false,
+    });
+    // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
+    quench_runtime::staged::machine::MachineAccess::call_function(
+        crate::compiled::emit_machine::raw(builder),
+        target,
+        &[],
+    )[0]
 }
 
 #[test]

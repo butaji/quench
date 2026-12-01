@@ -44,6 +44,10 @@ fn compact_observations_join_by_semantics_not_discriminant_order() {
     }
     assert_eq!(SlotType::of(Value::TRUE), SlotType::Boolean);
     assert_eq!(SlotType::of(Value::direct_string(1)), SlotType::String);
+    assert_of_matches_immediate_type();
+}
+
+fn assert_of_matches_immediate_type() {
     for value in [
         Value::integer(3),
         Value::number(0.5),

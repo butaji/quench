@@ -93,6 +93,20 @@ fn eval_program(source: &str) -> crate::bytecode::ResidualProgram {
     .unwrap()
 }
 
+fn assert_lowered_functions_match(
+    deferred: &crate::bytecode::ResidualProgram,
+    at_load: &crate::bytecode::ResidualProgram,
+    source: &str,
+) {
+    for index in 0..deferred.functions.len() {
+        assert_eq!(
+            format!("{:?}", deferred.lowered_function(index)),
+            format!("{:?}", at_load.function(index)),
+            "function {index} of {source}"
+        );
+    }
+}
+
 #[test]
 fn an_evals_kept_records_take_their_rewrites_on_first_read_as_the_load_would_have() {
     let sources = [
@@ -115,13 +129,7 @@ fn an_evals_kept_records_take_their_rewrites_on_first_read_as_the_load_would_hav
                 "function {index} of {source}"
             );
         }
-        for index in 0..deferred.functions.len() {
-            assert_eq!(
-                format!("{:?}", deferred.lowered_function(index)),
-                format!("{:?}", at_load.function(index)),
-                "function {index} of {source}"
-            );
-        }
+        assert_lowered_functions_match(&deferred, &at_load, source);
         assert_eq!(
             deferred.field_sites.len(),
             at_load.field_sites.len(),

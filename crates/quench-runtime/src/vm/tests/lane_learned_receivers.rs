@@ -187,6 +187,13 @@ const LEARNED_RECEIVERS_EXPECTED: &str = concat!(
     "abcdef 5998 true a abcd o abc false new abc 12 8997.25",
 );
 
+fn assert_plain_learned_slots(vm: &mut Vm) {
+    // The previous receiver, complete, is what the next one learns from.
+    let plain = vm.intern_atom("Plain");
+    let plain = vm.own_property(vm.realm.globals, plain).unwrap();
+    assert_eq!(vm.learned_receiver_slots(plain), Some(6));
+}
+
 #[test]
 fn learned_receivers_keep_construction_semantics() {
     // Constructors whose receivers are learned to reach more values than the inline slots hold
@@ -215,10 +222,7 @@ fn learned_receivers_keep_construction_semantics() {
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         if mode == crate::ExecutionMode::Interpreted {
-            // The previous receiver, complete, is what the next one learns from.
-            let plain = vm.intern_atom("Plain");
-            let plain = vm.own_property(vm.realm.globals, plain).unwrap();
-            assert_eq!(vm.learned_receiver_slots(plain), Some(6));
+            assert_plain_learned_slots(&mut vm);
         }
         vm.execute(&others).unwrap();
         vm.collect_slow(&program, false);

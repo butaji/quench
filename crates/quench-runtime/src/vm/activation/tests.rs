@@ -63,6 +63,14 @@ fn continuation_roots_include_frame_and_completion_values() {
     assert!(frame.pc_is_resume && !frame.fixed_this);
 }
 
+fn assert_collection_clears_dead(mut collected: Continuation) {
+    collected.frame.settle_registers(5);
+    assert_eq!(
+        &collected.frame.registers[..],
+        [Value::heap(1), Value::UNDEFINED, Value::heap(3)]
+    );
+}
+
 /// A suspension keeps its dead registers' values, untraced, and clears them on resume
 /// only when a collection ran since it suspended.
 #[test]
@@ -99,12 +107,7 @@ fn dead_registers_clear_on_resume_only_after_a_collection() {
         [Value::heap(1), Value::heap(2), Value::heap(3)]
     );
     assert!(quiet.frame.live_registers().is_none());
-    let mut collected = suspended(4);
-    collected.frame.settle_registers(5);
-    assert_eq!(
-        &collected.frame.registers[..],
-        [Value::heap(1), Value::UNDEFINED, Value::heap(3)]
-    );
+    assert_collection_clears_dead(suspended(4));
 }
 
 /// A frame of function 3 at pc 7 with a heap value in every root position.

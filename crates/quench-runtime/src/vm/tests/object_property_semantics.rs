@@ -179,6 +179,11 @@ const AN_OWN_CONSTANT_HINT_ANSWERS_FOR_ITS_OBJECT_UNTIL_THE_OBJECT_IS_WRITTEN_SO
       globalThis.Twin = { Red: 0, Green: 1, Blue: 2 };
     "#;
 
+fn global_value(vm: &mut Vm, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(vm.realm.globals, atom).expect("a global")
+}
+
 #[test]
 fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     // `Vm::own_constant_hint_hit`: an enum-like object's member read as the value it held,
@@ -188,11 +193,10 @@ fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize(source, "own-constant.js").unwrap();
     vm.execute(&program).unwrap();
-    let global = |vm: &mut Vm, name: &str| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).expect("a global")
-    };
-    let (color, twin) = (global(&mut vm, "Color"), global(&mut vm, "Twin"));
+    let (color, twin) = (
+        global_value(&mut vm, "Color"),
+        global_value(&mut vm, "Twin"),
+    );
     let green: crate::bytecode::Atom = 7;
     let index = vm
         .hold_own_constant_hint(None, green, color, Value::integer(1), 8)

@@ -213,6 +213,14 @@ fn check_the_declared_environment_is_kept_with_the_program() {
     );
 }
 
+fn assert_point_source(declared: &crate::bytecode::DeclaredTypes, source: &str) {
+    let point = &declared.declared[0];
+    assert_eq!(
+        &source[point.start as usize..point.end as usize],
+        "interface Point { x: number }"
+    );
+}
+
 #[test]
 fn the_declared_environment_is_kept_with_the_program() {
     use crate::bytecode::{DeclaredKind, EnumConstant};
@@ -239,11 +247,7 @@ fn the_declared_environment_is_kept_with_the_program() {
             (DeclaredKind::ClassMember, Some("m")),
         ]
     );
-    let point = &declared.declared[0];
-    assert_eq!(
-        &source[point.start as usize..point.end as usize],
-        "interface Point { x: number }"
-    );
+    assert_point_source(declared, source);
     assert_eq!(
         declared.enum_constant("E", "B"),
         Some(&EnumConstant::Number(3.0))
