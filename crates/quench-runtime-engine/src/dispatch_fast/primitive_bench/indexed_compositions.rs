@@ -143,15 +143,70 @@ enum StencilPattern {
     Interleaved,
 }
 
+impl StencilPattern {
+    fn paired(self) -> bool {
+        self != StencilPattern::Single
+    }
+
+    fn offset(self) -> usize {
+        usize::from(self == StencilPattern::SuitePair)
+    }
+
+    fn scheduled(self) -> bool {
+        matches!(self, StencilPattern::Blocked | StencilPattern::Interleaved)
+    }
+}
+
+struct StencilCall {
+    callee: Value,
+    arrays: [Value; 6],
+    args: [Value; 9],
+}
+
 fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, steps: usize) {
-    let paired = pattern != StencilPattern::Single;
-    let offset = usize::from(pattern == StencilPattern::SuitePair);
-    let scheduled = matches!(
-        pattern,
-        StencilPattern::Blocked | StencilPattern::Interleaved
-    );
-    let block_steps = if scheduled { SCHEDULE_BLOCK_STEPS } else { 1 };
+    let paired = pattern.paired();
+    let offset = pattern.offset();
+    let block_steps = if pattern.scheduled() {
+        SCHEDULE_BLOCK_STEPS
+    } else {
+        1
+    };
     assert!(steps.is_multiple_of(block_steps));
+    let source = stencil_source(pattern, aliased, block_steps);
+    let program = crate::Engine::specialize(&source, "fractional-stencil.js").unwrap();
+    let mut vm = Vm::new(TestHost::default());
+    vm.set_execution_mode(crate::ExecutionMode::Interpreted);
+    vm.execute(&program).unwrap();
+    let call = stencil_call(&mut vm, steps);
+    probe_stationary_rhs(&mut vm, &program, &call, block_steps);
+    let (expected_x, expected_y, expected_return) = expected_stencil(steps, paired, offset);
+    validate_stencil(
+        &mut vm,
+        &program,
+        &call,
+        &expected_x,
+        &expected_y,
+        expected_return,
+    );
+    if steps != 0 {
+        check_proved_rows(&mut vm, &program, pattern, aliased, steps, block_steps);
+    }
+    b.iter(|| {
+        black_box(call_stencil(black_box(&mut vm), &program, &call));
+    });
+    validate_stencil(
+        &mut vm,
+        &program,
+        &call,
+        &expected_x,
+        &expected_y,
+        expected_return,
+    );
+}
+
+fn stencil_body(pattern: StencilPattern, block_steps: usize) -> String {
+    let paired = pattern.paired();
+    let scheduled = pattern.scheduled();
     let first = if pattern == StencilPattern::SuitePair {
         // The first component precedes the second component's index increments.
         "lastX = outX[current] = (x0[current] + a * (lastX + x[current] + x[above] + x[below])) * inverse;"
@@ -180,6 +235,10 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
     } else {
         format!("{first}{second}")
     };
+    body
+}
+
+fn stencil_declarations(scheduled: bool, aliased: bool) -> (&'static str, &'static str) {
     let cursors = if scheduled {
         "var currentX = current, currentY = current, aboveX = above, aboveY = above, belowX = below, belowY = below;"
     } else {
@@ -190,6 +249,13 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
     } else {
         "var outX = x.slice(), outY = y.slice();"
     };
+    (cursors, output)
+}
+
+fn stencil_source(pattern: StencilPattern, aliased: bool, block_steps: usize) -> String {
+    let offset = pattern.offset();
+    let body = stencil_body(pattern, block_steps);
+    let (cursors, output) = stencil_declarations(pattern.scheduled(), aliased);
     let source = format!(
         r#"
         var x = [], y = [], x0 = [], y0 = [];
@@ -223,16 +289,16 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
         a = STENCIL_COEFFICIENT,
         right = 1 - offset
     );
-    let program = crate::Engine::specialize(&source, "fractional-stencil.js").unwrap();
-    let mut vm = Vm::new(TestHost::default());
-    vm.set_execution_mode(crate::ExecutionMode::Interpreted);
-    vm.execute(&program).unwrap();
+    source
+}
+
+fn stencil_call(vm: &mut Vm, steps: usize) -> StencilCall {
     let global = |vm: &mut Vm, name| {
         let atom = vm.lookup_atom(name).unwrap();
         vm.own_property(vm.realm.globals, atom).unwrap()
     };
-    let callee = global(&mut vm, "stencil");
-    let arrays = ["x", "x0", "y", "y0", "outX", "outY"].map(|name| global(&mut vm, name));
+    let callee = global(vm, "stencil");
+    let arrays = ["x", "x0", "y", "y0", "outX", "outY"].map(|name| global(vm, name));
     let args = [
         arrays[0],
         arrays[1],
@@ -244,14 +310,30 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
         Value::number(STENCIL_COEFFICIENT),
         Value::number(STENCIL_INVERSE_DIVISOR),
     ];
+    StencilCall {
+        callee,
+        arrays,
+        args,
+    }
+}
+
+fn probe_stationary_rhs(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    call: &StencilCall,
+    block_steps: usize,
+) {
+    let callee = call.callee;
+    let arrays = call.arrays;
+    let args = call.args;
     // Stationary timing inputs alone could hide a missing store. Perturb one RHS,
     // require a changed destination at the pre-increment index, then restore it.
     let destination = STENCIL_STRIDE + 1;
     let key = Value::integer(destination as i32);
-    let rhs = vm.get_index(&program, arrays[1], key).unwrap();
-    let original = vm.get_index(&program, arrays[4], key).unwrap();
+    let rhs = vm.get_index(program, arrays[1], key).unwrap();
+    let original = vm.get_index(program, arrays[4], key).unwrap();
     vm.set_index(
-        &program,
+        program,
         arrays[1],
         key,
         Value::number(rhs.as_number().unwrap() + STENCIL_PROBE_DELTA),
@@ -259,37 +341,53 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
     .unwrap();
     let mut probe_args = args;
     probe_args[6] = Value::integer(block_steps as i32);
-    vm.call_value(&program, callee, Value::UNDEFINED, &probe_args)
+    vm.call_value(program, callee, Value::UNDEFINED, &probe_args)
         .unwrap();
     let mut delta = STENCIL_PROBE_DELTA * STENCIL_INVERSE_DIVISOR;
     for step in 0..block_steps {
         let index = destination + step;
         let expected = (index + 1) as f64 * STENCIL_X_SCALE + delta;
         assert_eq!(
-            vm.get_index(&program, arrays[4], Value::integer(index as i32))
+            vm.get_index(program, arrays[4], Value::integer(index as i32))
                 .unwrap(),
             Value::number(expected)
         );
         delta *= STENCIL_COEFFICIENT * STENCIL_INVERSE_DIVISOR;
     }
+    restore_probe(vm, program, arrays, block_steps, rhs, original);
+}
+
+fn restore_probe(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    arrays: [Value; 6],
+    block_steps: usize,
+    rhs: Value,
+    original: Value,
+) {
+    let destination = STENCIL_STRIDE + 1;
+    let key = Value::integer(destination as i32);
     let untouched = destination + block_steps;
     assert_eq!(
-        vm.get_index(&program, arrays[4], Value::integer(untouched as i32))
+        vm.get_index(program, arrays[4], Value::integer(untouched as i32))
             .unwrap(),
         Value::number((untouched + 1) as f64 * STENCIL_X_SCALE)
     );
-    vm.set_index(&program, arrays[1], key, rhs).unwrap();
-    vm.set_index(&program, arrays[4], key, original).unwrap();
+    vm.set_index(program, arrays[1], key, rhs).unwrap();
+    vm.set_index(program, arrays[4], key, original).unwrap();
     for step in 1..block_steps {
         let index = destination + step;
         vm.set_index(
-            &program,
+            program,
             arrays[4],
             Value::integer(index as i32),
             Value::number((index + 1) as f64 * STENCIL_X_SCALE),
         )
         .unwrap();
     }
+}
+
+fn expected_stencil(steps: usize, paired: bool, offset: usize) -> (Vec<f64>, Vec<f64>, Value) {
     assert!(steps <= ELEMENTS);
     let initial = |scale| {
         (0..STENCIL_ROWS * STENCIL_STRIDE)
@@ -298,6 +396,19 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
     };
     let x = initial(STENCIL_X_SCALE);
     let y = initial(STENCIL_Y_SCALE);
+    let (expected_x, expected_y, last_x, last_y) = stencil_reference(steps, paired, offset, &x, &y);
+    assert_eq!(expected_x, x, "the measured input must remain stationary");
+    assert_eq!(expected_y, y);
+    (expected_x, expected_y, Value::number(last_x + last_y))
+}
+
+fn stencil_reference(
+    steps: usize,
+    paired: bool,
+    offset: usize,
+    x: &Vec<f64>,
+    y: &Vec<f64>,
+) -> (Vec<f64>, Vec<f64>, f64, f64) {
     let mut expected_x = x.clone();
     let mut expected_y = y.clone();
     let mut last_x = x[STENCIL_STRIDE];
@@ -328,112 +439,136 @@ fn fractional_stencil(b: &mut Bencher, pattern: StencilPattern, aliased: bool, s
             expected_y[store] = last_y;
         }
     }
-    assert_eq!(expected_x, x, "the measured input must remain stationary");
-    assert_eq!(expected_y, y);
-    let expected_return = Value::number(last_x + last_y);
-    let call = |vm: &mut Vm| {
-        vm.call_value(
-            &program,
-            black_box(callee),
-            Value::UNDEFINED,
-            black_box(&args),
-        )
-        .unwrap()
-    };
-    let validate = |vm: &mut Vm| {
-        assert_eq!(call(vm), expected_return);
-        for (array, expected) in [(arrays[4], &expected_x), (arrays[5], &expected_y)] {
-            for (index, &value) in expected.iter().enumerate() {
-                assert_eq!(
-                    vm.get_index(&program, array, Value::integer(index as i32))
-                        .unwrap(),
-                    Value::number(value),
-                    "stored index {index}"
-                );
-            }
-        }
-        assert!(vm.frames.is_empty());
-        assert!(vm.active_call_roots.is_empty());
-    };
-    validate(&mut vm);
-    if steps != 0 {
-        let function = (0..program.function_count())
-            .find(|&index| {
-                program
-                    .function_get(index)
-                    .unwrap()
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == "stencil")
-            })
-            .unwrap();
-        let views = vm.programs.views_in_lane(ProgramId::MAIN).unwrap();
-        let view = super::super::program_store::derived_lane_view(&views[function]).unwrap();
-        // merge: `proved_read_handler`/`proved_store_handler`/`updated_read_add_handler` do not exist on
-        // either branch; the derivation's generated keyed rows stand in for them, and the fused
-        // update/read/add row has no equivalent, so it is no longer counted.
-        let kinds = [
-            (
-                "read",
-                super::super::dispatch_fast::proved_element_read_row(),
-                false,
-            ),
-            ("update_read_add", fused_read, false),
-            (
-                "store",
-                super::super::dispatch_fast::proved_element_write_row(),
-                true,
-            ),
-        ];
-        let mut counts = vec![0; kinds.len()];
-        for record in view.records.iter() {
-            let ip = record.get();
-            // SAFETY: validation has returned; the view owns these live records and
-            // their loop headers. No VM execution runs during this inspection.
-            let handler = unsafe {
-                if (*ip).handler == loop_header_miss as Handler as *const () {
-                    (*header_site_in_lane(ip)).header_handler.get()
-                } else {
-                    (*ip).handler
-                }
-            };
-            for (index, (_, candidate, _)) in kinds.iter().enumerate() {
-                counts[index] += usize::from(handler == *candidate);
-            }
-        }
-        let stores: usize = kinds
-            .iter()
-            .zip(&counts)
-            .filter(|((_, _, store), _)| *store)
-            .map(|(_, count)| count)
-            .sum();
-        assert!(
-            counts.iter().sum::<usize>() > stores,
-            "expected proved indexed reads"
-        );
-        assert!(stores > 0, "expected proved indexed stores");
-        if scheduled {
-            // merge: the fused-read count was dropped with its row (see `kinds`); the store count stays.
+    (expected_x, expected_y, last_x, last_y)
+}
+
+fn validate_stencil(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    call: &StencilCall,
+    expected_x: &Vec<f64>,
+    expected_y: &Vec<f64>,
+    expected_return: Value,
+) {
+    let arrays = call.arrays;
+    assert_eq!(call_stencil(vm, program, call), expected_return);
+    for (array, expected) in [(arrays[4], &expected_x), (arrays[5], &expected_y)] {
+        for (index, &value) in expected.iter().enumerate() {
             assert_eq!(
-                stores,
-                block_steps * STENCIL_STREAMS,
-                "one store per stream update"
+                vm.get_index(program, array, Value::integer(index as i32))
+                    .unwrap(),
+                Value::number(value),
+                "stored index {index}"
             );
         }
-        println!(
-            "stencil pattern={pattern:?} aliased={aliased} steps={steps} registers={} records={} indexed={:?}",
-            program.function_get(function).unwrap().registers,
-            view.records.len(),
-            kinds
-                .iter()
-                .zip(counts)
-                .map(|((name, _, _), count)| (*name, count))
-                .collect::<Vec<_>>()
+    }
+    assert!(vm.frames.is_empty());
+    assert!(vm.active_call_roots.is_empty());
+}
+
+fn call_stencil(vm: &mut Vm, program: &ResidualProgram, call: &StencilCall) -> Value {
+    vm.call_value(
+        program,
+        black_box(call.callee),
+        Value::UNDEFINED,
+        black_box(&call.args),
+    )
+    .unwrap()
+}
+
+fn stencil_function_index(program: &ResidualProgram) -> usize {
+    let function = (0..program.function_count())
+        .find(|&index| {
+            program
+                .function_get(index)
+                .unwrap()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "stencil")
+        })
+        .unwrap();
+    function
+}
+
+fn indexed_row_counts(vm: &mut Vm, function: usize) -> (Vec<(&'static str, usize, bool)>, usize) {
+    let views = vm.programs.views_in_lane(ProgramId::MAIN).unwrap();
+    let view = super::super::program_store::derived_lane_view(&views[function]).unwrap();
+    // merge: `proved_read_handler`/`proved_store_handler`/`updated_read_add_handler` do not exist on
+    // either branch; the derivation's generated keyed rows stand in for them, and the fused
+    // update/read/add row has no equivalent, so it is no longer counted.
+    let kinds = [
+        (
+            "read",
+            super::super::dispatch_fast::proved_element_read_row(),
+            false,
+        ),
+        ("update_read_add", fused_read, false),
+        (
+            "store",
+            super::super::dispatch_fast::proved_element_write_row(),
+            true,
+        ),
+    ];
+    let mut counts = vec![0; kinds.len()];
+    for record in view.records.iter() {
+        let ip = record.get();
+        // SAFETY: validation has returned; the view owns these live records and
+        // their loop headers. No VM execution runs during this inspection.
+        let handler = unsafe {
+            if (*ip).handler == loop_header_miss as Handler as *const () {
+                (*header_site_in_lane(ip)).header_handler.get()
+            } else {
+                (*ip).handler
+            }
+        };
+        for (index, (_, candidate, _)) in kinds.iter().enumerate() {
+            counts[index] += usize::from(handler == *candidate);
+        }
+    }
+    let rows: Vec<(&'static str, usize, bool)> = kinds
+        .iter()
+        .zip(counts)
+        .map(|((name, _, store), count)| (*name, count, *store))
+        .collect();
+    (rows, view.records.len())
+}
+
+fn check_proved_rows(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    pattern: StencilPattern,
+    aliased: bool,
+    steps: usize,
+    block_steps: usize,
+) {
+    let scheduled = pattern.scheduled();
+    let function = stencil_function_index(program);
+    let (rows, records) = indexed_row_counts(vm, function);
+    let stores: usize = rows
+        .iter()
+        .filter(|(_, _, store)| *store)
+        .map(|(_, count, _)| count)
+        .sum();
+    assert!(
+        rows.iter().map(|(_, count, _)| count).sum::<usize>() > stores,
+        "expected proved indexed reads"
+    );
+    assert!(stores > 0, "expected proved indexed stores");
+    if scheduled {
+        // merge: the fused-read count was dropped with its row (see `kinds`); the store count stays.
+        assert_eq!(
+            stores,
+            block_steps * STENCIL_STREAMS,
+            "one store per stream update"
         );
     }
-    b.iter(|| {
-        black_box(call(black_box(&mut vm)));
-    });
-    validate(&mut vm);
+    println!(
+        "stencil pattern={pattern:?} aliased={aliased} steps={steps} registers={} records={} indexed={:?}",
+        program.function_get(function).unwrap().registers,
+        records,
+        rows.iter()
+            .map(|(name, count, _)| (*name, *count))
+            .collect::<Vec<_>>()
+    );
 }
 
 macro_rules! stencil_compositions {

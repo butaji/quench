@@ -134,10 +134,7 @@ fn compare(proofs: &ArrayStorageProofs, initial: [Value; REGISTER_COUNT]) -> Sto
     stop
 }
 
-#[test]
-fn indexed_number_forwarding_restores_every_fallback_boundary() {
-    let mut heap = Heap::new();
-    let object = heap.alloc_object(Object::new(Value::NULL));
+fn boundary_values(object: Value) -> Vec<Value> {
     let mut values = vec![
         0.0,
         -0.0,
@@ -164,13 +161,16 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
         object,
         Value::DELETED,
     ]);
-    let first = array(&mut heap, &values);
-    let second = array(&mut heap, &values);
-    let mut proofs = ArrayStorageProofs::new();
-    let _scope = LaneProofScope::enter();
-    assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
-    assert!(heap.prove_array_storage(&mut proofs, Slot::SecondBase as u16, second));
-    let mut reached = std::collections::BTreeSet::new();
+    values
+}
+
+fn sweep_index_pairs(
+    proofs: &ArrayStorageProofs,
+    first: Value,
+    second: Value,
+    values: &Vec<Value>,
+    reached: &mut BTreeSet<Stop>,
+) {
     for &accumulator in &values {
         for first_index in 0..values.len() {
             for second_index in 0..values.len() {
@@ -181,6 +181,15 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
             }
         }
     }
+}
+
+fn sweep_indexed_slots(
+    proofs: &ArrayStorageProofs,
+    first: Value,
+    second: Value,
+    values: &Vec<Value>,
+    reached: &mut BTreeSet<Stop>,
+) {
     for slot in [Slot::FirstIndex, Slot::SecondIndex] {
         for index in [
             Value::integer(-2),
@@ -193,21 +202,23 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
             reached.insert(compare(&proofs, state));
         }
     }
+}
+
+fn sweep_base_slots(
+    proofs: &ArrayStorageProofs,
+    first: Value,
+    second: Value,
+    object: Value,
+    reached: &mut BTreeSet<Stop>,
+) {
     for slot in [Slot::FirstBase, Slot::SecondBase] {
         let mut state = initial(first, second, Value::number(0.25));
         state[slot as usize] = object;
         reached.insert(compare(&proofs, state));
     }
-    proofs.retire();
-    assert_eq!(
-        compare(&proofs, initial(first, second, Value::number(0.25))),
-        Stop::Read(Step::First)
-    );
-    assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
-    assert_eq!(
-        compare(&proofs, initial(first, second, Value::number(0.25))),
-        Stop::Read(Step::Second)
-    );
+}
+
+fn assert_all_outcomes(reached: BTreeSet<Stop>) {
     assert_eq!(
         reached,
         [
@@ -222,6 +233,34 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
         .into_iter()
         .collect()
     );
+}
+
+#[test]
+fn indexed_number_forwarding_restores_every_fallback_boundary() {
+    let mut heap = Heap::new();
+    let object = heap.alloc_object(Object::new(Value::NULL));
+    let values = boundary_values(object);
+    let first = array(&mut heap, &values);
+    let second = array(&mut heap, &values);
+    let mut proofs = ArrayStorageProofs::new();
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
+    assert!(heap.prove_array_storage(&mut proofs, Slot::SecondBase as u16, second));
+    let mut reached = std::collections::BTreeSet::new();
+    sweep_index_pairs(&proofs, first, second, &values, &mut reached);
+    sweep_indexed_slots(&proofs, first, second, &values, &mut reached);
+    sweep_base_slots(&proofs, first, second, object, &mut reached);
+    proofs.retire();
+    assert_eq!(
+        compare(&proofs, initial(first, second, Value::number(0.25))),
+        Stop::Read(Step::First)
+    );
+    assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
+    assert_eq!(
+        compare(&proofs, initial(first, second, Value::number(0.25))),
+        Stop::Read(Step::Second)
+    );
+    assert_all_outcomes(reached);
 }
 
 #[cfg(feature = "bench-primitives")]
