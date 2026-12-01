@@ -338,26 +338,11 @@ fn wasm_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
             continue;
         }
         let report = options.out.join("scratch").join(format!("{index}.json"));
-        let quench = vec![
-            options.quench.display().to_string(),
-            "--worker".into(),
-            file.display().to_string(),
-            report.display().to_string(),
-        ];
-        let mut node = vec![options.node.display().to_string()];
-        if !jit {
-            node.push("--wasm-jitless".into());
-        }
-        node.extend([runner.display().to_string(), script.display().to_string()]);
-        let bun = vec![
-            options.bun.display().to_string(),
-            runner.display().to_string(),
-            script.display().to_string(),
-        ];
+        let commands = wasm_commands(options, &runner, &file, &script, &report, jit);
         cases.push(Case {
             area: relative.clone(),
             id: relative,
-            commands: [quench, node, bun],
+            commands,
         });
     }
     Ok((cases, excluded))
