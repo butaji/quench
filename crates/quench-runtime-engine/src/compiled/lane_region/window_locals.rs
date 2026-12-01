@@ -72,8 +72,19 @@ impl Lowering<'_, '_> {
         if !self.caller_window_at(pc, instruction) {
             return None;
         }
+        let access = self.slot_access(instruction)?;
+        Some((slot, access))
+    }
+
+    /// The access an instruction makes of a caller's local slot: a read of its result, a store of its
+    /// value, or the opening of its binding.
+    fn slot_access(&self, instruction: WideInstruction) -> Option<Access> {
+        let function = self
+            .inputs
+            .program
+            .function(self.inputs.function_id as usize);
         let held = |register: Register| (register < self.inputs.unit.registers).then_some(register);
-        let access = match instruction.op().class() {
+        Some(match instruction.op().class() {
             _ if quench_runtime::staged::meaning::means(
                 instruction,
                 quench_runtime::staged::meaning::Meaning::LoadLocal,
@@ -99,8 +110,7 @@ impl Lowering<'_, '_> {
                 Access::Open
             }
             _ => return None,
-        };
-        Some((slot, access))
+        })
     }
 
     /// Whether the instruction at `pc` is a caller's window access a lane body can hold: its origin is the caller's, the body
