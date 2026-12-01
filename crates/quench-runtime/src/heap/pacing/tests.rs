@@ -27,7 +27,12 @@ fn policies_name_their_tables_and_page_release() {
         assert!(throughput.young_budget(live) >= memory_first.young_budget(live));
     }
     assert!(throughput.minimum_allocation_cap > memory_first.minimum_allocation_cap);
-    // Survival widens a steady heap's young budget past a quarter only.
+    assert_surviving_budgets(throughput, memory_first);
+    assert!(throughput.maximum_cap_backoff > memory_first.maximum_cap_backoff);
+}
+
+/// Survival widens a steady heap's young budget past a quarter only.
+fn assert_surviving_budgets(throughput: GenerationalPacing, memory_first: GenerationalPacing) {
     let below = SURVIVING_YOUNG_FROM - 1;
     assert_eq!(
         throughput.surviving_young_budget(0, below, true),
@@ -50,7 +55,6 @@ fn policies_name_their_tables_and_page_release() {
         memory_first.surviving_young_budget(0, SURVIVAL_SCALE, false),
         memory_first.young_budget(0)
     );
-    assert!(throughput.maximum_cap_backoff > memory_first.maximum_cap_backoff);
 }
 
 #[test]
@@ -359,20 +363,24 @@ fn high_young_survival_switches_to_full_collections_and_probes_back_under(
             full: true
         }
     );
-    // After `probe_interval` full collections, a minor probes survival again.
+    probe_back_to_minors(&pacing, &mut state, live);
+}
+
+/// After `probe_interval` full collections a minor probes survival again; young allocations
+/// dying at the probe return the regime to minors.
+fn probe_back_to_minors(pacing: &GenerationalPacing, state: &mut PacingState, live: usize) {
     let full = CollectionOutcome {
         full: true,
         since_full: 0,
         ..minor(live, live, 4 * live)
     };
     for _ in 1..pacing.probe_interval {
-        assert!(pacing.plan(&mut state, full).full);
+        assert!(pacing.plan(state, full).full);
     }
-    assert!(!pacing.plan(&mut state, full).full);
-    // The probe finds young allocations dying again: back to minors.
-    pacing.plan(&mut state, minor(live, live, live / 2));
-    pacing.plan(&mut state, minor(live, live, live / 2));
-    assert_eq!(state.regime(&pacing), Regime::Generational);
+    assert!(!pacing.plan(state, full).full);
+    pacing.plan(state, minor(live, live, live / 2));
+    pacing.plan(state, minor(live, live, live / 2));
+    assert_eq!(state.regime(pacing), Regime::Generational);
 }
 
 #[test]
