@@ -12,6 +12,8 @@
 
 use super::super::{PlanCallee, ScalarConstructPlan, ScalarField};
 use super::*;
+#[path = "virtual_objects/arguments.rs"]
+mod arguments;
 #[path = "virtual_objects/helpers.rs"]
 mod helpers;
 
@@ -336,16 +338,7 @@ impl Lowering<'_, '_> {
                 continue;
             }
             let count = kept.arguments.len();
-            let slot = self.builder.create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                (count.max(1) * size_of::<Value>()) as u32,
-                align_of::<Value>().trailing_zeros() as u8,
-            ));
-            for (index, variable) in kept.arguments.iter().enumerate() {
-                let bits = self.builder.use_var(*variable);
-                self.slot_store(slot, Lane::I64, bits, (index * size_of::<Value>()) as i32);
-            }
-            let arguments = self.slot_address(slot, 0);
+            let arguments = self.argument_words(&kept.arguments);
             let callee = self.plan_callee_word(kept.callee);
             let argc = self.raw_const(Lane::I64, count as i64);
             let payload = self.values.payload;
