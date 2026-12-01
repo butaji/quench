@@ -90,11 +90,7 @@ fn admit(
         return admit_simd(instruction, constants);
     }
     if staged::wasm_simd_shuffle(op) {
-        // The lane indices are a v128 constant: the row reads them from the heap.
-        heap.v128(instruction_constant(instruction, constants)?)?;
-        return Some(Admitted::Shuffle {
-            row: decode_row(instruction, constants)?,
-        });
+        return admit_shuffle(instruction, constants, heap);
     }
     if staged::copies_register(op) {
         return Some(Admitted::Move {
@@ -105,6 +101,31 @@ fn admit(
         return admit_constant(instruction, constants, heap);
     }
     admit_memory(instruction, constants, memory)
+}
+
+/// The i32 comparison of a loop's back jump and its right operand: a register, or an immediate
+/// for an immediate jump.
+fn loop_comparison(jump: WideInstruction) -> Option<(I32BinaryOperator, I32Right)> {
+    let op = jump.op();
+    match I32BinaryOperator::from_jump_op(op) {
+        Some(comparison) => Some((comparison, I32Right::Register(jump.b()))),
+        None => Some((
+            I32BinaryOperator::from_immediate_jump_op(op)?,
+            I32Right::Immediate(i32::from(jump.b() as i16)),
+        )),
+    }
+}
+
+/// A SIMD shuffle, whose lane indices are a v128 constant the row reads from the heap.
+fn admit_shuffle(
+    instruction: WideInstruction,
+    constants: &[Value],
+    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+) -> Option<Admitted> {
+    heap.v128(instruction_constant(instruction, constants)?)?;
+    Some(Admitted::Shuffle {
+        row: decode_row(instruction, constants)?,
+    })
 }
 
 /// A SIMD operator the kernel of which runs on vectors and i32s alone.
@@ -236,14 +257,7 @@ impl Builder<'_> {
     /// repeated iteration then finds each newest in the bank. Settles every pending constant,
     /// so a repeated iteration's slot reads see what the previous one loaded.
     fn closing_loop(&mut self, jump: WideInstruction, start: usize) -> Option<RegionLoop> {
-        let op = jump.op();
-        let (comparison, right) = match I32BinaryOperator::from_jump_op(op) {
-            Some(comparison) => (comparison, I32Right::Register(jump.b())),
-            None => (
-                I32BinaryOperator::from_immediate_jump_op(op)?,
-                I32Right::Immediate(i32::from(jump.b() as i16)),
-            ),
-        };
+        let (comparison, right) = loop_comparison(jump)?;
         let left = jump.a();
         let in_bank = |register: u16| {
             usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register))

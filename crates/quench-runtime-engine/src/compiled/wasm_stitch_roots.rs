@@ -104,6 +104,22 @@ fn is_call(planned: &Planned) -> bool {
     planned.stencil.starts_with(CALL)
 }
 
+/// Each old row's new index, and the new row count: a call row starts with its `pushed` pushes,
+/// then the call and its pop.
+fn rooted_offsets(rows: &[Planned], pushed: usize) -> (Vec<usize>, usize) {
+    let mut at = Vec::with_capacity(rows.len());
+    let mut size = 0;
+    for planned in rows {
+        at.push(size);
+        size += if is_call(planned) {
+            pushed + CALL_ROW_WORDS
+        } else {
+            1
+        };
+    }
+    (at, size)
+}
+
 /// The rows of the instruction at `pc` (`instruction`), with the native roots around each of its
 /// call rows (see the module's header). `None` where a root row has no encoding.
 pub(crate) fn rooted(
@@ -124,17 +140,7 @@ pub(crate) fn rooted(
         return Some(rows);
     }
     let pushed = registers.len().div_ceil(CHUNK);
-    // Each old row's new index: a call row starts with its pushes, then the call and its pop.
-    let mut at = Vec::with_capacity(rows.len());
-    let mut size = 0;
-    for planned in &rows {
-        at.push(size);
-        size += if is_call(planned) {
-            pushed + CALL_ROW_WORDS
-        } else {
-            1
-        };
-    }
+    let (at, size) = rooted_offsets(&rows, pushed);
     let mut out = Vec::with_capacity(size);
     for mut planned in rows {
         // A row's target is an index into the instruction's rows; the rows moved, so it follows them.

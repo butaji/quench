@@ -57,64 +57,114 @@ impl Vm {
         let compile_started = diagnostics_enabled.then(std::time::Instant::now);
         let compile_rejections =
             diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
-        let count = code.functions.len();
-        let allowed = self.selected_wasm_functions(
-            program,
-            env,
+        let (mut analysis, plans) = self.settle_compile(
+            (program, env),
             &code,
-            root,
-            root_only,
+            (root, root_only),
             diagnostics_enabled,
-        )?;
-        let mut analysis = wasm_analysis(
-            self,
-            program,
-            &code,
-            env,
-            root,
-            root_only,
             compile_rejections.as_ref(),
-        );
-        let WasmPlans {
-            full_plans,
-            plans,
-            memory_slot,
-            guarded,
-        } = self.settle_wasm_plans(&mut analysis, env, count, &allowed);
-        analysis.grows_memory =
-            wasm_growth::growing_functions(&code, count, self.wasm_memory_shared(env, memory_slot));
-        if !wasm_plans_admitted(&plans, root) {
-            return None;
-        }
-        let fixed_base = self.wasm_fixed_base(env, guarded, memory_slot);
-        // Under `--b-jit` no Cranelift code is generated, so no ISA is created.
-        let base_only = crate::compiled::admission::stencil_only();
-        let isa = self.wasm_isa(root, root_only, diagnostics_enabled, base_only)?;
-        let references =
-            wasm_reference_sites(&code, count, &plans, &full_plans, diagnostics_enabled)?;
-        let entry_cells = (0..count).map(|_| std::cell::Cell::new(0)).collect();
-        let settled = WasmSettled {
-            count,
-            plans,
-            full_plans,
-            memory_slot,
-            guarded,
-            fixed_base,
-            references,
-            entry_cells,
-        };
-        let mut bodies = self.optimized_bodies(
+        )?;
+        let (isa, settled) =
+            self.wasm_settled(env, &code, plans, (root, root_only), diagnostics_enabled)?;
+        let layout = self.lay_out_wasm_bodies(
             &mut analysis,
             &code,
             &settled,
             isa.as_deref(),
+            (root, diagnostics_enabled),
+        )?;
+        self.install_wasm_program(
+            program,
+            compile_started,
+            diagnostics_enabled,
+            layout,
+            settled,
+        )
+    }
+
+    /// Settles the plans of the functions a compile takes, with the analysis that settled them;
+    /// `None` when no plan is admitted.
+    fn settle_compile<'a>(
+        &'a self,
+        (program, env): (ProgramId, Value),
+        code: &'a ResidualProgram,
+        (root, root_only): (Option<usize>, bool),
+        diagnostics_enabled: bool,
+        rejections: Option<&'a std::cell::RefCell<Vec<Option<String>>>>,
+    ) -> Option<(Analysis<'a>, WasmPlans)> {
+        let count = code.functions.len();
+        let allowed =
+            self.selected_wasm_functions(program, env, code, root, root_only, diagnostics_enabled)?;
+        let mut analysis = wasm_analysis(self, program, code, env, root, root_only, rejections);
+        let plans = self.settle_wasm_plans(&mut analysis, env, count, &allowed);
+        analysis.grows_memory = wasm_growth::growing_functions(
+            code,
+            count,
+            self.wasm_memory_shared(env, plans.memory_slot),
+        );
+        if !wasm_plans_admitted(&plans.plans, root) {
+            return None;
+        }
+        Some((analysis, plans))
+    }
+
+    /// The ISA and the settled inputs of a compile whose plans are `plans`: the fixed base, the
+    /// reference sites and the entry cells.
+    fn wasm_settled(
+        &self,
+        env: Value,
+        code: &ResidualProgram,
+        plans: WasmPlans,
+        (root, root_only): (Option<usize>, bool),
+        diagnostics_enabled: bool,
+    ) -> Option<(
+        Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>,
+        WasmSettled,
+    )> {
+        // Under `--b-jit` no Cranelift code is generated, so no ISA is created.
+        let base_only = crate::compiled::admission::stencil_only();
+        let count = code.functions.len();
+        let fixed_base = self.wasm_fixed_base(env, plans.guarded, plans.memory_slot);
+        let isa = self.wasm_isa(root, root_only, diagnostics_enabled, base_only)?;
+        let references = wasm_reference_sites(
+            code,
+            count,
+            &plans.plans,
+            &plans.full_plans,
             diagnostics_enabled,
         )?;
-        let mut stitched = baseline_stitches(&analysis, &code, &settled, base_only);
-        let mut layout = CodeLayout::new(count);
+        let entry_cells = (0..count).map(|_| std::cell::Cell::new(0)).collect();
+        let settled = WasmSettled {
+            count,
+            plans: plans.plans,
+            full_plans: plans.full_plans,
+            memory_slot: plans.memory_slot,
+            guarded: plans.guarded,
+            fixed_base,
+            references,
+            entry_cells,
+        };
+        Some((isa, settled))
+    }
+
+    /// Generates each function's body (optimized under `isa`, else stitched from the baseline) and
+    /// lays the bodies out with their calls linked.
+    fn lay_out_wasm_bodies(
+        &self,
+        analysis: &mut Analysis<'_>,
+        code: &ResidualProgram,
+        settled: &WasmSettled,
+        isa: Option<&dyn cranelift_codegen::isa::TargetIsa>,
+        (root, diagnostics_enabled): (Option<usize>, bool),
+    ) -> Option<CodeLayout> {
+        let base_only = crate::compiled::admission::stencil_only();
+        let mut bodies =
+            self.optimized_bodies(analysis, code, settled, isa, diagnostics_enabled)?;
+        let mut stitched = baseline_stitches(analysis, code, settled, base_only);
+        let mut layout = CodeLayout::new(settled.count);
         place_functions(
             &mut layout,
-            count,
+            settled.count,
             root,
             diagnostics_enabled,
             &settled.plans,
@@ -123,13 +173,7 @@ impl Vm {
             base_only,
         )?;
         link_wasm_calls(&mut layout)?;
-        self.install_wasm_program(
-            program,
-            compile_started,
-            diagnostics_enabled,
-            layout,
-            settled,
-        )
+        Some(layout)
     }
 
     /// The functions a compile may take: all of them without a root, the root alone for a root-only
@@ -224,12 +268,7 @@ impl Vm {
                 .collect();
             // Accesses may rely on the guard when the memory has one and
             // this host resumes guard faults.
-            let stable_memory = memory_slot.is_some_and(|slot| {
-                self.heap_reads()
-                    .environment_slot(env, slot as usize)
-                    .and_then(|binding| guarded_memory(self, binding))
-                    .is_some()
-            });
+            let stable_memory = self.wasm_memory_stable(env, memory_slot);
             let guarded = guard_trampoline().is_some() && stable_memory;
             // Callouts need a stable base, not fault-based bounds checks.
             // Hosts without a fault trampoline retain explicit bounds checks.
@@ -243,6 +282,17 @@ impl Vm {
             }
             analysis.callouts = false;
         }
+    }
+
+    /// Whether the memory in `memory_slot` is bound to a guarded binding, so its accesses may rely
+    /// on the guard.
+    fn wasm_memory_stable(&self, env: Value, memory_slot: Option<u32>) -> bool {
+        memory_slot.is_some_and(|slot| {
+            self.heap_reads()
+                .environment_slot(env, slot as usize)
+                .and_then(|binding| guarded_memory(self, binding))
+                .is_some()
+        })
     }
 
     /// Whether the memory in `memory_slot` is shared.
