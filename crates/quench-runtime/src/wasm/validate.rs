@@ -13,21 +13,7 @@ pub(super) fn check_instance_declarations(
     imports: &[WasmFunctionImport],
     tags: &[WasmTag],
 ) -> Result<(), Diagnostic> {
-    if tables
-        .iter()
-        .any(|table| !table::supported_table(&table.ty, types))
-    {
-        return Err(Diagnostic::unsupported(
-            name,
-            "unsupported Wasm table declaration",
-        ));
-    }
-    if memories
-        .iter()
-        .any(|memory| !memory::supported_memory(&memory.ty))
-    {
-        return Err(Diagnostic::unsupported(name, "invalid Wasm memory limits"));
-    }
+    check_table_and_memory_declarations(name, types, memories, tables)?;
     if globals
         .len()
         .checked_add(memories.len())
@@ -45,6 +31,32 @@ pub(super) fn check_instance_declarations(
     }
     Ok(())
 }
+
+/// The table and memory declarations an instance supports.
+fn check_table_and_memory_declarations(
+    name: &str,
+    types: &WasmTypes,
+    memories: &[WasmMemory],
+    tables: &[WasmTable],
+) -> Result<(), Diagnostic> {
+    if tables
+        .iter()
+        .any(|table| !table::supported_table(&table.ty, types))
+    {
+        return Err(Diagnostic::unsupported(
+            name,
+            "unsupported Wasm table declaration",
+        ));
+    }
+    if memories
+        .iter()
+        .any(|memory| !memory::supported_memory(&memory.ty))
+    {
+        return Err(Diagnostic::unsupported(name, "invalid Wasm memory limits"));
+    }
+    Ok(())
+}
+
 /// The element segments: their sizes, reference types and table targets.
 pub(super) fn check_element_segments(
     name: &str,
