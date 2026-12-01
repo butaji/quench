@@ -64,6 +64,24 @@ fn operation(
     Some((operation, left?, right?))
 }
 
+/// The range of the remainder at `instruction` of int32 operands of known ranges, where it is an integer: a
+/// non-negative dividend by a positive divisor leaves an integer below the divisor and no larger than the
+/// dividend. Any other may be a negative zero (a negative dividend) or NaN (a zero divisor).
+pub(crate) fn remainder_range(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
+    if instruction.result_flags() != 0
+        || instruction.binary_operator() != quench_runtime::vm::operations::REMAINDER
+        || !super::super::meaning_compiled::is_numeric_binary(instruction)
+    {
+        return None;
+    }
+    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(lookup);
+    let (left, right) = (left?, right?);
+    (left.min >= 0 && right.min > 0).then(|| IntRange {
+        min: 0,
+        max: left.max.min(right.max - 1),
+    })
+}
+
 /// The range an increment or decrement of an int32 register steps its operand's to.
 fn stepped(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
     if instruction.numeric_local_target().is_some() {
