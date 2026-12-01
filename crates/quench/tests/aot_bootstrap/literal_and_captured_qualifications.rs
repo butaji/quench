@@ -198,7 +198,7 @@ pub(super) fn captured_reference_expectation() -> serde_json::Value {
 }
 
 pub(super) fn qualify_captured_references(profile: &str, support: Option<String>) {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench captured reference native, {profile}-{}",
         std::process::id()
@@ -213,35 +213,9 @@ pub(super) fn qualify_captured_references(profile: &str, support: Option<String>
         let entry = write_captured_reference_fixture(&sources, extension);
         let binary = directory.join(extension);
         let report = directory.join(format!("{extension}.json"));
-        let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", profile])
-            .arg("--report")
-            .arg(&report);
-        if support.is_some() {
-            compiler.arg("--sdk-report").arg(&sdk);
-        }
-        let compiled = compiler.output().unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
+        compile_captured_entry(&entry, &sdk, &binary, &report, &support, profile);
         fs::remove_dir_all(sources).unwrap();
-        let actual = Command::new(&binary)
-            .env_clear()
-            .current_dir(&directory)
-            .output()
-            .unwrap();
-        assert!(
-            actual.status.success(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
+        let actual = run_captured_native(&binary, &directory);
         assert!(
             actual.stderr.is_empty(),
             "{}",
@@ -260,6 +234,53 @@ pub(super) fn qualify_captured_references(profile: &str, support: Option<String>
             binary.display()
         );
     }
+}
+
+fn run_captured_native(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+) -> std::process::Output {
+    use std::process::Command;
+    let actual = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert!(
+        actual.status.success(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    actual
+}
+
+fn compile_captured_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+    support: &Option<String>,
+    profile: &str,
+) {
+    use std::process::Command;
+    let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
+    compiler
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", profile])
+        .arg("--report")
+        .arg(&report);
+    if support.is_some() {
+        compiler.arg("--sdk-report").arg(&sdk);
+    }
+    let compiled = compiler.output().unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
 }
 
 pub(super) fn qualify_literal_function_constructors(profile: &str, support: Option<String>) {
