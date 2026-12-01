@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "planning/lowered.rs"]
+mod lowered;
+
 #[quench_macros::ext(CompiledLanePlanningVm)]
 impl Vm {
     /// The call targets a unit binds at `caller`'s `pc`. A call the body left at takes no
@@ -147,15 +150,7 @@ impl Vm {
             arrays,
             &construct,
         );
-        let mut lowered = job.run().or_else(|| {
-            refuse(self, Refusal::NothingNative);
-            None
-        })?;
-        if lowered.region.native == 0 {
-            refuse(self, Refusal::NothingNative);
-            return None;
-        }
-        let native = std::mem::replace(&mut lowered.region.function, ir::Function::new());
+        let (lowered, native) = self.lowered_native(job)?;
         Some((
             LanePlan {
                 unit,

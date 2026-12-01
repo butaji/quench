@@ -1,5 +1,11 @@
 use super::*;
 
+#[path = "binary_operators/seeds.rs"]
+mod seeds;
+#[path = "binary_operators/unary_refusal.rs"]
+mod unary_refusal;
+use seeds::*;
+
 impl Lowering<'_, '_> {
     /// Whether a store of a loop region that its in-place arms miss leaves at its PC rather than
     /// calling the VM's store: the call would spill every value live across the loop and keep the
@@ -116,6 +122,19 @@ impl Lowering<'_, '_> {
         self.emit_store_atom_admission(atom)
     }
 
+    /// The arithmetic domain of a unary operation over `source`: int32 where the source is an int32, else a double.
+    fn source_domain(state: &State, source: u16) -> quench_runtime::staged::Domain {
+        if state.values[usize::from(source)]
+            .value
+            .ty
+            .is_subtype(Type::INT32)
+        {
+            quench_runtime::staged::Domain::Int32
+        } else {
+            quench_runtime::staged::Domain::Float64
+        }
+    }
+
     /// `+source` or `-source` of a Number: the shared Number unary denotation, with the
     /// source's representation. A non-Number source leaves at its exact PC for the general
     /// coercion, and an int32 negation that overflows widens and leaves.
@@ -127,28 +146,12 @@ impl Lowering<'_, '_> {
     ) -> Option<bool> {
         // A returning result completes the activation as a returning binary's does.
         let returns = instruction.returns_from_frame();
-        if instruction.writes_current_this()
-            || (instruction.result_flags() != 0 && !returns)
-            || (returns
-                && (self.analysis.completion.numeric()
-                    || !matches!(
-                        self.inputs.unit.origins.get(pc),
-                        Some(super::super::lane_unit::Origin::Caller(_))
-                    )))
-        {
+        if self.unary_refused(instruction, pc, returns) {
             return None;
         }
         let operation = crate::compiled::number_unary(instruction, instruction.unary_operator())?;
         let source = instruction.register_b();
-        let domain = if state.values[usize::from(source)]
-            .value
-            .ty
-            .is_subtype(Type::INT32)
-        {
-            quench_runtime::staged::Domain::Int32
-        } else {
-            quench_runtime::staged::Domain::Float64
-        };
+        let domain = Self::source_domain(state, source);
         let exit = self.guard_exit(state, pc as u32);
         let operation = quench_runtime::staged::Operation::Number(
             quench_runtime::staged::NumberOperation::Unary {
@@ -462,12 +465,7 @@ pub(super) fn seed_constant_entries(
     initial: &mut [Type],
 ) {
     let inside = header..=backedge;
-    let written: std::collections::BTreeSet<Register> = instructions
-        .get(inside.clone())
-        .into_iter()
-        .flatten()
-        .filter_map(|instruction| instruction.defined_register())
-        .collect();
+    let written = registers_written_in(instructions, inside.clone());
     let mut seeded = std::collections::BTreeMap::<Register, Option<Type>>::new();
     for (_, instruction) in instructions
         .iter()
@@ -480,14 +478,7 @@ pub(super) fn seed_constant_entries(
         if written.contains(&register) {
             continue;
         }
-        // A definition by a constant-table index (the staged row of a heap constant, a string, has no
-        // stage word to decode, so the instruction's layout names it); the table types it.
-        let ty = (instruction.op().immediate_role()
-            == quench_runtime::bytecode::ImmediateRole::ConstantIndex)
-            .then(|| program.constants.get(instruction.constant_index()))
-            .flatten()
-            .map(super::super::facts::constant_type)
-            .filter(|ty| super::super::facts::numberless(*ty));
+        let ty = constant_entry_type(program, instruction);
         let slot = seeded.entry(register).or_insert(ty);
         *slot = slot.zip(ty).map(|(left, right)| left.join(right));
     }

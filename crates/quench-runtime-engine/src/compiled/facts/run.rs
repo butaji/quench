@@ -9,6 +9,10 @@ use super::{
 };
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+
+#[path = "run/head_pcs.rs"]
+mod head_pcs;
+use head_pcs::heads;
 use quench_runtime::bytecode::{
     Constant, ControlFlowLayout, Register, ResidualProgram, WideInstruction,
 };
@@ -496,6 +500,22 @@ impl FactFlow<'_, '_, '_> {
             row.types.fill(Type::ANY);
         }
     }
+
+    /// Sends the states a block's run leaves with: its fall-through or branch, or its table's entries.
+    fn send_exit(&mut self, ended: (usize, Flow), point: Point, text: &Text) {
+        match ended {
+            (_, Flow::Leaves) => {}
+            (last, Flow::Next) => self.send(last + 1, point, false),
+            (last, Flow::To(target)) => self.branch((last, target), point),
+            (last, Flow::Table) => {
+                for entry in
+                    quench_runtime::bytecode::branch_table_entries(last, text.instructions[last])
+                {
+                    self.send(entry, point.clone(), entry <= last);
+                }
+            }
+        }
+    }
 }
 
 impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
@@ -570,18 +590,7 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
                 raised.push((pc, target, caught));
             }
         });
-        match ended {
-            (_, Flow::Leaves) => {}
-            (last, Flow::Next) => self.send(last + 1, point, false),
-            (last, Flow::To(target)) => self.branch((last, target), point),
-            (last, Flow::Table) => {
-                for entry in
-                    quench_runtime::bytecode::branch_table_entries(last, text.instructions[last])
-                {
-                    self.send(entry, point.clone(), entry <= last);
-                }
-            }
-        }
+        self.send_exit(ended, point, text);
         for (pc, target, caught) in raised.drain(..) {
             self.send(target, caught, target <= pc);
         }
@@ -606,37 +615,6 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
         }
         row
     }
-}
-
-/// The PCs a row may be held at: the entry, the leaders, every jump's target and conditional
-/// fallthrough, and every handler an exception edge enters.
-fn heads(text: &Text<'_>) -> Vec<usize> {
-    let length = text.instructions.len();
-    let mut heads: quench_runtime::dataflow::BitSet = text.leaders.clone();
-    let mut add = |pc: usize| {
-        if pc < length {
-            heads.insert(pc);
-        }
-    };
-    add(text.entry);
-    for (pc, instruction) in text.instructions.iter().enumerate() {
-        let layout = instruction.op().control_flow_layout();
-        if layout.jumps()
-            || quench_runtime::staged::meaning::means(
-                instruction,
-                quench_runtime::staged::meaning::Meaning::CompareJump,
-            )
-        {
-            add(instruction.jump_target() as usize);
-        }
-        if layout == ControlFlowLayout::ConditionalJump {
-            add(pc + 1);
-        }
-    }
-    for &(_, target, _) in text.raises {
-        add(target);
-    }
-    heads.iter().filter(|&pc| pc < length).collect()
 }
 
 /// `analyze` over `text`.

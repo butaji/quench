@@ -437,73 +437,19 @@ fn plan_fast(
     slow: Option<Planned>,
     helpers: LaneHelpers,
 ) -> Result<Planned, String> {
-    let homes = &layout.homes;
-    let slot = if fast == Heap::Append {
-        decoded.base
-    } else {
-        decoded.dst
-    };
-    let ((read, read_hole), (written, written_hole)) = (
-        operand(homes, decoded.a),
-        operand(homes, slot.map(Source::Register)),
-    );
-    let (second, second_hole) = operand(homes, decoded.b);
+    let operands = fast_operands(decoded, layout, fast);
+    let ((read, _), (written, _), (second, _)) = operands;
     if written != Place::Mem {
         return slow.map_or_else(|| leave(pc), Ok);
     }
-    if let Some(word) = number_typeof(fast, decoded.hole).filter(|_| holds_number(read)) {
-        return plan(
-            &Decoded::number(
-                Kind::Move,
-                decoded.dst,
-                Some(Source::Value(word)),
-                None,
-                None,
-            ),
-            layout,
-            pc,
-            (true, Variant::Generic),
-            helpers,
-        );
+    if let Some(planned) = number_typeof_plan(decoded, fast, layout, pc, read, helpers) {
+        return planned;
     }
     if (read != Place::Mem || second != Place::Mem) && fast.reads_frame_word() {
         return slow.map_or_else(|| leave(pc), Ok);
     }
-    let row = HeapRow {
-        heap: fast,
-        dst: written,
-        a: read,
-        b: second,
-        entry: false,
-    };
-    let holes = heap_holes(
-        decoded,
-        homes,
-        fast,
-        false,
-        [written_hole, read_hole, second_hole],
-    );
-    let behind_parts = slow
-        .as_ref()
-        .map_or(0, |slow| 1 + slow.pre.len() + slow.post.len());
-    let mut run = Planned::single(
-        base_rows::stencil(row)?,
-        holes,
-        None,
-        slow.is_none().then_some(pc),
-    );
-    run.branch = Some(if decoded.completes {
-        Branch::Part(1 + behind_parts)
-    } else {
-        Branch::Pc(pc + 1)
-    });
-    Ok(match slow {
-        Some(slow) => {
-            run.exits = vec![Exit::Ahead(1)];
-            behind(run, slow)
-        }
-        None => run,
-    })
+    let (row, holes) = fast_row(decoded, layout, fast, operands);
+    fast_heap_run(decoded, row, holes, pc, slow)
 }
 
 /// `fast` with the run `slow` laid out behind it: the slow run's parts follow the fast row, so the
@@ -539,12 +485,7 @@ fn plan_call(
     pc: u32,
     helpers: LaneHelpers,
 ) -> Result<Planned, String> {
-    let helper = if shape.form == CallForm::Plain {
-        layout.ending.call_helper()
-    } else {
-        shape.form.helper()
-    };
-    let helper = call_plan::helper_address(helpers, helper).ok_or("call: no helper address")?;
+    let helper = call_helper_address(layout, shape, helpers)?;
     let (spills, reloads) = (
         layout.spills(pc),
         if shape.returning {
@@ -553,30 +494,14 @@ fn plan_call(
             layout.spills(pc + 1)
         },
     );
-    let proven_args = if layout.inlined(pc) || layout.callees(shape.call_pc).is_empty() {
-        0
-    } else {
-        layout.proven_args.at(shape.call_pc as usize)
-    };
-    let read = shape
-        .method
-        .map(|method| super::plan::method_read(shape.this, method.cache, method.scratch))
-        .transpose()?;
-    let chain = shape.method.map_or_else(Vec::new, |method| {
-        super::plan::chain_reads(layout, shape.this, method.cache, method.scratch)
-    });
-    // The holders the chain's reads answer through: the body subscribes to them, so a change of their values retires it.
-    layout
-        .holders
-        .borrow_mut()
-        .extend(chain.iter().map(|read| read.holder));
+    let (read, chain) = method_reads(layout, shape)?;
     let plan = CallPlan {
         shape,
         direct: layout.callees(shape.call_pc),
         helper,
         spills: &spills,
         reloads: &reloads,
-        proven_args,
+        proven_args: proven_call_args(layout, shape, pc),
         read,
         chain,
         builtin: layout.builtin(shape.call_pc),
@@ -586,20 +511,7 @@ fn plan_call(
         records: record,
         choice,
     } = call_plan::plan_call(&plan)?;
-    // An image's direct rows name the site's record (`name_records`).
-    if helpers == LaneHelpers::Ahead
-        && let Some(callee) = layout.callees(shape.call_pc).first()
-    {
-        name_records(
-            &mut parts,
-            &record,
-            crate::aot_image::Symbol::CallRecord {
-                function: layout.id,
-                pc: shape.call_pc,
-                callee: callee.function,
-            },
-        );
-    }
+    name_image_records(layout, shape, helpers, &mut parts, &record);
     note_call(layout, shape, choice);
     chained(parts, spills.len(), record)
 }
@@ -630,6 +542,11 @@ fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
 #[path = "steps/branches.rs"]
 pub(crate) mod branches;
 use branches::{branching, jump_to};
+
+mod call_inputs;
+mod heap_runs;
+use call_inputs::*;
+use heap_runs::*;
 
 #[cfg(test)]
 pub(crate) mod tests;

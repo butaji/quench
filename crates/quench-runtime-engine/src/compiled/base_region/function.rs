@@ -707,7 +707,38 @@ fn place_rows(
     heads: &[u32],
     helpers: LaneHelpers,
 ) -> Result<Placed, String> {
-    let mut singles = decoded
+    let mut singles = plan_singles(layout, (decoded, reprs, kinds), reached, helpers)?;
+    kernel_entries(layout, heads, decoded, reached, &mut singles, helpers)?;
+    if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
+        report_steps(layout, spec.known.program, &singles);
+    }
+    let mut planned = tile::tiled(layout, decoded, singles);
+    // An image body names the process statics its rows take by symbol: their addresses are this process's.
+    if helpers == LaneHelpers::Ahead {
+        planned.iter_mut().try_for_each(name_process_statics)?;
+    }
+    let linked = link(layout, &planned)?;
+    residuals::report_rows(layout, region.header, decoded, &planned, linked.code.len());
+    let generic = generic_records(layout, decoded, reached);
+    let (exits, loops, covered) = row_counts(layout, decoded, reached);
+    Ok(Placed {
+        linked,
+        planned,
+        generic,
+        exits,
+        loops,
+        covered,
+    })
+}
+
+/// Each row planned on its own, in order, over its reached flag and its reprs and kinds.
+fn plan_singles(
+    layout: &Layout,
+    (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
+    reached: &Bits,
+    helpers: LaneHelpers,
+) -> Result<Vec<Planned>, String> {
+    decoded
         .iter()
         .enumerate()
         .map(|(k, row)| {
@@ -721,19 +752,11 @@ fn place_rows(
                 helpers,
             )
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    kernel_entries(layout, heads, decoded, reached, &mut singles, helpers)?;
-    if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
-        report_steps(layout, spec.known.program, &singles);
-    }
-    let mut planned = tile::tiled(layout, decoded, singles);
-    // An image body names the process statics its rows take by symbol: their addresses are this process's.
-    if helpers == LaneHelpers::Ahead {
-        planned.iter_mut().try_for_each(name_process_statics)?;
-    }
-    let linked = link(layout, &planned)?;
-    residuals::report_rows(layout, region.header, decoded, &planned, linked.code.len());
-    let generic = generic_records(layout, decoded, reached);
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// The body's counts: its reached rows that leave, whether it loops, and its reached rows that do not.
+fn row_counts(layout: &Layout, decoded: &[Decoded], reached: &Bits) -> (usize, bool, usize) {
     let exits = decoded
         .iter()
         .enumerate()
@@ -743,15 +766,7 @@ fn place_rows(
         .iter()
         .enumerate()
         .any(|(k, row)| row.target.is_some_and(|target| target <= k as u32));
-    let covered = reached.count() - exits;
-    Ok(Placed {
-        linked,
-        planned,
-        generic,
-        exits,
-        loops,
-        covered,
-    })
+    (exits, loops, reached.count() - exits)
 }
 
 /// Whether the body is bare: it binds no window header (`stencil_run::run_bare`), so a body that reads the captures word
@@ -782,6 +797,9 @@ fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
 #[path = "function/statics.rs"]
 mod statics;
 use statics::*;
+#[path = "function/report.rs"]
+mod report;
+use report::*;
 fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
     use crate::aot_image::Symbol;
     let statics = [
@@ -854,33 +872,3 @@ fn feedback_admits(
 #[path = "function/step_helpers.rs"]
 mod step_helpers;
 use self::step_helpers::*;
-
-/// Prints each record of an image body whose rows call a general step helper (`Step`, `VmStep`), with its
-/// opcode and step kind: what an image needs the interpreter's semantics for (the aot-lanes trace).
-fn report_steps(layout: &Layout, program: &ResidualProgram, singles: &[Planned]) {
-    let code: Vec<_> = program
-        .function(layout.id as usize)
-        .instructions()
-        .collect();
-    for (k, helper) in singles
-        .iter()
-        .enumerate()
-        .filter_map(|(k, row)| steps(row).map(|helper| (k, helper)))
-    {
-        match layout.origins.get(k) {
-            Some(crate::compiled::lane_unit::Origin::Caller(pc)) => {
-                let name = code.get(*pc as usize).map_or("?", |instruction| {
-                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize]
-                });
-                eprintln!(
-                    "aot-lanes: step record {} pc {pc} {name} {helper}",
-                    layout.id
-                );
-            }
-            _ => eprintln!(
-                "aot-lanes: step record {} row {k} inlined {helper}",
-                layout.id
-            ),
-        }
-    }
-}

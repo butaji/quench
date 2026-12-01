@@ -72,37 +72,9 @@ pub(crate) fn switch_run(
         .collect();
     let mut nodes = Vec::new();
     build(&mut nodes, &targets, 0, row.hole as usize + 1);
-    let entry = |slot: usize| pc + 1 + slot as u32;
-    let constant =
-        |value: i64| Source::Constant(quench_runtime::Value::integer(value as i32).to_bits());
     let mut parts = Vec::with_capacity(nodes.len());
     for (node, left) in nodes {
-        let (decoded, taken) = match node {
-            Node::Split(value) => (
-                Decoded::number(
-                    Kind::Ge,
-                    None,
-                    Some(selector),
-                    Some(constant(i64::from(value))),
-                    None,
-                ),
-                left.map(Branch::Part),
-            ),
-            Node::Leaf(slot) => (
-                Decoded::number(
-                    Kind::Ne,
-                    None,
-                    Some(selector),
-                    Some(constant(slot as i64)),
-                    Some(entry(slot)),
-                ),
-                None,
-            ),
-            Node::Jump(slot) => (
-                Decoded::number(Kind::Jump, None, None, None, Some(entry(slot))),
-                None,
-            ),
-        };
+        let (decoded, taken) = switch_node_row(node, left, selector, pc);
         let mut part = plan_row(layout, (reprs, kinds), rows, true, pc, &decoded, helpers)?;
         if taken.is_some() {
             part.branch = taken;
@@ -112,4 +84,43 @@ pub(crate) fn switch_run(
     let mut root = parts.remove(0);
     root.post = parts;
     Ok(root)
+}
+
+/// The row a switch node decodes to over the selector: a split's `>=`, a leaf's `!=` or a jump, with the
+/// branch it takes.
+fn switch_node_row(
+    node: Node,
+    left: Option<usize>,
+    selector: Source,
+    pc: u32,
+) -> (Decoded, Option<Branch>) {
+    let entry = |slot: usize| pc + 1 + slot as u32;
+    let constant =
+        |value: i64| Source::Constant(quench_runtime::Value::integer(value as i32).to_bits());
+    match node {
+        Node::Split(value) => (
+            Decoded::number(
+                Kind::Ge,
+                None,
+                Some(selector),
+                Some(constant(i64::from(value))),
+                None,
+            ),
+            left.map(Branch::Part),
+        ),
+        Node::Leaf(slot) => (
+            Decoded::number(
+                Kind::Ne,
+                None,
+                Some(selector),
+                Some(constant(slot as i64)),
+                Some(entry(slot)),
+            ),
+            None,
+        ),
+        Node::Jump(slot) => (
+            Decoded::number(Kind::Jump, None, None, None, Some(entry(slot))),
+            None,
+        ),
+    }
 }

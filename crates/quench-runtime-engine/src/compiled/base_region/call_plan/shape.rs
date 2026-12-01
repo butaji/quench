@@ -139,6 +139,34 @@ impl CallShape {
     }
 }
 
+/// Whether `instruction` is no method call a direct row takes: one that writes `this` or resolves its scope
+/// dynamically, or that evals.
+fn method_call_refused(instruction: WideInstruction) -> bool {
+    !quench_runtime::staged::meaning::means(
+        instruction,
+        quench_runtime::staged::meaning::Meaning::MethodCall,
+    ) || instruction.writes_current_this()
+        || instruction.resolves_dynamic_scope()
+        || instruction.direct_eval()
+        || instruction.parameter_eval()
+}
+
+/// The first register of the `count` arguments at `start` of the program's argument list, where they are
+/// consecutive registers (the window the direct row reads).
+fn argument_window(
+    program: &quench_runtime::bytecode::ResidualProgram,
+    start: usize,
+    count: usize,
+) -> Option<Register> {
+    let registers = program.method_arguments.get(start..start + count)?;
+    let window = registers.first().copied().unwrap_or(0);
+    registers
+        .iter()
+        .enumerate()
+        .all(|(k, &register)| register == window + k as Register)
+        .then_some(window)
+}
+
 /// The shape of the method call `instruction` at `call_pc` (`CallMethod`, a receiver register and a method site) as a
 /// `Method` chain: its receiver is the direct row's `this`, its callee the `scratch` register the site read writes,
 /// its arguments a window of consecutive registers the direct row reads. `None` for any other call, or one whose
@@ -150,14 +178,7 @@ pub(crate) fn method_shape(
     scratch: Register,
     returning: bool,
 ) -> Option<CallShape> {
-    if !quench_runtime::staged::meaning::means(
-        instruction,
-        quench_runtime::staged::meaning::Meaning::MethodCall,
-    ) || instruction.writes_current_this()
-        || instruction.resolves_dynamic_scope()
-        || instruction.direct_eval()
-        || instruction.parameter_eval()
-    {
+    if method_call_refused(instruction) {
         return None;
     }
     let context = quench_runtime::staged::DecodeContext::of(program);
@@ -168,18 +189,7 @@ pub(crate) fn method_shape(
     let quench_runtime::staged::Arguments::List(list) = invocation.arguments else {
         return None;
     };
-    let start = list.start as usize;
-    let registers = program
-        .method_arguments
-        .get(start..start + usize::from(list.count))?;
-    let window = registers.first().copied().unwrap_or(0);
-    if !registers
-        .iter()
-        .enumerate()
-        .all(|(k, &register)| register == window + k as Register)
-    {
-        return None;
-    }
+    let window = argument_window(program, list.start as usize, usize::from(list.count))?;
     let quench_runtime::staged::Callee::Method { site, .. } = invocation.callee else {
         return None;
     };
