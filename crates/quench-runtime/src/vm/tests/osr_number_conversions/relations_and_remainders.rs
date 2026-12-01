@@ -50,19 +50,7 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
             ]
         );
         if compiled {
-            let views = vm
-                .programs
-                .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
-                .unwrap();
-            let diagnostics = views
-                .get(function_id)
-                .and_then(crate::vm::program_store::derived_lane_view)
-                .unwrap()
-                .osr_diagnostics();
-            assert!(
-                diagnostics.native_region_runs > 0,
-                "remainder must run natively: {diagnostics:?}"
-            );
+            assert_remainder_ran_natively(&vm, function_id);
         }
     }
 }
@@ -226,5 +214,22 @@ fn assert_comparison_region_ran_natively(vm: &Vm, function_id: usize) {
     assert!(
         diagnostics.native_region_runs > 0,
         "comparison results must run natively: {diagnostics:?}"
+    );
+}
+
+/// Requires that the remainder function `function_id` ran a native region in `vm`.
+fn assert_remainder_ran_natively(vm: &Vm, function_id: usize) {
+    let views = vm
+        .programs
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
+        .unwrap();
+    let diagnostics = views
+        .get(function_id)
+        .and_then(crate::vm::program_store::derived_lane_view)
+        .unwrap()
+        .osr_diagnostics();
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "remainder must run natively: {diagnostics:?}"
     );
 }
