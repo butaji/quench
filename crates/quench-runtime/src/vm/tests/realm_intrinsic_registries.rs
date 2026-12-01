@@ -320,9 +320,26 @@ fn synthesized_throws_class_setup_and_using_use_the_realm_intrinsics() {
     // `using` declarations call the realm's intrinsics, not whatever binding of the same name
     // is in scope (`INTRINSIC_TYPE_ERROR_BINDING` and its siblings). Expected output is Node's
     // (v26.12).
-    for (source, expected) in [
-        (
-            r#"const out = [];
+    for (source, expected) in synthesized_throws_cases() {
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        vm.execute(&Engine::specialize(source, "intrinsic-names.js").unwrap())
+            .unwrap();
+        assert_eq!(output.borrow().as_slice(), [expected]);
+    }
+}
+
+fn synthesized_throws_cases() -> [(&'static str, &'static str); 3] {
+    [
+        synthesized_throws_case_1(),
+        synthesized_throws_case_2(),
+        synthesized_throws_case_3(),
+    ]
+}
+
+fn synthesized_throws_case_1() -> (&'static str, &'static str) {
+    (
+        r#"const out = [];
 {
   class TypeError { constructor(m) { this.fake = m; } }
   const c = 1;
@@ -332,10 +349,13 @@ fn synthesized_throws_class_setup_and_using_use_the_realm_intrinsics() {
 }
 print(JSON.stringify(out));
 "#,
-            r#"[true,true,"TypeError",true,true,true,true]"#,
-        ),
-        (
-            r#"const out = [];
+        r#"[true,true,"TypeError",true,true,true,true]"#,
+    )
+}
+
+fn synthesized_throws_case_2() -> (&'static str, &'static str) {
+    (
+        r#"const out = [];
 {
   const Object = { setPrototypeOf() { out.push("fake setPrototypeOf"); } };
   class B { static s() { return 1; } }
@@ -357,10 +377,13 @@ Object.setPrototypeOf = realSet;
 }
 print(JSON.stringify(out));
 "#,
-            r#"[1,true,true,true,"in","disposed"]"#,
-        ),
-        (
-            r#"const out = [];
+        r#"[1,true,true,true,"in","disposed"]"#,
+    )
+}
+
+fn synthesized_throws_case_3() -> (&'static str, &'static str) {
+    (
+        r#"const out = [];
 {
   const ReferenceError = function () { this.fake = 1; };
   try { (function () { super_delete: { } })(); } catch (e) {}
@@ -370,13 +393,6 @@ print(JSON.stringify(out));
 }
 print(JSON.stringify(out));
 "#,
-            r#"[true,true,true,true]"#,
-        ),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "intrinsic-names.js").unwrap())
-            .unwrap();
-        assert_eq!(output.borrow().as_slice(), [expected]);
-    }
+        r#"[true,true,true,true]"#,
+    )
 }
