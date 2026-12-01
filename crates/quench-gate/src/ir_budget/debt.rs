@@ -58,15 +58,23 @@ pub(super) fn judge_debt(
             .cloned()
             .collect()
     } else {
-        failures.extend(
-            listed
-                .iter()
-                .filter(|&entry| stale(entry))
-                .map(|entry| format!("{entry}: no longer faults; remove it from {path}")),
-        );
+        failures.extend(stale_failures(listed, path, &stale));
         listed.clone()
     };
     Debt { failures, kept }
+}
+
+/// A failure for each listed entry that no longer faults (`stale`), to remove from `path`.
+fn stale_failures(
+    listed: &BTreeSet<String>,
+    path: &str,
+    stale: &dyn Fn(&String) -> bool,
+) -> Vec<String> {
+    listed
+        .iter()
+        .filter(|&entry| stale(entry))
+        .map(|entry| format!("{entry}: no longer faults; remove it from {path}"))
+        .collect()
 }
 
 /// Holds the debt list at `path` to the faults measured now (see `judge_debt`). With `write`, the
