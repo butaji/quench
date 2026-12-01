@@ -244,10 +244,7 @@ fn fixture_report(
             )
         })
         .collect();
-    let measured = scores
-        .iter()
-        .filter_map(|(label, score)| Some((*label, (*score)?)))
-        .collect();
+    let measured = measured_scores(&scores);
     let all_scored = scores.values().all(Option::is_some);
     FixtureReport {
         violations: violations(
@@ -344,6 +341,14 @@ pub(crate) fn run(args: &[String]) -> i32 {
     }
     println!("tier invariant: {violation_count} violation(s)");
     i32::from(violation_count > 0)
+}
+
+/// The scores of the modes that were measured (those with a score).
+fn measured_scores(scores: &BTreeMap<&'static str, Option<f64>>) -> BTreeMap<&'static str, f64> {
+    scores
+        .iter()
+        .filter_map(|(label, score)| Some((*label, (*score)?)))
+        .collect()
 }
 
 /// The number of violations over every fixture.
