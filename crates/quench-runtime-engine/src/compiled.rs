@@ -674,7 +674,6 @@ fn lowered_lane_body(
     facts: VmFacts<'_>,
     global_reads: &quench_runtime::vm::global_facts::GlobalReads,
 ) -> Option<lane_region::LoweredRegion> {
-    use quench_runtime::vm::specializer::Specializer;
     if function_id == 0 {
         return None;
     }
@@ -688,9 +687,33 @@ fn lowered_lane_body(
         &|callee| program.function_get(callee as usize),
     )?;
     let admitted = admission::ahead_unit(function_id)?;
+    specialize_ahead_region(
+        program,
+        function_id,
+        &unit,
+        admitted,
+        (helpers, facts, global_reads, isa),
+    )
+}
+
+/// The lane region an image body specializes to from its unit: the `Prefix` coverage an image body runs, with
+/// no entry fields or record reads, and only a native region is kept.
+fn specialize_ahead_region(
+    program: &ResidualProgram,
+    function_id: u32,
+    unit: &lane_unit::Unit,
+    admitted: admission::CompiledUnit,
+    (helpers, facts, global_reads, isa): (
+        LaneHelpers,
+        VmFacts<'_>,
+        &quench_runtime::vm::global_facts::GlobalReads,
+        &dyn cranelift_codegen::isa::TargetIsa,
+    ),
+) -> Option<lane_region::LoweredRegion> {
+    use quench_runtime::vm::specializer::Specializer;
     lane_region::RegionSpecializer {
         function_id,
-        unit: &unit,
+        unit,
         helpers,
         fields: &[],
         global_reads,
