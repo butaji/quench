@@ -180,14 +180,20 @@ impl FunctionCompiler<'_, '_> {
                     self.computed_reference(member)
                 }
             }
-            _ => {
-                self.owner
-                    .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
-                AssignmentReference::Name {
-                    atom: self.owner.atom("undefined"),
-                    environment: None,
-                }
-            }
+            _ => self.unsupported_assignment_target(target),
+        }
+    }
+
+    /// A target that is not assignable: rejected, with a reference to `undefined` in its place.
+    fn unsupported_assignment_target(
+        &mut self,
+        target: &SimpleAssignmentTarget<'_>,
+    ) -> AssignmentReference {
+        self.owner
+            .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
+        AssignmentReference::Name {
+            atom: self.owner.atom("undefined"),
+            environment: None,
         }
     }
 
