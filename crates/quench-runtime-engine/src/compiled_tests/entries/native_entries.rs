@@ -2,6 +2,30 @@
 
 use super::*;
 
+fn other_vm_with_base(source: &str) -> (Vm, usize) {
+    let other = semantic_vm(source);
+    let other_base = other.heap_reads().object_record_base().unwrap() as usize;
+    (other, other_base)
+}
+
+fn two_semantic_vms(source: &str) -> (Vm, Vm) {
+    (semantic_vm(source), semantic_vm(source))
+}
+
+fn assert_program_not_unique<T>(program: &Rc<T>) {
+    let mut shared = program.clone();
+    assert!(
+        Rc::get_mut(&mut shared).is_none(),
+        "admitted records cannot be uniquely released"
+    );
+}
+
+fn assert_released_when_vm_drops<T>(weak: std::rc::Weak<T>, vm: Vm) {
+    assert_eq!(weak.strong_count(), 1);
+    drop(vm);
+    assert!(weak.upgrade().is_none());
+}
+
 /// Publishes compiled `code` of a function lowered with `native_entry_signature` to
 /// executable memory, and its entry.
 #[test]
@@ -23,8 +47,7 @@ fn native_object_table_binding_tracks_heap_lifetime() {
         Some(Value::number(1.5))
     );
 
-    let mut other = semantic_vm(source);
-    let other_base = other.heap_reads().object_record_base().unwrap() as usize;
+    let (mut other, other_base) = other_vm_with_base(source);
     // Reentry in another VM admits that VM's table, without changing the
     // outer activation's admitted base or retaining it for later entries.
     JsStepDispatch::with(
@@ -47,8 +70,7 @@ fn native_object_table_binding_tracks_heap_lifetime() {
 #[test]
 fn native_activation_owns_metadata_without_retaining_it_between_entries() {
     let vm_source = "throw 7;";
-    let mut first_vm = semantic_vm(vm_source);
-    let mut second_vm = semantic_vm(vm_source);
+    let (mut first_vm, mut second_vm) = two_semantic_vms(vm_source);
     let weak = JsStepDispatch::with(
         &mut first_vm,
         ProgramId::MAIN,
@@ -75,19 +97,13 @@ fn native_activation_owns_metadata_without_retaining_it_between_entries() {
                 },
             )
             .unwrap();
-            let mut shared = first_program.clone();
-            assert!(
-                Rc::get_mut(&mut shared).is_none(),
-                "admitted records cannot be uniquely released"
-            );
+            assert_program_not_unique(&first_program);
             Rc::downgrade(&first_program)
         },
     )
     .unwrap();
     // Only the VM owns the program after the native scope returns.
-    assert_eq!(weak.strong_count(), 1);
-    drop(first_vm);
-    assert!(weak.upgrade().is_none());
+    assert_released_when_vm_drops(weak, first_vm);
 }
 
 #[cfg(feature = "native-execution")]
