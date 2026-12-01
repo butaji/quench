@@ -150,20 +150,14 @@ fn capture_get(
     value
 }
 
-/// A capture's store: into the running activation's dense slot where they admit every direct
-/// store and the value is no heap reference, which needs no barrier (`dense_capture_store`), else
-/// the lane's own store (`dispatch_fast::body_capture_store_in_lane`); a binding it does not take
-/// leaves at `exit`.
-pub(crate) fn store_capture(
+/// The store of a dense capture when its site is held at the frame's own depth, else the jump to `slow`; a held store joins at `join`.
+fn dense_capture_store(
     builder: &mut FunctionBuilder<'_>,
-    reach: Reach,
     site: &CaptureSite,
     at: (u16, u16),
     value: ir::Value,
-    exit: ir::Block,
+    (slow, join): (ir::Block, ir::Block),
 ) {
-    let (slow, join) = (builder.create_block(), builder.create_block());
-    builder.set_cold_block(slow);
     match site.dense {
         Dense::Held(values, len, stores) if at.0 == 0 => {
             let mut stage = Emit {
@@ -186,6 +180,23 @@ pub(crate) fn store_capture(
             emit(builder).goto(slow, &[]);
         }
     }
+}
+
+/// A capture's store: into the running activation's dense slot where they admit every direct
+/// store and the value is no heap reference, which needs no barrier (`dense_capture_store`), else
+/// the lane's own store (`dispatch_fast::body_capture_store_in_lane`); a binding it does not take
+/// leaves at `exit`.
+pub(crate) fn store_capture(
+    builder: &mut FunctionBuilder<'_>,
+    reach: Reach,
+    site: &CaptureSite,
+    at: (u16, u16),
+    value: ir::Value,
+    exit: ir::Block,
+) {
+    let (slow, join) = (builder.create_block(), builder.create_block());
+    builder.set_cold_block(slow);
+    dense_capture_store(builder, site, at, value, (slow, join));
     builder.switch_to_block(slow);
     let (context, packed) = capture_operands(builder, reach.0, at);
     let stored = call_helper(
