@@ -394,6 +394,50 @@ pub(super) fn written_object(
     }
 }
 
+/// The shape site and value registers of an object literal of keys (`{a: x, b: y}`), in key order.
+pub(super) fn object_literal(instruction: WideInstruction) -> Option<(usize, Vec<u16>)> {
+    match quench_runtime::staged::Allocation::decode(instruction, &[])?.1 {
+        quench_runtime::staged::Allocation::ObjectPair {
+            site,
+            first,
+            second,
+        } => Some((site as usize, vec![first, second])),
+        quench_runtime::staged::Allocation::ObjectLiteral { site, window } => Some((
+            site as usize,
+            (0..window.count).map(|at| window.base + at).collect(),
+        )),
+        _ => None,
+    }
+}
+
+/// An object literal of keys: an object of its site's class (`Bodies::literal_class`), each key a field its
+/// value joins, as a construction's stores would.
+pub(super) fn define_literal(
+    cx: &Context<'_>,
+    pc: usize,
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<Val, String> {
+    let (site, values) = object_literal(instruction).ok_or("no object literal")?;
+    let atoms = cx
+        .program
+        .object_site_atoms(site)
+        .ok_or("an object literal of no shape")?;
+    let class = cx
+        .bodies
+        .literal_class(cx.function, pc)
+        .ok_or("an object literal at no site")?;
+    for (atom, value) in atoms.iter().zip(&values) {
+        let value = register(state, *value)?;
+        if matches!(value, Val::Method(_)) {
+            return Err("a literal of a union's method".into());
+        }
+        facts.store_field(class, *atom, &value);
+    }
+    Ok(Val::Object(class))
+}
+
 /// Joins a field store's value into its class's field.
 pub(super) fn store_field(
     cx: &Context<'_>,

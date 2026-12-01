@@ -127,6 +127,48 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // An object literal of keys is an object of its site's class, each key's value written to its field's
+            // place as a store would write it.
+            Some((_, Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. })) => {
+                let class = self
+                    .module
+                    .analysis
+                    .bodies
+                    .literal_class(self.index, pc)
+                    .ok_or("an object literal at no site")?;
+                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
+                self.tag(allocated, class);
+                let (site, values) =
+                    super::heap::object_literal(instruction).ok_or("no object literal")?;
+                let atoms = self
+                    .module
+                    .program
+                    .object_site_atoms(site)
+                    .ok_or("an object literal of no shape")?;
+                for (atom, register) in atoms.iter().zip(values) {
+                    let (offset, field) = self.field_of(&Val::Object(class), *atom)?;
+                    if field.whole() {
+                        continue;
+                    }
+                    let place = place(offset, &field)?;
+                    let kind = kinds::register(state, register)?;
+                    let held = match kind {
+                        Val::Null => Held::Pointer(code::constant(self.b, self.module.pointer, 0)),
+                        _ => self.read(usize::from(register), &kind),
+                    };
+                    let held = self.conform(held, &kind, &field)?;
+                    let word = match (held, field.rank()) {
+                        (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
+                        (Held::Pointer(value), None) if field.is_pointer() => value,
+                        _ => return Err(format!("a literal's {kind:?} in a field of {field:?}")),
+                    };
+                    closed::field_write(self.b, allocated, place, word);
+                }
+                return Ok(ClosedPlans {
+                    allocated: Some(allocated),
+                    ..ClosedPlans::default()
+                });
+            }
             // A bound closure is its maker's record (`Facts::bound`): this function's.
             Some((_, Allocation::Closure { function }))
                 if self.module.analysis.facts.bound(function) =>
