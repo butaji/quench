@@ -191,8 +191,6 @@ pub(crate) fn native_call(
     sites: &Sites,
     shape: &CallShape,
 ) -> Option<Vec<Decoded>> {
-    use quench_runtime::tier_surface::Native;
-    use quench_runtime::vm::global_facts::GlobalRead;
     (shape.form == CallForm::Plain).then_some(())?;
     let local = (shape.call_pc - region.header) as usize;
     let defined = (0..local).rev().find(|at| {
@@ -200,6 +198,31 @@ pub(crate) fn native_call(
             .written_registers()
             .any(|register| register == shape.callee)
     })?;
+    let (value, native, holder) = native_global(sites, region, defined)?;
+    let row = native_row(region, sites, local, shape, native)?;
+    let guard = Decoded {
+        hole: value.to_bits(),
+        holder: Some(holder),
+        ..Decoded::heap(
+            Heap::Identity,
+            None,
+            Some(Source::Register(shape.callee)),
+            None,
+        )
+    };
+    Some(vec![guard, row])
+}
+
+fn native_global(
+    sites: &Sites,
+    region: &LoopRegion,
+    defined: usize,
+) -> Option<(
+    quench_runtime::Value,
+    quench_runtime::tier_surface::Native,
+    u32,
+)> {
+    use quench_runtime::vm::global_facts::GlobalRead;
     let (value, native, holder) = match *sites
         .known
         .globals?
@@ -219,6 +242,17 @@ pub(crate) fn native_call(
         } => (value, native, holder),
         _ => return None,
     };
+    Some((value, native, holder))
+}
+
+fn native_row(
+    region: &LoopRegion,
+    sites: &Sites,
+    local: usize,
+    shape: &CallShape,
+    native: quench_runtime::tier_surface::Native,
+) -> Option<Decoded> {
+    use quench_runtime::tier_surface::Native;
     let row = match native {
         Native::ParseInt
             if shape.argc == 1
@@ -240,17 +274,7 @@ pub(crate) fn native_call(
         ),
         _ => return None,
     };
-    let guard = Decoded {
-        hole: value.to_bits(),
-        holder: Some(holder),
-        ..Decoded::heap(
-            Heap::Identity,
-            None,
-            Some(Source::Register(shape.callee)),
-            None,
-        )
-    };
-    Some(vec![guard, row])
+    Some(row)
 }
 
 /// Whether `register` holds the Number 10 at the instruction `local` of the region: the last write before it is a `LoadConst`
