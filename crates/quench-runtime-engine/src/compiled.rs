@@ -1483,6 +1483,24 @@ pub use tier_entry_api::*;
 #[path = "compiled_tests.rs"]
 mod tests;
 
+/// The stencils' layout numbers (`quench-bjit/stencils/layout.rs`), mounted once for the layout tests
+/// (`base_rows::tests`, `base_region::call_plan::tests`): the file mounts `staged/value_encoding.rs`,
+/// whose `#[no_mangle]` static may be defined only once in a crate.
+#[cfg(all(test, not(quench_runtime_core)))]
+#[allow(dead_code)]
+#[path = "../../quench-bjit/stencils/layout.rs"]
+pub(crate) mod stencil_layout;
+
+/// Inside the core's test build the core already defines the `staged` files `layout.rs` mounts, so the
+/// layout is the core's own copies of the same files, at the names `layout.rs` gives them (the tests
+/// read `call_record`, `string_form` and the `layout_offsets` literals).
+#[cfg(all(test, quench_runtime_core))]
+pub(crate) mod stencil_layout {
+    pub(crate) use quench_bjit::call_record;
+    pub(crate) use quench_runtime::staged::layout_offsets::*;
+    pub(crate) use quench_runtime::staged::string_form;
+}
+
 /// The lane body compile a core record holds type-erased (`LaneBody::Compiling`, `LoopBody::Compiling`).
 #[inline]
 pub(crate) fn pending_lane(pending: Box<dyn std::any::Any>) -> Box<PendingLaneMethod> {
