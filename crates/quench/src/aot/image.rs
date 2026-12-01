@@ -265,17 +265,7 @@ pub(super) fn build_rest(
     let completion = crate::shared_run::finish_shared_execution(&mut runtime, &program, execution);
     match super::prefix::finish() {
         super::prefix::Residual::Waiting(effects, rest, held) => {
-            fs::write(output, rest).map_err(|error| error.to_string())?;
-            fs::write(
-                output.with_extension("operations"),
-                serde_json::to_vec(&held).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
-            fs::write(
-                output.with_extension("effects"),
-                serde_json::to_vec(&effects).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())
+            write_wait_files(output, rest, &held, &effects)
         }
         super::prefix::Residual::Dynamic(input) => Err(format!(
             "the native entry's build-time run read {input} before its first wait"
@@ -289,6 +279,26 @@ pub(super) fn build_rest(
             completion.err()
         )),
     }
+}
+
+/// Writes a wait's saved rest to `output`, and beside it its held operations and its effects.
+fn write_wait_files(
+    output: &Path,
+    rest: impl AsRef<[u8]>,
+    held: &impl serde::Serialize,
+    effects: &impl serde::Serialize,
+) -> Result<(), String> {
+    fs::write(output, rest).map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("operations"),
+        serde_json::to_vec(held).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("effects"),
+        serde_json::to_vec(effects).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// A run saved at its first wait for input: the answers it assumed, the writes it made before
