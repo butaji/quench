@@ -433,6 +433,16 @@ impl Relations {
 }
 
 impl Model<'_> {
+    /// Whether a hoisted typed view at `pc` is quiet: its `length` is quiet, and its store is quiet when
+    /// `numeric_store` holds.
+    fn typed_access_quiet(&self, pc: usize, numeric_store: bool) -> bool {
+        match (self.typed)(pc) {
+            Some(TypedAccess::Length) => true,
+            Some(TypedAccess::Store) => numeric_store,
+            None => false,
+        }
+    }
+
     /// Whether `instruction` may change an array's length or run guest code that can: all but
     /// numeric steps, moves, jumps and reads of a hoisted view, whose misses leave.
     /// `numeric_store`: the store at `pc`, where it is one, takes a Number value (`Relations::step`).
@@ -447,11 +457,7 @@ impl Model<'_> {
         let completed = crate::compiled::decoded_completed(instruction);
         // A hoisted typed view's `length` is its array's own, which no guest code changes, and its
         // Number store changes no length nor runs one: neither leaves the body for the VM.
-        let typed = match (self.typed)(pc) {
-            Some(TypedAccess::Length) => true,
-            Some(TypedAccess::Store) => numeric_store,
-            None => false,
-        };
+        let typed = self.typed_access_quiet(pc, numeric_store);
         let quiet =
             matches!(
                 decoded,
@@ -476,24 +482,9 @@ impl Model<'_> {
     }
 }
 
-/// What proves the index of an element access within its array.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum IndexProof {
-    /// Non-negative and below the array's length where it is accessed.
-    Proven,
-    /// Non-negative and below `bound`, a register of the access's loop whose value the loop's entry
-    /// may compare with the length of the array held in `array` once, instead of every access.
-    Versioned { array: Register, bound: Register },
-    /// Non-negative and at most `max` wherever it is accessed (a mask, a range of the index), so the
-    /// loop's entry may compare `max` with the length of the array held in `array` once.
-    Ranged { array: Register, max: i64 },
-    /// Tested at the access.
-    Check,
-}
-
-/// The highest index a range proof versions: a loop whose array is shorter than its ceiling fails
-/// the entry's comparison and runs interpreted, so a wider ceiling repays no guard.
-const RANGED_CEILING: i64 = 1 << 16;
+#[path = "lengths/index.rs"]
+mod index;
+pub(crate) use self::index::*;
 
 impl Point {
     /// Whether `instruction` is an element store whose value the point holds a Number of: a store that

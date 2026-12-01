@@ -179,6 +179,31 @@ pub(crate) use quench_runtime::vm::engine_types::ExitTable;
 
 pub(crate) use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 
+/// The place and exit signature of an origin: a caller PC, or an inlined PC whose frame's stored values
+/// are the signature's live set (`stored`).
+fn origin_exit_sig(
+    origin: &lane_unit::Origin,
+    unit_pc: usize,
+    stored: &impl Fn(usize, usize) -> Vec<LiveValue>,
+) -> (LaneExit, ExitSig) {
+    match *origin {
+        lane_unit::Origin::Caller(pc) => (
+            LaneExit::At(pc as usize),
+            ExitSig {
+                kind: ExitKind::At,
+                live: Box::default(),
+            },
+        ),
+        lane_unit::Origin::Inlined { frame, pc } => (
+            LaneExit::Inlined { frame, pc },
+            ExitSig {
+                kind: ExitKind::Inlined,
+                live: stored(unit_pc, frame).into_boxed_slice(),
+            },
+        ),
+    }
+}
+
 #[quench_macros::ext(ExitTableOps1)]
 impl ExitTable {
     /// The table of the places `unit`'s PCs leave at. `stored` is the emitter's store set of a
@@ -191,22 +216,7 @@ impl ExitTable {
         let mut table = Self::default();
         let mut known: HashMap<ExitSig, usize> = HashMap::new();
         for (unit_pc, origin) in unit.origins.iter().enumerate() {
-            let (exit, sig) = match *origin {
-                lane_unit::Origin::Caller(pc) => (
-                    LaneExit::At(pc as usize),
-                    ExitSig {
-                        kind: ExitKind::At,
-                        live: Box::default(),
-                    },
-                ),
-                lane_unit::Origin::Inlined { frame, pc } => (
-                    LaneExit::Inlined { frame, pc },
-                    ExitSig {
-                        kind: ExitKind::Inlined,
-                        live: stored(unit_pc, frame).into_boxed_slice(),
-                    },
-                ),
-            };
+            let (exit, sig) = origin_exit_sig(origin, unit_pc, &stored);
             let sig = table.intern(&mut known, sig);
             let fact = named(unit_pc).unwrap_or_else(|| {
                 unit.instructions

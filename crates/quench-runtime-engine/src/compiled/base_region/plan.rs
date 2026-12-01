@@ -210,7 +210,19 @@ fn ic_site_holes(
         Heap::IcKnownSet { admitted: true, .. } => {
             [base, a_hole, ic & u64::from(u32::MAX), ic >> u32::BITS, 0]
         }
-        // The flat rows read no shape: the offset follows the atom where the store tests it (`IcKnownSetFlat`), else leads.
+        _ => return flat_ic_site_holes(decoded, heap, [base, a_hole, object, upper]),
+    })
+}
+
+/// The holes of a flat inline-cache row (`Heap::IcKnownGetFlat` and `Heap::IcKnownSetFlat`). The flat rows
+/// read no shape: the offset follows the atom where the store tests it (`IcKnownSetFlat`), else leads.
+fn flat_ic_site_holes(
+    decoded: &Decoded,
+    heap: Heap,
+    [base, a_hole, object, upper]: [u64; 4],
+) -> Option<[u64; HOLES]> {
+    let ic = decoded.ic.unwrap_or_default();
+    Some(match heap {
         Heap::IcKnownGetFlat => [object, upper, 0, ic >> u32::BITS, 0],
         Heap::IcKnownSetFlat {
             admitted: false, ..
@@ -739,135 +751,9 @@ fn stores_guard(pc: u32) -> Result<Planned, String> {
     ))
 }
 
-/// The plan of a number row: a jump that polls the interrupt on a backward edge, or the chosen arithmetic row.
-fn number_plan(
-    decoded: &Decoded,
-    layout: &Layout,
-    pc: u32,
-    (general, variant, helpers): (bool, Variant, LaneHelpers),
-    [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3],
-) -> Result<Planned, String> {
-    let polls = decoded.target.is_some_and(|target| target <= pc) && decoded.kind == Kind::Jump;
-    let kind = if polls {
-        layout.ending.poll()
-    } else {
-        decoded.kind
-    };
-    let ((kind, [dst, a, b]), holes_in) = folded(kind, [(dst, dst_hole), (a, a_hole), (b, b_hole)]);
-    let [dst_hole, a_hole, b_hole] = holes_in;
-    let (row, stencil) = chosen_row(kind, [dst, a, b], variant, general)?;
-    let exits = polls || !matches!(kind, Kind::Jump | Kind::Move) || holds_number(dst);
-    // A commutative row whose operands the stencil serves in the other order carries their holes swapped.
-    let swapped = numeric::library::commutes(row.kind as u8)
-        && numeric::library::canonical(row.code()).2 != row.code().2;
-    let (a_hole, b_hole) = if swapped {
-        (b_hole, a_hole)
-    } else {
-        (a_hole, b_hole)
-    };
-    let holes = number_holes(decoded, polls, [dst_hole, a_hole, b_hole]);
-    let planned = Planned {
-        node: Some(Node::Number(numeric::library::canonical(row.code()))),
-        ..Planned::single(stencil, holes, decoded.target, exits.then_some(pc))
-    };
-    if decoded.generic && variant == Variant::Concat && decoded.kind == Kind::Add {
-        return concat_run(decoded, layout, pc, planned, helpers);
-    }
-    Ok(planned)
-}
-
-/// The holes of a number row: a poll's interrupt, counter and attention words where `polls`, else the operands' holes and the
-/// case slot's maximum.
-fn number_holes(
-    decoded: &Decoded,
-    polls: bool,
-    [dst_hole, a_hole, b_hole]: [u64; 3],
-) -> [u64; HOLES] {
-    let interrupt = std::mem::offset_of!(super::super::CallContext, head.interrupt) as u64;
-    // A poll row also names where the run's backward-edge counter lives (`jump_row`).
-    let counter = [
-        std::mem::offset_of!(super::super::CallContext, head.adapter_payload) as u64,
-        std::mem::offset_of!(super::super::JsStepDispatch, head.loop_entry) as u64,
-    ];
-    // A poll reads the process-wide attention byte first (hole 3), so its common case is one byte load.
-    let attention = quench_runtime::execution_interrupt::attention_address();
-    // A case slot's maximum rides in hole 3 (`Decoded::hole`); no other numeric row names a fourth hole.
-    let bound = if decoded.kind == Kind::IntCase {
-        decoded.hole
-    } else {
-        0
-    };
-    padded_holes(if polls {
-        [interrupt, counter[0], counter[1], attention]
-    } else {
-        [dst_hole, a_hole, b_hole, bound]
-    })
-}
-
-/// The run of a string `+` site (`Variant::Concat`) at `pc`: the numeric row `fast` is the fast arm, which takes Number
-/// operands and writes nothing otherwise, and its miss enters the generic step helper laid out behind it, which the
-/// interpreter's `+` makes (the concatenation included). The region keeps running where a leave would end it each
-/// iteration; the helper is off the loop's steady path (`steps::behind`).
-fn concat_run(
-    decoded: &Decoded,
-    layout: &Layout,
-    pc: u32,
-    fast: Planned,
-    helpers: LaneHelpers,
-) -> Result<Planned, String> {
-    // Two register operands: the call-out of the operation (`CallOut::Binary`, `Vm::binary`, the concatenation) is the miss.
-    // A constant operand has no register call-out, so the generic step makes the operation.
-    let registers = matches!(
-        (decoded.a, decoded.b),
-        (Some(Source::Register(_)), Some(Source::Register(_)))
-    );
-    let helper = if registers {
-        LaneHelper::VmStep
-    } else {
-        LaneHelper::Step
-    };
-    let slow = steps::plan_helper(layout, pc, decoded, (helper, helpers))?;
-    let behind_parts = 1 + slow.pre.len() + slow.post.len();
-    let run = Planned {
-        node: None,
-        exits: vec![Exit::Ahead(1)],
-        branch: decoded.completes.then_some(Branch::Part(1 + behind_parts)),
-        ..fast
-    };
-    Ok(steps::behind(run, slow))
-}
-
-/// A number row partially evaluated on its immediate operand, the way the C compiler treats the same
-/// expression: a commutative operation takes its immediate second (the form a row encodes into its
-/// instruction), and an operation whose immediate is its neutral element (`x | 0`, `x + 0`) over an
-/// int32 operand into an int32 home or a frame slot (which takes the int word) is the move of that operand. Only where
-/// the library has the folded row: otherwise the row as decoded.
-fn folded(kind: Kind, [dst, a, b]: [(Place, u64); 3]) -> ((Kind, [Place; 3]), [u64; 3]) {
-    let int32 = |place: Place| matches!(place, Place::Pin(_) | Place::MemInt);
-    let (a, b) = if kind.commutes() && a.0 == Place::Imm && b.0 != Place::Imm {
-        (b, a)
-    } else {
-        (a, b)
-    };
-    let neutral = b.0 == Place::Imm && kind.neutral() == Some(b.1 as u32 as i32);
-    let moved = (Kind::Move, [dst.0, a.0, Place::Mem]);
-    let home = int32(dst.0) || dst.0 == Place::Mem;
-    if neutral
-        && int32(a.0)
-        && home
-        && numeric::stencil(numeric::Row {
-            kind: Kind::Move,
-            dst: dst.0,
-            a: a.0,
-            b: Place::Mem,
-            speculate: true,
-        })
-        .is_ok()
-    {
-        return (moved, [dst.1, a.1, 0]);
-    }
-    ((kind, [dst.0, a.0, b.0]), [dst.1, a.1, b.1])
-}
+#[path = "plan/numbers.rs"]
+mod numbers;
+use self::numbers::*;
 
 /// Whether `place` holds a number the row reads or writes in a register or as an int32 in memory, not a tagged word.
 pub(crate) fn holds_number(place: Place) -> bool {
