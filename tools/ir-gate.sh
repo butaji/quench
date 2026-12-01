@@ -4,8 +4,10 @@
 # Also enforces the tier order (no-jit > b-jit > u-jit, default <= best) as a shrink-only count of violations.
 # Usage: tools/ir-gate.sh QUENCH_BINARY [--record]   (baseline: tools/ir-gate.baseline, one "fixture mode ir" per line)
 # --record rewrites the baseline from this binary (only after a gate pass, or for a first baseline).
+# IR_GATE_AGAINST=FILE compares against FILE (a parent's measurement, tools/diff-gate.sh) instead of the baseline;
+# IR_GATE_SAVE=FILE keeps this run's measurement there.
 set -e
-Q=$1; MODE=$2; ROOT=$(cd "$(dirname "$0")/.." && pwd); BASE=$ROOT/tools/ir-gate.baseline
+Q=$1; MODE=$2; ROOT=$(cd "$(dirname "$0")/.." && pwd); BASE=${IR_GATE_AGAINST:-$ROOT/tools/ir-gate.baseline}
 P=$ROOT/quench-bench/primitives; RN=${RN_JS:-$P/../richards-ir.js}
 FIXTURES="richards:$RN p3_mono_call:$P/p3_mono_call.js p4_poly_dispatch:$P/p4_poly_dispatch.js p5_fixed_array:$P/p5_fixed_array.js p1_int_loop:$P/p1_int_loop.js p2_struct_fields:$P/p2_struct_fields.js"
 OUT=$(mktemp)
@@ -44,6 +46,7 @@ jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards delta
 jones | tee "$OUT.jones"; for w in jones checks; do echo "$w total $(awk -v w="$w" '$1==w && $2=="total" {print $3}' "$OUT.jones")" >> "$OUT"; done
 # --record only lowers (rule R-e, 2026-11-30): a line above the baseline, beyond the same slack the gate allows, is
 # refused, a mismeasured old number included; that gap is closed in code, never by a higher baseline.
+[ -z "$IR_GATE_SAVE" ] || cp "$OUT" "$IR_GATE_SAVE"
 if [ "$MODE" = --record ] && [ -f "$BASE" ]; then
   raised=$(awk 'NR==FNR {old[$1" "$2]=$NF; next} {k=$1" "$2; if (k in old) { s=($2 ~ /:miss$/) ? old[k]/100+1000 : old[k]/10000; if ($NF > old[k]+s) print "RAISE " k " " old[k] " -> " $NF } }' "$BASE" "$OUT")
   [ -z "$raised" ] || { echo "$raised"; echo "REFUSED: --record never raises a baseline line"; exit 4; }
