@@ -11,7 +11,6 @@
 //!   - sequential: one runner+cache, files iterated in order
 //!   - parallel:   one runner+cache per worker, files split into chunks
 use std::{
-    collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -44,6 +43,11 @@ const CRASHED_AT_RUNTIME: &[&str] = &[
     "built-ins/Proxy/construct/trap-is-missing-target-is-proxy.js",
     "built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js",
 ];
+
+#[path = "compare-runs/compare.rs"]
+mod compare;
+
+use compare::compare_outcomes;
 
 fn is_crash_fixture(path: &Path) -> bool {
     let path_str = path.to_string_lossy();
@@ -282,31 +286,52 @@ fn run_parallel(root: &Path, files: &[TestSource], threads: usize) -> Outcomes {
         let harness_root = harness_root.clone();
         let handle = thread::Builder::new()
             .stack_size(quench_runtime::WORKER_STACK_SIZE)
-            .spawn(move || {
-                loop {
-                    let start = {
-                        let mut guard = next.lock().unwrap();
-                        if *guard >= files.len() {
-                            break;
-                        }
-                        let value = *guard;
-                        *guard += WORK_BATCH;
-                        value
-                    };
-                    let stop = (start + WORK_BATCH).min(files.len());
-                    for fixture in &files[start..stop] {
-                        let outcome = dispatch_with_timeout(&harness_root, fixture.clone());
-                        record(outcome, &mut aggregated.lock().unwrap(), &fixture.path);
-                    }
-                }
-            })
+            .spawn(move || drain_batches(&next, &files, &harness_root, &aggregated))
             .expect("spawn worker");
         handles.push(handle);
     }
     for handle in handles {
         handle.join().expect("worker join");
     }
-    let outcomes = Arc::try_unwrap(aggregated)
+    let outcomes = take_aggregated(aggregated);
+    println!(
+        "mode=parallel finished in {:?} passed={} failed={}",
+        start.elapsed(),
+        outcomes.passed,
+        outcomes.failed
+    );
+    outcomes
+}
+
+/// A parallel worker: claims batches of `files` from `next` until none are left, dispatching
+/// each fixture and recording its outcome in `aggregated`.
+fn drain_batches(
+    next: &Mutex<usize>,
+    files: &[TestSource],
+    harness_root: &Path,
+    aggregated: &Mutex<Outcomes>,
+) {
+    loop {
+        let start = {
+            let mut guard = next.lock().unwrap();
+            if *guard >= files.len() {
+                break;
+            }
+            let value = *guard;
+            *guard += WORK_BATCH;
+            value
+        };
+        let stop = (start + WORK_BATCH).min(files.len());
+        for fixture in &files[start..stop] {
+            let outcome = dispatch_with_timeout(harness_root, fixture.clone());
+            record(outcome, &mut aggregated.lock().unwrap(), &fixture.path);
+        }
+    }
+}
+
+/// The outcomes the workers recorded, once they have all finished.
+fn take_aggregated(aggregated: Arc<Mutex<Outcomes>>) -> Outcomes {
+    Arc::try_unwrap(aggregated)
         .map(|mutex| mutex.into_inner().unwrap())
         .unwrap_or_else(|arc| {
             let mut guard = arc.lock().unwrap();
@@ -315,14 +340,7 @@ fn run_parallel(root: &Path, files: &[TestSource], threads: usize) -> Outcomes {
                 failed: guard.failed,
                 per_test: std::mem::take(&mut guard.per_test),
             }
-        });
-    println!(
-        "mode=parallel finished in {:?} passed={} failed={}",
-        start.elapsed(),
-        outcomes.passed,
-        outcomes.failed
-    );
-    outcomes
+        })
 }
 
 fn dispatch_one(
@@ -411,88 +429,6 @@ fn write_mode(out_dir: &Path, label: &str, outcomes: &Outcomes) {
     }
     fs::write(&path, text).expect("write mode output");
     println!("wrote {}", path.display());
-}
-
-fn compare_outcomes(a: &Outcomes, b: &Outcomes, c: &Outcomes) -> String {
-    let map_a = to_map(&a.per_test);
-    let map_b = to_map(&b.per_test);
-    let map_c = to_map(&c.per_test);
-    let mut keys: Vec<PathBuf> = map_a
-        .keys()
-        .chain(map_b.keys())
-        .chain(map_c.keys())
-        .cloned()
-        .collect();
-    keys.sort();
-    keys.dedup();
-    let mut ind_seq = 0usize;
-    let mut ind_par = 0usize;
-    let mut seq_par = 0usize;
-    let mut sample_lines: Vec<String> = Vec::new();
-    for key in &keys {
-        let oa = map_a.get(key).cloned();
-        let ob = map_b.get(key).cloned();
-        let oc = map_c.get(key).cloned();
-        if oa != ob {
-            ind_seq += 1;
-            if sample_lines.len() < 5 {
-                sample_lines.push(format!(
-                    "IND vs SEQ: {} -> {:?} vs {:?}",
-                    key.display(),
-                    oa,
-                    ob
-                ));
-            }
-        }
-        if oa != oc {
-            ind_par += 1;
-            if sample_lines.len() < 5 {
-                sample_lines.push(format!(
-                    "IND vs PAR: {} -> {:?} vs {:?}",
-                    key.display(),
-                    oa,
-                    oc
-                ));
-            }
-        }
-        if ob != oc {
-            seq_par += 1;
-            if sample_lines.len() < 5 {
-                sample_lines.push(format!(
-                    "SEQ vs PAR: {} -> {:?} vs {:?}",
-                    key.display(),
-                    ob,
-                    oc
-                ));
-            }
-        }
-    }
-    let mut report = String::new();
-    if ind_seq == 0 && ind_par == 0 && seq_par == 0 {
-        report.push_str(&format!(
-            "OK: {} tests identical across individual, sequential, and parallel runs\n",
-            a.per_test.len()
-        ));
-    } else {
-        report.push_str("DIVERGED:\n");
-        report.push_str(&format!(
-            "  individual vs sequential: {ind_seq} differing tests\n"
-        ));
-        report.push_str(&format!(
-            "  individual vs parallel:   {ind_par} differing tests\n"
-        ));
-        report.push_str(&format!(
-            "  sequential vs parallel:   {seq_par} differing tests\n"
-        ));
-        for line in &sample_lines {
-            report.push_str(&format!("  {line}\n"));
-        }
-    }
-    report
-}
-
-fn to_map(pairs: &[(PathBuf, TestOutcome)]) -> HashMap<PathBuf, TestOutcome> {
-    pairs.iter().cloned().collect()
 }
 
 fn fail<T: AsRef<str>>(message: T) -> ExitCode {
