@@ -226,28 +226,8 @@ pub(crate) fn run(args: &[String]) -> i32 {
     };
     let mut failures = 0;
     for index in 0..config.count {
-        let program = generate(program_seed(config.seed, index), options);
-        let file = config.out_dir.join(format!("current-{index}.js"));
-        fs::write(&file, &program.source).unwrap_or_else(|error| fail(&error.to_string()));
-        let outcomes = run_all(&config, &file, aot);
-        let _ = fs::remove_file(&file);
-        let bad = mismatches(&outcomes);
-        let status = if bad.is_empty() {
-            "ok".to_string()
-        } else {
-            format!("MISMATCH {}", bad.join(","))
-        };
-        println!(
-            "{index}: seed {:016x} [{}] {status}",
-            program.seed,
-            program.features.join(",")
-        );
-        if !bad.is_empty() {
+        if run_program(&config, options, aot, index) {
             failures += 1;
-            println!(
-                "  saved {}",
-                save_failure(&config, &program, &outcomes, &bad).display()
-            );
         }
     }
     println!(
@@ -255,6 +235,34 @@ pub(crate) fn run(args: &[String]) -> i32 {
         config.count
     );
     i32::from(failures > 0)
+}
+
+/// Runs corpus program `index` through every tier and prints its line; true on a mismatch.
+fn run_program(config: &Config, options: Options, aot: bool, index: u64) -> bool {
+    let program = generate(program_seed(config.seed, index), options);
+    let file = config.out_dir.join(format!("current-{index}.js"));
+    fs::write(&file, &program.source).unwrap_or_else(|error| fail(&error.to_string()));
+    let outcomes = run_all(config, &file, aot);
+    let _ = fs::remove_file(&file);
+    let bad = mismatches(&outcomes);
+    let status = if bad.is_empty() {
+        "ok".to_string()
+    } else {
+        format!("MISMATCH {}", bad.join(","))
+    };
+    println!(
+        "{index}: seed {:016x} [{}] {status}",
+        program.seed,
+        program.features.join(",")
+    );
+    if bad.is_empty() {
+        return false;
+    }
+    println!(
+        "  saved {}",
+        save_failure(config, &program, &outcomes, &bad).display()
+    );
+    true
 }
 
 #[cfg(test)]

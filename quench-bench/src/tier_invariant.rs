@@ -325,10 +325,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
         print_table(config, &fixture_name(&file), &report);
         fixtures.insert(fixture_name(&file), report);
     }
-    let violation_count = fixtures
-        .values()
-        .map(|fixture| fixture.violations.len())
-        .sum();
+    let violation_count = violation_total(&fixtures);
     let report = Report {
         schema: REPORT_SCHEMA,
         suite: options.suite,
@@ -347,6 +344,14 @@ pub(crate) fn run(args: &[String]) -> i32 {
     }
     println!("tier invariant: {violation_count} violation(s)");
     i32::from(violation_count > 0)
+}
+
+/// The number of violations over every fixture.
+fn violation_total(fixtures: &BTreeMap<String, FixtureReport>) -> usize {
+    fixtures
+        .values()
+        .map(|fixture| fixture.violations.len())
+        .sum()
 }
 
 fn fixture_name(file: &Path) -> String {
