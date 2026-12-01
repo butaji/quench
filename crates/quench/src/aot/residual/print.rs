@@ -1,56 +1,89 @@
-//! `console.log`'s line in a residual image (`emit`): each value written by the support
-//! object's line rows (`replay_support/edges.rs`), as the engine would print it.
+//! `console.log`'s line in a residual image (`emit`), and an error's message: each value written by the support
+//! object's line or text rows (`replay_support/edges.rs`), as the engine would print it.
 use super::emit::{Emitter, Held};
 use super::kinds::{Piece, Val, RANK_INT32};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed_code as code;
 
-/// Writes the value `kind` of frame slot `slot` to the line.
-pub(super) fn print(emitter: &mut Emitter<'_, '_>, slot: usize, kind: &Val) -> Result<(), String> {
+/// Where a value's text goes: `console.log`'s line, or the message an error is built with.
+#[derive(Clone, Copy)]
+pub(super) enum Sink {
+    Line,
+    Text,
+}
+
+impl Sink {
+    /// The edge rows that append bytes and an integer's digits.
+    fn edges(self) -> (Edge, Edge) {
+        match self {
+            Self::Line => (Edge::LineText, Edge::LineInteger),
+            Self::Text => (Edge::TextBytes, Edge::TextInteger),
+        }
+    }
+}
+
+/// Writes the value `kind` of frame slot `slot` to `sink`.
+pub(super) fn print(
+    emitter: &mut Emitter<'_, '_>,
+    sink: Sink,
+    slot: usize,
+    kind: &Val,
+) -> Result<(), String> {
     match kind {
-        Val::Text(text) => emitter.text(text),
-        Val::Undefined => emitter.text("undefined"),
+        Val::Text(value) => text(emitter, sink, value),
+        Val::Undefined => text(emitter, sink, "undefined"),
         Val::Concat(pieces) => {
             for piece in pieces.iter() {
-                self::piece(emitter, piece)?;
+                self::piece(emitter, sink, piece)?;
             }
         }
         kind => {
             let held = emitter.read(slot, kind);
-            write(emitter, held)?;
+            write(emitter, sink, held)?;
         }
     }
     Ok(())
 }
 
-fn piece(emitter: &mut Emitter<'_, '_>, piece: &Piece) -> Result<(), String> {
+/// Writes the Static `value` to `sink`.
+fn text(emitter: &mut Emitter<'_, '_>, sink: Sink, value: &str) {
+    let pointer = emitter.module.pointer;
+    let length = code::constant(emitter.b, pointer, value.len() as i64);
+    let bytes = emitter
+        .data
+        .address(emitter.b, value.as_bytes().to_vec(), pointer);
+    emitter.edge_call(sink.edges().0, &[bytes, length]);
+}
+
+fn piece(emitter: &mut Emitter<'_, '_>, sink: Sink, piece: &Piece) -> Result<(), String> {
     match piece {
-        Piece::Text(text) => emitter.text(text),
+        Piece::Text(value) => text(emitter, sink, value),
         Piece::Value { pc, side, kind } if kind.held_bytes() => {
             let (bytes, length) = (
                 emitter.piece(Key::PieceBytes(*pc, *side)),
                 emitter.piece(Key::PieceLength(*pc, *side)),
             );
-            write(emitter, Held::Bytes(bytes, length))?;
+            write(emitter, sink, Held::Bytes(bytes, length))?;
         }
         Piece::Value { pc, side, kind } => {
             let rank = kind.rank().ok_or("a string piece that is no number")?;
             let value = emitter.piece(Key::Piece(*pc, *side, rank));
-            write(emitter, Held::Number(value, rank))?;
+            write(emitter, sink, Held::Number(value, rank))?;
         }
     }
     Ok(())
 }
 
 /// Writes a number (an int32 kind) or an argument's bytes.
-fn write(emitter: &mut Emitter<'_, '_>, held: Held) -> Result<(), String> {
+fn write(emitter: &mut Emitter<'_, '_>, sink: Sink, held: Held) -> Result<(), String> {
+    let (bytes_edge, integer_edge) = sink.edges();
     match held {
         Held::Bytes(bytes, length) => {
-            emitter.edge_call(Edge::LineText, &[bytes, length]);
+            emitter.edge_call(bytes_edge, &[bytes, length]);
         }
         Held::Number(value, RANK_INT32) => {
             let value = code::sign_extended(emitter.b, value);
-            emitter.edge_call(Edge::LineInteger, &[value]);
+            emitter.edge_call(integer_edge, &[value]);
         }
         _ => return Err("console.log of a value residual images do not print".into()),
     }

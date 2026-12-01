@@ -107,6 +107,11 @@ pub unsafe extern "C" fn quench_line_text(text: *const u8, length: usize) {
 /// below 2^53.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_line_integer(value: i64) {
+    integer_digits(value, line_append);
+}
+
+/// Hands `put` the decimal digits of the integer `value`, as Number's `toString` writes an integer below 2^53.
+fn integer_digits(value: i64, put_digits: impl FnOnce(&[u8])) {
     let mut digits = [0u8; MAX_INTEGER_DIGITS];
     let mut at = MAX_INTEGER_DIGITS;
     let mut rest = value.unsigned_abs();
@@ -126,7 +131,74 @@ pub extern "C" fn quench_line_integer(value: i64) {
     if value < 0 {
         put(b'-');
     }
-    line_append(digits.get(at..).unwrap_or_default());
+    put_digits(digits.get(at..).unwrap_or_default());
+}
+
+/// The text an error's message is built in (`quench_text_*`): arena bytes, its length and capacity, moved to a
+/// larger block as it fills.
+static mut TEXT: (*mut u8, usize, usize) = (core::ptr::null_mut(), 0, 0);
+/// The capacity of a message's first block.
+const TEXT_FIRST_BYTES: usize = 64;
+
+/// Starts an error's message.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_text_begin() {
+    // SAFETY: the run's one thread owns the text.
+    unsafe { TEXT = (core::ptr::null_mut(), 0, 0) };
+}
+
+/// Appends `bytes` to the message.
+fn text_append(bytes: &[u8]) {
+    // SAFETY: the run's one thread owns the text; a full block is copied to one with room first.
+    unsafe {
+        let (mut at, length, mut capacity) = TEXT;
+        if length + bytes.len() > capacity {
+            capacity = (2 * capacity)
+                .max(length + bytes.len())
+                .max(TEXT_FIRST_BYTES);
+            let grown = super::arena::quench_arena_allocate(capacity);
+            if length > 0 {
+                core::ptr::copy_nonoverlapping(at, grown, length);
+            }
+            at = grown;
+        }
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), at.add(length), bytes.len());
+        TEXT = (at, length + bytes.len(), capacity);
+    }
+}
+
+/// Appends the `length` bytes at `text` to the message, `undefined` for null.
+///
+/// # Safety
+/// A non-null `text` must address `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_text_bytes(text: *const u8, length: usize) {
+    // SAFETY: the caller's contract.
+    text_append(if text.is_null() {
+        b"undefined"
+    } else {
+        unsafe { core::slice::from_raw_parts(text, length) }
+    });
+}
+
+/// Appends the decimal digits of the integer `value` to the message.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_text_integer(value: i64) {
+    integer_digits(value, text_append);
+}
+
+/// Ends the message: its bytes (null for an empty one), their length written to `length`.
+///
+/// # Safety
+/// `length` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
+    // SAFETY: the run's one thread owns the text; the caller's contract.
+    unsafe {
+        let (at, written, _) = TEXT;
+        *length = written;
+        at
+    }
 }
 
 /// The time value `new Date()` holds: the time now in whole milliseconds since the epoch.
@@ -156,12 +228,17 @@ const SHORTEST_DIGITS: usize = 17;
 /// # Safety
 /// `length` must be writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn quench_number_fixed(value: f64, digits: i32, length: *mut usize) -> *const u8 {
+pub unsafe extern "C" fn quench_number_fixed(
+    value: f64,
+    digits: i32,
+    length: *mut usize,
+) -> *const u8 {
     let mut text = [0u8; super::number_format::FORMAT_BYTES];
-    let written = match value.is_finite() && value.abs() < super::number_format::FIXED_EXPONENTIAL_FROM {
-        true => super::number_format::fixed(value, digits as usize, &mut text),
-        false => to_string(value, &mut text),
-    };
+    let written =
+        match value.is_finite() && value.abs() < super::number_format::FIXED_EXPONENTIAL_FROM {
+            true => super::number_format::fixed(value, digits as usize, &mut text),
+            false => to_string(value, &mut text),
+        };
     // SAFETY: the caller's contract.
     unsafe { arena_text(&text, written, length) }
 }

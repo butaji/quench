@@ -249,6 +249,8 @@ pub enum Flow {
     Jump,
     Branch(ir::Value),
     Return(Register),
+    /// `Throw` of the value in the register, which the caller raises to its handler.
+    Raise(Register),
 }
 
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
@@ -424,6 +426,10 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
     fn ret(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> Option<Flow> {
         Some(Flow::Return(register))
+    }
+    /// A closed function's throw completes the frame with the value, which the caller raises (`Flow::Raise`).
+    fn raise(&mut self, _stage: &mut Emit<'_, '_>, source: Register) -> Option<Flow> {
+        Some(Flow::Raise(source))
     }
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
     fn allocate_value(
@@ -825,7 +831,9 @@ pub fn step(
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
-        Some(Decoder::Value) => plans.number.is_some() || plans.this || plans.slot.is_some(),
+        Some(Decoder::Value) => {
+            plans.number.is_some() || plans.this || plans.slot.is_some() || plans.host.is_some()
+        }
         Some(Decoder::Names | Decoder::Local) => {
             plans.environment || plans.store.is_some() || plans.slot.is_some()
         }

@@ -97,6 +97,18 @@ pub fn emit_native_module_for(
     data: Vec<NativeData>,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
 ) -> Result<Vec<u8>, String> {
+    emit_native_module_with_sites(module_name, functions, data, target, None)
+}
+
+/// `emit_native_module_for`, with data record `sites` (where given) filled with the defined functions' site table
+/// (`jit_backend::code_sites`), which an image's unwinder reads.
+pub fn emit_native_module_with_sites(
+    module_name: &str,
+    functions: Vec<NativeFunction>,
+    mut data: Vec<NativeData>,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    sites: Option<usize>,
+) -> Result<Vec<u8>, String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let builder = ObjectBuilder::new(
         isa.clone(),
@@ -107,6 +119,7 @@ pub fn emit_native_module_for(
     let mut module = ObjectModule::new(builder);
     let symbols = declare_native_functions(&mut module, &functions)?;
     let data_symbols = declare_native_data(&mut module, &data)?;
+    let mut code_sites = Vec::new();
     for (index, definition) in functions.into_iter().enumerate() {
         let definition = match definition {
             NativeFunction::Code(code) => {
@@ -119,7 +132,17 @@ pub fn emit_native_module_for(
             continue;
         };
         check_native_references(&name, &function, symbols.len(), data_symbols.len())?;
-        define_native_function(&mut module, &*isa, symbols[index], &name, function)?;
+        let defined = define_native_function(&mut module, &*isa, symbols[index], &name, function)?;
+        code_sites.push((index as u32, defined));
+    }
+    if let Some(record) = sites.and_then(|at| data.get_mut(at)) {
+        let (bytes, addresses) =
+            quench_runtime::vm::jit_backend::code_sites::site_table(&code_sites);
+        record.bytes = bytes;
+        record.function_addresses = addresses
+            .into_iter()
+            .map(|(offset, function)| NativeFunctionAddress { offset, function })
+            .collect();
     }
     let data_ids = data_symbols.clone();
     for (id, item) in data_symbols.into_iter().zip(data) {
@@ -288,7 +311,7 @@ fn define_native_function(
     id: cranelift_module::FuncId,
     name: &str,
     function: ir::Function,
-) -> Result<(), String> {
+) -> Result<quench_runtime::vm::jit_backend::code_sites::CodeSites, String> {
     quench_runtime::vm::jit_backend::compile_function(function, isa, None, |code, function| {
         let relocations = code
             .buffer
@@ -296,16 +319,19 @@ fn define_native_function(
             .iter()
             .map(|relocation| ModuleReloc::from_mach_reloc(relocation, function, id))
             .collect::<Vec<_>>();
-        Ok(module.define_function_bytes(
-            id,
-            u64::from(code.buffer.min_alignment),
-            code.code_buffer(),
-            &relocations,
-        ))
+        let sites = quench_runtime::vm::jit_backend::code_sites::CodeSites::of(code);
+        Ok(module
+            .define_function_bytes(
+                id,
+                u64::from(code.buffer.min_alignment),
+                code.code_buffer(),
+                &relocations,
+            )
+            .map(|_| sites))
     })
     .map_err(|error| format!("{name}: {}", error.reason()))?
-    .map_err(|error| format!("{name}: {error}"))?;
-    Ok(())
+    .map_err(|error| format!("{name}: {error}"))?
+    .ok_or_else(|| format!("{name}: a catching call site whose handler or frame is unknown"))
 }
 
 /// Defines one data record: its bytes, its alignment and its function and data addresses, which

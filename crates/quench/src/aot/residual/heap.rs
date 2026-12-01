@@ -62,7 +62,7 @@ impl Facts {
             classes: vec![Vec::new(); classes],
             methods: vec![Vec::new(); classes],
             arrays: Vec::new(),
-            statics: vec![Vec::new(); functions + 1],
+            statics: vec![Vec::new(); functions + super::ops::INTRINSICS.len() + 1],
             grown: Vec::new(),
             boxed: vec![false; functions],
             entry,
@@ -119,11 +119,16 @@ impl Facts {
     }
 
     /// The static record of a value the build holds whole whose own fields the program stores: a closure's (its
-    /// function index), or `Math`'s (the one past every function).
+    /// function index), an intrinsic constructor's, or `Math`'s (the one past every other).
     pub(super) fn record(&self, value: &Val) -> Option<u32> {
         match value {
             Val::Closure(function) => Some(*function),
             Val::Math => Some(self.statics.len() as u32 - 1),
+            // Each intrinsic constructor's record is past the functions', before `Math`'s, in `ops::INTRINSICS` order.
+            Val::Constructor(intrinsic) => super::ops::INTRINSICS
+                .iter()
+                .position(|(_, at)| at == intrinsic)
+                .map(|at| (self.statics.len() - 1 - super::ops::INTRINSICS.len() + at) as u32),
             _ => None,
         }
     }
@@ -367,6 +372,17 @@ pub(super) fn construct(
         Val::Constructor(Intrinsic::Array) if window.count == 0 => {
             return Ok(Val::Array(cx.function, pc as u32))
         }
+        // `new Error(message)`: an error record whose message is the message's text (`Emitter::failure`).
+        Val::Constructor(Intrinsic::Error | Intrinsic::TypeError | Intrinsic::RangeError)
+            if window.count <= 1 =>
+        {
+            return match (window.count, register(state, window.base)) {
+                (0, _) => Ok(Val::Failure),
+                (_, Ok(Val::Unset)) => Ok(Val::Unset),
+                (_, Ok(message)) if super::ops::printable(&message).is_ok() => Ok(Val::Failure),
+                (_, message) => Err(format!("an error of the message {message:?}")),
+            };
+        }
         Val::Constructor(Intrinsic::Object) if window.count == 0 => {
             return cx
                 .bodies
@@ -475,7 +491,7 @@ pub(super) fn store_field(
         {
             return Err("a store of a closure's prototype".into());
         }
-        target @ (Val::Closure(_) | Val::Math) => {
+        target @ (Val::Closure(_) | Val::Math | Val::Constructor(_)) => {
             if let Some(record) = facts.record(&target) {
                 facts.store_static(record, instruction.atom_index(), &value)
             }

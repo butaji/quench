@@ -9,7 +9,7 @@ use quench_layers::engine::closed_code::frontend::{
 };
 use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    emit_native_module_for, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
+    emit_native_module_with_sites, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 18] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 24] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -46,6 +46,12 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 18] = [
     ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
     ("quench_number_fixed", &[T::F64, T::I32, T::P], &[T::P]),
     ("quench_number_precision", &[T::F64, T::I32, T::P], &[T::P]),
+    ("quench_sites", &[T::P], &[]),
+    ("quench_throw", &[T::P], &[]),
+    ("quench_text_begin", &[], &[]),
+    ("quench_text_bytes", &[T::P, T::P], &[]),
+    ("quench_text_integer", &[T::I64], &[]),
+    ("quench_text_end", &[T::P], &[T::P]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -69,6 +75,15 @@ pub(super) enum Edge {
     MathPow,
     NumberFixed,
     NumberPrecision,
+    /// Registers the image's site table (`unwind::register`).
+    Sites,
+    /// Throws an error record (`unwind::throw`): it returns to a handler, never to its call.
+    Throw,
+    /// An error's message, built as a line is (`edges::quench_text_*`).
+    TextBegin,
+    TextBytes,
+    TextInteger,
+    TextEnd,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -92,6 +107,9 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: ir::TargetFrontendConfig,
+    /// Per function, whether a protected call (`try_call`) calls it: its convention is then Cranelift's `tail`,
+    /// whose exceptional return restores no register, so an unwinder resumes the handler with its frame alone.
+    pub(super) caught: Vec<bool>,
 }
 
 impl Module<'_> {
@@ -161,8 +179,47 @@ impl Module<'_> {
             .chain(this)
             .chain(params.into_iter().flatten())
             .collect();
-        Ok(self.signature(&params, &returns.into_iter().collect::<Vec<_>>()))
+        let mut signature = self.signature(&params, &returns.into_iter().collect::<Vec<_>>());
+        if self.caught.get(index as usize) == Some(&true) {
+            signature.call_conv = ir::CallConv::Tail;
+        }
+        Ok(signature)
     }
+}
+
+/// Per function, whether a call a handler protects may run it (`Module::caught`).
+fn caught_callees(program: &ResidualProgram, analysis: &Analysis) -> Vec<bool> {
+    let mut caught = vec![false; analysis.functions.len()];
+    for (index, kinds) in analysis.functions.iter().enumerate() {
+        let Some(kinds) = kinds else { continue };
+        let function = program.function(analysis.bodies.origin(index as u32));
+        if function.handlers.is_empty() {
+            continue;
+        }
+        let cx = super::kinds::Context {
+            program,
+            bodies: &analysis.bodies,
+            functions: &analysis.functions,
+            registers: analysis.bodies.registers(index as u32),
+            function: index as u32,
+            this: &kinds.this,
+            facts: &analysis.facts,
+        };
+        for (pc, instruction) in analysis.bodies.code(index as u32).iter().enumerate() {
+            let Some(Some(state)) = kinds.states.get(pc) else {
+                continue;
+            };
+            if super::kinds::handler(function, pc).is_none() {
+                continue;
+            }
+            for callee in super::kinds::called(&cx, state, pc, *instruction).unwrap_or_default() {
+                if let Some(flag) = caught.get_mut(callee as usize) {
+                    *flag = true;
+                }
+            }
+        }
+    }
+    caught
 }
 
 /// The object of `program`, whose kinds are `analysis`; `entry_path` is `process.argv[1]`.
@@ -173,9 +230,9 @@ pub(super) fn object(
     target: &NativeTarget,
 ) -> Result<(Vec<u8>, Provenance), String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
-    let (functions, records, provenance) = functions(program, analysis, entry_path, &*isa)?;
+    let (functions, records, sites, provenance) = functions(program, analysis, entry_path, &*isa)?;
     Ok((
-        emit_native_module_for("quench_residual_image", functions, records, target)?,
+        emit_native_module_with_sites("quench_residual_image", functions, records, target, sites)?,
         provenance,
     ))
 }
@@ -188,7 +245,15 @@ pub(super) fn functions(
     analysis: &Analysis,
     entry_path: &str,
     isa: &dyn TargetIsa,
-) -> Result<(Vec<NativeFunction>, Vec<NativeData>, Provenance), String> {
+) -> Result<
+    (
+        Vec<NativeFunction>,
+        Vec<NativeData>,
+        Option<usize>,
+        Provenance,
+    ),
+    String,
+> {
     let mut module = Module {
         program,
         analysis,
@@ -197,6 +262,7 @@ pub(super) fn functions(
         pointer: isa.pointer_type(),
         entry_path: entry_path.as_bytes().to_vec(),
         frontend: isa.frontend_config(),
+        caught: caught_callees(program, analysis),
     };
     let reached: Vec<(u32, &FunctionKinds)> = analysis
         .functions
@@ -236,7 +302,8 @@ pub(super) fn functions(
             function,
         });
     }
-    Ok((functions, data.records, provenance))
+    let sites = data.sites.map(|index| index as usize);
+    Ok((functions, data.records, sites, provenance))
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric

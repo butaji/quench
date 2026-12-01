@@ -2495,6 +2495,7 @@ impl<M: ABIMachineSpec> Callee<M> {
         MachBufferFrameLayout {
             frame_to_fp_offset,
             stackslots,
+            framed: self.frame_layout().setup_area_size > 0,
         }
     }
 }

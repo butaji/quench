@@ -16,6 +16,7 @@ use quench_layers::engine::closed_code::ir::TargetIsa;
 use quench_layers::engine::{
     NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE,
 };
+use quench_runtime::vm::jit_backend::code_sites::{site_table, CodeSites};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use std::path::Path;
 
@@ -77,8 +78,8 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
     let program = super::specialized_source(source, path)?;
     let analysis = super::kinds::analyze(&program)?;
     let isa = quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
-    let (functions, records, _) = lower::functions(&program, &analysis, path, &*isa)?;
-    link(functions, &records, &*isa)
+    let (functions, records, sites, _) = lower::functions(&program, &analysis, path, &*isa)?;
+    link(functions, records, sites, &*isa)
 }
 
 /// What the cache holds for a script.
@@ -177,6 +178,7 @@ fn processor_features() -> u64 {
 struct Placed {
     index: usize,
     code: RelocatableCode,
+    sites: CodeSites,
     offset: usize,
 }
 
@@ -193,10 +195,26 @@ struct Layout {
 /// Compiles and links `functions` and `records` into one executable mapping: the entry.
 fn link(
     functions: Vec<NativeFunction>,
-    records: &[NativeData],
+    mut records: Vec<NativeData>,
+    sites: Option<usize>,
     isa: &dyn TargetIsa,
 ) -> Result<Mapping, String> {
     let mut layout = compile(functions, isa)?;
+    // The site table (`jit_backend::code_sites`): its bytes now, each function's address once the code is placed.
+    let site_addresses = match sites.and_then(|at| records.get_mut(at)) {
+        Some(record) => {
+            let functions: Vec<(u32, CodeSites)> = layout
+                .placed
+                .iter()
+                .map(|place| (place.index as u32, place.sites.clone()))
+                .collect();
+            let (bytes, addresses) = site_table(&functions);
+            record.bytes = bytes;
+            addresses
+        }
+        None => Vec::new(),
+    };
+    let records = &records[..];
     // The read-only records after the code, then the writable ones on pages of their own up to the trailer's page.
     layout.data = vec![0; records.len()];
     let place = |layout: &mut Layout, writable: bool| {
@@ -229,6 +247,12 @@ fn link(
     }
     for (record, at) in records.iter().zip(&layout.data) {
         mapping.write(*at, &record.bytes);
+    }
+    if let Some(table) = sites.and_then(|at| layout.data.get(at)) {
+        for (offset, function) in &site_addresses {
+            let address = layout.addresses[*function as usize];
+            mapping.write(table + *offset as usize, &address.to_ne_bytes());
+        }
     }
     for place in &layout.placed {
         let linked =
@@ -267,14 +291,18 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
                     host::edge(&name).ok_or("an edge row this process lacks")? as u64
             }
             NativeFunction::Definition { name, function } => {
-                let code = quench_runtime::vm::jit_backend::compile_function(
+                let (code, sites) = quench_runtime::vm::jit_backend::compile_function(
                     function,
                     isa,
                     None,
                     |compiled, function| {
-                        RelocatableCode::extract(compiled, function).ok_or(
+                        let code = RelocatableCode::extract(compiled, function).ok_or(
                             quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
-                        )
+                        )?;
+                        let sites = CodeSites::of(compiled).ok_or(
+                            quench_runtime::vm::jit_backend::NativeCompileRejection::Relocations,
+                        )?;
+                        Ok((code, sites))
                     },
                 )
                 .map_err(|_| "a function Cranelift rejects")?;
@@ -284,6 +312,7 @@ fn compile(functions: Vec<NativeFunction>, isa: &dyn TargetIsa) -> Result<Layout
                 layout.placed.push(Placed {
                     index,
                     code,
+                    sites,
                     offset,
                 });
             }

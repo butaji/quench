@@ -64,6 +64,57 @@ pub fn call(
     builder.inst_results(call).to_vec()
 }
 
+/// Calls `callee` where a handler protects the call (`try_call`): the call site names `landing` in the image's
+/// site table, so a throw past it resumes there with the error in its one parameter (a `pointer`), and a return goes
+/// on with the call's results. Leaves the builder in `landing`; the results are those of the block the caller
+/// switches to after the handler's code, the second value returned.
+pub fn protected_call(
+    builder: &mut FunctionBuilder<'_>,
+    callee: ir::FuncRef,
+    arguments: &[ir::Value],
+    pointer: ir::Type,
+) -> (ir::Block, ir::Block) {
+    use cranelift_codegen::ir::{BlockCall, ExceptionTableData, ExceptionTableItem};
+    let signature = builder.func.dfg.ext_funcs[callee].signature;
+    let returns: Vec<ir::Type> = builder.func.dfg.signatures[signature]
+        .returns
+        .iter()
+        .map(|param| param.value_type)
+        .collect();
+    let normal = builder.create_block();
+    for ty in &returns {
+        builder.append_block_param(normal, *ty);
+    }
+    let landing = builder.create_block();
+    builder.append_block_param(landing, pointer);
+    let pool = &mut builder.func.dfg.value_lists;
+    let returned = BlockCall::new(
+        normal,
+        (0..returns.len()).map(|at| ir::BlockArg::TryCallRet(at as u32)),
+        pool,
+    );
+    let caught = BlockCall::new(landing, [ir::BlockArg::TryCallExn(0)], pool);
+    let table = builder
+        .func
+        .dfg
+        .exception_tables
+        .push(ExceptionTableData::new(
+            signature,
+            returned,
+            [ExceptionTableItem::Default(caught)],
+        ));
+    builder.ins().try_call(callee, arguments, table);
+    builder.switch_to_block(landing);
+    (landing, normal)
+}
+
+/// Ends a block after a call that never returns (the throw edge): no run reaches the trap.
+pub fn unreachable(builder: &mut FunctionBuilder<'_>) {
+    let code = cranelift_codegen::ir::TrapCode::user(1)
+        .unwrap_or(cranelift_codegen::ir::TrapCode::STACK_OVERFLOW);
+    builder.ins().trap(code);
+}
+
 /// The address of the frame slot `slot`.
 pub fn slot_address(
     builder: &mut FunctionBuilder<'_>,
