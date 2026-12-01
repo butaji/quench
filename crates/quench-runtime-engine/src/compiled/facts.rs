@@ -486,18 +486,7 @@ fn unary_transfer(
         Some(Operation::Number(NumberOperation::ToNumeric { .. }))
             if !instruction.returns_from_frame() =>
         {
-            let source = types
-                .get(usize::from(instruction.register_b()))
-                .copied()
-                .unwrap_or(Type::ANY);
-            let ty = if source.is_subtype(Type::NUMBER) {
-                source
-            } else {
-                Type::INT32
-            };
-            set(types, instruction.register_b(), ty);
-            set(types, instruction.result_register(), ty);
-            Some(Flow::Next)
+            Some(to_numeric_transfer(types, instruction))
         }
         _ if super::meaning_compiled::is_unary(instruction)
             && instruction.result_flags() == 0
@@ -509,20 +498,42 @@ fn unary_transfer(
             )
             .is_some() =>
         {
-            let source = instruction.register_b();
-            if !types
-                .get(usize::from(source))
-                .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
-            {
-                set(types, source, Type::NUMBER);
-            }
-            set(types, instruction.result_register(), Type::NUMBER);
-            Some(Flow::Next)
+            Some(numeric_unary_transfer(types, instruction))
         }
         // A null or undefined operand leaves; the operand's type is unchanged.
         Some(Operation::RequireObjectCoercible { .. }) => Some(Flow::Next),
         _ => None,
     }
+}
+
+/// The types of a ToNumeric's operand and result: the operand's own type when it is a Number, else
+/// an int32.
+fn to_numeric_transfer(types: &mut [Type], instruction: WideInstruction) -> Flow {
+    let source = types
+        .get(usize::from(instruction.register_b()))
+        .copied()
+        .unwrap_or(Type::ANY);
+    let ty = if source.is_subtype(Type::NUMBER) {
+        source
+    } else {
+        Type::INT32
+    };
+    set(types, instruction.register_b(), ty);
+    set(types, instruction.result_register(), ty);
+    Flow::Next
+}
+
+/// The types of a numeric unary operator's operand and result: a Number.
+fn numeric_unary_transfer(types: &mut [Type], instruction: WideInstruction) -> Flow {
+    let source = instruction.register_b();
+    if !types
+        .get(usize::from(source))
+        .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
+    {
+        set(types, source, Type::NUMBER);
+    }
+    set(types, instruction.result_register(), Type::NUMBER);
+    Flow::Next
 }
 
 #[path = "facts/observed.rs"]
