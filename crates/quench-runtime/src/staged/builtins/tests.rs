@@ -30,20 +30,7 @@ fn backing_of(
     let header = elements.as_ptr() as u64;
     let record_address = record.as_mut_ptr() as u64;
     let mut stage = stage();
-    // Without extras, the object's payload word is the backing's header pointer.
-    stage.store_u64(
-        Region::Payload.mutable(),
-        record_address,
-        (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
-        header,
-    );
-    let layout = crate::heap::layouts::intern(u64::from(meta) << u32::BITS);
-    stage.store_u32(
-        Region::ShapeWord.mutable(),
-        record_address,
-        (ARRAY.object_offset + OBJECT.layout_offset) as i32,
-        u64::from(layout),
-    );
+    store_backing_pointers(&mut stage, record_address, header, meta);
     let values = header + ARRAY.header_values_offset as u64;
     let length = stage.load_u32(
         Region::Elements.mutable(),
@@ -220,4 +207,22 @@ fn is_integral_takes_integers_and_leaves_fractions_nan_and_infinities() {
             value.to_bits()
         );
     }
+}
+
+/// Without extras, the object's payload word is the backing's header pointer, and its shape word
+/// names the layout of `meta`.
+fn store_backing_pointers(stage: &mut Concrete, record_address: u64, header: u64, meta: u32) {
+    stage.store_u64(
+        Region::Payload.mutable(),
+        record_address,
+        (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
+        header,
+    );
+    let layout = crate::heap::layouts::intern(u64::from(meta) << u32::BITS);
+    stage.store_u32(
+        Region::ShapeWord.mutable(),
+        record_address,
+        (ARRAY.object_offset + OBJECT.layout_offset) as i32,
+        u64::from(layout),
+    );
 }

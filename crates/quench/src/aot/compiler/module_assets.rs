@@ -1,0 +1,104 @@
+use super::*;
+
+/// The `files` entries: each module asset's bytes, which a non-UTF-8 file writes beside the catalog.
+pub(super) fn write_file_assets(
+    catalog: &mut fs::File,
+    directory: &Path,
+    assets: &ModuleAssets,
+    pool: &SourcePool,
+) -> Result<(), String> {
+    for (index, (path, file)) in assets.files.iter().enumerate() {
+        let bytes = match std::str::from_utf8(&file.bytes) {
+            Ok(text) => format!("{}.as_bytes()", pool.reference(text)),
+            Err(_) => {
+                let bytes_path = directory.join(format!("asset_{index}.bin"));
+                fs::write(&bytes_path, file.bytes.as_ref()).map_err(|error| error.to_string())?;
+                format!(
+                    "include_bytes!({:?})",
+                    bytes_path
+                        .to_str()
+                        .ok_or("native image path is not UTF-8")?
+                )
+            }
+        };
+        let prepared = match &file.prepared {
+            Some(PreparedModuleSource::Original) => {
+                "Some(quench::aot::PreparedModuleSource::Original)".to_owned()
+            }
+            Some(PreparedModuleSource::Projected(source)) => format!(
+                "Some(quench::aot::PreparedModuleSource::Projected({}))",
+                pool.reference(source)
+            ),
+            None => "None".to_owned(),
+        };
+        writeln!(
+            catalog,
+            "{:?} => (bytes {bytes}, {:?}, {prepared}),",
+            path.to_str().ok_or("module asset path is not UTF-8")?,
+            file.kind
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The `resolutions` entries: each import of a parent and specifier, resolved to its target.
+pub(super) fn write_resolutions(
+    catalog: &mut fs::File,
+    assets: &ModuleAssets,
+) -> Result<(), String> {
+    for ((parent, specifier), target) in &assets.resolutions {
+        writeln!(
+            catalog,
+            "({:?}, {specifier:?}) => {:?},",
+            parent.to_str().ok_or("module parent is not UTF-8")?,
+            target.to_str().ok_or("module target is not UTF-8")?
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The `views` entries: each SDK view's source.
+pub(super) fn write_views(
+    catalog: &mut fs::File,
+    assets: &ModuleAssets,
+    pool: &SourcePool,
+) -> Result<(), String> {
+    for ((path, key), source) in &assets.views {
+        writeln!(
+            catalog,
+            "({:?}, {key:?}) => source {},",
+            path.to_str().ok_or("SDK view path is not UTF-8")?,
+            pool.reference(source)
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The `imports` entries: each referrer's specifier and its target.
+pub(super) fn write_imports(catalog: &mut fs::File, assets: &ModuleAssets) -> Result<(), String> {
+    for ((referrer, specifier), target) in &assets.imports {
+        writeln!(catalog, "({referrer:?}, {specifier:?}) => {target:?},")
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The `modules` entries: each module's source and whether it is TypeScript.
+pub(super) fn write_modules(
+    catalog: &mut fs::File,
+    assets: &ModuleAssets,
+    pool: &SourcePool,
+) -> Result<(), String> {
+    for (name, (source, typescript)) in &assets.modules {
+        writeln!(
+            catalog,
+            "{name:?} => source {}, typescript {typescript},",
+            pool.reference(source)
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}

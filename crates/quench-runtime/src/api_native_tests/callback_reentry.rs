@@ -380,6 +380,15 @@ fn native_module_admission_rejects_wrong_goal_namespace_and_source_before_effect
     }
 }
 
+fn assert_no_entry_effects(runtime: &mut Runtime<TestHost>) {
+    let global = runtime.global_root().unwrap();
+    for name in ["harnessRan", "entryRan", "depRan"] {
+        let key = runtime.string_rooted(name);
+        let value = runtime.get_property_rooted(global, key).unwrap();
+        assert_eq!(runtime.rooted_value(value), Some(Value::UNDEFINED));
+    }
+}
+
 #[test]
 fn native_graph_rejects_conflicting_module_tables_before_harness_or_entry_effects() {
     let mut compiler = crate::NativeJsCompiler::new(false);
@@ -413,11 +422,6 @@ fn native_graph_rejects_conflicting_module_tables_before_harness_or_entry_effect
             .execute_native_module_graph(std::slice::from_ref(&harness), &modules, &entry)
             .unwrap_err();
         assert!(error.to_string().contains(message), "{error}");
-        let global = runtime.global_root().unwrap();
-        for name in ["harnessRan", "entryRan", "depRan"] {
-            let key = runtime.string_rooted(name);
-            let value = runtime.get_property_rooted(global, key).unwrap();
-            assert_eq!(runtime.rooted_value(value), Some(Value::UNDEFINED));
-        }
+        assert_no_entry_effects(&mut runtime);
     }
 }

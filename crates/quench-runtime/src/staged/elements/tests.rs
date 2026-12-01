@@ -41,17 +41,21 @@ fn a_packed_view_reads_a_hole_as_the_value_its_consumer_rejects_and_still_leaves
     assert_eq!(read(true, 2), None, "past the backing leaves either way");
 }
 
-#[test]
-fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
-    let mut words = [3.0f64.to_bits(), Value::DELETED.to_bits(), 0.5f64.to_bits()];
-    let view = DenseView {
+fn double_view(words: &mut [u64]) -> DenseView<u64> {
+    DenseView {
         values: words.as_mut_ptr() as u64,
         length: 3,
         packed: true,
         within: false,
         double: Some(u64::from(crate::heap::DOUBLE_LEN)),
         uncounted: false,
-    };
+    }
+}
+
+#[test]
+fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
+    let mut words = [3.0f64.to_bits(), Value::DELETED.to_bits(), 0.5f64.to_bits()];
+    let view = double_view(&mut words);
     let mut stage = Concrete::new(std::ptr::null());
     assert_eq!(
         read_element(&mut stage, view, 0, ()),

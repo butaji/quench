@@ -64,6 +64,16 @@ pub fn begin_dump() -> bool {
     if mapped as usize != DUMP_BASE {
         return false;
     }
+    if !map_freed_bitmap(mapped) {
+        return false;
+    }
+    TOP.store(DUMP_BASE, Ordering::Relaxed);
+    DUMPING.store(true, Ordering::Release);
+    true
+}
+
+/// Maps the freed-granule bitmap beside the arena; on failure unmaps the arena (`mapped`).
+fn map_freed_bitmap(mapped: *mut libc::c_void) -> bool {
     // SAFETY: as above, beside the arena.
     let freed = unsafe {
         libc::mmap(
@@ -80,8 +90,6 @@ pub fn begin_dump() -> bool {
         unsafe { libc::munmap(mapped, DUMP_BYTES) };
         return false;
     }
-    TOP.store(DUMP_BASE, Ordering::Relaxed);
-    DUMPING.store(true, Ordering::Release);
     true
 }
 

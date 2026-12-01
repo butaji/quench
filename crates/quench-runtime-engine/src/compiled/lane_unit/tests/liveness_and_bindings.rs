@@ -2,65 +2,73 @@
 
 use super::*;
 
+/// Bodies whose call is not restartable, and the recovery each must take.
+const BINDING_PREFIX_CASES: [(&str, CallRecovery); 4] = [
+    (
+        "this.state=1;return this.next+1;",
+        CallRecovery::Materialize,
+    ),
+    ("let x=0;while(x<4)x++;return x;", CallRecovery::RestartCall),
+    (
+        "let x=0;while(x<4)x++;this.state=x;return this.next+1;",
+        CallRecovery::Materialize,
+    ),
+    (
+        "this.next.value=1;return this.other+1;",
+        CallRecovery::Materialize,
+    ),
+];
+
 #[test]
 fn function_binding_distinguishes_effectful_prefixes_from_pure_numeric_loops() {
-    for (body, recovery) in [
-        (
-            "this.state=1;return this.next+1;",
-            CallRecovery::Materialize,
-        ),
-        ("let x=0;while(x<4)x++;return x;", CallRecovery::RestartCall),
-        (
-            "let x=0;while(x<4)x++;this.state=x;return this.next+1;",
-            CallRecovery::Materialize,
-        ),
-        (
-            "this.next.value=1;return this.other+1;",
-            CallRecovery::Materialize,
-        ),
-    ] {
-        let source = format!(
-            "let o={{}};o.unsafeProbe=function(){{{body}}};function run(o){{let r=o.unsafeProbe();if(r)return 11;return 12;}}"
-        );
-        let program = quench_runtime::Engine::specialize(&source, "non-restartable.js").unwrap();
-        let caller = program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|name| &program.atoms[name as usize] == "run")
-            })
-            .unwrap();
-        let targets = static_call_targets(&program);
-        assert!(
-            targets[caller].iter().any(|site| !site.is_empty()),
-            "the hint must reach admission"
-        );
-        let unit = unit(
-            &program,
-            caller as u32,
-            program.function(caller),
-            &|function, pc| {
-                targets[function as usize]
-                    .get(pc as usize)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .next()
-                    .map(|function| CallTarget {
-                        function,
-                        callee: CalleeBinding::Function,
-                    })
-                    .into_iter()
-                    .collect()
-            },
-            &|id| program.function_get(id as usize),
-        )
-        .unwrap();
-        assert_eq!(unit.frames.len(), 1, "exact recovery admits {body}");
-        assert_eq!(unit.frames[0].recovery, recovery, "{body}");
+    for (body, recovery) in BINDING_PREFIX_CASES {
+        check_binding_prefix(body, recovery);
     }
+}
+
+/// Checks one non-restartable body: its call stays a single frame and takes `recovery`.
+fn check_binding_prefix(body: &str, recovery: CallRecovery) {
+    let source = format!(
+        "let o={{}};o.unsafeProbe=function(){{{body}}};function run(o){{let r=o.unsafeProbe();if(r)return 11;return 12;}}"
+    );
+    let program = quench_runtime::Engine::specialize(&source, "non-restartable.js").unwrap();
+    let caller = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "run")
+        })
+        .unwrap();
+    let targets = static_call_targets(&program);
+    assert!(
+        targets[caller].iter().any(|site| !site.is_empty()),
+        "the hint must reach admission"
+    );
+    let unit = unit(
+        &program,
+        caller as u32,
+        program.function(caller),
+        &|function, pc| {
+            targets[function as usize]
+                .get(pc as usize)
+                .into_iter()
+                .flatten()
+                .copied()
+                .next()
+                .map(|function| CallTarget {
+                    function,
+                    callee: CalleeBinding::Function,
+                })
+                .into_iter()
+                .collect()
+        },
+        &|id| program.function_get(id as usize),
+    )
+    .unwrap();
+    assert_eq!(unit.frames.len(), 1, "exact recovery admits {body}");
+    assert_eq!(unit.frames[0].recovery, recovery, "{body}");
 }
 
 #[test]
@@ -155,22 +163,7 @@ fn a_callee_the_plan_declines_for_the_budget_stays_a_call() {
     )
     .unwrap();
     let (caller, leaf) = (named(&program, "run"), named(&program, "leaf"));
-    let targets = |function: u32, pc: u32| {
-        if function == caller
-            && program
-                .function(caller as usize)
-                .instructions()
-                .nth(pc as usize)
-                .is_some_and(|call| call.op().is_call())
-        {
-            vec![CallTarget {
-                function: leaf,
-                callee: CalleeBinding::Identity(Value::integer(0)),
-            }]
-        } else {
-            Vec::new()
-        }
-    };
+    let targets = |function: u32, pc: u32| call_targets(&program, caller, leaf, function, pc);
     let body = |id: u32| program.function_get(id as usize);
     let inlined = unit(
         &program,
@@ -199,4 +192,28 @@ fn a_callee_the_plan_declines_for_the_budget_stays_a_call() {
         program.function(caller as usize).code.len(),
         "the call stays the caller's own instruction"
     );
+}
+
+/// The call targets of a call site: the leaf at the caller's call, nothing anywhere else.
+fn call_targets(
+    program: &quench_runtime::ResidualProgram,
+    caller: u32,
+    leaf: u32,
+    function: u32,
+    pc: u32,
+) -> Vec<CallTarget> {
+    if function == caller
+        && program
+            .function(caller as usize)
+            .instructions()
+            .nth(pc as usize)
+            .is_some_and(|call| call.op().is_call())
+    {
+        vec![CallTarget {
+            function: leaf,
+            callee: CalleeBinding::Identity(Value::integer(0)),
+        }]
+    } else {
+        Vec::new()
+    }
 }

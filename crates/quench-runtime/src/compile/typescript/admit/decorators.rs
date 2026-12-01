@@ -14,6 +14,7 @@
 use super::*;
 
 mod ast;
+mod metadata;
 
 /// One decorated element: where it lives, its decorators, and its metadata.
 struct Decoration<'a> {
@@ -162,51 +163,7 @@ impl<'a> Admit<'a, '_> {
             .drain(..)
             .map(|decorator| decorator.expression)
             .collect();
-        let metadata = match method.kind {
-            MethodDefinitionKind::Get => vec![(
-                "design:type",
-                self.serialize(
-                    method
-                        .value
-                        .return_type
-                        .as_deref()
-                        .map(|t| &t.type_annotation),
-                    false,
-                ),
-            )],
-            MethodDefinitionKind::Set => {
-                let types = self.parameter_types(&method.value.params);
-                let first = method
-                    .value
-                    .params
-                    .items
-                    .first()
-                    .and_then(|item| item.type_annotation.as_deref())
-                    .map(|t| &t.type_annotation);
-                vec![
-                    ("design:type", self.serialize(first, false)),
-                    ("design:paramtypes", types),
-                ]
-            }
-            _ => vec![
-                ("design:type", Runtime::Global("Function")),
-                (
-                    "design:paramtypes",
-                    self.parameter_types(&method.value.params),
-                ),
-                (
-                    "design:returntype",
-                    self.serialize(
-                        method
-                            .value
-                            .return_type
-                            .as_deref()
-                            .map(|t| &t.type_annotation),
-                        true,
-                    ),
-                ),
-            ],
-        };
+        let metadata = self.method_metadata(method);
         Some(Decoration {
             is_static: method.r#static,
             key: static_key(&method.key),

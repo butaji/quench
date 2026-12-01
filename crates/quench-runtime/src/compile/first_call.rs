@@ -15,6 +15,8 @@ use oxc_ast_visit::Visit;
 use program_shape::ParsedProgramShape;
 use replay::ShiftSpans;
 mod append;
+mod stub_strictness;
+use stub_strictness::forwarding_stub_strict;
 mod room;
 mod template;
 pub(in crate::compile) use template::StubOwn;
@@ -560,12 +562,7 @@ impl Compiler<'_> {
         self.first_call
             .room
             .add_stub(function.span.end - function.span.start);
-        let strict = context.inherited_strict
-            || function.body.as_ref().is_some_and(|body| {
-                body.directives
-                    .iter()
-                    .any(|directive| directive.directive == "use strict")
-            });
+        let strict = forwarding_stub_strict(function, context.inherited_strict);
         let name = function.id.as_ref().map(|id| id.name.as_str());
         let source_span = self.source_span(function.span);
         let own = StubOwn {
@@ -592,9 +589,7 @@ impl Compiler<'_> {
                 },
             )
         });
-        if let Some(stub) = self.functions.get_mut(id) {
-            stub.length = Self::formal_length(&function.params) as u16;
-        }
+        self.set_stub_length(id, &function.params);
         id
     }
 }

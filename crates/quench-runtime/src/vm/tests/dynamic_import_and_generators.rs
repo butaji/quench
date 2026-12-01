@@ -40,9 +40,8 @@ fn lane_generator_iteration_steps_keep_generator_semantics() {
     );
 }
 
-#[test]
-fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
-    let source = r#"
+/// The program source of `dynamic_import_jobs_evaluate_in_the_requesting_realm`.
+const DYNAMIC_IMPORT_JOBS_EVALUATE_IN_THE_REQUESTING_REALM_SOURCE: &str = r#"
         globalThis.marker = 'outer';
         const realm = new ShadowRealm();
         realm.evaluate("globalThis.marker = 'inner'");
@@ -51,6 +50,10 @@ fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
         import('outer.js').then(module => print(module.read()));
         Promise.resolve().then(() => { $262.gc(); print(globalThis.marker); });
     "#;
+
+#[test]
+fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
+    let source = DYNAMIC_IMPORT_JOBS_EVALUATE_IN_THE_REQUESTING_REALM_SOURCE;
     for program in [
         Engine::compile(crate::ExecutionRequest {
             source,

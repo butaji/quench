@@ -1,6 +1,8 @@
 //! VM regressions: proxy introspection roots.
 
+use super::super::property_key::PropertyKey;
 use super::*;
+use crate::heap::WeakHandle;
 
 #[test]
 fn proxy_introspection_roots_release_after_nested_validation() {
@@ -210,8 +212,32 @@ fn proxy_reads_root_operands_and_results_through_nested_callbacks() {
                 "result-symbol",
             ] {
                 let mut vm = Vm::new(TestHost::default().with_test262());
-                let source = format!(
-                    r#"
+                let source = proxy_read_source(phase);
+                let program = compile(&source, "proxy-read-roots.js").unwrap();
+                vm.execute(&program).unwrap();
+                let (args, handles, property, key, key_handle) =
+                    proxy_read_setup(&mut vm, &program, symbol);
+                proxy_read_define(&mut vm, &program, phase, args[0], key);
+                let result_handle =
+                    proxy_read_check(&mut vm, &program, phase, symbol, &args, key, property);
+                proxy_read_finish(
+                    &mut vm,
+                    &program,
+                    symbol,
+                    phase,
+                    handles,
+                    key,
+                    key_handle,
+                    result_handle,
+                );
+            }
+        }
+    }
+}
+
+fn proxy_read_source(phase: &str) -> String {
+    format!(
+        r#"
                     function operands() {{
                         var target=new Proxy({{}},{{getOwnPropertyDescriptor(object,key) {{$262.gc();
                             if ('{phase}'==='descriptor') throw {{kind:'descriptor'}};
@@ -233,158 +259,216 @@ fn proxy_reads_root_operands_and_results_through_nested_callbacks() {
                         return [target,handler,{{rank:46}}];
                     }}
                 "#
-                );
-                let program = compile(&source, "proxy-read-roots.js").unwrap();
-                vm.execute(&program).unwrap();
-                let atom = vm.intern_atom("operands");
-                let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                let operands = vm
-                    .call_value(&program, factory, Value::UNDEFINED, &[])
-                    .unwrap();
-                let args = vm
-                    .heap
-                    .array_elements(operands)
-                    .map(|elements| elements.to_vec())
-                    .expect("operands");
-                let handles = args
-                    .iter()
-                    .map(|value| vm.heap.weak_handle(*value).unwrap())
-                    .collect::<Vec<_>>();
-                let atom = vm.intern_atom("entry");
-                let property = if symbol {
-                    super::super::property_key::PropertyKey::symbol(
-                        vm.heap
-                            .alloc_symbol(crate::heap::SymbolData::public(Some("entry".into()))),
-                    )
-                } else {
-                    super::super::property_key::PropertyKey::string(atom)
-                };
-                let key = if symbol {
-                    property.symbol_value().unwrap()
-                } else {
-                    vm.heap.alloc_string("entry".into())
-                };
-                let key_handle = vm.heap.weak_handle(key).unwrap();
-                if phase.starts_with("frozen-")
-                    || phase.starts_with("no-getter-")
-                    || phase == "fallback"
-                {
-                    let record = if phase.starts_with("no-getter-") {
-                        super::super::object_descriptors::PropertyDescriptorRecord {
-                            value: None,
-                            writable: None,
-                            getter: Some(Value::UNDEFINED),
-                            setter: Some(Value::UNDEFINED),
-                            enumerable: Some(true),
-                            configurable: Some(false),
-                        }
-                    } else {
-                        super::super::object_descriptors::PropertyDescriptorRecord {
-                            writable: Some(false),
-                            configurable: Some(false),
-                            ..super::super::object_descriptors::PropertyDescriptorRecord::data(
-                                Value::number(42.0),
-                            )
-                        }
-                    };
-                    vm.define_property_or_throw(&program, args[0], key, record)
-                        .unwrap();
-                }
-                let roots = vm.heap.root_count_for_test();
-                let calls = vm.active_call_roots.len();
-                let handler = if phase == "revoked" {
-                    Value::NULL
-                } else {
-                    args[1]
-                };
-                let result = vm.proxy_get(&program, args[0], handler, args[2], property);
-                assert_eq!(
-                    result.is_ok(),
-                    matches!(
-                        phase,
-                        "success"
-                            | "fallback"
-                            | "frozen-same"
-                            | "no-getter-undefined"
-                            | "result-symbol"
-                    ),
-                    "symbol={symbol} {phase}"
-                );
-                assert_eq!(vm.heap.root_count_for_test(), roots);
-                assert_eq!(vm.active_call_roots.len(), calls);
-                let result_handle = match result {
-                    Ok(result) if phase == "success" => {
-                        let rank = vm.intern_atom("rank");
-                        let receiver = vm.intern_atom("receiver");
-                        let key_atom = vm.intern_atom("key");
-                        assert_eq!(vm.own_property(result, rank), Some(Value::number(47.0)));
-                        assert_eq!(vm.own_property(result, receiver), Some(args[2]));
-                        assert_eq!(vm.own_property(args[2], rank), Some(Value::number(46.0)));
-                        let returned_key = vm.own_property(result, key_atom).unwrap();
-                        if symbol {
-                            assert_eq!(returned_key, key);
-                            assert!(
-                                matches!(vm.heap.symbol_data(returned_key), Some(crate::heap::SymbolData { description: Some(name), .. }) if name.as_ref() == "entry")
-                            );
-                        } else {
-                            assert_eq!(vm.to_string(&program, returned_key).unwrap(), "entry");
-                        }
-                        Some(vm.heap.weak_handle(result).unwrap())
-                    }
-                    Ok(result) if phase == "result-symbol" => {
-                        assert!(
-                            matches!(vm.heap.symbol_data(result),Some(crate::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="answer")
-                        );
-                        Some(vm.heap.weak_handle(result).unwrap())
-                    }
-                    Ok(result) => {
-                        assert_eq!(
-                            result,
-                            if phase == "no-getter-undefined" {
-                                Value::UNDEFINED
-                            } else {
-                                Value::number(42.0)
-                            }
-                        );
-                        None
-                    }
-                    Err(error) => {
-                        if matches!(
-                            phase,
-                            "invalid-trap" | "revoked" | "frozen-different" | "no-getter-value"
-                        ) {
-                            assert!(vm.format_error(&program, &error).contains("TypeError"));
-                        } else {
-                            let atom = vm.intern_atom("kind");
-                            let kind = vm
-                                .own_property(error.thrown_value().unwrap(), atom)
-                                .unwrap();
-                            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-                        }
-                        None
-                    }
-                };
-                vm.collect_now(&program);
-                for handle in handles {
-                    assert!(
-                        vm.heap.weak_value(handle).is_none(),
-                        "symbol={symbol} {phase}"
-                    );
-                }
-                // A raw handle names a record id, which a string allocated after the collection may
-                // reuse: the key is gone when its record no longer holds it.
-                assert!(
-                    vm.heap.weak_value(key_handle).is_none()
-                        || vm
-                            .heap
-                            .string(key)
-                            .is_some_and(|text| text.host_string() != "entry"),
-                    "symbol={symbol} {phase}"
-                );
-                if let Some(handle) = result_handle {
-                    assert!(vm.heap.weak_value(handle).is_none());
-                }
+    )
+}
+
+fn proxy_read_setup(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    symbol: bool,
+) -> (Vec<Value>, Vec<WeakHandle>, PropertyKey, Value, WeakHandle) {
+    let atom = vm.intern_atom("operands");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let operands = vm
+        .call_value(program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    let args = vm
+        .heap
+        .array_elements(operands)
+        .map(|elements| elements.to_vec())
+        .expect("operands");
+    let handles = args
+        .iter()
+        .map(|value| vm.heap.weak_handle(*value).unwrap())
+        .collect::<Vec<_>>();
+    let atom = vm.intern_atom("entry");
+    let property = if symbol {
+        super::super::property_key::PropertyKey::symbol(
+            vm.heap
+                .alloc_symbol(crate::heap::SymbolData::public(Some("entry".into()))),
+        )
+    } else {
+        super::super::property_key::PropertyKey::string(atom)
+    };
+    let key = if symbol {
+        property.symbol_value().unwrap()
+    } else {
+        vm.heap.alloc_string("entry".into())
+    };
+    let key_handle = vm.heap.weak_handle(key).unwrap();
+    (args, handles, property, key, key_handle)
+}
+
+fn proxy_read_define(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    phase: &str,
+    target: Value,
+    key: Value,
+) {
+    if phase.starts_with("frozen-") || phase.starts_with("no-getter-") || phase == "fallback" {
+        let record = if phase.starts_with("no-getter-") {
+            super::super::object_descriptors::PropertyDescriptorRecord {
+                value: None,
+                writable: None,
+                getter: Some(Value::UNDEFINED),
+                setter: Some(Value::UNDEFINED),
+                enumerable: Some(true),
+                configurable: Some(false),
             }
+        } else {
+            super::super::object_descriptors::PropertyDescriptorRecord {
+                writable: Some(false),
+                configurable: Some(false),
+                ..super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(
+                    42.0,
+                ))
+            }
+        };
+        vm.define_property_or_throw(program, target, key, record)
+            .unwrap();
+    }
+}
+
+fn proxy_read_check(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    phase: &str,
+    symbol: bool,
+    args: &[Value],
+    key: Value,
+    property: PropertyKey,
+) -> Option<crate::heap::WeakHandle> {
+    let roots = vm.heap.root_count_for_test();
+    let calls = vm.active_call_roots.len();
+    let handler = if phase == "revoked" {
+        Value::NULL
+    } else {
+        args[1]
+    };
+    let result = vm.proxy_get(program, args[0], handler, args[2], property);
+    assert_eq!(
+        result.is_ok(),
+        matches!(
+            phase,
+            "success" | "fallback" | "frozen-same" | "no-getter-undefined" | "result-symbol"
+        ),
+        "symbol={symbol} {phase}"
+    );
+    assert_eq!(vm.heap.root_count_for_test(), roots);
+    assert_eq!(vm.active_call_roots.len(), calls);
+    proxy_read_outcome(vm, program, phase, symbol, args[2], key, result)
+}
+
+fn proxy_read_outcome(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    phase: &str,
+    symbol: bool,
+    args2: Value,
+    key: Value,
+    result: Result<Value, crate::vm::JsError>,
+) -> Option<crate::heap::WeakHandle> {
+    match result {
+        Ok(result) if phase == "success" => {
+            proxy_read_success(vm, program, symbol, args2, key, result)
         }
+        Ok(result) if phase == "result-symbol" => {
+            assert!(
+                matches!(vm.heap.symbol_data(result),Some(crate::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="answer")
+            );
+            Some(vm.heap.weak_handle(result).unwrap())
+        }
+        Ok(result) => {
+            assert_eq!(
+                result,
+                if phase == "no-getter-undefined" {
+                    Value::UNDEFINED
+                } else {
+                    Value::number(42.0)
+                }
+            );
+            None
+        }
+        Err(error) => proxy_read_error(vm, program, phase, &error),
+    }
+}
+
+fn proxy_read_success(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    symbol: bool,
+    args2: Value,
+    key: Value,
+    result: Value,
+) -> Option<crate::heap::WeakHandle> {
+    let rank = vm.intern_atom("rank");
+    let receiver = vm.intern_atom("receiver");
+    let key_atom = vm.intern_atom("key");
+    assert_eq!(vm.own_property(result, rank), Some(Value::number(47.0)));
+    assert_eq!(vm.own_property(result, receiver), Some(args2));
+    assert_eq!(vm.own_property(args2, rank), Some(Value::number(46.0)));
+    let returned_key = vm.own_property(result, key_atom).unwrap();
+    if symbol {
+        assert_eq!(returned_key, key);
+        assert!(
+            matches!(vm.heap.symbol_data(returned_key), Some(crate::heap::SymbolData { description: Some(name), .. }) if name.as_ref() == "entry")
+        );
+    } else {
+        assert_eq!(vm.to_string(program, returned_key).unwrap(), "entry");
+    }
+    Some(vm.heap.weak_handle(result).unwrap())
+}
+
+fn proxy_read_error(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    phase: &str,
+    error: &crate::vm::JsError,
+) -> Option<crate::heap::WeakHandle> {
+    if matches!(
+        phase,
+        "invalid-trap" | "revoked" | "frozen-different" | "no-getter-value"
+    ) {
+        assert!(vm.format_error(program, &error).contains("TypeError"));
+    } else {
+        let atom = vm.intern_atom("kind");
+        let kind = vm
+            .own_property(error.thrown_value().unwrap(), atom)
+            .unwrap();
+        assert_eq!(vm.to_string(program, kind).unwrap(), phase);
+    }
+    None
+}
+
+fn proxy_read_finish(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    symbol: bool,
+    phase: &str,
+    handles: Vec<crate::heap::WeakHandle>,
+    key: Value,
+    key_handle: crate::heap::WeakHandle,
+    result_handle: Option<crate::heap::WeakHandle>,
+) {
+    vm.collect_now(program);
+    for handle in handles {
+        assert!(
+            vm.heap.weak_value(handle).is_none(),
+            "symbol={symbol} {phase}"
+        );
+    }
+    // A raw handle names a record id, which a string allocated after the collection may
+    // reuse: the key is gone when its record no longer holds it.
+    assert!(
+        vm.heap.weak_value(key_handle).is_none()
+            || vm
+                .heap
+                .string(key)
+                .is_some_and(|text| text.host_string() != "entry"),
+        "symbol={symbol} {phase}"
+    );
+    if let Some(handle) = result_handle {
+        assert!(vm.heap.weak_value(handle).is_none());
     }
 }

@@ -8,10 +8,11 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
 use quench_runtime::bytecode::{
-    ControlFlowLayout, ImmediateLayout, ImmediateRole, Op, Register, ResidualProgram, Traits,
-    WideInstruction,
+    ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout, ImmediateRole,
+    Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
+use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
 
 /// The longest callee unfolded, in bytecodes: the accessors and predicates whose call costs more
 /// than their work (`tier_policy::Stitch::max_instructions`' bound for the b-jit stitcher).
@@ -23,23 +24,110 @@ pub(super) struct Bodies {
     registers: Vec<u16>,
     /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
     truncated: Vec<Vec<bool>>,
+    /// Per function, the local slots initialized before every read (`bytecode::Initialized`), proven at the edge
+    /// on its own instructions; an unfolding adds no local access (`unfold` declines a callee with locals), so
+    /// the fact holds of its unfolded body too.
+    initialized: Vec<Initialized>,
+    /// Each empty object literal's site (function, pc), in program order: its class is the one past every function's
+    /// at its index (`literal_class`), so a literal is an object of a class the analysis solves as a constructor's.
+    literals: Vec<(u32, u32)>,
+    /// The program function each function is: itself, or for a specialized copy past the program's own, the one
+    /// it copies (`Specialized`).
+    origin: Vec<u32>,
+    /// The specialized copies: each call site (caller, pc) whose callee runs as its own copy.
+    clones: Vec<Specialized>,
+}
+
+/// A call site whose arguments' kinds differ from the callee's other calls' (`kinds::Out::splits`): the callee
+/// runs there as a copy of its own, specialized to the site's kinds (Futamura: one residual per Static input),
+/// rather than one function whose parameters join to no kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Specialized {
+    pub(super) caller: u32,
+    pub(super) pc: u32,
+    pub(super) callee: u32,
 }
 
 impl Bodies {
-    /// The program's own instructions.
-    pub(super) fn of(program: &ResidualProgram) -> Self {
-        let functions = 0..program.function_count();
+    /// The program's own instructions, and a copy of a callee per site of `clones`.
+    pub(super) fn of(program: &ResidualProgram, clones: &[Specialized]) -> Self {
+        let origin: Vec<u32> = (0..program.function_count() as u32)
+            .chain(clones.iter().map(|clone| clone.callee))
+            .collect();
+        let functions = origin.iter().map(|index| *index as usize);
+        let sites: Vec<FieldSite> = program.field_sites.iter().copied().collect();
         let code: Vec<Vec<WideInstruction>> = functions
             .clone()
-            .map(|index| program.function(index).instructions().collect())
+            .map(|index| {
+                let code: Vec<WideInstruction> = program.function(index).instructions().collect();
+                let code = match nested_reads(&code, &sites) {
+                    Some(split) => relocate(&code, &split),
+                    None => code,
+                };
+                threaded(code)
+            })
             .collect();
         Self {
+            origin: origin.clone(),
+            clones: clones.to_vec(),
+            literals: literals(&code),
             truncated: code.iter().map(|code| truncated(code)).collect(),
+            initialized: functions
+                .clone()
+                .map(|index| {
+                    program
+                        .function(index)
+                        .initialized_locals(&program.superinstructions)
+                })
+                .collect(),
             code,
             registers: functions
                 .map(|index| program.function(index).registers)
                 .collect(),
         }
+    }
+
+    /// The functions: the program's own, then the copies.
+    pub(super) fn count(&self) -> usize {
+        self.code.len()
+    }
+
+    /// The program function `function` is (itself, or the one a copy copies).
+    pub(super) fn origin(&self, function: u32) -> usize {
+        self.origin[function as usize] as usize
+    }
+
+    /// The function a call at (`caller`, `pc`) of `callee` runs: the site's copy where it has one.
+    pub(super) fn callee(&self, caller: u32, pc: usize, callee: u32) -> u32 {
+        self.clones
+            .iter()
+            .position(|clone| {
+                (clone.caller, clone.pc as usize, clone.callee) == (caller, pc, callee)
+            })
+            .map_or(callee, |at| {
+                (self.origin.len() - self.clones.len() + at) as u32
+            })
+    }
+
+    /// Whether `function` may run as a copy of its own (`Specialized`): it captures nothing and makes no closure,
+    /// so a copy needs no environment, and it catches nothing.
+    pub(super) fn specializable(&self, program: &ResidualProgram, function: u32) -> bool {
+        program.function(self.origin(function)).handlers.is_empty()
+            && self.code(function).iter().all(|instruction| {
+                let traits = instruction.op().traits();
+                !traits.has(Traits::CAPTURE_LOAD)
+                    && !traits.has(Traits::CAPTURE_STORE)
+                    && !traits.has(Traits::ENV_LOCAL_ACCESS)
+                    && !matches!(
+                        Allocation::decode(*instruction, &[]),
+                        Some((_, Allocation::Closure { .. }))
+                    )
+            })
+    }
+
+    /// The specialized copies these bodies hold.
+    pub(super) fn clones(&self) -> &[Specialized] {
+        &self.clones
     }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
@@ -54,15 +142,38 @@ impl Bodies {
             .unwrap_or(false)
     }
 
+    /// The definite-initialization fact of local `slot` of `function`, where it holds.
+    pub(super) fn initialized(&self, function: u32, slot: u16) -> Option<InitializedSlot> {
+        self.initialized[function as usize].slot(slot)
+    }
+
+    /// The class of the empty object literal the instruction at `pc` of `function` builds.
+    pub(super) fn literal_class(&self, function: u32, pc: usize) -> Option<u32> {
+        let at = self
+            .literals
+            .iter()
+            .position(|site| *site == (function, pc as u32))?;
+        Some((self.code.len() + at) as u32)
+    }
+
+    /// The classes of the program: a constructor's per function, then a literal's per site.
+    pub(super) fn classes(&self) -> usize {
+        self.code.len() + self.literals.len()
+    }
+
     pub(super) fn registers(&self, function: u32) -> usize {
         usize::from(self.registers[function as usize])
     }
 
     /// These bodies with each call `analysis` names a small leaf closure at unfolded; `None` where no call unfolds.
+    /// A function that holds a specialized call site keeps its own instructions, so the site's pc still names it.
     pub(super) fn unfolded(program: &ResidualProgram, analysis: &Analysis) -> Option<Self> {
-        let mut bodies = Self::of(program);
+        let mut bodies = Self::of(program, analysis.bodies.clones());
         let mut any = false;
         for function in 0..program.function_count() as u32 {
+            if bodies.clones.iter().any(|clone| clone.caller == function) {
+                continue;
+            }
             if let Some((code, registers)) = splice(program, analysis, function) {
                 bodies.truncated[function as usize] = truncated(&code);
                 bodies.code[function as usize] = code;
@@ -70,8 +181,144 @@ impl Bodies {
                 any = true;
             }
         }
+        bodies.literals = literals(&bodies.code);
         any.then_some(bodies)
     }
+}
+
+/// Each nested named read of `code` (`this.a.b`, one instruction over a `FieldSite`) as its two named reads, the
+/// second from the register the first writes; `None` where `code` has none. A nested site is a fusion of the
+/// interpreter's dispatch; the analysis reads each step's object, so it takes the steps the fusion stands for.
+fn nested_reads(
+    code: &[WideInstruction],
+    sites: &[FieldSite],
+) -> Option<Vec<Option<Vec<WideInstruction>>>> {
+    let split: Vec<Option<Vec<WideInstruction>>> = code
+        .iter()
+        .map(|instruction| {
+            if !quench_runtime::staged::reads_named_field(instruction.op()) {
+                return None;
+            }
+            let Some(FieldLookup::Site(index)) = instruction.field_lookup() else {
+                return None;
+            };
+            let site = sites.get(index)?;
+            let ((first, first_cache), Some((second, second_cache)), None) =
+                (site.first, site.second, site.sink)
+            else {
+                return None;
+            };
+            let target = instruction.result_register();
+            Some(vec![
+                WideInstruction::new(instruction.op(), target, site.base.0, first_cache, first),
+                WideInstruction::new(
+                    instruction.op(),
+                    instruction.a(),
+                    FieldBase::register(target).0,
+                    second_cache,
+                    second,
+                ),
+            ])
+        })
+        .collect();
+    split.iter().any(Option::is_some).then_some(split)
+}
+
+/// `code` with each truthiness jump threaded through a re-test it lands on: where the jump's register was just read
+/// from a local or capture, and its target reads the same one again and tests that, the jump's edge already decides
+/// the test. The edge goes to a copy of the read followed by a jump to the decided successor, appended past the code
+/// (no instruction moves), so the analysis sees each path's own facts there rather than their join
+/// (`while (f || i < n) { if (f) ... else a[i] }`: the `else` is reached only where `i < n` held).
+fn threaded(mut code: Vec<WideInstruction>) -> Vec<WideInstruction> {
+    let read = |instruction: WideInstruction| {
+        let traits = instruction.op().traits();
+        if traits.has(Traits::CAPTURE_LOAD) {
+            Some((0u8, instruction.capture_depth(), instruction.capture_slot()))
+        } else if traits.has(Traits::FRAME_LOCAL_LOAD) {
+            Some((1, 0, quench_runtime::staged::window_slot(instruction.imm())))
+        } else {
+            None
+        }
+    };
+    let tests =
+        |instruction: WideInstruction| instruction.op().traits().has(Traits::TRUTHINESS_JUMP);
+    // Where control lands other than by falling through: a jump's register is its read only where none lands on it.
+    let mut landed = vec![false; code.len() + 1];
+    for (from, instruction) in code.iter().enumerate() {
+        quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
+            if to != from + 1 {
+                if let Some(mark) = landed.get_mut(to) {
+                    *mark = true;
+                }
+            }
+        });
+    }
+    let truthy = |jump: WideInstruction| jump.op().traits().has(Traits::JUMPS_ON_TRUE);
+    // A jump landing on a test of its own register: the edge decides the test, so it goes where the test would.
+    for pc in 0..code.len() {
+        let jump = code[pc];
+        if !tests(jump) {
+            continue;
+        }
+        let target = jump.jump_target() as usize;
+        match code.get(target).copied() {
+            Some(test) if tests(test) && test.register_a() == jump.register_a() => {
+                let decided = if truthy(jump) == truthy(test) {
+                    test.jump_target()
+                } else {
+                    target as u32 + 1
+                };
+                code[pc] = WideInstruction::new(jump.op(), jump.a(), jump.b(), jump.c(), decided);
+            }
+            _ => {}
+        }
+    }
+    for pc in 1..code.len() {
+        let (jump, before) = (code[pc], code[pc - 1]);
+        if !tests(jump)
+            || landed[pc]
+            || read(before).is_none()
+            || before.result_register() != jump.register_a()
+        {
+            continue;
+        }
+        let target = jump.jump_target() as usize;
+        let (Some(load), Some(test)) = (code.get(target).copied(), code.get(target + 1).copied())
+        else {
+            continue;
+        };
+        if read(load) != read(before) || !tests(test) || test.register_a() != load.result_register()
+        {
+            continue;
+        }
+        let taken = truthy(jump) == truthy(test);
+        let decided = if taken {
+            test.jump_target()
+        } else {
+            target as u32 + 2
+        };
+        let copy = code.len() as u32;
+        code.push(load);
+        code.push(Operation::<u64, ()>::encode_jump(decided));
+        code[pc] = WideInstruction::new(jump.op(), jump.a(), jump.b(), jump.c(), copy);
+    }
+    code
+}
+
+/// The site (function, pc) of each empty object literal of `code`, in program order.
+fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
+    code.iter()
+        .enumerate()
+        .flat_map(|(function, code)| {
+            code.iter()
+                .enumerate()
+                .filter_map(move |(pc, instruction)| {
+                    let (_, allocation) = Allocation::decode(*instruction, &[])?;
+                    (allocation.inline_empty() == Some(InlineEmpty::Object))
+                        .then_some((function as u32, pc as u32))
+                })
+        })
+        .collect()
 }
 
 /// `function`'s instructions with its unfoldable calls unfolded, and its registers with their windows; `None` where none unfolds.
@@ -95,7 +342,7 @@ fn splice(
             continue;
         };
         if let Some((callee, site)) = call_site(analysis, function, state, *instruction, top) {
-            let homes = unfold::parameter_homes(program.function(callee as usize));
+            let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(callee)));
             let callee_code = analysis.bodies.code(callee);
             let body = Body {
                 code: callee_code,

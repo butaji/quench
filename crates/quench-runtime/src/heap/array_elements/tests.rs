@@ -154,16 +154,7 @@ fn every_write_keeps_the_others_count_exact() {
         })
         .holds_only_int32()
     );
-    let demotions: [(&str, fn(&mut UniqueElements)); 6] = [
-        ("set", |elements| elements.set(0, Value::DELETED)),
-        ("push", |elements| elements.push(Value::number(0.5))),
-        ("resize", |elements| elements.resize(4, Value::UNDEFINED)),
-        ("fill", |elements| elements.fill(0..1, Value::TRUE)),
-        ("copy_from", |elements| {
-            elements.copy_from(1, &[Value::NULL])
-        }),
-        ("splice", |elements| elements.splice(0..1, &[Value::FALSE])),
-    ];
+    let demotions = demotions();
     for (write, demote) in demotions {
         let mut elements = ints();
         demote(elements.make_mut());
@@ -191,7 +182,27 @@ fn every_write_keeps_the_others_count_exact() {
         shared.holds_only_int32(),
         "removing the last other value restores Int32"
     );
-    let mut holey = ints();
+    let holey = ints();
+    assert_holey_demotions(holey);
+    assert!(ArrayElements::new().holds_only_int32());
+}
+
+/// The write each demotion case uses, and the demotion it makes.
+fn demotions() -> [(&'static str, fn(&mut UniqueElements)); 6] {
+    [
+        ("set", |elements| elements.set(0, Value::DELETED)),
+        ("push", |elements| elements.push(Value::number(0.5))),
+        ("resize", |elements| elements.resize(4, Value::UNDEFINED)),
+        ("fill", |elements| elements.fill(0..1, Value::TRUE)),
+        ("copy_from", |elements| {
+            elements.copy_from(1, &[Value::NULL])
+        }),
+        ("splice", |elements| elements.splice(0..1, &[Value::FALSE])),
+    ]
+}
+
+/// A holey int32 array stops holding only int32 values once a hole or non-int32 value is written, and holds them again once removed.
+fn assert_holey_demotions(mut holey: ArrayElements) {
     holey.make_mut().resize(4, Value::DELETED);
     assert!(!holey.holds_only_int32());
     for index in [3, 2] {
@@ -206,7 +217,6 @@ fn every_write_keeps_the_others_count_exact() {
     assert!(!holey.holds_only_int32());
     holey.make_mut().remove(0);
     assert!(holey.holds_only_int32());
-    assert!(ArrayElements::new().holds_only_int32());
 }
 
 #[test]

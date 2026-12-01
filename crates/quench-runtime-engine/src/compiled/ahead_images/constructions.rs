@@ -58,11 +58,7 @@ fn image_plan(
     if stores.len() > crate::dispatch_fast::CONSTRUCT_PLAN_FIELDS {
         return None;
     }
-    if stores.iter().enumerate().any(|(index, store)| {
-        stores[..index]
-            .iter()
-            .any(|earlier| earlier.atom == store.atom)
-    }) {
+    if repeats_a_field(&stores) {
         return None;
     }
     let fields = stores
@@ -76,6 +72,18 @@ fn image_plan(
     else {
         return None;
     };
+    let recipe = construct_recipe(prototype, closure, &stores);
+    let Symbol::Shape(shape) = symbols.shape(recipe) else {
+        return None;
+    };
+    Some(ScalarConstructPlan {
+        callee: PlanCallee::Image(closure),
+        shape,
+        fields,
+    })
+}
+
+fn construct_recipe(prototype: u32, closure: u32, stores: &[InitializerStore]) -> ShapeRecipe {
     let recipe = ShapeRecipe {
         prototype: Some(prototype),
         constructor: Some(closure),
@@ -84,13 +92,15 @@ fn image_plan(
             .map(|store| (store.atom, ADDED_FIELD))
             .collect(),
     };
-    let Symbol::Shape(shape) = symbols.shape(recipe) else {
-        return None;
-    };
-    Some(ScalarConstructPlan {
-        callee: PlanCallee::Image(closure),
-        shape,
-        fields,
+    recipe
+}
+
+/// Whether two of the initializer stores name the same field.
+fn repeats_a_field(stores: &[InitializerStore]) -> bool {
+    stores.iter().enumerate().any(|(index, store)| {
+        stores[..index]
+            .iter()
+            .any(|earlier| earlier.atom == store.atom)
     })
 }
 

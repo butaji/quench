@@ -85,16 +85,7 @@ impl ProgramFootprint {
         let records = || slots.iter().filter_map(FunctionSlot::record);
         let sum = |field: fn(&Function) -> usize| records().map(field).sum::<usize>();
         Self {
-            source: program.source.as_ref().map_or(0, |source| {
-                source.text.len()
-                    + source.call_sites.get().map_or(0, |sites| {
-                        size_of_val(sites.as_ref())
-                            + sites
-                                .iter()
-                                .map(|site| site.callee.capacity())
-                                .sum::<usize>()
-                    })
-            }),
+            source: source_bytes(program),
             function_records: slots.capacity() * size_of::<FunctionSlot>()
                 + records().count() * size_of::<Function>()
                 + sum(|function| {
@@ -110,17 +101,7 @@ impl ProgramFootprint {
             atom_lists: sum(atom_bytes),
             layout: sum(layout_bytes),
             constants: table_bytes::<Constant>(&program.constants),
-            sites: table_bytes::<MethodSite>(&program.method_sites)
-                + table_bytes::<Register>(&program.method_arguments)
-                + slice_bytes::<FieldSite>(&program.field_sites)
-                + table_bytes::<ObjectSite>(&program.object_sites)
-                + table_bytes::<RegExpLiteralSite>(&program.regexp_literal_sites)
-                + program
-                    .literal_templates
-                    .iter()
-                    .map(|steps| slice_bytes::<crate::bytecode::LiteralStep>(steps))
-                    .sum::<usize>()
-                + slice_bytes::<Superinstruction>(&program.superinstructions),
+            sites: site_table_bytes(program),
             register_roots: sum(|function| function.register_masks_bytes()),
         }
     }
@@ -175,4 +156,33 @@ pub(super) fn report_parse_arena(allocator: &oxc_allocator::Allocator) {
             allocator.capacity(),
         );
     }
+}
+
+/// The bytes of the source text and its call sites' callees.
+fn source_bytes(program: &ResidualProgram) -> usize {
+    program.source.as_ref().map_or(0, |source| {
+        source.text.len()
+            + source.call_sites.get().map_or(0, |sites| {
+                size_of_val(sites.as_ref())
+                    + sites
+                        .iter()
+                        .map(|site| site.callee.capacity())
+                        .sum::<usize>()
+            })
+    })
+}
+
+/// The bytes of the program's site tables.
+fn site_table_bytes(program: &ResidualProgram) -> usize {
+    table_bytes::<MethodSite>(&program.method_sites)
+        + table_bytes::<Register>(&program.method_arguments)
+        + slice_bytes::<FieldSite>(&program.field_sites)
+        + table_bytes::<ObjectSite>(&program.object_sites)
+        + table_bytes::<RegExpLiteralSite>(&program.regexp_literal_sites)
+        + program
+            .literal_templates
+            .iter()
+            .map(|steps| slice_bytes::<crate::bytecode::LiteralStep>(steps))
+            .sum::<usize>()
+        + slice_bytes::<Superinstruction>(&program.superinstructions)
 }

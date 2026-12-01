@@ -222,6 +222,14 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest_to_the_host()
     }
 }
 
+fn assert_no_array_element(records: *const ArrayObject) {
+    assert_eq!(
+        concrete_record_element(records, Value::integer(0), 0),
+        None,
+        "no array"
+    );
+}
+
 #[test]
 #[cfg(not(feature = "profile-aggregate"))]
 fn the_frameless_arms_are_the_rows_dense_arms() {
@@ -238,11 +246,7 @@ fn the_frameless_arms_are_the_rows_dense_arms() {
         None,
         "past the backing"
     );
-    assert_eq!(
-        concrete_record_element(records, Value::integer(0), 0),
-        None,
-        "no array"
-    );
+    assert_no_array_element(records);
     assert!(concrete_record_replace(
         records,
         array,

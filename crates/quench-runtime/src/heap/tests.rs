@@ -107,6 +107,22 @@ fn minor_collection_handles_old_weak_cells(heap: &mut Heap) {
     assert!(!heap.is_live(old_value));
 }
 
+fn assert_unreferenced_old_owner_dies_at_full(
+    heap: &mut Heap,
+    owner: Value,
+    array: Value,
+    child: Value,
+) {
+    // An old record that loses its last reference survives minors and dies at a full one.
+    heap.object_mut(owner)
+        .unwrap()
+        .set_inline_property(0, Value::UNDEFINED);
+    collect_minor(heap, [owner, array]);
+    assert!(heap.is_live(child));
+    heap.collect([owner, array]);
+    assert!(!heap.is_live(child));
+}
+
 fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age: PromotionAge) {
     let owner = heap.alloc_object(plain_object());
     let array = heap.alloc_array(ArrayObject::new(plain_object(), vec![Value::UNDEFINED]));
@@ -142,14 +158,7 @@ fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age:
         assert!(heap.is_old(owner) && heap.is_old(array));
     }
 
-    // An old record that loses its last reference survives minors and dies at a full one.
-    heap.object_mut(owner)
-        .unwrap()
-        .set_inline_property(0, Value::UNDEFINED);
-    collect_minor(heap, [owner, array]);
-    assert!(heap.is_live(child));
-    heap.collect([owner, array]);
-    assert!(!heap.is_live(child));
+    assert_unreferenced_old_owner_dies_at_full(heap, owner, array, child);
     assert!(heap.is_live(element));
 }
 
@@ -237,20 +246,26 @@ fn promoted_owner_remembers_its_young_child(
         1,
         "the promoted owner may hold a young child"
     );
-    collect_minor(&mut heap, []);
+    promoted_pair_is_released(&mut heap, owner, child);
+}
+
+/// Once the promoted owner and child are old, the owner is dropped at the next full
+/// collection after the barrier has settled.
+fn promoted_pair_is_released(heap: &mut Heap, owner: Value, child: Value) {
+    collect_minor(heap, []);
     assert!(heap.is_live(owner) && heap.is_old(owner));
     assert!(heap.is_live(child) && heap.is_old(child));
     // The owner, not written since it was carried, holds nothing young and is dropped; the
     // child just promoted is carried once.
     assert!(!heap.carried_owners.contains(&owner));
     assert_eq!(remembered_owners(&heap), 1);
-    collect_minor(&mut heap, []);
+    collect_minor(heap, []);
     assert_eq!(
         remembered_owners(&heap),
         0,
         "nothing was written or promoted"
     );
-    collect_minor(&mut heap, []);
+    collect_minor(heap, []);
     assert!(heap.is_live(child) && remembered_owners(&heap) == 0);
     heap.collect([]);
     assert!(!heap.is_live(owner) && !heap.is_live(child));

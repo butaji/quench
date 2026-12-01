@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn regression_source_text_modules_reject_source_imports_before_execution() {
-    let source = r#"async function checkSources(){
+const SOURCE_TEXT_IMPORT_SOURCE: &str = r#"async function checkSources(){
   globalThis.qq_source_runs=0;globalThis.qq_bad_runs=0;globalThis.qq_effect_runs=0;
   var leaf='./task20-module-source-fixtures/leaf.mjs', reasons=[];
   for(var i=0;i<2;i++){var promise=import.source(leaf);print(promise instanceof Promise);try{await promise;print(false);}catch(e){$262.gc();print(e instanceof SyntaxError);reasons.push(e);}}
@@ -26,6 +24,10 @@ fn regression_source_text_modules_reject_source_imports_before_execution() {
 }
 checkSources().then(()=>print('done'),e=>{print('unexpected');print(e);});
 "#;
+
+#[test]
+fn regression_source_text_modules_reject_source_imports_before_execution() {
+    let source = SOURCE_TEXT_IMPORT_SOURCE;
     const MODULES: &[(&str, &str)] = &[
         (
             "bad.mjs",
@@ -229,11 +231,7 @@ fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() 
     }
 }
 
-#[test]
-fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
-    // A module compiles before it is analyzed, so an early error inside a function body must
-    // still be found and reported with the message its top-level twin gets.
-    const SOURCE: &str = r#"
+const EARLY_ERROR_SOURCE: &str = r#"
             (async () => {
                 const messages = [];
                 for (const name of ['top-level', 'function-body']) {
@@ -245,18 +243,23 @@ fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
                 print(messages[1].includes('already been declared'));
             })();
         "#;
-    const MODULES: &[(&str, &str)] = &[
-        ("top-level.mjs", "let value = 1; let value = 2;"),
-        (
-            "function-body.mjs",
-            "export function read() { let value = 1; let value = 2; return value; }",
-        ),
-    ];
+const EARLY_ERROR_MODULES: &[(&str, &str)] = &[
+    ("top-level.mjs", "let value = 1; let value = 2;"),
+    (
+        "function-body.mjs",
+        "export function read() { let value = 1; let value = 2; return value; }",
+    ),
+];
+
+#[test]
+fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
+    // A module compiles before it is analyzed, so an early error inside a function body must
+    // still be found and reported with the message its top-level twin gets.
     let modules = |host: TestHost| {
         host.without_globals().with_modules(
             |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
                 let name = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES
+                Ok(EARLY_ERROR_MODULES
                     .iter()
                     .find(|(candidate, _)| *candidate == name)
                     .map(|(_, source)| {
@@ -267,7 +270,8 @@ fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
     };
     let view = TestHost::default().with_test262();
     let mut runtime = Runtime::new(modules(view.clone()));
-    let program = Engine::specialize_module(SOURCE, "early-error-modules/entry.mjs").unwrap();
+    let program =
+        Engine::specialize_module(EARLY_ERROR_SOURCE, "early-error-modules/entry.mjs").unwrap();
     runtime.execute(&program).unwrap();
     assert_eq!(view.lines().as_slice(), &["true", "true"]);
 }
@@ -360,7 +364,6 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
 
 #[test]
 fn regression_integrity_namespace_records_preserve_live_exports() {
-    const DEPENDENCY: &str = "export let answer = 42; export let method = function() {return answer;}; export function change() {answer = 43; method = function() {return answer + 1;};}";
     const SOURCE: &str = r#"
             import * as ns from './integrity-dependency.mjs';
             var poison = Object.create(null);
@@ -388,17 +391,6 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
             print(Object.getOwnPropertyDescriptor(ns, 'answer').writable);
             print(Object.getOwnPropertyDescriptor(ns, Symbol.toStringTag).writable);
         "#;
-    let modules = |host: TestHost| {
-        host.without_globals().with_modules(
-            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-                assert_eq!(specifier, "./integrity-dependency.mjs");
-                Ok(Some(crate::host::ModuleSource::text(
-                    "integrity-dependency.mjs",
-                    DEPENDENCY,
-                )))
-            },
-        )
-    };
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
         Engine::specialize_module_unspecialized,
@@ -417,10 +409,22 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
     }
 }
 
-#[test]
-fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
-    const DEPENDENCY: &str = "const value=1; export {value as z,value as '2',value as '10',value as a,value as '\\u{1F600}',value as '\\uE000'};";
-    const SOURCE: &str = r#"
+fn modules(host: TestHost) -> TestHost {
+    host.without_globals().with_modules(
+        |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+            assert_eq!(specifier, "./integrity-dependency.mjs");
+            Ok(Some(crate::host::ModuleSource::text(
+                "integrity-dependency.mjs",
+                DEPENDENCY,
+            )))
+        },
+    )
+}
+
+/// The module graph of `regression_namespace_keys_sort_utf16_names_without_array_index_priority`.
+const DEPENDENCY: &str = "export let answer = 42; export let method = function() {return answer;}; export function change() {answer = 43; method = function() {return answer + 1;};}";
+const NAMESPACE_KEYS_DEPENDENCY: &str = "const value=1; export {value as z,value as '2',value as '10',value as a,value as '\\u{1F600}',value as '\\uE000'};";
+const NAMESPACE_KEYS_SOURCE: &str = r#"
             import * as ns from './ordered-namespace.mjs';
             print(JSON.stringify(Object.keys(ns)));
             print(JSON.stringify(Object.getOwnPropertyNames(ns)));
@@ -428,13 +432,16 @@ fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
             var names=[];for(var name in ns) names.push(name);print(JSON.stringify(names));
             print(JSON.stringify(Object.keys({'2':1,z:1,'10':1,a:1})));
         "#;
+
+#[test]
+fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
     let modules = |host: TestHost| {
         host.without_globals().with_modules(
             |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
                 assert_eq!(specifier, "./ordered-namespace.mjs");
                 Ok(Some(crate::host::ModuleSource::text(
                     "ordered-namespace.mjs",
-                    DEPENDENCY,
+                    NAMESPACE_KEYS_DEPENDENCY,
                 )))
             },
         )
@@ -445,7 +452,7 @@ fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
     ] {
         let view = TestHost::default().with_test262();
         let mut runtime = Runtime::new(modules(view.clone()));
-        let program = compile(SOURCE, "namespace-order.mjs").unwrap();
+        let program = compile(NAMESPACE_KEYS_SOURCE, "namespace-order.mjs").unwrap();
         runtime.execute(&program).unwrap();
         assert_eq!(
             view.lines().as_slice(),

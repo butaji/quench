@@ -163,6 +163,33 @@ struct Between {
     arithmetic: Vec<(usize, Decoded)>,
 }
 
+/// The empty scan of the instructions between a read and its call.
+fn no_between() -> Between {
+    Between {
+        call: 0,
+        reads: Vec::new(),
+        writes: Vec::new(),
+        arithmetic: Vec::new(),
+    }
+}
+
+/// Records the Number row `next` at local `j` leaves, its operands read and its result written.
+fn leaving_row(
+    region: &LoopRegion,
+    next: WideInstruction,
+    j: usize,
+    between: &mut Between,
+) -> Option<()> {
+    let row = leaving_number(region, next)?;
+    between.reads.extend(
+        row.registers()
+            .filter(|register| Some(*register) != row.dst),
+    );
+    between.writes.extend(row.dst);
+    between.arithmetic.push((j, row));
+    Some(())
+}
+
 fn between(
     region: &LoopRegion,
     lands: &Bits,
@@ -170,12 +197,7 @@ fn between(
     plans: &impl Fn(WideInstruction) -> bool,
 ) -> Option<Between> {
     let code = region.instructions();
-    let mut between = Between {
-        call: 0,
-        reads: Vec::new(),
-        writes: Vec::new(),
-        arithmetic: Vec::new(),
-    };
+    let mut between = no_between();
     for j in k + 1..code.len() {
         if lands.contains(j) {
             return None;
@@ -197,13 +219,7 @@ fn between(
                 quench_runtime::staged::meaning::Meaning::LoadConst,
             ) && next.result_flags() == 0 => {}
             _ => {
-                let row = leaving_number(region, next)?;
-                between.reads.extend(
-                    row.registers()
-                        .filter(|register| Some(*register) != row.dst),
-                );
-                between.writes.extend(row.dst);
-                between.arithmetic.push((j, row));
+                leaving_row(region, next, j, &mut between)?;
                 continue;
             }
         }

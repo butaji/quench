@@ -301,12 +301,8 @@ fn wrapped_matches_interpreter(source: &str) -> u64 {
     matches_interpreter(&format!("(function(){{{source}}})();"))
 }
 
-/// A catch binding a closure of the catch block captures lives in the frame's environment, a
-/// fresh one per entry of the handler: each closure sees its own value, whether the exception
-/// was a `throw` of the loop or the exception of a call.
-#[test]
-fn a_catch_binding_a_closure_captures_is_fresh_per_entry() {
-    let thrown = r#"
+/// The guest source of `a_catch_binding_a_closure_captures_is_fresh_per_entry`.
+const CATCH_THROWN_SOURCE: &str = r#"
       function run(n) {
         const fns = [];
         let total = 0;
@@ -321,12 +317,9 @@ fn a_catch_binding_a_closure_captures_is_fresh_per_entry() {
       for (let repeat = 0; repeat < 256; repeat++) result = run(48);
       print(String(result));
     "#;
-    let runs = wrapped_matches_interpreter(thrown);
-    assert!(
-        runs > 0,
-        "the loop with a caught throw runs in a native region"
-    );
-    let called = r#"
+
+/// The guest source of `a_catch_binding_a_closure_captures_is_fresh_per_entry`.
+const CATCH_CALLED_SOURCE: &str = r#"
       function boom(k) { if (k % 3 === 0) throw k; return k; }
       function run(n) {
         const fns = [];
@@ -342,7 +335,18 @@ fn a_catch_binding_a_closure_captures_is_fresh_per_entry() {
       for (let repeat = 0; repeat < 256; repeat++) result = run(48);
       print(String(result));
     "#;
-    wrapped_matches_interpreter(called);
+
+/// A catch binding a closure of the catch block captures lives in the frame's environment, a
+/// fresh one per entry of the handler: each closure sees its own value, whether the exception
+/// was a `throw` of the loop or the exception of a call.
+#[test]
+fn a_catch_binding_a_closure_captures_is_fresh_per_entry() {
+    let runs = wrapped_matches_interpreter(CATCH_THROWN_SOURCE);
+    assert!(
+        runs > 0,
+        "the loop with a caught throw runs in a native region"
+    );
+    wrapped_matches_interpreter(CATCH_CALLED_SOURCE);
 }
 
 /// A throw inside a `with` statement caught outside it leaves the `with` scope at the handler

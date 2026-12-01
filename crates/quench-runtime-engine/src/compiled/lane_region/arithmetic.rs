@@ -76,6 +76,34 @@ impl Lowering<'_, '_> {
         }) || self.flow.left_here
     }
 
+    /// Whether the int32 result at `pc` is truncated (`truncated_through_sums`, `truncated_through_int32_sum`),
+    /// or None where a product that is not small and not overflow-free was made truncated in place.
+    fn truncated_int32(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        operands: Operands,
+        operation: NumberArithmetic,
+        exit: ir::Block,
+    ) -> Option<bool> {
+        Some(match operation {
+            NumberArithmetic::Add | NumberArithmetic::Subtract => {
+                self.truncated_through_sums(pc, operands.0)
+            }
+            NumberArithmetic::Multiply
+                if self.truncated_through_sums(pc, operands.0)
+                    || self.truncated_through_int32_sum(state, pc, operands.0) =>
+            {
+                if !self.small_int32_factor(operands.1) && !self.analysis.ranges.overflow_free(pc) {
+                    self.truncated_product(state, operands, exit);
+                    return None;
+                }
+                true
+            }
+            _ => false,
+        })
+    }
+
     /// Operands proved int32: the int32 result, which leaves where it overflows. A result the
     /// unit's ranges keep inside int32, or a sum or difference only `| 0` reads (its ToInt32), is
     /// the wrapping int32 result: no overflow exit.
@@ -86,21 +114,8 @@ impl Lowering<'_, '_> {
         operands: Operands,
         (operation, exit): (NumberArithmetic, ir::Block),
     ) {
-        let truncated = match operation {
-            NumberArithmetic::Add | NumberArithmetic::Subtract => {
-                self.truncated_through_sums(pc, operands.0)
-            }
-            NumberArithmetic::Multiply
-                if self.truncated_through_sums(pc, operands.0)
-                    || self.truncated_through_int32_sum(state, pc, operands.0) =>
-            {
-                if !self.small_int32_factor(operands.1) && !self.analysis.ranges.overflow_free(pc) {
-                    self.truncated_product(state, operands, exit);
-                    return;
-                }
-                true
-            }
-            _ => false,
+        let Some(truncated) = self.truncated_int32(state, pc, operands, operation, exit) else {
+            return;
         };
         let wrapping = self.analysis.ranges.overflow_free(pc) || truncated;
         let overflow = if wrapping {

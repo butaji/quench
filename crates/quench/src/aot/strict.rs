@@ -34,12 +34,7 @@ pub(super) fn resume(entry: &Path, rest: &Path, arguments: Vec<String>) -> Resul
 /// question by its key and its answer) and writes what it left to `journal`.
 pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> Result<(), String> {
     super::prefix::begin_spine(parse_assumptions(assumptions)?);
-    let input = crate::shared_run::SharedInput::File {
-        path: entry.to_owned(),
-        exec_argv: Vec::new(),
-        goal: crate::shared_run::EntryGoal::Node,
-    };
-    let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
+    let (input, argv) = entry_input(entry);
     // Interpreted, so the run's work bound falls at the same point everywhere (`prefix::bound`).
     let completion = crate::shared_run::execute_shared_with_execution_mode(
         input,
@@ -72,7 +67,22 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
             json!({"status": "effects", "exit": status, "effects": effects})
         }
     };
-    let mut report = report;
+    write_journal(report, journal)
+}
+
+/// The shared input and argv that run `entry` as the program, its path the first argument.
+fn entry_input(entry: &Path) -> (crate::shared_run::SharedInput, Vec<String>) {
+    let input = crate::shared_run::SharedInput::File {
+        path: entry.to_owned(),
+        exec_argv: Vec::new(),
+        goal: crate::shared_run::EntryGoal::Node,
+    };
+    let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
+    (input, argv)
+}
+
+/// Writes the worker's `report` to `journal`, with the questions it left unasked.
+fn write_journal(mut report: Value, journal: &Path) -> Result<(), String> {
     report["unasked"] = json!(
         super::prefix::unasked()
             .iter()
@@ -174,22 +184,7 @@ fn explore_variants(
     variants: &mut Vec<Variant>,
 ) -> Result<Option<String>, String> {
     let journal = work.join(format!("evaluation-{}.json", variants.len()));
-    let mut worker =
-        Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
-    worker
-        .args(["compile", EVALUATION_WORKER_OPTION])
-        .arg(entry)
-        .arg(&journal)
-        .args(
-            answers
-                .iter()
-                .map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))),
-        );
-    crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
-    quench_runtime::native_link::checked_output(&mut worker, "build-time evaluation")?;
-    let left: Value =
-        serde_json::from_slice(&fs::read(&journal).map_err(|error| error.to_string())?)
-            .map_err(|error| format!("build-time evaluation journal: {error}"))?;
+    let left = run_evaluation(entry, &journal, &answers)?;
     // The run answered no to each question it assumed no answer to: its variant assumes those
     // noes, and each yes, after the noes asked before it, is a run of its own.
     let unasked = left["unasked"]
@@ -198,20 +193,66 @@ fn explore_variants(
         .flatten()
         .map(|key| super::prefix::Question::of_key(key.as_str().unwrap_or_default()))
         .collect::<Result<Vec<_>, _>>()?;
-    if answers.len() + unasked.len() > MOST_QUESTIONS {
-        return Ok(Some(format!(
-            "more than {MOST_QUESTIONS} yes-or-no inputs ({})",
-            unasked
-                .last()
-                .map(super::prefix::Question::key)
-                .unwrap_or_default()
-        )));
+    if let Some(message) = too_many_questions(&answers, &unasked) {
+        return Ok(Some(message));
     }
     let assumed: Answers = answers
         .iter()
         .cloned()
         .chain(unasked.iter().map(|question| (question.clone(), false)))
         .collect();
+    if let Some(input) = record_status(&left, &assumed, variants)? {
+        return Ok(Some(input));
+    }
+    for (asked, question) in unasked.iter().enumerate() {
+        let mut yes = assumed[..answers.len() + asked].to_vec();
+        yes.push((question.clone(), true));
+        if let Some(input) = explore_variants(entry, work, yes, variants)? {
+            return Ok(Some(input));
+        }
+    }
+    Ok(None)
+}
+
+/// The message for a run whose questions, asked and unasked, exceed `MOST_QUESTIONS`.
+fn too_many_questions(answers: &Answers, unasked: &[super::prefix::Question]) -> Option<String> {
+    (answers.len() + unasked.len() > MOST_QUESTIONS).then(|| {
+        format!(
+            "more than {MOST_QUESTIONS} yes-or-no inputs ({})",
+            unasked
+                .last()
+                .map(super::prefix::Question::key)
+                .unwrap_or_default()
+        )
+    })
+}
+
+/// Runs the build-time evaluation of `entry` under `answers`, and reads back its journal.
+fn run_evaluation(entry: &Path, journal: &Path, answers: &Answers) -> Result<Value, String> {
+    let mut worker =
+        Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
+    worker
+        .args(["compile", EVALUATION_WORKER_OPTION])
+        .arg(entry)
+        .arg(journal)
+        .args(
+            answers
+                .iter()
+                .map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))),
+        );
+    crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
+    quench_runtime::native_link::checked_output(&mut worker, "build-time evaluation")?;
+    serde_json::from_slice(&fs::read(journal).map_err(|error| error.to_string())?)
+        .map_err(|error| format!("build-time evaluation journal: {error}"))
+}
+
+/// Records the variant the journal's `status` describes under `assumed`, or returns the dynamic
+/// input it read.
+fn record_status(
+    left: &Value,
+    assumed: &Answers,
+    variants: &mut Vec<Variant>,
+) -> Result<Option<String>, String> {
     match left["status"].as_str() {
         Some("effects") => {
             let effects = serde_json::from_value(left["effects"].clone())
@@ -222,36 +263,28 @@ fn explore_variants(
                 effects,
                 exit: left["exit"].as_i64().unwrap_or(0) as i32,
             });
+            Ok(None)
         }
-        Some("waiting") => variants.push(Variant {
-            answers: assumed.clone(),
-            waits: true,
-            effects: Vec::new(),
-            exit: 0,
-        }),
-        Some("dynamic") => {
-            return Ok(Some(
-                left["input"]
-                    .as_str()
-                    .unwrap_or("an unnamed input")
-                    .to_owned(),
-            ));
+        Some("waiting") => {
+            variants.push(Variant {
+                answers: assumed.clone(),
+                waits: true,
+                effects: Vec::new(),
+                exit: 0,
+            });
+            Ok(None)
         }
-        _ => {
-            return Err(format!(
-                "build-time evaluation journal: unknown status {}",
-                left["status"]
-            ));
-        }
+        Some("dynamic") => Ok(Some(
+            left["input"]
+                .as_str()
+                .unwrap_or("an unnamed input")
+                .to_owned(),
+        )),
+        _ => Err(format!(
+            "build-time evaluation journal: unknown status {}",
+            left["status"]
+        )),
     }
-    for (asked, question) in unasked.iter().enumerate() {
-        let mut yes = assumed[..answers.len() + asked].to_vec();
-        yes.push((question.clone(), true));
-        if let Some(input) = explore_variants(entry, work, yes, variants)? {
-            return Ok(Some(input));
-        }
-    }
-    Ok(None)
 }
 
 /// Links the image of the program's `variants` at `output`: the entry `replay` emits, the

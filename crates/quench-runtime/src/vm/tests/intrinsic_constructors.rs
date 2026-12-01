@@ -2,19 +2,18 @@
 
 use super::*;
 
-#[test]
-fn deferred_math_joins_startup_intrinsics_before_guest_mutation() {
-    let program = Engine::specialize(
-        r#"
+/// Guest code that mutates `Math` after startup intrinsics are sealed.
+const DEFERRED_MATH_SOURCE: &str = r#"
         function mutate() {
             Math.abs = () => 99;
             globalThis.Math = { abs: () => 123 };
         }
         function read() { return Math.abs(-7); }
-    "#,
-        "deferred-math-intrinsics.js",
-    )
-    .unwrap();
+    "#;
+
+#[test]
+fn deferred_math_joins_startup_intrinsics_before_guest_mutation() {
+    let program = Engine::specialize(DEFERRED_MATH_SOURCE, "deferred-math-intrinsics.js").unwrap();
     for mode in [
         crate::ExecutionMode::Interpreted,
         crate::ExecutionMode::Compiled,

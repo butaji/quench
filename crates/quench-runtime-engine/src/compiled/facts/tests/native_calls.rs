@@ -37,15 +37,27 @@ fn native_call_retires_conditional_shapes_in_cfg_facts() {
             ),
             Flow::Next
         ));
-        for (register, actual) in types.into_iter().enumerate() {
-            let expected = if register == usize::from(call.result_register()) {
-                Type::ANY
-            } else {
-                ty.without_object_shape()
-            };
-            assert_eq!(actual, expected, "{ty:?}, register {register}");
-        }
+        assert_result_retired(types, ty, usize::from(call.result_register()));
     }
+}
+
+fn assert_result_retired(types: Vec<Type>, ty: Type, result: usize) {
+    for (register, actual) in types.into_iter().enumerate() {
+        let expected = if register == result {
+            Type::ANY
+        } else {
+            ty.without_object_shape()
+        };
+        assert_eq!(actual, expected, "{ty:?}, register {register}");
+    }
+}
+
+fn assert_plain_or_any(types: &[Type]) {
+    assert!(
+        types
+            .iter()
+            .all(|ty| *ty == Type::ANY || *ty == Type::direct_object(7).without_object_shape())
+    );
 }
 
 /// A construction continues where the region calls natively, as the lowering's does
@@ -74,11 +86,7 @@ fn native_construction_continues_like_a_call() {
         Flow::Next
     ));
     assert_eq!(types[usize::from(construct.result_register())], Type::ANY);
-    assert!(
-        types
-            .iter()
-            .all(|ty| *ty == Type::ANY || *ty == Type::direct_object(7).without_object_shape())
-    );
+    assert_plain_or_any(&types);
     assert!(matches!(
         transfer(
             &mut types,
@@ -122,18 +130,35 @@ fn a_direct_call_result_takes_the_type_its_callee_summary_observed() {
         raises: &[],
     };
     let typed_after = |reads: &[ObservedRead]| {
-        let seeds = Seeds {
-            observed: Observed(reads),
-            ..Seeds::observing(Observed::NONE)
-        };
-        let mut after = None;
-        analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
-            if pc == call_pc + 1 {
-                after = Some(point.types[usize::from(result)]);
-            }
-        });
-        after
+        typed_after_call(&text, &initial, call_pc, usize::from(result), reads)
     };
+    assert_summary_types_result(call_pc, typed_after);
+}
+
+fn typed_after_call(
+    text: &Text<'_>,
+    initial: &[Type],
+    call_pc: usize,
+    result: usize,
+    reads: &[ObservedRead],
+) -> Option<Type> {
+    let seeds = Seeds {
+        observed: Observed(reads),
+        ..Seeds::observing(Observed::NONE)
+    };
+    let mut after = None;
+    analyze_text(text, initial, seeds).replay(text, seeds, |pc, point| {
+        if pc == call_pc + 1 {
+            after = Some(point.types[result]);
+        }
+    });
+    after
+}
+
+fn assert_summary_types_result(
+    call_pc: usize,
+    typed_after: impl Fn(&[ObservedRead]) -> Option<Type>,
+) {
     assert_eq!(
         typed_after(&[]),
         Some(Type::ANY),

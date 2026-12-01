@@ -39,7 +39,20 @@ print(readK() + "|" + readK.toString());"##,
         r##"var dataW = [1, 2]
 print(dataW.join("+"));"##,
     ];
-    let expected = [
+    let expected = expected_outputs();
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    for (index, program) in programs.iter().enumerate() {
+        let name = format!("data_script_literals_{index}.js");
+        vm.execute(&Engine::specialize(program, &name).unwrap())
+            .unwrap();
+    }
+    assert_eq!(output.borrow().as_slice(), expected);
+}
+
+/// Printed output of each program in the test program list, in order.
+fn expected_outputs() -> [&'static str; 17] {
+    [
         r##"2:[{"id":1,"tags":["a","b"],"v":1.5},{"id":2,"tags":[],"v":0}]:true"##,
         r##"2,b,a{"2":2,"b":3,"a":{"x":[true,false,null]}}"##,
         r##"6|Infinity|1,0.0025"##,
@@ -57,15 +70,7 @@ print(dataW.join("+"));"##,
         r##"1,226"##,
         r##"[{"k":5},{"k":2,"j":3}]"##,
         r##"1+2"##,
-    ];
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    for (index, program) in programs.iter().enumerate() {
-        let name = format!("data_script_literals_{index}.js");
-        vm.execute(&Engine::specialize(program, &name).unwrap())
-            .unwrap();
-    }
-    assert_eq!(output.borrow().as_slice(), expected);
+    ]
 }
 
 /// The `source` text of `plain_data_equality_proves_only_plain_data`.
@@ -179,6 +184,11 @@ const AN_OWN_CONSTANT_HINT_ANSWERS_FOR_ITS_OBJECT_UNTIL_THE_OBJECT_IS_WRITTEN_SO
       globalThis.Twin = { Red: 0, Green: 1, Blue: 2 };
     "#;
 
+fn global_value(vm: &mut Vm, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(vm.realm.globals, atom).expect("a global")
+}
+
 #[test]
 fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     // `Vm::own_constant_hint_hit`: an enum-like object's member read as the value it held,
@@ -188,11 +198,10 @@ fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize(source, "own-constant.js").unwrap();
     vm.execute(&program).unwrap();
-    let global = |vm: &mut Vm, name: &str| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).expect("a global")
-    };
-    let (color, twin) = (global(&mut vm, "Color"), global(&mut vm, "Twin"));
+    let (color, twin) = (
+        global_value(&mut vm, "Color"),
+        global_value(&mut vm, "Twin"),
+    );
     let green: crate::bytecode::Atom = 7;
     let index = vm
         .hold_own_constant_hint(None, green, color, Value::integer(1), 8)

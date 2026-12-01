@@ -4,30 +4,7 @@ use super::*;
 
 #[test]
 fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_owner() {
-    let signature = WasmSignature {
-        params: vec![
-            WasmType::EXTERN,
-            WasmType::I64,
-            WasmType::F64,
-            WasmType::FUNC,
-            WasmType::V128,
-            WasmType::Reference {
-                kind: crate::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
-                nullable: true,
-            },
-        ],
-        results: vec![
-            WasmType::EXTERN,
-            WasmType::I64,
-            WasmType::F64,
-            WasmType::FUNC,
-            WasmType::V128,
-            WasmType::Reference {
-                kind: crate::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
-                nullable: true,
-            },
-        ],
-    };
+    let signature = echo_signature();
     let module = Engine::lower_wasm_module_with_imports(
         "host-lease-owner",
         [
@@ -178,6 +155,35 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
     for value in [payload, function, descriptor] {
         assert!(!vm.heap.is_live(value));
     }
+}
+
+/// The signature of the echoed host import.
+fn echo_signature() -> WasmSignature {
+    let signature = WasmSignature {
+        params: vec![
+            WasmType::EXTERN,
+            WasmType::I64,
+            WasmType::F64,
+            WasmType::FUNC,
+            WasmType::V128,
+            WasmType::Reference {
+                kind: crate::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
+                nullable: true,
+            },
+        ],
+        results: vec![
+            WasmType::EXTERN,
+            WasmType::I64,
+            WasmType::F64,
+            WasmType::FUNC,
+            WasmType::V128,
+            WasmType::Reference {
+                kind: crate::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
+                nullable: true,
+            },
+        ],
+    };
+    signature
 }
 
 #[test]

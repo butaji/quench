@@ -120,24 +120,7 @@ impl Facts {
             self.families.extend(class_variants(syntax));
         } else if file.ends_with(TABLE) {
             self.named.extend(generic_steps(syntax));
-            for row in catalog::table(syntax) {
-                let Some(class) = row.value(catalog::CLASS) else {
-                    continue;
-                };
-                self.classes.insert(row.name.clone(), class.to_owned());
-                if let Some(denotation) = row.value(catalog::JS) {
-                    self.denotations
-                        .entry(denotation.to_owned())
-                        .or_default()
-                        .push(class.to_owned());
-                }
-                if row
-                    .value(catalog::STAGED)
-                    .is_some_and(|decoder| catalog::LANE_DECODERS.contains(&decoder))
-                {
-                    self.decoded.insert(class.to_owned());
-                }
-            }
+            self.read_table(syntax);
         } else if file.ends_with(ALLOCATION) {
             self.ops.extend(
                 path_names(syntax)
@@ -156,6 +139,28 @@ impl Facts {
                     }
                     _ => {}
                 }
+            }
+        }
+    }
+
+    /// The classes and denotations of the catalog's table rows, and the classes it decodes lanes for.
+    fn read_table(&mut self, syntax: &syn::File) {
+        for row in catalog::table(syntax) {
+            let Some(class) = row.value(catalog::CLASS) else {
+                continue;
+            };
+            self.classes.insert(row.name.clone(), class.to_owned());
+            if let Some(denotation) = row.value(catalog::JS) {
+                self.denotations
+                    .entry(denotation.to_owned())
+                    .or_default()
+                    .push(class.to_owned());
+            }
+            if row
+                .value(catalog::STAGED)
+                .is_some_and(|decoder| catalog::LANE_DECODERS.contains(&decoder))
+            {
+                self.decoded.insert(class.to_owned());
             }
         }
     }

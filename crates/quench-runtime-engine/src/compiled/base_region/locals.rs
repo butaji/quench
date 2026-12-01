@@ -55,20 +55,6 @@ pub(crate) fn env_owned(function: &Function, id: u32, slot: usize) -> bool {
 /// `environment_slot_define`), or the opening of its dead zone (`InitializeTdz`, the hole defined). A store copies its
 /// value to no register, is no self binding's and has no result flag.
 fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
-    let owned = || {
-        u16::try_from(instruction.local_slot())
-            .ok()
-            .filter(|slot| env_owned(function, id, usize::from(*slot)))
-    };
-    let plain_store = || {
-        instruction.optional_register_b().is_none()
-            && instruction.result_flags() == 0
-            && !function.is_self_binding_slot(instruction.local_slot())
-    };
-    let define = |slot: u16, value: Source| Decoded {
-        a: Some(value),
-        ..Decoded::step(Step::Fast(Heap::EnvDefine(slot)), None)
-    };
     use quench_runtime::staged::{Operation, Protocol, protocol_owned::OwnedVarStep};
     match crate::compiled::decoded(instruction) {
         Some(Operation::Protocol {
@@ -78,7 +64,7 @@ fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option
         | Some(Operation::LoadEnvLocal { .. })
             if !instruction.writes_numeric_local() =>
         {
-            owned().map(|slot| {
+            owned_env_slot(function, id, instruction).map(|slot| {
                 Decoded::step(
                     Step::Fast(Heap::EnvLocal(slot)),
                     Some(instruction.result_register()),
@@ -90,22 +76,50 @@ fn env_row(function: &Function, id: u32, instruction: WideInstruction) -> Option
             ..
         })
         | Some(Operation::StoreEnvLocal { .. })
-            if plain_store() =>
+            if plain_env_store(function, instruction) =>
         {
-            let value = Source::Register(instruction.register_a());
-            match instruction.boolean_field(InstructionField::C)? {
-                false => owned().map(|slot| Decoded {
-                    a: Some(value),
-                    ..Decoded::step(Step::Fast(Heap::EnvStore(slot)), None)
-                }),
-                true => owned().map(|slot| define(slot, value)),
-            }
+            env_store_row(function, id, instruction)
         }
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }),
             ..
-        }) => owned().map(|slot| define(slot, Source::Value(Value::DELETED.to_bits()))),
+        }) => owned_env_slot(function, id, instruction)
+            .map(|slot| env_define(slot, Source::Value(Value::DELETED.to_bits()))),
         _ => None,
+    }
+}
+
+/// The slot of an environment instruction, where `env_owned` takes it.
+fn owned_env_slot(function: &Function, id: u32, instruction: WideInstruction) -> Option<u16> {
+    u16::try_from(instruction.local_slot())
+        .ok()
+        .filter(|slot| env_owned(function, id, usize::from(*slot)))
+}
+
+/// Whether a store copies its value to no register, is no self binding's and has no result flag.
+fn plain_env_store(function: &Function, instruction: WideInstruction) -> bool {
+    instruction.optional_register_b().is_none()
+        && instruction.result_flags() == 0
+        && !function.is_self_binding_slot(instruction.local_slot())
+}
+
+/// The define row of `slot`, with `value` as its value.
+fn env_define(slot: u16, value: Source) -> Decoded {
+    Decoded {
+        a: Some(value),
+        ..Decoded::step(Step::Fast(Heap::EnvDefine(slot)), None)
+    }
+}
+
+/// The store row of an environment slot `instruction` names: a store, or a define where its C field says so.
+fn env_store_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
+    let value = Source::Register(instruction.register_a());
+    match instruction.boolean_field(InstructionField::C)? {
+        false => owned_env_slot(function, id, instruction).map(|slot| Decoded {
+            a: Some(value),
+            ..Decoded::step(Step::Fast(Heap::EnvStore(slot)), None)
+        }),
+        true => owned_env_slot(function, id, instruction).map(|slot| env_define(slot, value)),
     }
 }
 
@@ -123,53 +137,68 @@ pub(crate) fn fast_row(
 
 /// The fast row of a frame-owned slot's access by `instruction` of `function` (index `id`), if it has one.
 fn frame_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
-    let owned = |slot: usize| {
-        u16::try_from(slot)
-            .ok()
-            .filter(|_| frame_owned(function, id, slot))
-    };
-    let store = |slot: u16, value: Source| Decoded {
-        a: Some(value),
-        ..Decoded::step(Step::Fast(Heap::StoreLocal(slot)), None)
-    };
-    let checked = |slot: u16, value: Source| Decoded {
-        a: Some(value),
-        ..Decoded::step(Step::Fast(Heap::StoreChecked(slot)), None)
-    };
     use quench_runtime::staged::{Operation, Protocol, protocol_owned::OwnedVarStep};
     match crate::compiled::decoded(instruction) {
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::LoadLocal { .. }),
             ..
-        }) if !instruction.writes_numeric_local() => owned(instruction.local_slot()).map(|slot| {
-            Decoded::step(
-                Step::Fast(Heap::LoadChecked(slot)),
-                Some(instruction.result_register()),
-            )
-        }),
+        }) if !instruction.writes_numeric_local() => {
+            owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+                Decoded::step(
+                    Step::Fast(Heap::LoadChecked(slot)),
+                    Some(instruction.result_register()),
+                )
+            })
+        }
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
             ..
-        }) if instruction.optional_register_b().is_none()
-            && instruction.boolean_field(InstructionField::C) == Some(false) =>
-        {
-            owned(instruction.local_slot())
-                .map(|slot| checked(slot, Source::Register(instruction.register_a())))
+        }) if instruction.optional_register_b().is_none() => {
+            frame_store_row(function, id, instruction)
         }
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }),
             ..
-        }) => owned(instruction.local_slot())
-            .map(|slot| store(slot, Source::Value(Value::DELETED.to_bits()))),
-        Some(Operation::Protocol {
-            step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
-            ..
-        }) if instruction.optional_register_b().is_none()
-            && instruction.boolean_field(InstructionField::C) == Some(true) =>
-        {
-            owned(instruction.local_slot())
-                .map(|slot| store(slot, Source::Register(instruction.register_a())))
-        }
+        }) => owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+            frame_decoded(
+                Heap::StoreLocal(slot),
+                Source::Value(Value::DELETED.to_bits()),
+            )
+        }),
         _ => None,
+    }
+}
+
+/// The frame slot `slot` names, where `frame_owned` takes it.
+fn owned_frame_slot(function: &Function, id: u32, slot: usize) -> Option<u16> {
+    u16::try_from(slot)
+        .ok()
+        .filter(|_| frame_owned(function, id, slot))
+}
+
+/// The store row of a frame slot `instruction` names: a checked store where its C field is false, a
+/// plain store where it is true.
+fn frame_store_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
+    match instruction.boolean_field(InstructionField::C)? {
+        false => owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+            frame_decoded(
+                Heap::StoreChecked(slot),
+                Source::Register(instruction.register_a()),
+            )
+        }),
+        true => owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+            frame_decoded(
+                Heap::StoreLocal(slot),
+                Source::Register(instruction.register_a()),
+            )
+        }),
+    }
+}
+
+/// The fast row of `heap` with `value` as its value.
+fn frame_decoded(heap: Heap, value: Source) -> Decoded {
+    Decoded {
+        a: Some(value),
+        ..Decoded::step(Step::Fast(heap), None)
     }
 }

@@ -139,6 +139,27 @@ fn compile_native_unit(
     Ok(native)
 }
 
+/// The module a declared request of `referrer` names, resolved by the host and under its
+/// normalized name.
+fn resolve_dependency(
+    host: &mut Test262RuntimeHost,
+    referrer: &str,
+    source: &str,
+) -> Result<ModuleSource, NativePreparationError> {
+    let Some(mut module) = host
+        .resolve_dynamic_import(referrer, source)
+        .map_err(|error| format!("quench AOT dependency resolution: {}", error.message))?
+    else {
+        return Err(format!(
+            "quench AOT dependency unresolved: {} from {referrer}",
+            source
+        )
+        .into());
+    };
+    module.name = quench_runtime::normalized_module_name(&module.name).into_owned();
+    Ok(module)
+}
+
 /// Traverse only declared requests. Compilation neither executes guest code nor
 /// guesses dynamic imports; every dependency enters the same atom namespace.
 fn compile_native_dependencies(
@@ -158,17 +179,7 @@ fn compile_native_dependencies(
             {
                 continue;
             }
-            let Some(mut module) = host
-                .resolve_dynamic_import(&referrer, &request.source)
-                .map_err(|error| format!("quench AOT dependency resolution: {}", error.message))?
-            else {
-                return Err(format!(
-                    "quench AOT dependency unresolved: {} from {referrer}",
-                    request.source
-                )
-                .into());
-            };
-            module.name = quench_runtime::normalized_module_name(&module.name).into_owned();
+            let module = resolve_dependency(host, &referrer, &request.source)?;
             if !seen.insert(module.name.clone()) {
                 continue;
             }
@@ -361,6 +372,40 @@ impl Host for Test262RuntimeHost {
 }
 
 mod native_support;
+
+/// Runs an async test's jobs and timers until its `$DONE` settles, or fails.
+fn drain_async_jobs(
+    runtime: &mut Runtime<Test262RuntimeHost>,
+    program: &quench_runtime::ResidualProgram,
+) -> Result<(), String> {
+    loop {
+        runtime.run_jobs(program).map_err(|error| {
+            format!(
+                "quench runtime jobs: {}",
+                runtime.format_error(program, &error)
+            )
+        })?;
+        if let Some(error) = runtime.host_mut().done.clone() {
+            if !error.is_empty() {
+                return Err(format!("quench runtime async: {error}"));
+            }
+            break;
+        }
+        let Some(timer) = runtime.host_mut().take_next_timer() else {
+            return Err("quench runtime async: $DONE was not called".into());
+        };
+        let args = timer.args;
+        let queued = runtime.enqueue_rooted_job(timer.callback, &args);
+        runtime.release_root(timer.callback);
+        for arg in args {
+            runtime.release_root(arg);
+        }
+        if !queued {
+            return Err("quench runtime async: timer callback root expired".into());
+        }
+    }
+    Ok(())
+}
 
 impl Test262RuntimeHost {
     pub fn new(execution_mode: ExecutionMode) -> Self {
@@ -576,32 +621,7 @@ impl Test262RuntimeHost {
         program: &quench_runtime::ResidualProgram,
     ) -> Result<(), String> {
         if runtime.host_mut().async_test {
-            loop {
-                runtime.run_jobs(program).map_err(|error| {
-                    format!(
-                        "quench runtime jobs: {}",
-                        runtime.format_error(program, &error)
-                    )
-                })?;
-                if let Some(error) = runtime.host_mut().done.clone() {
-                    if !error.is_empty() {
-                        return Err(format!("quench runtime async: {error}"));
-                    }
-                    break;
-                }
-                let Some(timer) = runtime.host_mut().take_next_timer() else {
-                    return Err("quench runtime async: $DONE was not called".into());
-                };
-                let args = timer.args;
-                let queued = runtime.enqueue_rooted_job(timer.callback, &args);
-                runtime.release_root(timer.callback);
-                for arg in args {
-                    runtime.release_root(arg);
-                }
-                if !queued {
-                    return Err("quench runtime async: timer callback root expired".into());
-                }
-            }
+            drain_async_jobs(runtime, program)?;
         }
         if program.is_module()
             && runtime

@@ -18,6 +18,9 @@ use std::sync::Arc;
 use tsrs_api::{Handler, Response, Session, SessionOptions};
 use tsrs_checker::TypeFlags as F;
 
+/// The nesting depth past which a type's language is not judged.
+const LANGUAGE_DEPTH_LIMIT: u32 = 4;
+
 #[path = "../../../crates/quench/src/host/ts_checker/protocol.rs"]
 #[allow(dead_code)]
 mod protocol;
@@ -146,23 +149,7 @@ fn answer(session: &Session, request: &Request) -> Result<Vec<Answer>, String> {
             })
             .collect());
     }
-    let path = Path::new(&request.path)
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", request.path))?
-        .to_string_lossy()
-        .replace('\\', "/");
-    let snapshot = call(session, "createSnapshot", json!({ "openFiles": [path] }))?;
-    let snapshot = required_u64(&snapshot, "snapshot").and_then(|id| {
-        Ok((
-            id,
-            snapshot
-                .pointer("/operation/openedFiles/0/project")
-                .and_then(Value::as_str)
-                .ok_or("tsrs did not resolve the file to a project")?
-                .to_owned(),
-        ))
-    });
-    let (snapshot, project) = snapshot?;
+    let (path, snapshot, project) = open_snapshot(session, &request.path)?;
     let query = Query {
         session,
         snapshot,
@@ -184,6 +171,29 @@ fn answer(session: &Session, request: &Request) -> Result<Vec<Answer>, String> {
     });
     let _ = call(session, "release", json!({ "snapshot": snapshot }));
     result
+}
+
+/// The canonical path of `request_path` (as `request.path` names it), and a snapshot of the project
+/// that file opens in, with that project's name.
+fn open_snapshot(session: &Session, request_path: &str) -> Result<(String, u64, String), String> {
+    let path = Path::new(request_path)
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", request_path))?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let snapshot = call(session, "createSnapshot", json!({ "openFiles": [path] }))?;
+    let snapshot = required_u64(&snapshot, "snapshot").and_then(|id| {
+        Ok((
+            id,
+            snapshot
+                .pointer("/operation/openedFiles/0/project")
+                .and_then(Value::as_str)
+                .ok_or("tsrs did not resolve the file to a project")?
+                .to_owned(),
+        ))
+    });
+    let (snapshot, project) = snapshot?;
+    Ok((path, snapshot, project))
 }
 
 impl Query<'_> {
@@ -217,74 +227,76 @@ impl Query<'_> {
         };
         let flags = F::from_bits_truncate(flags as u32);
         if flags.intersects(F::UnionOrIntersection) {
-            if depth > 4 {
-                return LANGUAGE_ANY;
-            }
-            let Ok(Value::Array(members)) = call(
-                self.session,
-                "getTypesOfType",
-                json!({ "snapshot": self.snapshot, "project": self.project, "objectId": id }),
-            ) else {
-                return LANGUAGE_ANY;
-            };
-            if members.is_empty() {
-                return LANGUAGE_ANY;
-            }
-            let languages = members
-                .iter()
-                .map(|member| self.language(member, depth + 1));
-            return if flags.intersects(F::Union) {
-                languages.fold(0, |set, language| set | language)
-            } else {
-                // `number & { brand }` is a number: an object-like member narrows nothing.
-                languages.fold(LANGUAGE_ANY, |set, language| {
-                    if language & !(LANGUAGE_OBJECT | LANGUAGE_FUNCTION) == 0 {
-                        set
-                    } else {
-                        set & language
-                    }
-                })
-            };
+            return self.composite_language(id, flags, depth);
         }
-        let mut set = 0;
-        if flags.intersects(F::NumberLike) {
-            set |= LANGUAGE_NUMBER;
-        }
-        if flags.intersects(F::StringLike) {
-            set |= LANGUAGE_STRING;
-        }
-        if flags.intersects(F::BooleanLike) {
-            set |= LANGUAGE_BOOLEAN;
-        }
-        if flags.intersects(F::BigIntLike) {
-            set |= LANGUAGE_BIGINT;
-        }
-        if flags.intersects(F::ESSymbolLike) {
-            set |= LANGUAGE_SYMBOL;
-        }
-        if flags.intersects(F::VoidLike) {
-            set |= LANGUAGE_UNDEFINED;
-        }
-        if flags.intersects(F::Null) {
-            set |= LANGUAGE_NULL;
-        }
-        if flags.intersects(F::Object | F::NonPrimitive) {
-            set |= LANGUAGE_OBJECT | LANGUAGE_FUNCTION;
-        }
-        if set == 0
-            || flags.intersects(
-                F::AnyOrUnknown
-                    | F::TypeVariable
-                    | F::Never
-                    | F::Index
-                    | F::Conditional
-                    | F::Substitution,
-            )
-        {
+        primitive_language(flags)
+    }
+
+    /// The language of a union or intersection `id`, from its members.
+    fn composite_language(&self, id: u64, flags: F, depth: u32) -> u16 {
+        if depth > LANGUAGE_DEPTH_LIMIT {
             return LANGUAGE_ANY;
         }
-        set
+        let Ok(Value::Array(members)) = call(
+            self.session,
+            "getTypesOfType",
+            json!({ "snapshot": self.snapshot, "project": self.project, "objectId": id }),
+        ) else {
+            return LANGUAGE_ANY;
+        };
+        if members.is_empty() {
+            return LANGUAGE_ANY;
+        }
+        let languages = members
+            .iter()
+            .map(|member| self.language(member, depth + 1));
+        if flags.intersects(F::Union) {
+            languages.fold(0, |set, language| set | language)
+        } else {
+            // `number & { brand }` is a number: an object-like member narrows nothing.
+            languages.fold(LANGUAGE_ANY, |set, language| {
+                if language & !(LANGUAGE_OBJECT | LANGUAGE_FUNCTION) == 0 {
+                    set
+                } else {
+                    set & language
+                }
+            })
+        }
     }
+}
+
+/// The language of a type that is not a union or intersection, from its flags.
+fn primitive_language(flags: F) -> u16 {
+    let languages = [
+        (F::NumberLike, LANGUAGE_NUMBER),
+        (F::StringLike, LANGUAGE_STRING),
+        (F::BooleanLike, LANGUAGE_BOOLEAN),
+        (F::BigIntLike, LANGUAGE_BIGINT),
+        (F::ESSymbolLike, LANGUAGE_SYMBOL),
+        (F::VoidLike, LANGUAGE_UNDEFINED),
+        (F::Null, LANGUAGE_NULL),
+        (
+            F::Object | F::NonPrimitive,
+            LANGUAGE_OBJECT | LANGUAGE_FUNCTION,
+        ),
+    ];
+    let set = languages
+        .iter()
+        .filter(|(flag, _)| flags.intersects(*flag))
+        .fold(0, |set, (_, language)| set | *language);
+    if set == 0
+        || flags.intersects(
+            F::AnyOrUnknown
+                | F::TypeVariable
+                | F::Never
+                | F::Index
+                | F::Conditional
+                | F::Substitution,
+        )
+    {
+        return LANGUAGE_ANY;
+    }
+    set
 }
 
 fn call(session: &Session, method: &str, params: Value) -> Result<Value, String> {

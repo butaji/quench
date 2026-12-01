@@ -234,14 +234,10 @@ fn link_round(
 fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (String, usize) {
     let dynamic = loads_code(graph) || !graph.dynamic_reflective_sites.is_empty();
     let demands = reachable_demands(graph);
-    let excluded: Vec<&str> = if dynamic || kept.is_some() {
+    let excluded = if dynamic || kept.is_some() {
         Vec::new()
     } else {
-        IMPORTED_OPERATION_FAMILIES
-            .iter()
-            .filter(|family| !family.reached(&demands))
-            .flat_map(|family| family.modules.iter().copied())
-            .collect()
+        unreached_modules(&demands)
     };
     let paths = crate::host::OPERATION_CALLBACK_PATHS;
     let mut unlinked = 0;
@@ -271,6 +267,15 @@ fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (St
         format!("{table}{}", capability_table(dynamic, &demands)),
         unlinked,
     )
+}
+
+/// The modules of the imported operation families that no demand reaches.
+fn unreached_modules(demands: &[String]) -> Vec<&'static str> {
+    IMPORTED_OPERATION_FAMILIES
+        .iter()
+        .filter(|family| !family.reached(demands))
+        .flat_map(|family| family.modules.iter().copied())
+        .collect()
 }
 
 /// The host services table (`NodeHost::with_capabilities`): the polled I/O sources the image

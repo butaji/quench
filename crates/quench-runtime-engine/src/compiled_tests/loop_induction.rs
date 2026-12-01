@@ -417,6 +417,22 @@ fn signed_width_bounds(width: u32) -> (i64, i64) {
     (min, max)
 }
 
+fn assert_polls_stay_separate(native: &ir::Function, header: ir::Block, owners: &[ir::Value]) {
+    let polls: Vec<_> = native
+        .layout
+        .block_insts(header)
+        .filter(|&inst| native.dfg.insts[inst].opcode() == ir::Opcode::AtomicLoad)
+        .collect();
+    assert_eq!(
+        polls.len(),
+        2,
+        "poll reads must remain separate observable operations"
+    );
+    for inst in polls {
+        assert_eq!(native.dfg.inst_args(inst), &[owners[0]]);
+    }
+}
+
 #[test]
 fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
@@ -451,19 +467,7 @@ fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
         1,
         "bind the activation's pointer once before the loop"
     );
-    let polls: Vec<_> = native
-        .layout
-        .block_insts(header)
-        .filter(|&inst| native.dfg.insts[inst].opcode() == ir::Opcode::AtomicLoad)
-        .collect();
-    assert_eq!(
-        polls.len(),
-        2,
-        "poll reads must remain separate observable operations"
-    );
-    for inst in polls {
-        assert_eq!(native.dfg.inst_args(inst), &[owners[0]]);
-    }
+    assert_polls_stay_separate(&native, header, &owners);
 }
 
 #[path = "loop_induction/sparse_analysis.rs"]

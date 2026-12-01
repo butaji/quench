@@ -120,15 +120,26 @@ fn read_header(image: &File, offset: u64, header_length: usize) -> Option<Vec<u8
 /// its regions. None where an address is taken or a run does not map or copy: the mappings made
 /// so far are undone.
 fn map_dump(image: &File, header: &Header, first: &[u8]) -> Option<()> {
+    let mut mapped: Vec<(u64, u64)> = Vec::new();
+    if !map_regions(header, &mut mapped) {
+        return None;
+    }
+    if !map_runs(image, header, &mapped) {
+        return None;
+    }
+    protect_regions(header);
+    copy_initial_values(header, first);
+    Some(())
+}
+
+/// Maps each run of `header` at its address, from the image file or from `image`'s own bytes, and
+/// returns whether every one mapped and copied. A failure undoes the `mapped` regions.
+fn map_runs(image: &File, header: &Header, mapped: &[(u64, u64)]) -> bool {
+    use std::os::fd::AsRawFd;
+    let fd = image.as_raw_fd();
     // SAFETY: the dump was made by this binary (it is part of its file), so its arena, regions
     // and words are this binary's state at the same addresses; nothing maps over a taken range.
     unsafe {
-        use std::os::fd::AsRawFd;
-        let fd = image.as_raw_fd();
-        let mut mapped: Vec<(u64, u64)> = Vec::new();
-        if !map_regions(header, &mut mapped) {
-            return None;
-        }
         for &(address, length, place, from_file) in &header.runs {
             let copied = if from_file {
                 libc::mmap(
@@ -149,10 +160,18 @@ fn map_dump(image: &File, header: &Header, first: &[u8]) -> Option<()> {
                     .is_ok()
             };
             if !copied {
-                unmap_all(&mapped);
-                return None;
+                unmap_all(mapped);
+                return false;
             }
         }
+    }
+    true
+}
+
+/// Sets each region of `header` to its protection.
+fn protect_regions(header: &Header) {
+    // SAFETY: the regions were mapped by `map_regions` at these addresses.
+    unsafe {
         for &(start, length, protection) in &header.regions {
             libc::mprotect(
                 start as *mut libc::c_void,
@@ -160,6 +179,14 @@ fn map_dump(image: &File, header: &Header, first: &[u8]) -> Option<()> {
                 protection as libc::c_int,
             );
         }
+    }
+}
+
+/// Copies the static and thread-local initial values of `header` from the dump's `first` bytes.
+fn copy_initial_values(header: &Header, first: &[u8]) {
+    // SAFETY: the static addresses are mapped by `map_regions`, and the thread-local ranges lie
+    // below this thread's pointer, in its block.
+    unsafe {
         for (address, range) in &header.statics {
             std::ptr::copy_nonoverlapping(
                 first[range.clone()].as_ptr(),
@@ -176,7 +203,6 @@ fn map_dump(image: &File, header: &Header, first: &[u8]) -> Option<()> {
             );
         }
     }
-    Some(())
 }
 
 /// Maps `header`'s regions at their addresses, anonymous and readable and writable, each

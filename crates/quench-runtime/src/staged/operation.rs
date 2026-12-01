@@ -1217,6 +1217,50 @@ impl<W, P> Operation<W, P> {
 }
 
 impl<W, P> Operation<W, P> {
+    /// The operation under the edge fact `initialized` (`bytecode::Initialized`): a checked local row on its slot
+    /// is the plain row (rule 1, fact elimination), so no tier re-tests the deleted marker the fact rules out.
+    #[cfg(not(stencil_build))]
+    pub fn initialized(self, initialized: Option<crate::bytecode::InitializedSlot>) -> Self {
+        let holds = |slot: u16| initialized.is_some_and(|fact| fact.index() == slot);
+        match self {
+            Self::LoadLocalChecked { destination, slot, .. } if holds(slot) => Self::LoadLocalPlain { destination, slot },
+            Self::StoreLocalChecked { source, slot, result, .. } if holds(slot) => Self::StoreLocalPlain { source, slot, result },
+            other => other,
+        }
+    }
+
+    /// The operation under the Static truthiness `truth` of its branch register (rule 1, fact elimination): a
+    /// conditional jump the fact decides is the jump, or the fall-through (`Nop`), so no tier tests the register.
+    #[cfg(not(stencil_build))]
+    pub fn decided(self, truth: Option<bool>) -> Self {
+        match (self, truth) {
+            (Self::JumpIf { taken, .. }, Some(truth)) if truth == taken => Self::Jump,
+            (Self::JumpIf { .. }, Some(_)) => Self::Nop,
+            (other, _) => other,
+        }
+    }
+
+    /// The operation under the layout fact `plans` (rule 1, fact elimination): a field definition (`DefineField`)
+    /// whose site has a store plan is that store (`SetField`), since the plan proves the field an own data slot
+    /// of the object's layout, where defining it and storing it write the same word.
+    #[cfg(not(stencil_build))]
+    pub fn defined(self, plans: &impl property::PlanSource) -> Self {
+        match self {
+            Self::Protocol {
+                step: Protocol::Class(protocol_classes::ClassStep::DefineField { atom, site }),
+                operands: [Some(value), Some(object)],
+                ..
+            } if plans.store_plan(site).is_some() => Self::SetField {
+                value,
+                base: Some(object),
+                atom,
+                site,
+                strict: true,
+            },
+            other => other,
+        }
+    }
+
     /// The operation as a root read where it is a `LoadCapture` (`root`), else unchanged: a row whose
     /// record a walk settled on a root binding decodes its read so (`FLAG_ROOT`).
     pub fn rooted(self) -> Self {

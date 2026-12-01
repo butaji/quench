@@ -409,21 +409,26 @@ fn syntax_verdict(text: &str, source_type: SourceType, lazy_from: u32) -> Verdic
     let found = lazy.found;
     drop(parsed);
     drop(allocator);
-    let body_valid = |function: LazyFunction| {
-        let snippet = &text[function.start as usize..function.end as usize];
-        let (alone, offset) = text_alone(
-            ("", snippet),
-            plain_wrapper(function.expression),
-            function.inherited_strict,
-            source_type,
-        );
-        syntax_verdict(&alone, source_type, offset + 1) == Verdict::Valid
-    };
-    if found.into_iter().all(body_valid) {
+    if found
+        .into_iter()
+        .all(|function| lazy_body_valid(text, source_type, function))
+    {
         Verdict::Valid
     } else {
         Verdict::BodyFailed
     }
+}
+
+/// Whether one lazily parsed function body is valid, parsed alone inside its wrapper.
+fn lazy_body_valid(text: &str, source_type: SourceType, function: LazyFunction) -> bool {
+    let snippet = &text[function.start as usize..function.end as usize];
+    let (alone, offset) = text_alone(
+        ("", snippet),
+        plain_wrapper(function.expression),
+        function.inherited_strict,
+        source_type,
+    );
+    syntax_verdict(&alone, source_type, offset + 1) == Verdict::Valid
 }
 
 fn has_use_strict(directives: &[oxc_ast::ast::Directive<'_>]) -> bool {

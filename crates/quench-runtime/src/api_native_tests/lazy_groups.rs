@@ -102,29 +102,7 @@ fn lazy_data_properties_materialize_before_integrity_descriptor_changes() {
                 true,
             ),
         ] {
-            let source = format!(
-                r#"
-          const target=globalThis[{holder:?}],key={key:?};
-          {operation};
-          if(integrityInits!==1)throw Error('integrity query did not observe the descriptor');
-          const descriptor=Object.getOwnPropertyDescriptor(target,key);
-          if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.configurable!=={configurable}||!descriptor.enumerable)throw Error('integrity descriptor');
-          if(target[key]!==42||integrityInits!==1)throw Error('repeated initialization');
-        "#
-            );
-            for program in [
-                Engine::compile(crate::ExecutionRequest {
-                    source: &source,
-                    name: "lazy-integrity.js",
-                    kind: crate::SourceKind::Script,
-                })
-                .unwrap(),
-                Engine::specialize(&source, "lazy-integrity.js").unwrap(),
-            ] {
-                Runtime::new(lazy_host())
-                    .execute(&program)
-                    .unwrap_or_else(|error| panic!("{holder}: {operation}: {error:?}"));
-            }
+            assert_integrity_descriptor(holder, key, operation, writable, configurable);
         }
     }
 }
@@ -258,5 +236,38 @@ fn reflection_finishes_replacement_lazy_groups_before_exposing_data_descriptors(
                 .execute(&program)
                 .unwrap_or_else(|error| panic!("{operation}: {error:?}"));
         }
+    }
+}
+
+/// The integrity change `operation` leaves the lazy data property `key` of `holder` as its data descriptor.
+fn assert_integrity_descriptor(
+    holder: &str,
+    key: &str,
+    operation: &str,
+    writable: bool,
+    configurable: bool,
+) {
+    let source = format!(
+        r#"
+          const target=globalThis[{holder:?}],key={key:?};
+          {operation};
+          if(integrityInits!==1)throw Error('integrity query did not observe the descriptor');
+          const descriptor=Object.getOwnPropertyDescriptor(target,key);
+          if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.configurable!=={configurable}||!descriptor.enumerable)throw Error('integrity descriptor');
+          if(target[key]!==42||integrityInits!==1)throw Error('repeated initialization');
+        "#
+    );
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source: &source,
+            name: "lazy-integrity.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(&source, "lazy-integrity.js").unwrap(),
+    ] {
+        Runtime::new(lazy_host())
+            .execute(&program)
+            .unwrap_or_else(|error| panic!("{holder}: {operation}: {error:?}"));
     }
 }

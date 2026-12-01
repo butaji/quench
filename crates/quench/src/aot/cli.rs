@@ -135,35 +135,33 @@ impl Options {
     }
 }
 
-pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
-    if matches!(arguments.as_slice(), [option] if option == "--help" || option == "-h") {
-        println!("{USAGE}");
-        return Ok(ExitCode::SUCCESS);
-    }
-    enum Work {
-        Application(Options),
-        Bootstrap {
-            program: PathBuf,
-            output: PathBuf,
-            builtins: Vec<String>,
-        },
-        Wait {
-            program: PathBuf,
-            output: PathBuf,
-            assumptions: Vec<String>,
-        },
-        Evaluation {
-            entry: PathBuf,
-            journal: PathBuf,
-            assumptions: Vec<String>,
-        },
-        Resumption {
-            entry: PathBuf,
-            rest: PathBuf,
-            arguments: Vec<String>,
-        },
-    }
-    let work = match arguments.as_slice() {
+enum Work {
+    Application(Options),
+    Bootstrap {
+        program: PathBuf,
+        output: PathBuf,
+        builtins: Vec<String>,
+    },
+    Wait {
+        program: PathBuf,
+        output: PathBuf,
+        assumptions: Vec<String>,
+    },
+    Evaluation {
+        entry: PathBuf,
+        journal: PathBuf,
+        assumptions: Vec<String>,
+    },
+    Resumption {
+        entry: PathBuf,
+        rest: PathBuf,
+        arguments: Vec<String>,
+    },
+}
+
+/// The work `arguments` asks for: a worker's job, or the application's options.
+fn parse_work(arguments: Vec<String>) -> Result<Work, String> {
+    Ok(match arguments.as_slice() {
         [option, program, output, builtins @ ..] if option == BOOTSTRAP_WORKER_OPTION => {
             Work::Bootstrap {
                 program: program.into(),
@@ -195,7 +193,15 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
             }
         }
         _ => Work::Application(Options::parse(arguments)?),
-    };
+    })
+}
+
+pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
+    if matches!(arguments.as_slice(), [option] if option == "--help" || option == "-h") {
+        println!("{USAGE}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let work = parse_work(arguments)?;
     std::thread::Builder::new()
         .name("quench-compile".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
@@ -529,23 +535,7 @@ fn support_report_text(
             // A dynamic-source image links the standard build's library (`cargo build -p quench`, default
             // features), which that build left fresh: this cargo run only reports it. A static image's
             // support leaves out the JIT and the bundled sources, a build of its own.
-            let mut cargo = Command::new("cargo");
-            cargo
-                .current_dir(&workspace)
-                .env("RUSTC_BOOTSTRAP", "1")
-                .args([
-                    "build",
-                    "--locked",
-                    "--profile",
-                    &options.profile,
-                    "-p",
-                    "quench",
-                ]);
-            if !support.allows_dynamic_source() {
-                let features = support_features(&graph, support);
-                cargo.args(["--no-default-features", "--features", &features]);
-            }
-            cargo.args(["--lib", "--message-format=json"]);
+            let mut cargo = support_build_command(options, support, graph, &workspace);
             String::from_utf8(quench_runtime::native_link::checked_output(
                 &mut cargo,
                 "native execution support build",
@@ -615,5 +605,7 @@ impl Drop for BuildDirectory {
     }
 }
 
+mod build;
+use build::*;
 #[cfg(test)]
 mod tests;

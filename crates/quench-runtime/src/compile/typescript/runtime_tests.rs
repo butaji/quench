@@ -204,6 +204,23 @@ fn parameter_properties_assign_after_the_root_super_call() {
     assert_eq!(lines, ["4x 1 x,y"]);
 }
 
+fn check_the_declared_environment_is_kept_with_the_program() {
+    assert!(
+        Engine::specialize("const plain = 1;", "plain.cjs")
+            .unwrap()
+            .declared_types
+            .is_none()
+    );
+}
+
+fn assert_point_source(declared: &crate::bytecode::DeclaredTypes, source: &str) {
+    let point = &declared.declared[0];
+    assert_eq!(
+        &source[point.start as usize..point.end as usize],
+        "interface Point { x: number }"
+    );
+}
+
 #[test]
 fn the_declared_environment_is_kept_with_the_program() {
     use crate::bytecode::{DeclaredKind, EnumConstant};
@@ -230,11 +247,7 @@ fn the_declared_environment_is_kept_with_the_program() {
             (DeclaredKind::ClassMember, Some("m")),
         ]
     );
-    let point = &declared.declared[0];
-    assert_eq!(
-        &source[point.start as usize..point.end as usize],
-        "interface Point { x: number }"
-    );
+    assert_point_source(declared, source);
     assert_eq!(
         declared.enum_constant("E", "B"),
         Some(&EnumConstant::Number(3.0))
@@ -243,12 +256,7 @@ fn the_declared_environment_is_kept_with_the_program() {
         declared.enum_constant("E", "C"),
         Some(&EnumConstant::String("c".into()))
     );
-    assert!(
-        Engine::specialize("const plain = 1;", "plain.cjs")
-            .unwrap()
-            .declared_types
-            .is_none()
-    );
+    check_the_declared_environment_is_kept_with_the_program();
 }
 
 #[test]

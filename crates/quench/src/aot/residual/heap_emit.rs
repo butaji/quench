@@ -5,11 +5,11 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
+use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow,
+    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, Traits,
     WideInstruction,
 };
 use quench_runtime::staged::sealed;
@@ -24,6 +24,11 @@ impl Emitter<'_, '_> {
     /// parameter of a number or object kind.
     pub(super) fn parameters(&mut self, entry: ir::Block) -> Result<(), String> {
         let mut next = self.b.block_params(entry).to_vec().into_iter();
+        if self.module.analysis.facts.bound(self.index) {
+            let environment = next.next().ok_or("a bound closure without its record")?;
+            let var = self.vars.get(self.b, Key::Environment);
+            self.b.def_var(var, environment);
+        }
         if self.kinds.this.is_pointer() {
             let this = next.next().ok_or("a constructor without its object")?;
             let var = self.vars.get(self.b, Key::This);
@@ -42,18 +47,233 @@ impl Emitter<'_, '_> {
             };
             self.write(slot, kind, held);
         }
+        // A parameter no register homes is its local slot's (`kinds::unhomed`).
+        let function = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index));
+        for argument in kinds::unhomed(function) {
+            let argument = usize::from(argument);
+            let Some(kind) = self.kinds.params.get(argument).cloned() else {
+                continue;
+            };
+            let held = self.read(argument, &kind);
+            self.write(self.registers + argument, &kind, held);
+        }
         Ok(())
     }
 
-    /// The place of field `atom` of an object of kind `object` (one class, or a union whose classes
-    /// keep it at one place), and the field's kind.
-    fn field_place(&self, object: &Val, atom: u32) -> Result<(sealed::Place, Val), String> {
+    /// The byte offset and kind of field `atom` of an object of kind `object` (one class, or a union whose classes
+    /// keep it at one place).
+    fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
-        let (offset, kind) = self.module.analysis.field_place(&classes, atom)?;
-        Ok((super::object_emit::place(offset, &kind)?, kind))
+        self.module.analysis.field_place(&classes, atom)
+    }
+
+    /// Where own field `atom` of closure `function` is in the closure's static record (`statics`): its place where
+    /// its kind is a word; `None` where it is a value the build holds whole (a text, a closure), whose stores and
+    /// reads fold.
+    fn static_place(&self, function: u32, atom: u32) -> Result<Option<sealed::Place>, String> {
+        let (index, kind) = self
+            .module
+            .analysis
+            .facts
+            .static_field(function, atom)
+            .ok_or("a field no store wrote (a closure's, or an intrinsic of Math)")?;
+        if kind.whole() {
+            return Ok(None);
+        }
+        super::object_emit::place(index * super::heap::FIELD_BYTES, kind).map(Some)
+    }
+
+    /// The address of closure `function`'s static record, which holds its own fields (`heap::Facts::statics`) a
+    /// word each, where `instruction` is a named field step whose base is that closure: the base's word for
+    /// the row (`Homes::read`).
+    pub(super) fn statics(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<(usize, ir::Value)>, String> {
+        if instruction.op().staged() != Some(Decoder::Property) {
+            return Ok(None);
+        }
+        // The base's home: a register, or a local (a fused local read) past the registers.
+        let registers = self.registers;
+        let base = match instruction.field_lookup() {
+            Some(FieldLookup::Atom { base, .. }) => base
+                .register_index()
+                .map(usize::from)
+                .or_else(|| base.local_index().map(|slot| registers + usize::from(slot))),
+            _ => instruction.field_store_register().map(usize::from),
+        };
+        let Some(base) = base else { return Ok(None) };
+        let Some(function) = self
+            .module
+            .analysis
+            .facts
+            .record(state.get(base).ok_or("a base past the frame")?)
+        else {
+            return Ok(None);
+        };
+        let fields = self
+            .module
+            .analysis
+            .facts
+            .statics
+            .get(function as usize)
+            .map_or(0, Vec::len);
+        let record = self.data.cell(
+            self.b,
+            function,
+            fields * super::heap::FIELD_BYTES,
+            self.module.pointer,
+        );
+        Ok(Some((base, record)))
+    }
+
+    /// The address of the environment record `function` keeps: the entry's static one, or the one this function
+    /// allocated at its entry (`environment_record`).
+    pub(super) fn record_of(&mut self, function: u32) -> ir::Value {
+        if function == self.module.analysis.facts.entry {
+            let facts = &self.module.analysis.facts;
+            let words = 1 + facts.env.get(function as usize).map_or(0, Vec::len);
+            let key = facts.statics.len() as u32;
+            return self.data.cell(
+                self.b,
+                key,
+                words * super::heap::FIELD_BYTES,
+                self.module.pointer,
+            );
+        }
+        let var = self.vars.get(self.b, Key::Record);
+        self.b.use_var(var)
+    }
+
+    /// The function's environment record, where it keeps one (`Facts::records`): its words (the maker's record,
+    /// then each slot) from the arena, the first its maker's record where it is a bound closure, else 0.
+    pub(super) fn environment_record(&mut self) -> Result<(), String> {
+        let facts = &self.module.analysis.facts;
+        if !facts.records(self.index) {
+            return Ok(());
+        }
+        let words = 1 + facts.env.get(self.index as usize).map_or(0, Vec::len);
+        let bound = facts.bound(self.index);
+        let size = code::constant(
+            self.b,
+            self.module.pointer,
+            (words * super::heap::FIELD_BYTES) as i64,
+        );
+        let record = self.edge_call(Edge::ArenaAllocate, &[size])[0];
+        let maker = match bound {
+            true => {
+                let var = self.vars.get(self.b, Key::Environment);
+                self.b.use_var(var)
+            }
+            false => code::constant(self.b, self.module.pointer, 0),
+        };
+        quench_layers::engine::closed::field_write(
+            self.b,
+            record,
+            sealed::Place::word(0, sealed::Held::Word),
+            maker,
+        );
+        let var = self.vars.get(self.b, Key::Record);
+        self.b.def_var(var, record);
+        // A parameter its closures capture starts in the record (`kinds::unhomed`).
+        let function = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index));
+        for argument in kinds::unhomed(function) {
+            let argument = usize::from(argument);
+            let facts = &self.module.analysis.facts;
+            let (Some(param), Some(slot)) = (
+                self.kinds.params.get(argument).cloned(),
+                facts
+                    .env
+                    .get(self.index as usize)
+                    .and_then(|locals| locals.get(argument))
+                    .cloned(),
+            ) else {
+                continue;
+            };
+            if slot.whole() || param == Val::Unset {
+                continue;
+            }
+            let place =
+                super::object_emit::place((1 + argument) * super::heap::FIELD_BYTES, &slot)?;
+            let word = match (self.read(self.registers + argument, &param), slot.rank()) {
+                (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
+                (Held::Pointer(value), None) => value,
+                _ => return Err(format!("a parameter of {param:?} in a slot of {slot:?}")),
+            };
+            quench_layers::engine::closed::field_write(self.b, record, place, word);
+        }
+        Ok(())
+    }
+
+    /// The environment slot an environment-local row of a function that shares its locals, or a capture row,
+    /// reads or writes (`closed::SlotAt`): the slot's place in its record (word 0 links the maker's record), out
+    /// as many links as the capture's depth from this closure's maker's record; `Known` for a slot every store
+    /// fills with a value the build holds whole; `None` for any other row.
+    fn slot_plan(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<SlotAt>, String> {
+        let traits = instruction.op().traits();
+        let facts = &self.module.analysis.facts;
+        let (function, slot, links) =
+            if traits.has(Traits::CAPTURE_LOAD) || traits.has(Traits::CAPTURE_STORE) {
+                let scopes = super::heap::scopes(facts, self.index, instruction.capture_depth());
+                let Some(target) = scopes.last().copied() else {
+                    return Err("a capture of no known environment".into());
+                };
+                (
+                    target,
+                    usize::from(instruction.capture_slot()),
+                    instruction.capture_depth(),
+                )
+            } else if (traits.has(Traits::ENV_LOCAL_ACCESS) || traits.has(Traits::ENV_LOCAL_LOAD))
+                && facts.boxed.get(self.index as usize) == Some(&true)
+            {
+                let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
+                (self.index, slot, 0)
+            } else {
+                return Ok(None);
+            };
+        let kind = facts
+            .env
+            .get(function as usize)
+            .and_then(|locals| locals.get(slot))
+            .cloned()
+            .unwrap_or(Val::Unset);
+        if kind.whole() {
+            return Ok(Some(SlotAt::Known));
+        }
+        let place = super::object_emit::place((1 + slot) * super::heap::FIELD_BYTES, &kind)?;
+        let stores = traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::STORES_LOCAL_SLOT);
+        let widen = stores
+            && kinds::register(state, instruction.register_a())?.rank() == Some(kinds::RANK_INT32)
+            && kind.rank() == Some(kinds::RANK_NUMBER);
+        // The entry's record is static: its address, with no links to walk.
+        let (record, links) = match function == facts.entry {
+            true => (self.record_of(function), 0),
+            false if links == 0 && function == self.index => (self.record_of(function), 0),
+            false => {
+                let var = self.vars.get(self.b, Key::Environment);
+                (self.b.use_var(var), links)
+            }
+        };
+        Ok(Some(SlotAt::Sealed {
+            record,
+            links,
+            place,
+            widen,
+        }))
     }
 
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
@@ -64,6 +284,13 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
+        // An environment slot a capture or a shared record's local row reads or writes (`slot_plan`).
+        if let Some(slot) = self.slot_plan(state, instruction)? {
+            return Ok(ClosedPlans {
+                slot: Some(slot),
+                ..ClosedPlans::default()
+            });
+        }
         match instruction.op().staged() {
             Some(Decoder::Property) => {}
             Some(Decoder::Call) => {
@@ -89,14 +316,46 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // `this` of a function whose `this` is an object: the word the frame holds (`Homes::this`).
+            Some(Decoder::Value) if instruction.op().traits().has(Traits::THIS_LEAF) => {
+                return Ok(ClosedPlans {
+                    this: self.kinds.this.is_pointer(),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
-            Some(Decoder::Names) => {
+            // An environment local and a frame local are frame slots; a checked row on a slot the edge proved
+            // initialized is its plain row (the fact names its slot, so it applies to that slot's local rows alone).
+            // A literal's field definition writes the field's place, as a store does (`Operation::defined`).
+            Some(Decoder::Names) if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) => {
+                return Ok(ClosedPlans {
+                    store: Some(self.field_store(state, instruction)?),
+                    ..ClosedPlans::default()
+                });
+            }
+            // A name's value is a host object or `undefined` the build holds whole (`ops::load_name`): no row reads it.
+            Some(Decoder::Names) if instruction.op().loads_name() => {
+                return Ok(ClosedPlans::default())
+            }
+            Some(Decoder::Names | Decoder::Local) => {
+                let initialized = self.module.analysis.bodies.initialized(
+                    self.index,
+                    quench_runtime::staged::window_slot(instruction.imm()),
+                );
                 return Ok(ClosedPlans {
                     environment: true,
+                    initialized,
                     ..ClosedPlans::default()
                 });
             }
             Some(Decoder::Literal) => return self.literal_plan(pc, state, instruction),
+            // A truthiness branch on a register whose kind decides it is decided (`Operation::decided`).
+            Some(Decoder::Flow) if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) => {
+                return Ok(ClosedPlans {
+                    truth: kinds::register(state, instruction.register_a())?.truth(),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Element) => return self.element_plan(pc, state, instruction),
             _ => return Ok(ClosedPlans::default()),
         }
@@ -124,33 +383,81 @@ impl Emitter<'_, '_> {
             return Err("a field read by site".into());
         };
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
-        if matches!(result, Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) {
+        if matches!(
+            result,
+            Val::Closure(_) | Val::Prototype(_) | Val::Method(_) | Val::Push(_)
+        ) {
             return Ok(FieldAt::Known(None));
         }
-        let kind = match base.register_index() {
-            Some(register) => kinds::register(state, register)?,
-            None => self.kinds.this.clone(),
+        // An array's length: a growing array's record holds it; a fixed literal's is its count, Static.
+        if let Val::Length(site) = result {
+            if self.module.analysis.facts.grown(site).is_some() {
+                return Ok(FieldAt::Sealed(sealed::Place::word(
+                    super::heap::GROWN_LENGTH,
+                    sealed::Held::Int32,
+                )));
+            }
+            let code = self.module.analysis.bodies.code(site.0);
+            let Some((_, quench_runtime::staged::Allocation::Array { length, .. })) = code
+                .get(site.1 as usize)
+                .and_then(|literal| quench_runtime::staged::Allocation::decode(*literal, &[]))
+            else {
+                return Err("a length of no array literal".into());
+            };
+            let length = code::constant(self.b, ir::types::I32, i64::from(length));
+            return Ok(FieldAt::Known(Some((length, Rep::Int32))));
+        }
+        let registers = self.registers;
+        let kind = match (base.register_index(), base.local_index()) {
+            (Some(register), _) => kinds::register(state, register)?,
+            (None, Some(slot)) => state
+                .get(registers + usize::from(slot))
+                .cloned()
+                .ok_or("a local past the frame")?,
+            (None, None) => self.kinds.this.clone(),
         };
+        if let Some(record) = self.module.analysis.facts.record(&kind) {
+            return Ok(match self.static_place(record, atom)? {
+                Some(place) => FieldAt::Sealed(place),
+                None => FieldAt::Known(None),
+            });
+        }
         if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
             return Ok(FieldAt::Known(match result {
                 Val::Int(_) => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
                 _ => None,
             }));
         }
-        Ok(FieldAt::Sealed(self.field_place(&kind, atom)?.0))
+        let (offset, field) = self.field_of(&kind, atom)?;
+        // A field every write fills with one value the build holds whole folds, as its stores do.
+        if field.whole() {
+            return Ok(FieldAt::Known(None));
+        }
+        Ok(FieldAt::Sealed(super::object_emit::place(offset, &field)?))
     }
 
     /// Where a named store goes: its field's place, where the value's kind is one the field holds; a
     /// store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
     fn field_store(&self, state: &[Val], instruction: WideInstruction) -> Result<StoreAt, String> {
-        let target = match instruction.field_store_register() {
+        let target = match super::heap::written_object(instruction) {
             Some(register) => kinds::register(state, register)?,
             None => self.kinds.this.clone(),
         };
         if matches!(target, Val::Prototype(_)) {
             return Ok(StoreAt::Folded);
         }
-        let (place, field) = self.field_place(&target, instruction.atom_index())?;
+        if let Some(record) = self.module.analysis.facts.record(&target) {
+            return Ok(match self.static_place(record, instruction.atom_index())? {
+                Some(place) => StoreAt::Sealed(place),
+                None => StoreAt::Folded,
+            });
+        }
+        let (offset, field) = self.field_of(&target, instruction.atom_index())?;
+        // A field every write fills with one value the build holds whole (a closure, a text) folds.
+        if field.whole() {
+            return Ok(StoreAt::Folded);
+        }
+        let place = super::object_emit::place(offset, &field)?;
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.rank(), field.rank()) {
             (Some(from), Some(to)) => from <= to,
@@ -177,7 +484,7 @@ impl Emitter<'_, '_> {
         };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));
         self.tag(object, class);
-        self.call_function(state, class, Some(object), window)?;
+        self.call_function(state, class, None, Some(object), window)?;
         Ok(Held::Pointer(object))
     }
 
@@ -186,6 +493,7 @@ impl Emitter<'_, '_> {
         &mut self,
         state: &[Val],
         function: u32,
+        environment: Option<ir::Value>,
         this: Option<ir::Value>,
         window: RegisterWindow,
     ) -> Result<Held, String> {
@@ -203,9 +511,12 @@ impl Emitter<'_, '_> {
             .cloned()
             .flatten()
             .ok_or("a call of an undeclared function")?;
-        let mut arguments: Vec<ir::Value> = this
-            .filter(|_| callee.this.is_pointer())
+        if self.module.analysis.facts.bound(function) != environment.is_some() {
+            return Err("a call of a bound closure without its record".into());
+        }
+        let mut arguments: Vec<ir::Value> = environment
             .into_iter()
+            .chain(this.filter(|_| callee.this.is_pointer()))
             .collect();
         for (at, param) in callee.params.iter().enumerate() {
             if param.rank().is_none() && !param.is_pointer() && *param != Val::Boolean {
@@ -214,7 +525,8 @@ impl Emitter<'_, '_> {
             let held = match window.count > at as u16 {
                 true => {
                     let kind = kinds::register(state, window.base + at as u16)?;
-                    self.read(usize::from(window.base) + at, &kind)
+                    let held = self.read(usize::from(window.base) + at, &kind);
+                    self.conform(held, &kind, param)?
                 }
                 false => Held::Known,
             };

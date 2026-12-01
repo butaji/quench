@@ -18,3 +18,13 @@ pub(crate) enum IndexProof {
 /// The highest index a range proof versions: a loop whose array is shorter than its ceiling fails
 /// the entry's comparison and runs interpreted, so a wider ceiling repays no guard.
 pub(super) const RANGED_CEILING: i64 = 1 << 16;
+
+/// The array and the index register of an element access, where the instruction is one.
+pub(super) fn indexed_access(instruction: WideInstruction) -> Option<(Register, Register)> {
+    let (array, index) = match Operation::<u64, ()>::of(instruction) {
+        Some(Operation::ElementRead { base, key, .. }) => (Some(base), key.register_index()),
+        Some(Operation::ElementWrite { base, key, .. }) => (Some(base), Some(key)),
+        _ => return None,
+    };
+    array.zip(index)
+}

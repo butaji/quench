@@ -46,24 +46,30 @@ fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
         );
         #[cfg(not(quench_profiled))]
         if mode == crate::ExecutionMode::Compiled {
-            let view = vm
-                .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
-                .unwrap()
-                .get(2)
-                .and_then(super::super::program_store::derived_lane_view)
-                .unwrap();
-            let report = view
-                .tier()
-                .body_stats
-                .report(0, view.body_state_in_lane(), &|_, _| None)
-                .expect("the return must run in the lane body");
-            assert!(
-                !report.contains("\"completed\":0,"),
-                "SSA returns must complete: {report}"
-            );
+            assert_return_completes_in_lane_body(&vm);
         }
     }
+}
+
+/// Requires that the SSA return of function 2 completed in the lane body of `vm`.
+#[cfg(not(quench_profiled))]
+fn assert_return_completes_in_lane_body(vm: &Vm) {
+    let view = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap()
+        .get(2)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap();
+    let report = view
+        .tier()
+        .body_stats
+        .report(0, view.body_state_in_lane(), &|_, _| None)
+        .expect("the return must run in the lane body");
+    assert!(
+        !report.contains("\"completed\":0,"),
+        "SSA returns must complete: {report}"
+    );
 }
 
 #[test]
@@ -110,13 +116,7 @@ fn lane_calls_with_materialized_array_arguments_keep_their_result() {
     assert_lane_matches_interpreter(&source, "js-jit-call-array.js", &["total"]);
 }
 
-#[test]
-fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
-    // `step` calls `add`, which stores `this` fields: the call inlines into `step`'s lane
-    // body. A string total makes `add` leave inside it, a double makes its int path
-    // leave, and swapping `add` makes the call's guard leave at the call itself. The callee
-    // captures its scale in an environment distinct from the caller's mutable bias.
-    let source = r#"(function () {
+const LANE_BODY_INLINE_STORING_SOURCE: &str = r#"(function () {
       function Counter(n) { this.n = n; this.total = 0; this.calls = 0; }
       let bias = 7, coercions = 0;
       function makeAdder(scale) {
@@ -155,6 +155,14 @@ fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
       globalThis.inlineCounter = counters[0];
       globalThis.inlineStep = Counter.prototype.step;
     })();"#;
+
+#[test]
+fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
+    // `step` calls `add`, which stores `this` fields: the call inlines into `step`'s lane
+    // body. A string total makes `add` leave inside it, a double makes its int path
+    // leave, and swapping `add` makes the call's guard leave at the call itself. The callee
+    // captures its scale in an environment distinct from the caller's mutable bias.
+    let source = LANE_BODY_INLINE_STORING_SOURCE;
     let program = Engine::specialize(source, "lane-inline.js").unwrap();
     let mut answers = Vec::new();
     for mode in [
@@ -293,12 +301,8 @@ fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
     assert_eq!(answers[0], answers[1]);
 }
 
-/// Lane bodies (`compiled/lane_region.rs`) run declined call-free methods on their lane
-/// activations' registers and leave at exact PCs: at unsupported records, at failed guards
-/// and at records that read the carried accumulator. Every result must equal the interpreter's.
-#[test]
-fn lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes() {
-    let source = r#"(function () {
+/// The program source of `lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes`.
+const LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE: &str = r#"(function () {
       const HELD = 4, SUSPENDED = 2, LIMIT = 3, SCALE = 7;
       function Task(id) { this.id = id; this.state = 0; this.count = 0; this.label = "t" + id; this.next = null; this.sum = 0; }
       Task.prototype.release = function () { this.state = this.state & ~HELD; return this.state; };
@@ -339,6 +343,13 @@ fn lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes() {
       }
       globalThis.answer = total;
     })();"#;
+
+/// Lane bodies (`compiled/lane_region.rs`) run declined call-free methods on their lane
+/// activations' registers and leave at exact PCs: at unsupported records, at failed guards
+/// and at records that read the carried accumulator. Every result must equal the interpreter's.
+#[test]
+fn lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes() {
+    let source = LANE_BODIES_MATCH_THE_INTERPRETER_ACROSS_EXITS_AND_ACCUMULATOR_RESUMES_SOURCE;
     let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
     assert!(run.outcome.answer.is_some());
     assert!(

@@ -139,12 +139,7 @@ pub(crate) fn guarded_shape(
         _ => {}
     }
     let shape = shape(image, vm, recipe);
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!(
-            "aot-lanes: guard {key:#x} ({access:?}) resolves to shape {shape:?}, slot {slot} type {:?}",
-            shape.map(|shape| vm.tagged_slot_type(shape, slot))
-        );
-    }
+    trace_guard(key, access, shape, slot, vm);
     let shape = shape?;
     // A store's class joins the slot's type before the store is exposed (`Vm::admit_slot_writes_as`),
     // as a JIT body's writer's domain does: a field the construction made `null` holds objects
@@ -152,13 +147,26 @@ pub(crate) fn guarded_shape(
     // widening retires the slot's readers; one that would make the words raw refuses below.
     // A typed read admits the class its field's stores write, as their guards do: the slot then holds
     // that class from its first store, and a read resolves only where it holds nothing wider.
-    if let Some(stored) = access.stored().or(access.read()) {
-        vm.admit_slot_writes_as(shape, usize::from(slot), stored, false);
-    }
+    admit_access_class(vm, shape, slot, access);
     let ty = vm.tagged_slot_type(shape, slot)?;
     (access.stored().is_none_or(|stored| stored.is_subtype(ty))
         && access.read().is_none_or(|read| ty.is_subtype(read)))
     .then_some((shape, slot, ty))
+}
+
+fn trace_guard(key: u32, access: GuardAccess, shape: Option<u32>, slot: u16, vm: &Vm) {
+    if quench_runtime::trace::Channel::AotLanes.on() {
+        eprintln!(
+            "aot-lanes: guard {key:#x} ({access:?}) resolves to shape {shape:?}, slot {slot} type {:?}",
+            shape.map(|shape| vm.tagged_slot_type(shape, slot))
+        );
+    }
+}
+
+fn admit_access_class(vm: &mut Vm, shape: u32, slot: u16, access: GuardAccess) {
+    if let Some(stored) = access.stored().or(access.read()) {
+        vm.admit_slot_writes_as(shape, usize::from(slot), stored, false);
+    }
 }
 
 /// The layout id no record has (`Symbol::GuardLayout`): past the layout table's capacity.

@@ -56,10 +56,18 @@ use crate::{
 
 use callgrind::{Split, dumps, split};
 use debt::{debt_write, hold_debt};
+use judge::judge_full;
+use measure::*;
+use modes::*;
+use report::*;
 use tier_faults::tiers;
 
 mod callgrind;
 mod debt;
+mod judge;
+mod measure;
+mod modes;
+mod report;
 #[cfg(test)]
 mod tests;
 mod tier_faults;
@@ -190,350 +198,9 @@ fn render(header: &str, rows: &BTreeMap<String, Row>) -> String {
     format!("{header}{body}")
 }
 
-/// Instructions per iteration of each op, in `ops` order (every op of ops.js when empty). Each op
-/// runs in its own callgrind process, `config.jobs` at a time: in one shared process a JIT op's
-/// count depended on the ops before it (TOD-2178 at 1f3cf0c878: b-jit alone vs shared geomean
-/// 1.075, 71 of 311 rows off by more than 5%; default v_nullish 20 alone, 466 shared), so the
-/// tier-order verdicts and the measured tier costs followed run order, not the op.
-fn measure(config: &Config, mode: &str, ops: &[String]) -> Result<Vec<Measured>, String> {
-    let names = if ops.is_empty() {
-        listed(config)?
-    } else {
-        ops.to_vec()
-    };
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let results: std::sync::Mutex<Vec<Option<Result<Measured, String>>>> =
-        std::sync::Mutex::new((0..names.len()).map(|_| None).collect());
-    std::thread::scope(|scope| {
-        for _ in 0..config.jobs.max(1) {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(name) = names.get(index) else { break };
-                    let scratch = config
-                        .target
-                        .join("ir-budget")
-                        .join(format!("{}-{name}", mode.trim_start_matches('-')));
-                    let one = measure_in(config, mode, std::slice::from_ref(name), &scratch)
-                        .and_then(|mut measured| {
-                            measured
-                                .pop()
-                                .ok_or_else(|| format!("{name}: not measured"))
-                        });
-                    results.lock().unwrap()[index] = Some(one);
-                }
-            });
-        }
-    });
-    results
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .map(|one| one.unwrap_or_else(|| Err("op not run".to_owned())))
-        .collect()
-}
-
-/// Every op of ops.js, in its order (the runner's `--list`).
-fn listed(config: &Config) -> Result<Vec<String>, String> {
-    let run = process::run(
-        config
-            .command(config.binary(NODE)?)
-            .arg("--no-jit")
-            .arg(RUNNER)
-            .arg("--list")
-            .env("QUENCH_DEV", "ir-mark"),
-    )?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
-    if run.success && !names.is_empty() {
-        Ok(names)
-    } else {
-        Err(format!("{RUNNER} --list failed\n{}", run.excerpt()))
-    }
-}
-
-/// Instructions per iteration of each op one runner process measured, in run order.
-fn measure_in(
-    config: &Config,
-    mode: &str,
-    ops: &[String],
-    scratch: &Path,
-) -> Result<Vec<Measured>, String> {
-    let host = config.binary(NODE)?;
-    let scratch = scratch.to_path_buf();
-    let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
-    let mut command = config.command("valgrind");
-    command
-        .arg("--tool=callgrind")
-        .arg(format!("--dump-before={MARK}"))
-        .arg("--dump-instr=no")
-        .arg(format!(
-            "--callgrind-out-file={}",
-            scratch.join("cg.out").display()
-        ))
-        // JIT tiers patch the code they emitted (call links, stubs): valgrind must see each write.
-        .args((mode != INTERPRETER).then_some("--smc-check=all"))
-        .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
-        .args(COLLECT.then_some("--expose-gc"))
-        .arg(RUNNER)
-        .arg(ITERATIONS.to_string())
-        .args(ops)
-        .env(
-            "QUENCH_DEV",
-            if mode == INTERPRETER {
-                "ir-mark"
-            } else {
-                "ir-mark,sync-compile"
-            },
-        )
-        .env(
-            "IRBUDGET_WARMUP",
-            if mode == INTERPRETER { "3" } else { "12" },
-        )
-        .env("IRBUDGET_PAIRS", pairs(mode).to_string())
-        .env("QUENCH_COMPILE_CACHE", "")
-        .env("QUENCH_STARTUP_SNAPSHOT", "off")
-        .env("XDG_CACHE_HOME", &scratch);
-    let run = process::run(&mut command)?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
-    if !run.success || names.is_empty() {
-        return Err(format!(
-            "{RUNNER} failed under callgrind\n{}",
-            run.excerpt()
-        ));
-    }
-    let totals = dumps(&scratch)?;
-    let _ = fs::remove_dir_all(&scratch);
-    let marks = MARKS_PER_PAIR * pairs(mode);
-    if totals.len() < names.len() * marks {
-        return Err(format!(
-            "{} callgrind dumps for {} ops; expected {} marks each",
-            totals.len(),
-            names.len(),
-            marks
-        ));
-    }
-    let measured = |index: usize| {
-        // Dump k holds the counts from mark k-1 to mark k: per pair, op(n) then op(2n).
-        let window = |offset: usize| {
-            (0..pairs(mode))
-                .map(|pair| &totals[index * marks + pair * MARKS_PER_PAIR + offset])
-                .min_by_key(|dump| dump.total)
-                .unwrap()
-        };
-        let (shorter, longer) = (window(SHORT_WINDOW), window(LONG_WINDOW));
-        let records = (longer.entries as f64 - shorter.entries as f64) / ITERATIONS as f64;
-        (
-            (longer.total as f64 - shorter.total as f64) / ITERATIONS as f64,
-            split(shorter, longer),
-            records,
-        )
-    };
-    Ok(names
-        .into_iter()
-        .enumerate()
-        .map(|(index, name)| {
-            let (count, split, records) = measured(index);
-            (name, count, split, records)
-        })
-        .collect())
-}
-
 /// One op as measured: its count per iteration, that count split by function, and the records
 /// the interpreter dispatched per iteration.
 type Measured = (String, f64, Split, f64);
-
-/// The report: every measured op, worst budget ratio first, with its three largest handlers.
-fn table(measured: &[Measured], rows: &BTreeMap<String, Row>) -> String {
-    let mut lines: Vec<(f64, String)> = measured
-        .iter()
-        .filter_map(|(name, count, split, _)| {
-            let row = rows.get(name)?;
-            let ceiling = row
-                .ceiling
-                .map_or_else(|| "-".to_owned(), |ceiling| format!("{ceiling:.1}"));
-            let state = if *count <= row.budget + SAME_COUNT {
-                "ok  "
-            } else {
-                "over"
-            };
-            let top: Vec<String> = split
-                .iter()
-                .take(TOP_HANDLERS)
-                .map(|(handler, share)| format!("{share:.0} {handler}"))
-                .collect();
-            Some((
-                count / row.budget,
-                format!(
-                    "{name:<16}{count:>10.1}{:>8.1}{ceiling:>9}{:>7.1}{:>7.1}x  {state}  {}",
-                    row.budget,
-                    row.c,
-                    count / row.c.max(1.0),
-                    top.join(", ")
-                ),
-            ))
-        })
-        .collect();
-    lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let head = format!(
-        "{:<16}{:>10}{:>8}{:>9}{:>7}{:>8}        {}",
-        "op", "Ir/iter", "budget", "ceiling", "C", "vs C", "largest handlers"
-    );
-    std::iter::once(head)
-        .chain(lines.into_iter().map(|(_, line)| line))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The handlers ranked by their instructions per iteration summed over every measured op: what
-/// one cut in one handler buys across the primitives.
-fn ranking(measured: &[Measured]) -> String {
-    let mut totals: BTreeMap<&str, (f64, usize)> = BTreeMap::new();
-    for (_, _, split, _) in measured {
-        for (handler, share) in split {
-            let entry = totals.entry(handler).or_default();
-            entry.0 += share;
-            entry.1 += 1;
-        }
-    }
-    let mut ranked: Vec<_> = totals.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
-    let lines = ranked
-        .iter()
-        .take(RANKED)
-        .map(|(handler, (sum, ops))| format!("{sum:>8.1}{ops:>5}  {handler}"));
-    std::iter::once(format!(
-        "{:>8}{:>5}  handler (Ir/iter summed over ops, ops it runs in)",
-        "Ir", "ops"
-    ))
-    .chain(lines)
-    .collect::<Vec<_>>()
-    .join("\n")
-}
-
-/// Name parts of the lane handlers that run only where a fast form missed: in steady state each
-/// is waste (a site that never settles, a cache that never fills), whose budget is zero.
-const SLOW_PATHS: [&str; 6] = ["_miss", "_refresh", "_slow", "deopt", "bail", "_general"];
-
-/// The slow-path handlers (`SLOW_PATHS`) each op runs in steady state, largest first.
-fn waste(measured: &[Measured]) -> String {
-    let mut rows: Vec<(f64, String)> = measured
-        .iter()
-        .flat_map(|(op, _, split, _)| {
-            split
-                .iter()
-                .filter(|(handler, share)| {
-                    *share >= 1.0
-                        && handler.starts_with("lane_")
-                        && SLOW_PATHS.iter().any(|part| handler.contains(part))
-                })
-                .map(move |(handler, share)| (*share, format!("{share:>8.1}  {op:<16}{handler}")))
-        })
-        .collect();
-    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let head = format!(
-        "{:>8}  {:<16}{}",
-        "Ir", "op", "slow path run in steady state (zero budget)"
-    );
-    std::iter::once(head)
-        .chain(rows.into_iter().map(|(_, row)| row))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The recorded split: op, handler, share, one per line.
-fn parse_splits(text: &str) -> BTreeMap<String, BTreeMap<String, f64>> {
-    let mut splits: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
-    for line in text.lines().filter(|line| !line.starts_with('#')) {
-        let mut fields = line.splitn(SPLIT_FIELDS, ' ');
-        let (Some(op), Some(share), Some(handler)) = (
-            fields.next(),
-            fields.next().and_then(|share| share.parse().ok()),
-            fields.next(),
-        ) else {
-            continue;
-        };
-        splits
-            .entry(op.to_owned())
-            .or_default()
-            .insert(handler.to_owned(), share);
-    }
-    splits
-}
-
-fn render_splits(splits: &BTreeMap<String, BTreeMap<String, f64>>) -> String {
-    let mut text = String::from(
-        "# Each op's Ir/iter split by handler (callgrind self cost), recorded by a passing `quench-gate --only ir-budget`.\n# op share handler; the gate names the handlers that grew against these. Not edited by hand.\n",
-    );
-    for (op, split) in splits {
-        let mut shares: Vec<_> = split.iter().collect();
-        shares.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
-        for (handler, share) in shares {
-            text.push_str(&format!("{op} {share:.1} {handler}\n"));
-        }
-    }
-    text
-}
-
-/// The handlers of `split` that grew against `recorded`, as `handler +delta`.
-fn grown_handlers(split: &Split, recorded: Option<&BTreeMap<String, f64>>) -> String {
-    let Some(recorded) = recorded else {
-        return "no recorded split".to_owned();
-    };
-    let mut deltas: Vec<(String, f64)> = split
-        .iter()
-        .map(|(handler, share)| {
-            (
-                handler.clone(),
-                share - recorded.get(handler).copied().unwrap_or(0.0),
-            )
-        })
-        .collect();
-    deltas.extend(
-        recorded
-            .iter()
-            .filter(|(handler, _)| !split.iter().any(|(name, _)| name == *handler))
-            .map(|(handler, share)| (handler.clone(), -share)),
-    );
-    deltas.retain(|(_, delta)| delta.abs() >= SHARE_FLOOR);
-    deltas.sort_by(|a, b| b.1.total_cmp(&a.1));
-    if deltas.is_empty() {
-        return "no handler moved by a whole instruction".to_owned();
-    }
-    deltas
-        .iter()
-        .map(|(handler, delta)| format!("{delta:+.1} {handler}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// The handler of `split` that grew most against `recorded`, else its largest.
-fn most_grown(split: &Split, recorded: Option<&BTreeMap<String, f64>>) -> String {
-    let grown = split.iter().map(|(handler, share)| {
-        (
-            handler,
-            share
-                - recorded
-                    .and_then(|recorded| recorded.get(handler))
-                    .copied()
-                    .unwrap_or(0.0),
-        )
-    });
-    grown
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map_or_else(String::new, |(handler, _)| handler.clone())
-}
 
 /// Ratchets the ceilings to `measured`; returns the ops that grew past theirs.
 fn ratchet(
@@ -606,19 +273,8 @@ fn c_floor(
 ) {
     let (before, mut floors) = ir_floor::read(config);
     let c = c_counts(rows);
-    let budgets: BTreeMap<String, f64> = rows
-        .iter()
-        .map(|(name, row)| (name.clone(), row.budget))
-        .collect();
-    let interpreted: Vec<ir_floor::Op> = measured
-        .iter()
-        .map(|(name, count, split, records)| ir_floor::Op {
-            name,
-            count: *count,
-            split,
-            records: *records,
-        })
-        .collect();
+    let budgets = budgets_of(rows);
+    let interpreted = interpreted_ops(measured);
     let (mut report, mut grown) =
         ir_floor::interpreter(&interpreted, &c, &mut floors, ops.is_empty());
     if let Some(jit) =
@@ -638,62 +294,24 @@ fn c_floor(
     (report, grown, before, floors)
 }
 
-/// The report of a run: every measured op's budget row, the handler ranking, the slow paths.
-fn measured_report(measured: &[Measured], rows: &BTreeMap<String, Row>) -> String {
-    format!(
-        "{}\n\n{}\n\n{}",
-        table(measured, rows),
-        ranking(measured),
-        waste(measured)
-    )
+/// Each row's budget by its name.
+fn budgets_of(rows: &BTreeMap<String, Row>) -> BTreeMap<String, f64> {
+    rows.iter()
+        .map(|(name, row)| (name.clone(), row.budget))
+        .collect()
 }
 
-/// The per-op budgets (`op_budget`) over the tiers measured (`[no-jit, b-jit, default]`, a tier not
-/// run is empty): each tier's overruns held by its debt list, and the report.
-fn op_budgets(
-    config: &Config,
-    ops: &[String],
-    runs: [&[Measured]; 3],
-) -> Result<(Vec<String>, String), String> {
-    let path = config.root.join(op_budget::BUDGETS);
-    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let budgets = op_budget::parse(&text)?;
-    let tier_runs: Vec<(&str, Vec<op_budget::Run>)> = op_budget::OVER
+/// The measured ops as the floor's interpreter rows, borrowing them.
+fn interpreted_ops(measured: &[Measured]) -> Vec<ir_floor::Op<'_>> {
+    measured
         .iter()
-        .zip(runs)
-        .filter(|(_, run)| !run.is_empty())
-        .map(|((tier, _), run)| {
-            (
-                *tier,
-                run.iter()
-                    .map(|(op, count, split, _)| op_budget::Run {
-                        op,
-                        count: *count,
-                        split,
-                    })
-                    .collect(),
-            )
+        .map(|(name, count, split, records)| ir_floor::Op {
+            name,
+            count: *count,
+            split,
+            records: *records,
         })
-        .collect();
-    let tiers: Vec<(&str, &[op_budget::Run])> = tier_runs
-        .iter()
-        .map(|(tier, runs)| (*tier, runs.as_slice()))
-        .collect();
-    let (verdicts, report) = op_budget::judge(&tiers, &budgets);
-    let mut failures = Vec::new();
-    for (tier, list) in op_budget::OVER {
-        let Some(verdict) = verdicts.get(tier) else {
-            continue;
-        };
-        failures.extend(hold_debt(
-            config,
-            list,
-            &verdict.over,
-            &verdict.judged,
-            debt_write(ops),
-        )?);
-    }
-    Ok((failures, report))
+        .collect()
 }
 
 /// The verdict of a full run (`tiered`: all three tiers, else the interpreter alone), with nothing
@@ -709,115 +327,6 @@ struct Judged {
     floors: BTreeMap<String, ir_floor::Floor>,
 }
 
-fn judge_full(
-    config: &Config,
-    ops: &[String],
-    tiered: bool,
-    rows: &mut BTreeMap<String, Row>,
-    recorded: &BTreeMap<String, BTreeMap<String, f64>>,
-) -> Result<Judged, String> {
-    let measured = measure(config, INTERPRETER, ops)?;
-    let (baseline, optimized) = if tiered {
-        (
-            measure(config, "--b-jit", ops)?,
-            measure(config, DEFAULT, ops)?,
-        )
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    let (tier_failures, tier_report) = if tiered {
-        tiers(
-            config,
-            ops,
-            rows,
-            [
-                measured.as_slice(),
-                baseline.as_slice(),
-                optimized.as_slice(),
-            ],
-        )?
-    } else {
-        (Vec::new(), String::new())
-    };
-    let over_budget: BTreeSet<String> = measured
-        .iter()
-        .filter(|(name, count, _, _)| {
-            rows.get(name)
-                .is_some_and(|row| *count > row.budget + SAME_COUNT)
-        })
-        .map(|(name, ..)| name.clone())
-        .collect();
-    let mut grown = ratchet(config, &measured, rows, recorded, ops.is_empty());
-    let (floor_report, floor_grown, floors_before, floors) = c_floor(
-        config,
-        ops,
-        &measured,
-        tiered.then_some([baseline.as_slice(), optimized.as_slice()]),
-        rows,
-    );
-    grown.extend(tier_failures);
-    grown.extend(floor_grown);
-    let measured_names: BTreeSet<String> = measured.iter().map(|(name, ..)| name.clone()).collect();
-    grown.extend(hold_debt(
-        config,
-        INTERPRETER_OVER,
-        &over_budget,
-        &measured_names,
-        debt_write(ops),
-    )?);
-    let (op_failures, op_report) = op_budgets(
-        config,
-        ops,
-        [
-            measured.as_slice(),
-            baseline.as_slice(),
-            optimized.as_slice(),
-        ],
-    )?;
-    grown.extend(op_failures);
-    let mut report = format!("{}\n\n{floor_report}", measured_report(&measured, rows));
-    if tiered {
-        report = format!("{report}\n\n{tier_report}");
-    }
-    report = format!("{report}\n\n{op_report}");
-    Ok(Judged {
-        over: over_budget.len(),
-        measured,
-        grown,
-        report,
-        floors_before,
-        floors,
-    })
-}
-
-/// A diagnostic run of one mode (`b-jit`, `u-jit` or `default`): its ops over budget, measured
-/// against the budgets without touching the ceilings.
-fn single_mode(
-    config: &Config,
-    mode: &str,
-    ops: &[String],
-    rows: &BTreeMap<String, Row>,
-) -> Verdict {
-    let flag = if mode == DEFAULT {
-        DEFAULT.to_owned()
-    } else {
-        format!("--{mode}")
-    };
-    let measured = measure(config, &flag, ops)?;
-    let over = measured
-        .iter()
-        .filter(|(name, count, _, _)| {
-            rows.get(name)
-                .is_some_and(|row| *count > row.budget + SAME_COUNT)
-        })
-        .count();
-    Ok(format!(
-        "{mode}: {over} of {} ops over budget (ceilings hold for --no-jit only)\n{}",
-        measured.len(),
-        measured_report(&measured, rows)
-    ))
-}
-
 /// The step. The default (`tiers`) measures every op under all three tiers and fails on a tier
 /// inversion or a default-mode count past its budget or Node JIT that its debt list does not hold, as well as on the
 /// interpreter's ceilings, floor and budget debt. `no-jit` runs the interpreter alone; `b-jit`, `default`
@@ -830,21 +339,10 @@ pub fn run(config: &Config) -> Verdict {
     let handlers_path = config.root.join(HANDLERS);
     let handlers_before = fs::read_to_string(&handlers_path).unwrap_or_default();
     let mut recorded = parse_splits(&handlers_before);
-    let ops: Vec<String> = env::var(OPS_VARIABLE)
-        .unwrap_or_default()
-        .split(',')
-        .filter(|op| !op.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let ops = ops_from_env();
     let mode = env::var(MODE_VARIABLE).unwrap_or_else(|_| TIERS.to_owned());
-    match mode.as_str() {
-        TIERS | "no-jit" => {}
-        "b-jit" | "u-jit" | DEFAULT => return single_mode(config, &mode, &ops, &rows),
-        other => {
-            return Err(format!(
-                "{MODE_VARIABLE}={other}: expected tiers (the default), no-jit, b-jit, default or u-jit"
-            ));
-        }
+    if let Some(verdict) = other_mode(config, &mode, &ops, &rows) {
+        return verdict;
     }
     let Judged {
         measured,
@@ -859,24 +357,11 @@ pub fn run(config: &Config) -> Verdict {
         return Err(format!("{}\n\n{report}", grown.join("\n")));
     }
     ir_floor::write(config, &floors_before, &floors)?;
-    let after = render(&header(&before), &rows);
-    if after != before {
-        fs::write(&path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
+    write_budget_file(&path, &before, &rows)?;
     if !ops.is_empty() {
-        return Ok(format!(
-            "{} ops within their Ir ceilings; {over} over budget (a subset: ceilings and the split are recorded by a run of every op)\n{report}",
-            measured.len()
-        ));
+        return Ok(subset_summary(measured.len(), over, &report));
     }
-    for (name, _, split, _) in &measured {
-        recorded.insert(name.clone(), split.iter().cloned().collect());
-    }
-    let handlers_after = render_splits(&recorded);
-    if handlers_after != handlers_before {
-        fs::write(&handlers_path, &handlers_after)
-            .map_err(|error| format!("{}: {error}", handlers_path.display()))?;
-    }
+    record_handlers(&handlers_path, &handlers_before, &mut recorded, &measured)?;
     Ok(format!(
         "{} ops within their Ir ceilings; {over} over budget\n{report}",
         measured.len()

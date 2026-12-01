@@ -64,6 +64,19 @@ struct Functions<'a> {
 }
 
 impl Functions<'_> {
+    /// A function's subject in its file: its scoped `name`, numbered from its second occurrence.
+    fn subject_of(&mut self, name: &str) -> String {
+        let occurrence = self
+            .seen
+            .entry(name.to_owned())
+            .and_modify(|count| *count += 1)
+            .or_insert(0);
+        match occurrence {
+            0 => format!("{}::{name}", self.file),
+            n => format!("{}::{name}#{n}", self.file),
+        }
+    }
+
     fn function(
         &mut self,
         ident: &syn::Ident,
@@ -73,15 +86,7 @@ impl Functions<'_> {
     ) {
         self.scope.push(ident.to_string());
         let name = self.scope.join("::");
-        let occurrence = self
-            .seen
-            .entry(name.clone())
-            .and_modify(|count| *count += 1)
-            .or_insert(0);
-        let subject = match occurrence {
-            0 => format!("{}::{name}", self.file),
-            n => format!("{}::{name}#{n}", self.file),
-        };
+        let subject = self.subject_of(&name);
         let lines = whole.end().line - whole.start().line + 1;
         if lines > MAX_FUNCTION_LINES {
             self.measures

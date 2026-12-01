@@ -16,6 +16,7 @@ pub(crate) use exits::Target;
 use exits::{Leave, Leaves, append_routines, exit_addresses, exit_targets};
 pub(crate) use place::SymbolSite;
 pub(crate) use place::place_rows;
+use place::placed_rows;
 use proven::Proven;
 
 /// `jmp rel32`: a resume stub's last row, which jumps to its PC's first row.
@@ -185,33 +186,8 @@ pub(crate) fn leave_chain(
     tail: &'static str,
     leave: [u64; HOLES],
 ) -> Result<Vec<u8>, String> {
-    let mut chain: Vec<(&'static Stencil, [u64; HOLES])> = Vec::new();
-    for (place, register) in spills {
-        let row = numeric::Row {
-            kind: Kind::Spill,
-            dst: Place::Mem,
-            a: *place,
-            b: Place::Mem,
-            speculate: false,
-        };
-        chain.push((
-            numeric::stencil(row)?,
-            padded_holes([u64::from(*register) * SLOT]),
-        ));
-    }
-    for (dst, src) in copies {
-        let row = numeric::Row {
-            kind: Kind::Move,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            speculate: false,
-        };
-        chain.push((
-            numeric::stencil(row)?,
-            padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]),
-        ));
-    }
+    let mut chain = spill_chain(spills)?;
+    chain.extend(copy_chain(copies)?);
     chain.push((routine(tail)?, leave));
     let rows: Vec<Placed> = chain
         .iter()
@@ -228,6 +204,48 @@ pub(crate) fn leave_chain(
     });
     code.truncate(len);
     Ok(code)
+}
+
+/// The spill rows of a leave chain: each place's register written back to its frame slot.
+fn spill_chain(
+    spills: &[(Place, Register)],
+) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, String> {
+    let mut chain = Vec::new();
+    for (place, register) in spills {
+        let row = numeric::Row {
+            kind: Kind::Spill,
+            dst: Place::Mem,
+            a: *place,
+            b: Place::Mem,
+            speculate: false,
+        };
+        chain.push((
+            numeric::stencil(row)?,
+            padded_holes([u64::from(*register) * SLOT]),
+        ));
+    }
+    Ok(chain)
+}
+
+/// The copy rows of a leave chain: each copy's source word moved to its destination's frame slot.
+fn copy_chain(
+    copies: &[(Register, Register)],
+) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, String> {
+    let mut chain = Vec::new();
+    for (dst, src) in copies {
+        let row = numeric::Row {
+            kind: Kind::Move,
+            dst: Place::Mem,
+            a: Place::Mem,
+            b: Place::Mem,
+            speculate: false,
+        };
+        chain.push((
+            numeric::stencil(row)?,
+            padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]),
+        ));
+    }
+    Ok(chain)
 }
 
 /// What the linker needs of the region: its span, the registers live at a row, and the entry
@@ -509,25 +527,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let jump = leave_row(jump_row());
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
-    let mut rows: Vec<Placed> = Vec::with_capacity(g + n + leaves.0.len());
-    rows.extend(entry.iter().enumerate().map(|(k, row)| Placed {
-        stencil: row.stencil,
-        hole: &holes[k],
-        taken: row.taken(failed_row),
-        cold: false,
-    }));
-    rows.extend(body.iter().enumerate().map(|(k, row)| Placed {
-        stencil: row.stencil,
-        hole: &holes[g + k],
-        taken: targets[k],
-        cold: row.cold,
-    }));
-    rows.extend(leaves.0.iter().enumerate().map(|(k, (_, stencil))| Placed {
-        stencil,
-        hole: &holes[g + n + k],
-        taken: None,
-        cold: false,
-    }));
+    let mut rows = placed_rows(&entry, &body, &leaves, &holes, &targets, failed_row);
     let jumps = place_stubs(&mut rows, &stubs, &jump, &holes, failed_row);
     let proven_row = rows.len();
     if let Some(proven) = &proven {
@@ -559,12 +559,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
         proven_row,
         &symbols,
     )?;
-    let pcs = layout.entries.iter().filter(|&&(_, row)| {
-        !planned[row as usize].stencil.code.is_empty() || !planned[row as usize].pre.is_empty()
-    });
-    let entries: Vec<(u32, usize)> = pcs
-        .map(|&(pc, row)| (pc, offsets[g + starts[row as usize]]))
-        .collect();
+    let entries = linked_entries(layout, planned, &starts, &offsets, g);
     let number_guards = proven.as_ref().map_or(u64::MAX, |_| guard_mask(&entry));
     Ok(Linked {
         code,
@@ -574,6 +569,8 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
         number_guards,
     })
 }
-
+#[path = "link/linked.rs"]
+mod linked;
+use linked::*;
 #[cfg(test)]
 pub(crate) mod tests;

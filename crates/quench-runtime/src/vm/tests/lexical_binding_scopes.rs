@@ -36,12 +36,7 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
             Value::number(7.0)
         );
     }
-    vm.initialize(&program).unwrap();
-    assert!(
-        vm.call_targets
-            .iter()
-            .all(|entry| entry.callee.is_undefined())
-    );
+    assert_heap_reset_retires_targets(&mut vm, &program);
 }
 
 #[test]
@@ -303,4 +298,14 @@ fn lane_hoisted_length_survives_inlined_calls() {
     let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
     // Node's answer for the same program.
     assert_eq!(run.outcome.answer_number(), Some(1650000.0));
+}
+
+/// A heap reset empties every in-loop call target, including the ones the program left behind.
+fn assert_heap_reset_retires_targets(vm: &mut Vm, program: &crate::ResidualProgram) {
+    vm.initialize(&program).unwrap();
+    assert!(
+        vm.call_targets
+            .iter()
+            .all(|entry| entry.callee.is_undefined())
+    );
 }

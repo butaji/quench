@@ -174,13 +174,8 @@ print(out.join(" "));
     assert_eq!(output(source), ["448500 0 0 5 set7 g proto4 11 11"]);
 }
 
-#[test]
-fn forwarding_constructors_keep_their_initializers_constant_fields() {
-    // Two closures of one forwarding constructor (`this.initialize.apply(this, arguments)`)
-    // whose initializers differ: the plan a forwarded construction records keeps which of
-    // its fields are constants (`record_forwarded_fields_in_lane`), so C's `this.w = 1` stays 1
-    // beside a defaulted parameter field. In a function, whose loops run in the lane. Node
-    // prints the same.
+fn source_literal_of_forwarding_constructors_keep_their_initializers_constant_fields()
+-> &'static str {
     let source = r#"
 (function () {
 var Class = { create: function() { return function() { this.initialize.apply(this, arguments); }; } };
@@ -198,6 +193,18 @@ var o1; for (var i = 0; i < 3000; i++) { o1 = new A(i); } for (var i = 0; i < 30
 print(out.join('\n'));
 })();
 "#;
+    source
+}
+
+#[test]
+fn forwarding_constructors_keep_their_initializers_constant_fields() {
+    // Two closures of one forwarding constructor (`this.initialize.apply(this, arguments)`)
+    // whose initializers differ: the plan a forwarded construction records keeps which of
+    // its fields are constants (`record_forwarded_fields_in_lane`), so C's `this.w = 1` stays 1
+    // beside a defaulted parameter field. In a function, whose loops run in the lane. Node
+    // prints the same.
+    let source =
+        source_literal_of_forwarding_constructors_keep_their_initializers_constant_fields();
     assert_eq!(
         output(source).join("\n"),
         r##"{"x":2}

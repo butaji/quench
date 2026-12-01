@@ -2,12 +2,8 @@
 
 use super::*;
 
-/// The measured tier model prices a function's compile against the time the interpreter has
-/// spent in it, so an n-body step (nested loops, entered often, a few microseconds each) that
-/// has run a short while compiles to a u-jit body, whatever its entry count.
-#[test]
-fn a_loop_function_that_has_run_long_compiles_under_the_measured_model() {
-    let source = r#"(function () {
+/// The program source of `a_loop_function_that_has_run_long_compiles_under_the_measured_model`.
+const A_LOOP_FUNCTION_THAT_HAS_RUN_LONG_COMPILES_UNDER_THE_MEASURED_MODEL_SOURCE: &str = r#"(function () {
       const bodies = Array.from({ length: 5 }, (_, k) => ({ x: k, y: 2 * k, vx: 0, vy: 0, m: 1 + k }));
       function step(bodies, dt) {
         for (let i = 0; i < 5; i++) {
@@ -26,6 +22,13 @@ fn a_loop_function_that_has_run_long_compiles_under_the_measured_model() {
       for (let n = 0; n < 30000; n++) step(bodies, 0.01);
       globalThis.answer = bodies[0].x;
     })();"#;
+
+/// The measured tier model prices a function's compile against the time the interpreter has
+/// spent in it, so an n-body step (nested loops, entered often, a few microseconds each) that
+/// has run a short while compiles to a u-jit body, whatever its entry count.
+#[test]
+fn a_loop_function_that_has_run_long_compiles_under_the_measured_model() {
+    let source = A_LOOP_FUNCTION_THAT_HAS_RUN_LONG_COMPILES_UNDER_THE_MEASURED_MODEL_SOURCE;
     let program = Engine::specialize(source, "lane-loop-nbody.js").unwrap();
     let mut vm = Vm::with_tier_rows(
         TestHost::default(),

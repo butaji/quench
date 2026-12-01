@@ -64,6 +64,26 @@ fn collect(vm: &mut Vm, program: &crate::bytecode::ResidualProgram) {
     vm.collect_now(program);
 }
 
+fn new_vm(parallel: bool) -> Vm {
+    let mut vm = Vm::new(TestHost::default().with_test262());
+    if parallel {
+        vm.heap.force_parallel_mark_for_test();
+    }
+    vm
+}
+
+/// Calls the kept closure, then `release`, which clears what the closure cannot read.
+fn run_kept_and_release(vm: &mut Vm, program: &crate::bytecode::ResidualProgram) {
+    let kept = vm.intern_atom("kept");
+    let kept = vm.own_property(vm.realm.globals, kept).unwrap();
+    vm.call_value(&program, kept, Value::UNDEFINED, &[])
+        .unwrap();
+    let release = vm.intern_atom("release");
+    let release = vm.own_property(vm.realm.globals, release).unwrap();
+    vm.call_value(&program, release, Value::UNDEFINED, &[])
+        .unwrap();
+}
+
 fn check_case(case: &Case, runs: u32) {
     let source = format!(
         "{HARNESS}{}\nfor (let run = 0; run < {runs}; run++) kept = make();\nif (typeof kept !== 'function') throw new Error('no closure');\n",
@@ -78,10 +98,7 @@ fn check_case(case: &Case, runs: u32) {
             } else {
                 compilation.to_owned()
             };
-            let mut vm = Vm::new(TestHost::default().with_test262());
-            if parallel {
-                vm.heap.force_parallel_mark_for_test();
-            }
+            let mut vm = new_vm(parallel);
             vm.execute(&program).unwrap();
             collect(&mut vm, &program);
             for &(label, retained) in case.probes {
@@ -98,14 +115,7 @@ fn check_case(case: &Case, runs: u32) {
                 );
             }
             // The kept closure still runs after the collection cleared what it cannot read.
-            let kept = vm.intern_atom("kept");
-            let kept = vm.own_property(vm.realm.globals, kept).unwrap();
-            vm.call_value(&program, kept, Value::UNDEFINED, &[])
-                .unwrap();
-            let release = vm.intern_atom("release");
-            let release = vm.own_property(vm.realm.globals, release).unwrap();
-            vm.call_value(&program, release, Value::UNDEFINED, &[])
-                .unwrap();
+            run_kept_and_release(&mut vm, &program);
             collect(&mut vm, &program);
             for &(label, _) in case.probes {
                 assert!(

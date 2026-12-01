@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "wasm_analysis/checks.rs"]
+mod checks;
+
 impl Analysis<'_> {
     fn reject(&self, index: usize, reason: impl FnOnce() -> String) {
         let Some(rejections) = self.compile_rejections else {
@@ -236,7 +239,6 @@ impl Analysis<'_> {
             .map(|packed| function.widened(*packed))
             .collect()
     }
-
     /// The signature a plan admits for function `index`, with its parameter register base; a
     /// function outside it is rejected with its reason.
     fn checked_signature(
@@ -264,14 +266,7 @@ impl Analysis<'_> {
         }
         let params = signature.params.clone();
         let result = signature.results.first().copied();
-        if let Some(ty) = params
-            .iter()
-            .chain(result.iter())
-            .find(|ty| Kind::of(**ty).is_none())
-        {
-            self.reject(index, || format!("unsupported-signature-type:{ty:?}"));
-            return None;
-        }
+        self.checked_kinds(index, &params, result)?;
         let Some(parameter_base) = function.parameter_registers.map(usize::from) else {
             self.reject(index, || "missing-parameter-register-base".into());
             return None;
@@ -316,9 +311,7 @@ impl Analysis<'_> {
         Vec<Option<wasm_catch::Catch>>,
         u16,
     )> {
-        let mut states: Vec<Option<AnalysisState>> = vec![None; instructions.len()];
-        states[0] = Some(entry);
-        let mut work = vec![0usize];
+        let (mut states, mut work) = Self::seeded_states(instructions.len(), entry);
         let (catches, bound) = wasm_catch::catch_frame(function)?;
         while let Some(pc) = work.pop() {
             let instruction = instructions[pc];
@@ -327,34 +320,21 @@ impl Analysis<'_> {
                 .expect("queued instructions have a state");
             self.check_callee(index, pc, instruction, callable)?;
             wasm_catch::raise_edge(&mut states, &mut work, catches[pc], &state, bound)?;
-            if self
-                .transfer(
-                    function,
-                    instruction,
-                    &mut state,
-                    callable,
-                    (memory.0, &mut *memory.1),
-                    result,
-                )
-                .is_none()
-            {
-                let op = instruction.op();
-                self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
-                return None;
-            }
-            self.join_successors(
+            self.transfer_and_join(
                 index,
                 function,
                 pc,
                 instruction,
-                &state,
+                &mut state,
+                callable,
+                (memory.0, &mut *memory.1),
+                result,
                 &mut states,
                 &mut work,
             )?;
         }
         Some((states, catches, bound))
     }
-
     /// Rejects the function where the instruction at `pc` calls a callee it does not compile.
     fn check_callee(
         &self,

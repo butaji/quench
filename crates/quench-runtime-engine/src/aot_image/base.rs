@@ -8,6 +8,7 @@
 //! Owner: base tier (relocatable stencils + generic row).
 
 use super::{CallSite, ImageTarget, symbols::SymbolTable};
+use crate::compiled::base_body::ImageBody;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::binemit::Reloc;
@@ -39,33 +40,8 @@ pub(crate) fn lower(
     let built = quench_bjit::rustc::with_library(target.x86_64_v3_stencils(), || {
         crate::compiled::image_body(program, id)
     })?;
-    let relocations: Box<[Relocation]> = built
-        .symbols
-        .iter()
-        .map(|site| {
-            let (namespace, key) = symbols.intern(site.symbol);
-            // Apple AArch64 names a helper call as a branch hole; a guard's shape is a 32-bit immediate; a
-            // PC-relative field keeps its addend; every other site is a 64-bit word.
-            let (kind, addend) = match site.class {
-                quench_bjit::BRANCH26 => (Reloc::Arm64Call, 0),
-                quench_bjit::ABS32 => (Reloc::Abs4, 0),
-                quench_bjit::REL32 => (Reloc::X86PCRel4, site.addend),
-                _ => (Reloc::Abs8, 0),
-            };
-            Relocation {
-                offset: site.offset,
-                kind,
-                namespace,
-                key,
-                addend,
-            }
-        })
-        .collect();
-    let mut pc_offsets = vec![NO_ENTRY; program.function(id as usize).instructions().count()];
-    for &(pc, offset) in built.entries.iter() {
-        pc_offsets[pc as usize] = u32::try_from(offset)
-            .map_err(|_| format!("code offset {offset} past the image's reach"))?;
-    }
+    let relocations = relocations_of(&built, symbols);
+    let pc_offsets = entry_offsets(program, id, &built)?;
     let calls = built
         .calls
         .iter()
@@ -88,4 +64,43 @@ pub(crate) fn lower(
         },
         calls,
     ))
+}
+
+fn relocations_of(built: &ImageBody, symbols: &mut SymbolTable) -> Box<[Relocation]> {
+    let relocations: Box<[Relocation]> = built
+        .symbols
+        .iter()
+        .map(|site| {
+            let (namespace, key) = symbols.intern(site.symbol);
+            // Apple AArch64 names a helper call as a branch hole; a guard's shape is a 32-bit immediate; a
+            // PC-relative field keeps its addend; every other site is a 64-bit word.
+            let (kind, addend) = match site.class {
+                quench_bjit::BRANCH26 => (Reloc::Arm64Call, 0),
+                quench_bjit::ABS32 => (Reloc::Abs4, 0),
+                quench_bjit::REL32 => (Reloc::X86PCRel4, site.addend),
+                _ => (Reloc::Abs8, 0),
+            };
+            Relocation {
+                offset: site.offset,
+                kind,
+                namespace,
+                key,
+                addend,
+            }
+        })
+        .collect();
+    relocations
+}
+
+fn entry_offsets(
+    program: &ResidualProgram,
+    id: u32,
+    built: &ImageBody,
+) -> Result<Vec<u32>, String> {
+    let mut pc_offsets = vec![NO_ENTRY; program.function(id as usize).instructions().count()];
+    for &(pc, offset) in built.entries.iter() {
+        pc_offsets[pc as usize] = u32::try_from(offset)
+            .map_err(|_| format!("code offset {offset} past the image's reach"))?;
+    }
+    Ok(pc_offsets)
 }

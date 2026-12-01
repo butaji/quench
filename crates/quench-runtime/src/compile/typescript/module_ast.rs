@@ -34,27 +34,44 @@ pub(super) fn import_equals<'a>(
         TSModuleReference::QualifiedName(qualified) => qualified_name(allocator, qualified.unbox()),
     };
     let init = match how {
-        Export::Namespace(parent) => {
-            let parent = Expression::new_identifier(span, allocator.alloc_str(parent), &ast);
-            let member = AssignmentTarget::new_static_member_expression(
-                span,
-                parent,
-                IdentifierName::new(span, name, &ast),
-                false,
-                &ast,
-            );
-            Expression::new_assignment_expression(
-                span,
-                AssignmentOperator::Assign,
-                member,
-                target,
-                &ast,
-            )
-        }
+        Export::Namespace(parent) => namespace_assignment(allocator, span, parent, name, target),
         Export::None | Export::Module => target,
     };
     let binding = BindingPattern::new_binding_identifier(id.span, name, &ast);
     let declarator = VariableDeclarator::new(span, binding, None, Some(init), false, &ast);
+    import_statement(allocator, span, how, lexical, declarator)
+}
+
+/// `<parent>.<name> = <target>`, the assignment that gives a namespace member its value.
+fn namespace_assignment<'a>(
+    allocator: &'a Allocator,
+    span: Span,
+    parent: &str,
+    name: &'a str,
+    target: Expression<'a>,
+) -> Expression<'a> {
+    let ast = AstBuilder::new(allocator);
+    let parent = Expression::new_identifier(span, allocator.alloc_str(parent), &ast);
+    let member = AssignmentTarget::new_static_member_expression(
+        span,
+        parent,
+        IdentifierName::new(span, name, &ast),
+        false,
+        &ast,
+    );
+    Expression::new_assignment_expression(span, AssignmentOperator::Assign, member, target, &ast)
+}
+
+/// The statement that declares `declarator`: exported from a module, `let` in a block when
+/// `lexical`, else `var`.
+fn import_statement<'a>(
+    allocator: &'a Allocator,
+    span: Span,
+    how: Export<'_>,
+    lexical: bool,
+    declarator: VariableDeclarator<'a>,
+) -> Statement<'a> {
+    let ast = AstBuilder::new(allocator);
     match how {
         Export::Module => {
             let declaration = Declaration::new_variable_declaration(

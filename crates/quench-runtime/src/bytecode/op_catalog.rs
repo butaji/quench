@@ -333,7 +333,7 @@ impl Traits {
     /// An op that loads the frame local slot its immediate names (`LocalSlot`) into its result register A, and
     /// writes no other register. `LoadEnvLocal` names an environment slot, so it is not one.
     /// Tagged: `LoadLocal`, `LoadLocalPlain`.
-    pub(crate) const FRAME_LOCAL_LOAD: Self = Self(1 << 33, 0);
+    pub const FRAME_LOCAL_LOAD: Self = Self(1 << 33, 0);
     /// An op that jumps to its `JumpTarget` when its register A is falsy, and falls through otherwise.
     /// `JumpTrue` jumps on the opposite test, and `JumpBinaryFalse` fuses its operator into the test, so
     /// neither is one. Tagged: `JumpFalse`.
@@ -359,7 +359,7 @@ impl Traits {
     pub(crate) const UNCONDITIONAL_JUMP: Self = Self(1 << 40, 0);
     /// An op that jumps to its `JumpTarget` when its register A is truthy, falling through otherwise: the
     /// opposite test of `JUMPS_ON_FALSE`, one polarity of a conditional branch. Tagged: `JumpTrue`.
-    pub(crate) const JUMPS_ON_TRUE: Self = Self(1 << 41, 0);
+    pub const JUMPS_ON_TRUE: Self = Self(1 << 41, 0);
     /// An op that ends its activation, returning its register A. Tagged: `Return`.
     pub(crate) const RETURN_VALUE: Self = Self(1 << 42, 0);
     /// An op that suspends its activation (`await`, `yield`). Tagged: `Await`, `Yield`.
@@ -383,13 +383,13 @@ impl Traits {
     /// The op that copies a whole activation environment for a per-iteration or block scope. Tagged: `CloneEnv`.
     pub(crate) const ENVIRONMENT_CLONE: Self = Self(1 << 71, 0);
     /// The op that loads an environment-resident local slot into its result register. Tagged: `LoadEnvLocal`.
-    pub(crate) const ENV_LOCAL_LOAD: Self = Self(1 << 72, 0);
+    pub const ENV_LOCAL_LOAD: Self = Self(1 << 72, 0);
     /// The op that stores its register A into an environment-resident local slot. Tagged: `StoreEnvLocal`.
     pub(crate) const ENV_LOCAL_STORE: Self = Self(1 << 73, 0);
     /// The op that loads a captured slot into its result register. Tagged: `LoadCapture`.
-    pub(crate) const CAPTURE_LOAD: Self = Self(1 << 74, 0);
+    pub const CAPTURE_LOAD: Self = Self(1 << 74, 0);
     /// The op that stores its register A into a captured slot. Tagged: `StoreCapture`.
-    pub(crate) const CAPTURE_STORE: Self = Self(1 << 75, 0);
+    pub const CAPTURE_STORE: Self = Self(1 << 75, 0);
     /// The indexed element read of an operand register (`obj[key]`). Tagged: `GetIndex`.
     pub(crate) const ELEMENT_LOAD: Self = Self(1 << 76, 0);
     /// A call that spreads the array of its one-value argument window. Tagged: `CallSpread`.
@@ -425,7 +425,7 @@ impl Traits {
     /// The family of an array element write, boxed or raw. Tagged: `WasmArraySet`, `WasmArraySetRaw`.
     pub(crate) const ARRAY_SET_FAMILY: Self = Self(1 << 114, 0);
     /// The op that puts a frame local slot into its temporal-dead-zone state. Tagged: `InitializeTdz`.
-    pub(crate) const TDZ_INITIALIZE: Self = Self(1 << 91, 0);
+    pub const TDZ_INITIALIZE: Self = Self(1 << 91, 0);
     /// The op that checks a class's `extends` value before the class is built. Tagged: `ValidateClassHeritage`.
     pub(crate) const CLASS_HERITAGE_CHECK: Self = Self(1 << 92, 0);
     /// The op that marks a private method or accessor name onto its home object. Tagged: `MarkPrivateName`.
@@ -479,7 +479,7 @@ impl Traits {
     /// An op that captures the current environment: a closure or an environment clone. Tagged: `MakeClosure`, `CloneEnv`.
     pub(crate) const ENVIRONMENT_CAPTURE: Self = Self(1 << 59, 0);
     /// A load or store of an environment-resident local. Tagged: `LoadEnvLocal`, `StoreEnvLocal`.
-    pub(crate) const ENV_LOCAL_ACCESS: Self = Self(1 << 60, 0);
+    pub const ENV_LOCAL_ACCESS: Self = Self(1 << 60, 0);
     /// A frame local access that a capture layout can move into the environment. Tagged: `LoadLocal`, `StoreLocal`.
     pub(crate) const RELOCATABLE_LOCAL: Self = Self(1 << 61, 0);
     /// A load or store of a captured slot. Tagged: `LoadCapture`, `StoreCapture`.
@@ -574,6 +574,11 @@ impl Traits {
     /// `FIELD_STORE_STRICT`. Names for the store roles the rows carry, not traits of their own.
     pub(crate) const FIELD_STORE: Self = Self::SLOPPY_STORE.union(Self::STRICT_STORE);
     pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
+    /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
+    /// instance's field definition (`FIELD_DEFINE`, to field B's register).
+    pub const OWN_FIELD_WRITE: Self = Self::FIELD_STORE.union(Self::FIELD_DEFINE);
+    /// A conditional branch on register A's truthiness, of either polarity (`JUMPS_ON_TRUE` names which).
+    pub const TRUTHINESS_JUMP: Self = Self::JUMPS_ON_FALSE.union(Self::JUMPS_ON_TRUE);
     pub(crate) const FIELD_STORE_STRICT: Self = Self::STRICT_STORE;
     /// A binary operation whose arithmetic operator the operand's `binary_operator` names (`Binary`,
     /// `NumericAdd`, `NumericMultiply`).
@@ -589,7 +594,7 @@ impl Traits {
     /// An access to a local slot of the frame or the environment: a load, a store or an initialization.
     pub(crate) const ACCESSES_LOCAL_SLOT: Self = Self(0, 1 << 11);
     /// A store to a local slot of the frame or the environment.
-    pub(crate) const STORES_LOCAL_SLOT: Self = Self(0, 1 << 12);
+    pub const STORES_LOCAL_SLOT: Self = Self(0, 1 << 12);
     /// A call through its callee register, with positional or forwarded arguments.
     pub(crate) const CALLS_POSITIONAL: Self = Self(0, 1 << 13);
     /// A call in any form other than a construction.

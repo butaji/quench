@@ -7,12 +7,12 @@ use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::closed_code::frontend::{
     FunctionBuilder, FunctionBuilderContext, Variable,
 };
-use quench_layers::engine::closed_code::ir::{self, AbiParam, TargetIsa, types};
+use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_layers::engine::{
-    NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction, emit_native_module_for,
+    emit_native_module_for, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE,
 };
-use quench_runtime::ResidualProgram;
 use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::ResidualProgram;
 use std::collections::BTreeMap;
 
 /// The ABI types an edge row takes: `P` a pointer.
@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 11] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 13] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -39,6 +39,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 11] = [
     ("quench_arena_allocate", &[T::P], &[T::P]),
     ("quench_arena_mark", &[], &[T::P]),
     ("quench_arena_release", &[T::P], &[]),
+    ("quench_array_push", &[T::P, T::I64], &[T::I32]),
+    ("quench_array_push_number", &[T::P, T::F64], &[T::I32]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -55,6 +57,8 @@ pub(super) enum Edge {
     ArenaAllocate,
     ArenaMark,
     ArenaRelease,
+    ArrayPush,
+    ArrayPushNumber,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -133,6 +137,8 @@ impl Module<'_> {
                     .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };
+        // A bound closure's maker's record first (`Facts::bound`), then an object `this`, then its parameters.
+        let environment = self.analysis.facts.bound(index).then_some(T::P);
         let this = kinds.this.is_pointer().then_some(T::P);
         let params = kinds
             .params
@@ -140,8 +146,9 @@ impl Module<'_> {
             .map(abi)
             .collect::<Result<Vec<_>, _>>()?;
         let returns = abi(&kinds.returns)?;
-        let params: Vec<T> = this
+        let params: Vec<T> = environment
             .into_iter()
+            .chain(this)
             .chain(params.into_iter().flatten())
             .collect();
         Ok(self.signature(&params, &returns.into_iter().collect::<Vec<_>>()))
@@ -246,6 +253,10 @@ pub(super) enum Key {
     Element(u32, usize, u8),
     /// The arena mark of a function that owns its objects.
     Mark,
+    /// A bound closure's maker's environment record, its first parameter (`Facts::bound`).
+    Environment,
+    /// The environment record a function keeps (`Facts::records`), allocated at its entry.
+    Record,
 }
 
 /// The rank byte of a pointer element (`Key::Element`).
@@ -279,7 +290,9 @@ impl Variables {
                 | Key::PieceLength(..)
                 | Key::Pointer(_)
                 | Key::This
-                | Key::Mark => pointer,
+                | Key::Mark
+                | Key::Environment
+                | Key::Record => pointer,
             };
             builder.declare_var(ty)
         })

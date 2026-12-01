@@ -5,8 +5,8 @@
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no
 //! miss path. A class whose objects flow into a union carries its class in its first word
 //! (`tagged`); the rest keep their layout.
-use super::heap::{FIELD_BYTES, Facts};
-use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
+use super::heap::{Facts, FIELD_BYTES};
+use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, WideInstruction};
 use std::rc::Rc;
 
@@ -135,7 +135,7 @@ pub(super) fn call(
         } else {
             Val::Undefined
         };
-        calls.push((function, arguments.clone(), this));
+        calls.push((function, arguments.clone(), this, None));
         let known = cx
             .functions
             .get(function as usize)
@@ -175,6 +175,7 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
         *part == Val::Unset
             || (part.rank().is_some() && part.rank() == whole.rank())
             || (part.is_pointer() && whole.is_pointer())
+            || (part.whole() && part == whole)
     })
 }
 

@@ -23,6 +23,43 @@ enum Access {
     Opaque,
 }
 
+/// The edge fact of definite initialization over one function: the local slots whose binding no read
+/// reaches inside its temporal dead zone, on any path. Only `Function::initialized_locals` makes one,
+/// from the function's own flow, so a tier that holds it trusts it and re-tests nothing at run time: a
+/// checked local row on such a slot is its plain row (`staged::Operation::initialized`).
+#[derive(Clone, Debug)]
+pub struct Initialized(BitSet);
+
+impl Initialized {
+    /// The fact for slot `slot`, where its binding is initialized before every read of it.
+    pub fn slot(&self, slot: u16) -> Option<InitializedSlot> {
+        self.0.contains(usize::from(slot)).then_some(InitializedSlot(slot))
+    }
+}
+
+/// One slot of an `Initialized` fact: only `Initialized::slot` makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InitializedSlot(u16);
+
+impl InitializedSlot {
+    /// The slot whose binding is initialized before every read.
+    pub fn index(self) -> u16 { self.0 }
+}
+
+impl Function {
+    /// The definite-initialization edge fact of this function's local slots (`Initialized`): a slot no
+    /// `InitializeTdz` names starts initialized (`undefined`) and stays so; a slot one names is initialized
+    /// where no read can reach it while maybe-uninitialized (`initialized_before_reads`).
+    pub fn initialized_locals(&self, superinstructions: &[Superinstruction]) -> Initialized {
+        let mut dead_zone = BitSet::new(usize::from(self.locals));
+        for instruction in self.instructions_of(|op| op.traits().has(Traits::TDZ_INITIALIZE)) {
+            dead_zone.insert(instruction.local_slot());
+        }
+        let initialized = initialized_before_reads(self, superinstructions, &dead_zone, &BitSet::default(), &FlowCell::new());
+        Initialized(BitSet::from_fn(usize::from(self.locals), |slot| !dead_zone.contains(slot) || initialized.contains(slot)))
+    }
+}
+
 /// The basic blocks of a function's control flow, built on the first analysis that needs them
 /// and shared by every later one over the same flow: a pass that renames operations without
 /// moving control (plain local specialization) keeps them.

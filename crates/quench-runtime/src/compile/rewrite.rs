@@ -7,7 +7,11 @@ use crate::bytecode::{
 };
 mod copies;
 use copies::forward_move_sources;
+use dead_moves::*;
+mod transfers;
+use transfers::fresh_transfers;
 mod coalesce;
+mod dead_moves;
 mod loop_constants;
 mod once;
 pub(super) use crate::bytecode::OpSet;
@@ -177,39 +181,60 @@ pub(super) fn apply(
     }
     // Each pass hands the liveness of the code it leaves unchanged to the next.
     let mut liveness = None;
-    if coalesce_distant_producer_moves(
+    changed_passes += run_later_passes(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        &mut liveness,
+        scratch,
+    );
+    if let Some(facts) = liveness {
+        facts.recycle(scratch);
+    }
+    trace_rewrite(input, function, changed_passes);
+}
+
+/// The three passes after the window rewrite, each handing its liveness to the next; returns how
+/// many of them changed the code.
+fn run_later_passes(
+    function: &mut BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &mut SiteTable<'_, FieldSite>,
+    superinstructions: &mut SiteTable<'_, Superinstruction>,
+    liveness: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) -> usize {
+    let mut changed = 0;
+    changed += usize::from(coalesce_distant_producer_moves(
         function,
         methods,
         field_sites.as_slice(),
         superinstructions.as_slice(),
-        &mut liveness,
+        liveness,
         scratch,
-    ) {
-        changed_passes += 1;
-    }
-    if forward_move_sources(
+    ));
+    changed += usize::from(forward_move_sources(
         function,
         methods,
         field_sites.as_slice(),
         superinstructions.as_slice(),
-        &mut liveness,
+        liveness,
         scratch,
-    ) {
-        changed_passes += 1;
-    }
-    if rewrite_once(
+    ));
+    changed += usize::from(rewrite_once(
         function,
         methods,
         field_sites,
         superinstructions.as_slice(),
-        &mut liveness,
+        liveness,
         scratch,
-    ) {
-        changed_passes += 1;
-    }
-    if let Some(facts) = liveness {
-        facts.recycle(scratch);
-    }
+    ));
+    changed
+}
+
+/// The rewrite's trace record of `input` instructions in and `function` out, when that channel is on.
+fn trace_rewrite(input: usize, function: &BcFunction, changed_passes: usize) {
     if crate::trace::Channel::Rewrite.on() {
         eprintln!(
             "{{\"kind\":\"quench-rewrite\",\"input\":{input},\"output\":{},\"changed_passes\":{changed_passes},\"scans\":{}}}",
@@ -293,42 +318,27 @@ fn remove_dead_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let removable = |i: Instr| {
-        i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0
-    };
-    if !function
-        .code
-        .iter()
-        .any(|&instruction| removable(instruction))
-    {
-        return false;
-    }
-    let Some(analysis) = CodeLiveness::of(
-        current,
+    let Some(analysis) = removal_analysis(
         function,
         methods,
         field_sites,
         superinstructions,
+        current,
         scratch,
     ) else {
         return false;
     };
     let protected = function_protected_positions(function);
     let parameter_storage = parameter_register_set(function);
-    let mut changed = Vec::new();
-    for (pc, is_protected) in (0..function.code.len()).map(|pc| (pc, protected.contains(pc))) {
-        let mov = function.code[pc];
-        if !removable(mov) || is_protected {
-            continue;
-        }
-        let destination = register_bit(mov.result_register());
-        if destination & parameter_storage != 0
-            || liveness::live_out(&analysis.successors, &analysis.live, pc) & destination != 0
-        {
-            continue;
-        }
+    let changed = unread_move_positions(
+        function,
+        &analysis,
+        &protected,
+        parameter_storage,
+        &removable,
+    );
+    for &pc in &changed {
         function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
-        changed.push(pc);
     }
     hand_on(
         analysis,
@@ -338,6 +348,37 @@ fn remove_dead_moves(
         field_sites,
         superinstructions,
         current,
+    )
+}
+
+/// Whether `i` is a pure instruction a dead move may be: removable when its result is unread.
+fn removable(i: Instr) -> bool {
+    i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0
+}
+
+/// The liveness a removal pass reads, or `None` when `function` has no removable instruction.
+fn removal_analysis(
+    function: &BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    current: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) -> Option<CodeLiveness> {
+    if !function
+        .code
+        .iter()
+        .any(|&instruction| removable(instruction))
+    {
+        return None;
+    }
+    CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
     )
 }
 
@@ -389,15 +430,7 @@ pub(super) fn remove_nops(
     let old = std::mem::take(&mut function.code);
     let mut code = scratch.code_buffer(old.len());
     let map = scratch.remap(old.len());
-    for (pc, &instruction) in old.iter().enumerate() {
-        map[pc] = code.len();
-        if instruction.op() != NOP {
-            if let Some(live) = live.as_mut() {
-                live[code.len()] = live[pc];
-            }
-            code.push(instruction);
-        }
-    }
+    keep_live_instructions(&old, &mut code, map, live);
     map[old.len()] = code.len();
     if let Some(live) = live.as_mut() {
         live[code.len()] = live[old.len()];
@@ -466,20 +499,7 @@ impl CodeLiveness {
                 );
                 transfers
             }
-            None => {
-                let mut transfers = std::mem::take(&mut scratch.transfers);
-                if !liveness::buffers::transfers_into(
-                    function,
-                    methods,
-                    field_sites,
-                    superinstructions,
-                    &mut transfers,
-                ) {
-                    scratch.recycle_transfers(transfers);
-                    return None;
-                }
-                transfers
-            }
+            None => fresh_transfers(function, methods, field_sites, superinstructions, scratch)?,
         };
         let mut successors = std::mem::take(&mut scratch.successors);
         successors.refill(function);
@@ -703,11 +723,7 @@ pub(super) fn return_through_shared_returns(function: &mut BcFunction) {
             function.instruction_at(producer_pc),
             function.instruction_at(pc),
         );
-        if !fuses(producer.op(), RETURN, |recipe| {
-            matches!(recipe, Recipe::ReturnResult)
-        }) || producer.result_flags() != 0
-            || producer.result_register() != next.register_a()
-        {
+        if !feeds_return(producer, next) {
             continue;
         }
         let boundaries = boundaries.get_or_insert_with(|| {
@@ -721,12 +737,26 @@ pub(super) fn return_through_shared_returns(function: &mut BcFunction) {
         if (producer_pc + 1..=pc).any(|at| boundaries.contains(at)) {
             continue;
         }
-        let packed = &mut function.code[producer_pc];
-        if packed.is_wide() {
-            crate::bytecode::wide_entry_mut(&mut function.wide, *packed).set_returns_from_frame();
-        } else {
-            packed.set_returns_from_frame();
-        }
+        set_returns_from_frame(function, producer_pc);
+    }
+}
+
+/// Whether `producer` is a result-carrying instruction without result flags that feeds `next`, a
+/// `Return` of its result register.
+fn feeds_return(producer: WideInstruction, next: WideInstruction) -> bool {
+    fuses(producer.op(), RETURN, |recipe| {
+        matches!(recipe, Recipe::ReturnResult)
+    }) && producer.result_flags() == 0
+        && producer.result_register() == next.register_a()
+}
+
+/// Marks the instruction at `pc` (narrow or wide) as returning from its frame.
+fn set_returns_from_frame(function: &mut BcFunction, pc: usize) {
+    let packed = &mut function.code[pc];
+    if packed.is_wide() {
+        crate::bytecode::wide_entry_mut(&mut function.wide, *packed).set_returns_from_frame();
+    } else {
+        packed.set_returns_from_frame();
     }
 }
 

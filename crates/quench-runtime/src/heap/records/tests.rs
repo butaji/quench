@@ -4,6 +4,19 @@ use super::{
 };
 use std::mem::size_of;
 
+fn assert_written_restore_barrier_state(
+    arena: &mut RecordSpace<u64, TEST_RECORD_CAPACITY>,
+    written: [super::RecordId; 2],
+) {
+    for &id in &written {
+        assert!(
+            !arena.is_marked(id),
+            "classification must restore the barrier state"
+        );
+        assert!(arena.mark(id));
+    }
+}
+
 #[test]
 fn newborn_words_exclude_logged_old_records_and_restore_their_marks() {
     let mut arena: RecordSpace<u64, TEST_RECORD_CAPACITY> = RecordSpace::default();
@@ -26,13 +39,7 @@ fn newborn_words_exclude_logged_old_records_and_restore_their_marks() {
     let newborn = (1_u64 << (survivor as usize % OCCUPANCY_WORD_BITS))
         | (1_u64 << (dead as usize % OCCUPANCY_WORD_BITS));
     assert_eq!(arena.minor_words, [(OCCUPANCY_WORD_BITS as u32, newborn)]);
-    for &id in &written {
-        assert!(
-            !arena.is_marked(id),
-            "classification must restore the barrier state"
-        );
-        assert!(arena.mark(id));
-    }
+    assert_written_restore_barrier_state(&mut arena, written);
     assert!(arena.is_marked(old[1]));
     assert!(!arena.is_marked(survivor));
     assert!(arena.mark(survivor));

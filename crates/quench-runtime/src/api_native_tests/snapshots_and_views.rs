@@ -418,9 +418,8 @@ if(previewCollection({})!==undefined)throw Error('ordinary object preview');
     }
 }
 
-#[test]
-fn constructor_provenance_roots_only_live_nonprototype_instances_across_shape_collection() {
-    let source = r#"
+/// The program source of `constructor_provenance_roots_only_live_nonprototype_instances_across_shape_collection`.
+const CONSTRUCTOR_PROVENANCE_ROOTS_ONLY_LIVE_NONPROTOTYPE_INSTANCES_ACROSS_SHAPE_COLLECTION_SOURCE: &str = r#"
 var instance,child;
 function createInstance(){function Original(){};rememberConstructor(Original);instance=new Original;Object.setPrototypeOf(instance,null);Object.defineProperty(Original,'name',{value:'changed'})}
 function checkInstance(){if(constructedName(instance)!=='changed')throw Error('lost debug name')}
@@ -430,6 +429,10 @@ function checkReflected(){if(constructedName(instance)!==undefined)throw Error('
 function createPrototype(){function PrototypeOwner(){};rememberConstructor(PrototypeOwner);const prototype=new PrototypeOwner;Object.setPrototypeOf(prototype,null);child=Object.create(prototype)}
 function checkPrototype(){if(constructedName(Object.getPrototypeOf(child))!==undefined)throw Error('prototype provenance visible')}
 "#;
+
+#[test]
+fn constructor_provenance_roots_only_live_nonprototype_instances_across_shape_collection() {
+    let source = CONSTRUCTOR_PROVENANCE_ROOTS_ONLY_LIVE_NONPROTOTYPE_INSTANCES_ACROSS_SHAPE_COLLECTION_SOURCE;
     for program in [
         Engine::specialize_unspecialized(source, "constructor-provenance.js").unwrap(),
         Engine::specialize(source, "constructor-provenance.js").unwrap(),

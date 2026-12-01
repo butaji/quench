@@ -1,16 +1,16 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
 //! widening its target's kinds ask for (an int32 that joins a Number).
-use super::kinds::{self, Context, FunctionKinds, RANK_INT32, RANK_NUMBER, Val};
-use super::lower::{EDGES, Edge, Key, Module, Variables};
+use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
+use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
 use quench_layers::engine::closed_code::{
     self as code,
     frontend::FunctionBuilder,
     ir::{self, types},
 };
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction,
 };
@@ -117,6 +117,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let var = self.vars.get(self.b, Key::Mark);
             self.b.def_var(var, mark);
         }
+        self.environment_record()?;
         let first = self
             .blocks
             .first()
@@ -189,24 +190,28 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let emitted = self.b.func.dfg.num_insts();
         let value = match instruction.op() {
             Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
-            _ => self.value(instruction)?,
+            _ => self
+                .value(instruction)
+                .map_err(|reason| format!("{reason} (function {} pc {pc})", self.index))?,
         };
         // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
         match (value, self.b.func.dfg.num_insts() == emitted) {
             (Held::Known, true) => self.provenance.folded += 1,
             _ => self.hand(instruction),
         }
-        if returning {
-            return self.ret(value);
-        }
         let after = self.after(pc)?;
+        if returning {
+            return self.ret(value, &after[usize::from(instruction.result_register())]);
+        }
         let result = usize::from(instruction.result_register());
         self.write(result, &after[result], value);
         self.jump(pc, pc + 1)
     }
 
-    /// Returns `held` from the function: `main` returns the exit status 0.
-    pub(super) fn ret(&mut self, held: Held) -> Result<(), String> {
+    /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
+    pub(super) fn ret(&mut self, held: Held, kind: &Val) -> Result<(), String> {
+        let returns = self.kinds.returns.clone();
+        let held = self.conform(held, kind, &returns)?;
         if self.kinds.region {
             let var = self.vars.get(self.b, Key::Mark);
             let mark = self.b.use_var(var);
@@ -238,7 +243,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .cloned()
             .flatten()
             .ok_or("a jump to an unreached instruction")?;
-        for (slot, (have, want)) in after.iter().zip(&target).enumerate() {
+        // The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
+        let frame = self.registers
+            + usize::from(
+                self.module
+                    .program
+                    .function(self.module.analysis.bodies.origin(self.index))
+                    .locals,
+            );
+        for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
+            // A closure, or `null`, joined into a closure set takes the set's word.
+            if matches!(want, Val::Closures(..)) && have != want {
+                let held = self.read(slot, have);
+                let held = self.conform(held, have, want)?;
+                self.write(slot, want, held);
+                continue;
+            }
             let (Some(have_rank), Some(want_rank)) = (have.rank(), want.rank()) else {
                 continue;
             };
@@ -272,6 +292,28 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (false, true) => Some(taken),
             _ => None,
         }
+    }
+
+    /// `held`, of kind `have`, as kind `want` holds it: a closure or `null` that a closure set joins is the set's
+    /// word, its record address (0 for none) tagged with its function's (`Val::Closures`); any other as it is.
+    pub(super) fn conform(&mut self, held: Held, have: &Val, want: &Val) -> Result<Held, String> {
+        if !matches!(want, Val::Closures(..)) {
+            return Ok(held);
+        }
+        let pointer = self.module.pointer;
+        Ok(match (have, held) {
+            (Val::Closures(..), held) => held,
+            (Val::Null | Val::Unset, _) => Held::Pointer(code::constant(self.b, pointer, 0)),
+            (Val::Closure(function), _) => {
+                let tag = self.module.analysis.closure_tag(*function)?;
+                Held::Pointer(code::constant(self.b, pointer, tag))
+            }
+            (Val::Bound(function), Held::Pointer(record)) => {
+                let tag = self.module.analysis.closure_tag(*function)?;
+                Held::Pointer(code::tagged(self.b, record, tag))
+            }
+            (have, _) => return Err(format!("{have:?} held as a closure set")),
+        })
     }
 
     /// `value` of rank `from` as rank `to` (never narrower).
@@ -353,7 +395,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The value a non-call instruction defines.
     fn value(&mut self, instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
-            Op::LoadThis => self.this(),
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => {
                 return Err("a Number row of no numbers".into());
@@ -437,6 +478,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 operation,
                 domain,
             },
+            // `~` of an int32 (`ops::unary` defines no other) is the row as decoded.
+            NumberOperation::BitwiseNot { .. } if int => decoded,
+            // ToNumeric of a number (a postfix update's old value) is the number, as decoded.
+            NumberOperation::ToNumeric { .. } => decoded,
             _ => return Ok(ClosedPlans::default()),
         };
         Ok(ClosedPlans {
@@ -574,10 +619,59 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
             }
-            Val::Closure(function) => self.call_method(state, function, receiver, window),
+            Val::Closure(function) => {
+                let function = self.module.analysis.bodies.callee(self.index, pc, function);
+                self.call_method(state, function, None, receiver, window)
+            }
+            // A bound closure passes its maker's record, the closure's word.
+            Val::Bound(function) => {
+                let Held::Pointer(record) = self.read(usize::from(callee), &Val::Bound(function))
+                else {
+                    return Err("a bound closure of no record".into());
+                };
+                self.call_method(state, function, Some(record), receiver, window)
+            }
+            Val::Closures(functions, false) => self.call_closures(state, instruction, &functions),
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
+            Val::Push(site) => self.push(state, site, receiver, window),
             callee => Err(format!("a call of {callee:?}")),
         }
+    }
+
+    /// A push of the window's one value onto the growing array in `receiver`: the value as a word of the kind its
+    /// values are held in, appended by the push edge, which answers the new length.
+    fn push(
+        &mut self,
+        state: &[Val],
+        site: (u32, u32),
+        receiver: u16,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let values = self
+            .module
+            .analysis
+            .facts
+            .grown(site)
+            .cloned()
+            .ok_or("a push of an array no push grows")?;
+        let array = match self.read(usize::from(receiver), &kinds::register(state, receiver)?) {
+            Held::Pointer(array) => array,
+            _ => return Err("a push to no array".into()),
+        };
+        let kind = kinds::register(state, window.base)?;
+        // The value as its word: an int32 sign-extended, an address as it is; a binary64 by the edge that takes one.
+        let (edge, word) = match (self.read(usize::from(window.base), &kind), values.rank()) {
+            (Held::Number(value, from), Some(RANK_INT32)) if from == RANK_INT32 => {
+                (Edge::ArrayPush, code::sign_extended(self.b, value))
+            }
+            (Held::Number(value, from), Some(rank)) => {
+                (Edge::ArrayPushNumber, self.widen(value, from, rank))
+            }
+            (Held::Pointer(value), None) => (Edge::ArrayPush, value),
+            _ => return Err(format!("a push of {kind:?} to values of {values:?}")),
+        };
+        let length = self.edge_call(edge, &[array, word])[0];
+        Ok(Held::Number(length, kinds::RANK_INT32))
     }
 
     pub(super) fn text(&mut self, text: &str) {

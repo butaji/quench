@@ -329,6 +329,36 @@ impl Renamer<'_> {
             .collect()
     }
 
+    /// The decoded row `row` at `k`, its operands and definitions renamed to the webs that read and write them.
+    fn rename_row(&mut self, k: usize, row: &Decoded, here: &[WebId]) -> Decoded {
+        let defs = self.defs;
+        let read = |register: Register| {
+            let web = here[defs.column_of(register)];
+            assert_ne!(web, NO_WEB, "a definition reaches every read");
+            web
+        };
+        let source = |source: Option<Source>| match source {
+            Some(Source::Register(register)) => Some(Source::Register(read(register))),
+            other => other,
+        };
+        let (a, b, base) = (
+            source(row.a),
+            source(row.b),
+            row.base.map(|register| read(register)),
+        );
+        let [dst, also] = defs.written[k].map(|def| def.map(|def| self.web(def)));
+        // The packed instruction names the activation's registers, as the general step's record does: a helper row
+        // writes every live web back to its register first (`Layout::spills`), so both read the same words.
+        Decoded {
+            dst,
+            also,
+            a,
+            b,
+            base,
+            ..*row
+        }
+    }
+
     fn rename(mut self, decoded: &[Decoded]) -> (Webs, Vec<Decoded>) {
         let (defs, flow) = (self.defs, self.flow);
         let (mut at, mut renamed) = (
@@ -337,31 +367,7 @@ impl Renamer<'_> {
         );
         for (k, row) in decoded.iter().enumerate() {
             let here = self.table(flow.row(k));
-            let read = |register: Register| {
-                let web = here[defs.column_of(register)];
-                assert_ne!(web, NO_WEB, "a definition reaches every read");
-                web
-            };
-            let source = |source: Option<Source>| match source {
-                Some(Source::Register(register)) => Some(Source::Register(read(register))),
-                other => other,
-            };
-            let (a, b, base) = (
-                source(row.a),
-                source(row.b),
-                row.base.map(|register| read(register)),
-            );
-            let [dst, also] = defs.written[k].map(|def| def.map(|def| self.web(def)));
-            // The packed instruction names the activation's registers, as the general step's record does: a helper row
-            // writes every live web back to its register first (`Layout::spills`), so both read the same words.
-            renamed.push(Decoded {
-                dst,
-                also,
-                a,
-                b,
-                base,
-                ..*row
-            });
+            renamed.push(self.rename_row(k, row, &here));
             at.extend(here);
         }
         let leaf_at = (0..flow.leaf_pcs.len())

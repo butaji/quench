@@ -84,16 +84,8 @@ fn native_bootstrap_preserves_static_namespace_and_retains_code_for_jobs() {
     }
 }
 
-#[test]
-fn native_bootstrap_rejects_namespace_or_specialization_mismatch_before_entry() {
-    let program = Engine::specialize(
-        "function original() { print('effect'); } original();",
-        "native-bootstrap.js",
-    )
-    .unwrap();
-    let mut builder = Runtime::new(crate::test_host::TestHost::default());
-    let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
-    for (foreign, message) in [
+fn foreign_mismatches() -> [(crate::ResidualProgram, &'static str); 3] {
+    [
         (
             Engine::specialize(
                 "function foreign() { print('effect'); } foreign();",
@@ -118,7 +110,19 @@ fn native_bootstrap_rejects_namespace_or_specialization_mismatch_before_entry() 
             .unwrap(),
             "specialization",
         ),
-    ] {
+    ]
+}
+
+#[test]
+fn native_bootstrap_rejects_namespace_or_specialization_mismatch_before_entry() {
+    let program = Engine::specialize(
+        "function original() { print('effect'); } original();",
+        "native-bootstrap.js",
+    )
+    .unwrap();
+    let mut builder = Runtime::new(crate::test_host::TestHost::default());
+    let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
+    for (foreign, message) in foreign_mismatches() {
         let native = crate::NativeJsProgram::compile_eager(foreign).unwrap();
         let mut runtime = Runtime::new(crate::test_host::TestHost::default());
         runtime.set_execution_mode(crate::ExecutionMode::NativeOnly);

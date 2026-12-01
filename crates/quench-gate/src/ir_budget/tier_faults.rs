@@ -80,81 +80,144 @@ pub(super) fn tiers(
 ) -> Result<(Vec<String>, String), String> {
     let counts = tier_counts(runs);
     let node_jit = node_jit_counts(config);
-    let mut over_node = BTreeSet::new();
-    let (mut broken, mut inversions, mut default_inversions, mut over_budget) =
-        (0, BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    let mut lines: Vec<(f64, String)> = Vec::new();
-    for (name, &[interpreter, baseline, optimized]) in &counts {
-        let c = rows.get(name).map_or(f64::NAN, |row| row.c);
-        let fault = tier_fault_against(
-            [interpreter, baseline, optimized],
-            rows.get(name).map(|row| row.budget),
-            node_jit.get(name).copied(),
-        );
-        if fault.default_over_node_jit {
-            over_node.insert(name.clone());
-        }
-        if fault.b_jit_over_no_jit {
-            inversions.insert(format!("{name} b-jit"));
-        }
-        if fault.default_over_b_jit {
-            default_inversions.insert(format!("{name} default"));
-        }
-        if fault.default_over_budget {
-            over_budget.insert(name.clone());
-        }
-        if fault.inverted() {
-            broken += 1;
-        }
-        let labels = fault.labels().join(" ");
-        lines.push((optimized / c.max(1.0), format!("{name:<16}{interpreter:>10.1}{baseline:>10.1}{optimized:>10.1}{c:>7.1}{:>7.1}x  {labels}", optimized / c.max(1.0))));
-    }
-    lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let head = format!(
-        "{:<16}{:>10}{:>10}{:>10}{:>7}{:>8}  {}",
-        "op", "no-jit", "b-jit", "default", "C", "d/C", "breaks"
-    );
-    let table = std::iter::once(head)
-        .chain(lines.into_iter().map(|(_, line)| line))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let faults = tier_faults(&counts, rows, &node_jit);
     let measured: BTreeSet<String> = counts.keys().cloned().collect();
+    let mut failures = tier_debt(config, ops, &measured, &faults)?;
+    let default = counts
+        .iter()
+        .map(|(name, &[.., optimized])| (name.clone(), optimized))
+        .collect();
+    let (bound_failures, bound_report) =
+        c_bound::hold(config, &c_counts(rows), &default, debt_write(ops))?;
+    failures.extend(bound_failures);
+    let broken = faults.iter().filter(|(_, fault)| fault.inverted()).count();
+    let over_budget = faults
+        .iter()
+        .filter(|(_, fault)| fault.default_over_budget)
+        .count();
+    let over_node = faults
+        .iter()
+        .filter(|(_, fault)| fault.default_over_node_jit)
+        .count();
+    let table = tier_table(&counts, rows, &faults);
+    let report = format!(
+        "tiers: {broken} of {} ops out of order, {} with default past its budget (C parity: max(C + 1, 1.25x C)), {} with default past Node JIT\n{table}\n\n{bound_report}",
+        counts.len(),
+        over_budget,
+        over_node
+    );
+    Ok((failures, report))
+}
+
+/// Each op's tier fault, from its three counts, its budget and Node JIT's count.
+fn tier_faults<'a>(
+    counts: &'a BTreeMap<String, [f64; 3]>,
+    rows: &BTreeMap<String, Row>,
+    node_jit: &BTreeMap<String, f64>,
+) -> Vec<(&'a String, TierFault)> {
+    counts
+        .iter()
+        .map(|(name, &[interpreter, baseline, optimized])| {
+            let fault = tier_fault_against(
+                [interpreter, baseline, optimized],
+                rows.get(name).map(|row| row.budget),
+                node_jit.get(name).copied(),
+            );
+            (name, fault)
+        })
+        .collect()
+}
+
+/// The debt the tier faults must hold: inversions, default inversions, default over budget and
+/// default over Node JIT.
+fn tier_debt(
+    config: &Config,
+    ops: &[String],
+    measured: &BTreeSet<String>,
+    faults: &[(&String, TierFault)],
+) -> Result<Vec<String>, String> {
     let write = debt_write(ops);
-    let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, &measured, write)?;
+    let inversions = fault_set(faults, |fault| fault.b_jit_over_no_jit, b_jit_key);
+    let default_inversions = fault_set(faults, |fault| fault.default_over_b_jit, default_key);
+    let over_budget = fault_set(faults, |fault| fault.default_over_budget, same_key);
+    let over_node = fault_set(faults, |fault| fault.default_over_node_jit, same_key);
+    let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, measured, write)?;
     failures.extend(hold_debt(
         config,
         DEFAULT_INVERSIONS,
         &default_inversions,
-        &measured,
+        measured,
         write,
     )?);
     failures.extend(hold_debt(
         config,
         DEFAULT_OVER,
         &over_budget,
-        &measured,
+        measured,
         write,
     )?);
     failures.extend(hold_debt(
         config,
         DEFAULT_OVER_NODE,
         &over_node,
-        &measured,
+        measured,
         write,
     )?);
-    let default = counts
+    Ok(failures)
+}
+
+/// The debt key of an op's b-jit inversion.
+fn b_jit_key(name: &String) -> String {
+    format!("{name} b-jit")
+}
+
+/// The debt key of an op's default inversion.
+fn default_key(name: &String) -> String {
+    format!("{name} default")
+}
+
+/// The debt key of an op, as it is.
+fn same_key(name: &String) -> String {
+    name.to_owned()
+}
+
+/// The keys of the ops whose fault `has` holds, made by `key`.
+fn fault_set(
+    faults: &[(&String, TierFault)],
+    has: fn(&TierFault) -> bool,
+    key: fn(&String) -> String,
+) -> BTreeSet<String> {
+    faults
         .iter()
-        .map(|(name, &[.., optimized])| (name.clone(), optimized))
+        .filter(|(_, fault)| has(fault))
+        .map(|(name, _)| key(name))
+        .collect()
+}
+
+/// The per-op table, worst default-to-C first, under its header.
+fn tier_table(
+    counts: &BTreeMap<String, [f64; 3]>,
+    rows: &BTreeMap<String, Row>,
+    faults: &[(&String, TierFault)],
+) -> String {
+    let mut lines: Vec<(f64, String)> = counts
+        .iter()
+        .zip(faults)
+        .map(|((name, &[interpreter, baseline, optimized]), (_, fault))| {
+            let c = rows.get(name).map_or(f64::NAN, |row| row.c);
+            let labels = fault.labels().join(" ");
+            (optimized / c.max(1.0), format!("{name:<16}{interpreter:>10.1}{baseline:>10.1}{optimized:>10.1}{c:>7.1}{:>7.1}x  {labels}", optimized / c.max(1.0)))
+        })
         .collect();
-    let (bound_failures, bound_report) = c_bound::hold(config, &c_counts(rows), &default, write)?;
-    failures.extend(bound_failures);
-    let report = format!(
-        "tiers: {broken} of {} ops out of order, {} with default past its budget (C parity: max(C + 1, 1.25x C)), {} with default past Node JIT\n{table}\n\n{bound_report}",
-        counts.len(),
-        over_budget.len(),
-        over_node.len()
+    lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let head = format!(
+        "{:<16}{:>10}{:>10}{:>10}{:>7}{:>8}  {}",
+        "op", "no-jit", "b-jit", "default", "C", "d/C", "breaks"
     );
-    Ok((failures, report))
+    std::iter::once(head)
+        .chain(lines.into_iter().map(|(_, line)| line))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Node JIT's count per op (`NODE_JIT`); empty where the file is missing.

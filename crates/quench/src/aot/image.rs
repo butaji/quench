@@ -13,6 +13,8 @@ use std::{
     process::Command,
 };
 
+mod helpers;
+use helpers::*;
 mod symbols;
 use symbols::dumped_symbol;
 
@@ -63,9 +65,7 @@ pub(super) fn stage_image(
     report: &mut Value,
 ) -> Result<(NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>), String> {
     if core {
-        report["unlinked_host_operations"] = json!(0);
-        report["bootstrap"] = json!({"status": "not_required", "reason": "Variant::Core runs on the runtime's own host"});
-        return Ok((inputs, None, Vec::new()));
+        return Ok(core_stage(inputs, report));
     }
     // A program whose build-time runs wait for input before reading any resumes the run whose
     // answers hold as it starts: no entry run and no installation, so no startup snapshot.
@@ -78,10 +78,7 @@ pub(super) fn stage_image(
     // A strict image whose entry reads a process input runs it from the startup snapshot alone.
     let restored = strict && startup_held.is_some();
     // The heaps the image starts from: each saved run's, else the startup snapshot's.
-    let heaps: Vec<super::prefix::HeldOperations> = match startup_held {
-        Some(held) => vec![held],
-        None => saved.iter().map(|wait| wait.held.clone()).collect(),
-    };
+    let heaps = start_heaps(startup_held, &saved);
     let lane_opcodes = lane_opcodes_of(&heaps, !saved.is_empty());
     append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
     // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
@@ -135,23 +132,6 @@ fn kept_operations(
     // A compression stream builds `zlib` by name (`commonjs::zlib_module_named`): kept where
     // the program can reach the class, by its global or `stream/web`.
     let compresses = names_any || compresses_streams(graph);
-    let named = graph
-        .snapshot_builtins()
-        .into_iter()
-        .chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
-        .chain(compresses.then(|| "zlib".to_owned()))
-        .chain(
-            crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
-                .filter(|(name, _)| {
-                    names_any
-                        || graph.global_names.contains(*name)
-                        || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name)
-                })
-                .map(|(_, module)| module.to_owned()),
-        );
-    let builders = named
-        .filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name))
-        .map(|operation| operation.0);
     // A group is read where the program names one of its globals, or where host code reads
     // one by name as it runs (`shared_vm::HOST_READ_GLOBALS`).
     let kept = |names: &Vec<String>| {
@@ -161,15 +141,7 @@ fn kept_operations(
                     || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name.as_str())
             })
     };
-    report["unnamed_globals"] = json!(
-        heaps
-            .iter()
-            .flat_map(|heap| &heap.1)
-            .map(|(names, operations)| json!({
-                "names": names, "operations": operations.len(), "kept": kept(names),
-            }))
-            .collect::<Vec<_>>()
-    );
+    record_unnamed_globals(report, heaps, &kept);
     let lazy = heaps
         .iter()
         .flat_map(|heap| &heap.1)
@@ -179,9 +151,50 @@ fn kept_operations(
         .iter()
         .flat_map(|heap| heap.0.iter().copied())
         .chain(lazy)
-        .chain(builders)
+        .chain(builtin_builders(graph, names_any, compresses))
         .chain(bound_operations(graph))
         .collect()
+}
+
+/// The operations of the builtins the program may name as it runs, by name.
+fn builtin_builders(
+    graph: &DependencyGraph,
+    names_any: bool,
+    compresses: bool,
+) -> impl Iterator<Item = u32> + '_ {
+    graph
+        .snapshot_builtins()
+        .into_iter()
+        .chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
+        .chain(compresses.then(|| "zlib".to_owned()))
+        .chain(
+            crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
+                .filter(move |(name, _)| {
+                    names_any
+                        || graph.global_names.contains(*name)
+                        || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name)
+                })
+                .map(|(_, module)| module.to_owned()),
+        )
+        .filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name))
+        .map(|operation| operation.0)
+}
+
+/// The `unnamed_globals` report: each held group's names, operation count and whether it is kept.
+fn record_unnamed_globals(
+    report: &mut Value,
+    heaps: &[super::prefix::HeldOperations],
+    kept: &dyn Fn(&Vec<String>) -> bool,
+) {
+    report["unnamed_globals"] = json!(
+        heaps
+            .iter()
+            .flat_map(|heap| &heap.1)
+            .map(|(names, operations)| json!({
+                "names": names, "operations": operations.len(), "kept": kept(names),
+            }))
+            .collect::<Vec<_>>()
+    );
 }
 
 /// Whether the program may read a global by a name it computes or loads code that may, so that
@@ -252,17 +265,7 @@ pub(super) fn build_rest(
     let completion = crate::shared_run::finish_shared_execution(&mut runtime, &program, execution);
     match super::prefix::finish() {
         super::prefix::Residual::Waiting(effects, rest, held) => {
-            fs::write(output, rest).map_err(|error| error.to_string())?;
-            fs::write(
-                output.with_extension("operations"),
-                serde_json::to_vec(&held).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
-            fs::write(
-                output.with_extension("effects"),
-                serde_json::to_vec(&effects).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())
+            write_wait_files(output, rest, &held, &effects)
         }
         super::prefix::Residual::Dynamic(input) => Err(format!(
             "the native entry's build-time run read {input} before its first wait"
@@ -276,6 +279,26 @@ pub(super) fn build_rest(
             completion.err()
         )),
     }
+}
+
+/// Writes a wait's saved rest to `output`, and beside it its held operations and its effects.
+fn write_wait_files(
+    output: &Path,
+    rest: impl AsRef<[u8]>,
+    held: &impl serde::Serialize,
+    effects: &impl serde::Serialize,
+) -> Result<(), String> {
+    fs::write(output, rest).map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("operations"),
+        serde_json::to_vec(held).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("effects"),
+        serde_json::to_vec(effects).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// A run saved at its first wait for input: the answers it assumed, the writes it made before
@@ -299,32 +322,7 @@ fn prepare_saved_waits(
     let mut saved = Vec::new();
     for (index, answers) in runs.iter().enumerate() {
         let rest = work.join(format!("rest-{index}.bin"));
-        let prepared = crate::shared_run::current_executable()
-            .map_err(|error| error.to_string())
-            .and_then(|compiler| {
-                let mut worker = Command::new(compiler);
-                worker
-                    .args(["compile", WAIT_WORKER_OPTION])
-                    .arg(native_entry)
-                    .arg(&rest)
-                    .args(answers.iter().map(|(question, answer)| {
-                        format!("{}={}", question.key(), u8::from(*answer))
-                    }));
-                crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
-                quench_runtime::native_link::checked_output(
-                    &mut worker,
-                    "native wait preparation",
-                )?;
-                let read = |extension: &str| {
-                    fs::read(rest.with_extension(extension)).map_err(|error| error.to_string())
-                };
-                let effects =
-                    serde_json::from_slice(&read("effects")?).map_err(|error| error.to_string())?;
-                let held = serde_json::from_slice(&read("operations")?)
-                    .map_err(|error| error.to_string())?;
-                Ok((effects, held))
-            });
-        match prepared {
+        match run_wait_worker(native_entry, &rest, answers) {
             Ok((effects, held)) => saved.push(SavedWait {
                 answers: answers.clone(),
                 effects,
@@ -344,6 +342,34 @@ fn prepare_saved_waits(
         })).collect::<Vec<_>>()});
     }
     saved
+}
+
+/// Runs the native entry's `--wait-worker` to its first wait under `answers`, saving its rest to
+/// `rest`, and reads back the effects and held operations it wrote.
+fn run_wait_worker(
+    native_entry: &Path,
+    rest: &Path,
+    answers: &super::strict::Answers,
+) -> Result<(Vec<(i32, Vec<u8>)>, super::prefix::HeldOperations), String> {
+    let compiler = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
+    let mut worker = Command::new(compiler);
+    worker
+        .args(["compile", WAIT_WORKER_OPTION])
+        .arg(native_entry)
+        .arg(rest)
+        .args(
+            answers
+                .iter()
+                .map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))),
+        );
+    crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
+    quench_runtime::native_link::checked_output(&mut worker, "native wait preparation")?;
+    let read = |extension: &str| {
+        fs::read(rest.with_extension(extension)).map_err(|error| error.to_string())
+    };
+    let effects = serde_json::from_slice(&read("effects")?).map_err(|error| error.to_string())?;
+    let held = serde_json::from_slice(&read("operations")?).map_err(|error| error.to_string())?;
+    Ok((effects, held))
 }
 
 /// The catalog's `RESUMES_AT_REST` (`image_driver`): each saved run, which an image whose
@@ -480,18 +506,8 @@ pub(crate) fn finish_dumps(
     let block = tls_memory.next_multiple_of(tls_align);
     let (keep_statics, keep_tls) = kept_ranges(&file, block);
     let initial = |address: u64, length: usize| initial_bytes(&file, address, length);
-    let tls_initial = |below: u64, length: usize| -> Vec<u8> {
-        let offset = block - below;
-        (0..length as u64)
-            .map(|index| {
-                let at = offset + index;
-                if at < tls_file {
-                    bytes[(tls_offset + at) as usize]
-                } else {
-                    0
-                }
-            })
-            .collect()
+    let tls_initial = |below: u64, length: usize| {
+        tls_initial_bytes(&bytes, (tls_offset, tls_file), block, below, length)
     };
     raws.iter()
         .map(|(raw, again)| {
@@ -568,35 +584,38 @@ fn bootstrap_inputs(
         .arg(&bootstrap)
         .args(graph.snapshot_builtins());
     crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
-    Ok(
-        match quench_runtime::native_link::checked_output(
-            &mut worker,
-            "native bootstrap preparation",
-        ) {
-            Ok(_) => {
-                let mut catalog = fs::OpenOptions::new()
-                    .append(true)
-                    .open(inputs.catalog())
-                    .map_err(|error| error.to_string())?;
-                writeln!(catalog, "const _: () = assert!(quench::aot::BOOTSTRAP_ABI == {:#x}, \"native bootstrap host ABI mismatch\");", super::BOOTSTRAP_ABI)
-                .map_err(|error| error.to_string())?;
-                report["bootstrap"] = json!({"status": "prepared", "builtins": graph.snapshot_builtins(), "bytes": fs::metadata(&bootstrap).map_err(|error| error.to_string())?.len(),
-                "configuration": "neutral", "namespace": "native entry atom IDs preserved", "host_abi": format!("{:#x}", super::BOOTSTRAP_ABI),
-                // The code the startup heap's programs carry, which runs on the interpreter.
-                "heap_code": fs::read(bootstrap.with_extension("code")).ok().and_then(|code| serde_json::from_slice::<Value>(&code).ok())});
-                let held = serde_json::from_slice(
-                    &fs::read(bootstrap.with_extension("operations"))
-                        .map_err(|error| error.to_string())?,
-                )
-                .map_err(|error| error.to_string())?;
-                (inputs.with_bootstrap(bootstrap), Some(held))
-            }
-            Err(error) => {
-                report["bootstrap"] = json!({"status": "unavailable", "diagnostic": error});
-                (inputs, None)
-            }
-        },
+    match quench_runtime::native_link::checked_output(&mut worker, "native bootstrap preparation") {
+        Ok(_) => record_bootstrap(graph, bootstrap, inputs, report),
+        Err(error) => {
+            report["bootstrap"] = json!({"status": "unavailable", "diagnostic": error});
+            Ok((inputs, None))
+        }
+    }
+}
+
+/// Records a prepared bootstrap: the catalog's ABI assertion, the report, and the held operations of
+/// the snapshot's heap, with the bootstrap file as the inputs' own.
+fn record_bootstrap(
+    graph: &DependencyGraph,
+    bootstrap: PathBuf,
+    inputs: NativeImageInputs,
+    report: &mut Value,
+) -> Result<(NativeImageInputs, Option<super::prefix::HeldOperations>), String> {
+    let mut catalog = fs::OpenOptions::new()
+        .append(true)
+        .open(inputs.catalog())
+        .map_err(|error| error.to_string())?;
+    writeln!(catalog, "const _: () = assert!(quench::aot::BOOTSTRAP_ABI == {:#x}, \"native bootstrap host ABI mismatch\");", super::BOOTSTRAP_ABI)
+        .map_err(|error| error.to_string())?;
+    report["bootstrap"] = json!({"status": "prepared", "builtins": graph.snapshot_builtins(), "bytes": fs::metadata(&bootstrap).map_err(|error| error.to_string())?.len(),
+        "configuration": "neutral", "namespace": "native entry atom IDs preserved", "host_abi": format!("{:#x}", super::BOOTSTRAP_ABI),
+        // The code the startup heap's programs carry, which runs on the interpreter.
+        "heap_code": fs::read(bootstrap.with_extension("code")).ok().and_then(|code| serde_json::from_slice::<Value>(&code).ok())});
+    let held = serde_json::from_slice(
+        &fs::read(bootstrap.with_extension("operations")).map_err(|error| error.to_string())?,
     )
+    .map_err(|error| error.to_string())?;
+    Ok((inputs.with_bootstrap(bootstrap), Some(held)))
 }
 
 /// Link the staged image with the driver of its host: the Node host's loader image, or the
@@ -672,7 +691,7 @@ fn makes_code(graph: &DependencyGraph) -> bool {
             .any(|name| COMPILING_MODULES.contains(&name.trim_start_matches("node:")))
         || CODE_NAMES
             .iter()
-            .chain(super::graph::GLOBAL_OBJECT_NAMES)
+            .chain(super::graph::GLOBAL_OBJECT_NAMES.iter())
             .any(|name| graph.global_names.contains(*name))
 }
 

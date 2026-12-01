@@ -29,6 +29,17 @@ fn slot_observations_share_owners_and_widen_semantically() {
     assert_eq!(arena.slot_observation(2, 1), SlotType::None);
 }
 
+fn check_a_slot_word_decodes_to_the_value_it_encodes() {
+    assert!(
+        encode_slot(
+            SlotType::Number,
+            Value::number(f64::from_bits(0xfff8_dead_beef_0001))
+        )
+        .as_number()
+        .is_some_and(f64::is_nan)
+    );
+}
+
 /// Every value a slot of owner type `ty` holds, per type: encoding then decoding returns the value.
 #[test]
 fn a_slot_word_decodes_to_the_value_it_encodes() {
@@ -74,14 +85,7 @@ fn a_slot_word_decodes_to_the_value_it_encodes() {
         }
     }
     // A NaN carrying a payload is no word a Number slot holds: the canonical NaN is.
-    assert!(
-        encode_slot(
-            SlotType::Number,
-            Value::number(f64::from_bits(0xfff8_dead_beef_0001))
-        )
-        .as_number()
-        .is_some_and(f64::is_nan)
-    );
+    check_a_slot_word_decodes_to_the_value_it_encodes();
 }
 
 /// A Number slot holds the IEEE double of its Number, an integer as the integral double.

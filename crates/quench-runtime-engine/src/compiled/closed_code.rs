@@ -115,6 +115,22 @@ pub fn dispatch(
     builder.ins().jump(last, &[]);
 }
 
+/// The word of a closure set's member (`tag` in 1..8): the record address `word` (8-aligned, 0 for a closure with no
+/// record) with the member's tag in its low bits.
+pub fn tagged(builder: &mut FunctionBuilder<'_>, word: ir::Value, tag: i64) -> ir::Value {
+    builder.ins().bor_imm_s(word, tag)
+}
+
+/// A closure set's word as its member's tag and its record's address.
+pub fn untagged(builder: &mut FunctionBuilder<'_>, word: ir::Value) -> (ir::Value, ir::Value) {
+    let tag = builder.ins().band_imm_s(word, CLOSURE_TAG_MASK);
+    let record = builder.ins().band_imm_s(word, !CLOSURE_TAG_MASK);
+    (tag, record)
+}
+
+/// The low bits of a closure set's word that hold its member's tag: a record is word-aligned, so they are free.
+pub const CLOSURE_TAG_MASK: i64 = 7;
+
 /// Goes on to `holds` where the edge's answer `asked` (0 or not) is `answer`, else to `differs`.
 pub fn branch_on_answer(
     builder: &mut FunctionBuilder<'_>,

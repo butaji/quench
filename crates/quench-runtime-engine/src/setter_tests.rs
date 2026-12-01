@@ -207,16 +207,8 @@ fn cached_getter_reads_follow_invalidation_like_node() {
     );
 }
 
-/// Trivial accessors forwarded at their site's accessor entries (getters-as-calls.md): a
-/// polymorphic site's `return this._x`, `return 7` and `return this` getters on three
-/// layouts, a forward setter's store on each, a private field's getter (forwarded) and
-/// setter (called), a field made an accessor under a forwarded getter (the call runs and
-/// throws), a getter redefined mid-loop, a heap constant (answered, not forwarded) and a
-/// sloppy getter's boxed primitive receiver. Expected values worked by hand from the
-/// language's semantics: not yet checked against Node (code-only change).
-#[test]
-fn trivial_accessors_forward_like_calls() {
-    let source = r#"
+/// The program source of `trivial_accessors_forward_like_calls`.
+const TRIVIAL_ACCESSORS_FORWARD_SOURCE: &str = r#"
 const o = [];
 class P { constructor(x) { this._x = x; } get x() { return this._x; } set x(v) { this._x = v; } get k() { return 7; } get self() { return this; } }
 class Q extends P { constructor(x) { super(x); this.extra = 1; } }
@@ -245,6 +237,17 @@ function pm(n) { let t; for (let i = 0; i < n; i++) t = typeof (5).me; return t;
 o.push(pm(3000));
 print(o.join("|"));
 "#;
+
+/// Trivial accessors forwarded at their site's accessor entries (getters-as-calls.md): a
+/// polymorphic site's `return this._x`, `return 7` and `return this` getters on three
+/// layouts, a forward setter's store on each, a private field's getter (forwarded) and
+/// setter (called), a field made an accessor under a forwarded getter (the call runs and
+/// throws), a getter redefined mid-loop, a heap constant (answered, not forwarded) and a
+/// sloppy getter's boxed primitive receiver. Expected values worked by hand from the
+/// language's semantics: not yet checked against Node (code-only change).
+#[test]
+fn trivial_accessors_forward_like_calls() {
+    let source = TRIVIAL_ACCESSORS_FORWARD_SOURCE;
     assert_eq!(
         printed(source, "trivial_accessors.js"),
         ["30000|2997,2998,2999|3000|1998:1999|inner|1498000|nm2|object"]

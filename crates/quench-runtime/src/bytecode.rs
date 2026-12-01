@@ -45,6 +45,7 @@ pub(crate) mod append_vec;
 mod atoms;
 mod control_flow;
 pub(crate) mod initialization;
+pub use initialization::{Initialized, InitializedSlot};
 mod initializer_stores;
 mod source_text_snapshot;
 mod super_initializer;

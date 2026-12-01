@@ -94,22 +94,6 @@ fn js_jit_promotion_requires_a_confident_numeric_profile() {
 
 #[test]
 fn js_jit_profile_gate_uses_prespecified_exact_binomial_looks() {
-    fn upper_tail(n: u8, k: u8, p: f64) -> f64 {
-        let n = u32::from(n);
-        let k = u32::from(k);
-        let mut mass = (1.0 - p).powi(n as i32);
-        let mut total = 0.0;
-        for successes in 0..=n {
-            if successes >= k {
-                total += mass;
-            }
-            if successes < n {
-                mass *= (n - successes) as f64 / f64::from(successes + 1) * p / (1.0 - p);
-            }
-        }
-        total
-    }
-
     // Each fixed look spends alpha/4 under p=0.8. Testing at these points
     // bounds false promotion across looks for this function at 5%.
     for (observations, minimum) in crate::vm::tier_policy::TierRows::PROCESS
@@ -139,6 +123,22 @@ fn js_jit_profile_gate_uses_prespecified_exact_binomial_looks() {
             numeric: 31
         })
     ));
+}
+
+fn upper_tail(n: u8, k: u8, p: f64) -> f64 {
+    let n = u32::from(n);
+    let k = u32::from(k);
+    let mut mass = (1.0 - p).powi(n as i32);
+    let mut total = 0.0;
+    for successes in 0..=n {
+        if successes >= k {
+            total += mass;
+        }
+        if successes < n {
+            mass *= (n - successes) as f64 / f64::from(successes + 1) * p / (1.0 - p);
+        }
+    }
+    total
 }
 
 #[test]

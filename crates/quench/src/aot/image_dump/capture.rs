@@ -225,10 +225,7 @@ pub(crate) fn write(wait: usize, root: *mut u8) -> ! {
 /// The dump of the run `write` ends: the arena, the mappings the dump keeps, the image's
 /// writable segments and the thread-local block, as the dump's path names them.
 fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
-    let path = std::env::var(DUMP_VARIABLE)
-        .ok()
-        .and_then(|value| value.split_once(':').map(|(_, path)| path.to_owned()))
-        .ok_or("no dump path")?;
+    let path = dump_path()?;
     let (_, used) = quench_alloc::end_dump();
     // Read once the arena is closed, so the dump holds no copy of it.
     let mappings = maps();
@@ -240,11 +237,7 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
     if !(stack..ARENA_BASE).contains(&tp) {
         return Err("the worker does not run on the fixed stack".into());
     }
-    let before = std::mem::take(
-        &mut *BEFORE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
+    let before = take_before();
     let (tls, writable) = image_layout();
     let mut dump = Dump {
         wait: wait as u64,
@@ -252,15 +245,7 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
         fixed_next: quench_alloc::fixed_space_next() as u64,
         ..Dump::default()
     };
-    let arena_end = ARENA_BASE + used.next_multiple_of(PAGE) as u64;
-    dump.regions.push((
-        ARENA_BASE,
-        arena_end - ARENA_BASE,
-        (libc::PROT_READ | libc::PROT_WRITE) as u64,
-    ));
-    for (start, end) in resident_runs(ARENA_BASE, arena_end) {
-        push_pages(&mut dump.runs, start, end, true);
-    }
+    push_arena(&mut dump, used);
     let layout = Layout {
         stack,
         arena_end: ARENA_BASE + DUMP_ARENA_SPAN,
@@ -275,12 +260,50 @@ fn capture(wait: usize, root: *mut u8) -> Result<(), String> {
     for mapping in mappings {
         record_mapping(&mut dump, &mapping, &layout);
     }
-    dump.tls.push((tls, bytes_at(tp - tls, tp)));
-    for &(start, end) in &writable {
-        dump.statics.push((start, bytes_at(start, end)));
-    }
+    push_initial_values(&mut dump, tls, tp, &writable);
     std::fs::write(&path, dump.encode(0, &mut Default::default()))
         .map_err(|error| format!("{path}: {error}"))
+}
+
+/// The dump's path: the part of `DUMP_VARIABLE` after its first colon.
+fn dump_path() -> Result<String, String> {
+    std::env::var(DUMP_VARIABLE)
+        .ok()
+        .and_then(|value| value.split_once(':').map(|(_, path)| path.to_owned()))
+        .ok_or("no dump path".into())
+}
+
+/// The mappings that held before the dump began, taken from their record.
+fn take_before() -> Vec<(u64, u64)> {
+    std::mem::take(
+        &mut *BEFORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
+/// Records the arena's region and its resident pages in `dump`, for `used` bytes of it; returns
+/// the arena's end.
+fn push_arena(dump: &mut Dump, used: usize) -> u64 {
+    let arena_end = ARENA_BASE + used.next_multiple_of(PAGE) as u64;
+    dump.regions.push((
+        ARENA_BASE,
+        arena_end - ARENA_BASE,
+        (libc::PROT_READ | libc::PROT_WRITE) as u64,
+    ));
+    for (start, end) in resident_runs(ARENA_BASE, arena_end) {
+        push_pages(&mut dump.runs, start, end, true);
+    }
+    arena_end
+}
+
+/// Records the thread-local block of `tls` bytes below the thread pointer `tp`, and the writable
+/// segments' bytes.
+fn push_initial_values(dump: &mut Dump, tls: u64, tp: u64, writable: &[(u64, u64)]) {
+    dump.tls.push((tls, bytes_at(tp - tls, tp)));
+    for &(start, end) in writable {
+        dump.statics.push((start, bytes_at(start, end)));
+    }
 }
 
 /// What a mapping of the dumping process is checked against: the worker's stack, the arena's end,
