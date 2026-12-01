@@ -417,10 +417,9 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
     }
 }
 
-#[test]
-fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
-    const DEPENDENCY: &str = "const value=1; export {value as z,value as '2',value as '10',value as a,value as '\\u{1F600}',value as '\\uE000'};";
-    const SOURCE: &str = r#"
+/// The module graph of `regression_namespace_keys_sort_utf16_names_without_array_index_priority`.
+const NAMESPACE_KEYS_DEPENDENCY: &str = "const value=1; export {value as z,value as '2',value as '10',value as a,value as '\\u{1F600}',value as '\\uE000'};";
+const NAMESPACE_KEYS_SOURCE: &str = r#"
             import * as ns from './ordered-namespace.mjs';
             print(JSON.stringify(Object.keys(ns)));
             print(JSON.stringify(Object.getOwnPropertyNames(ns)));
@@ -428,13 +427,16 @@ fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
             var names=[];for(var name in ns) names.push(name);print(JSON.stringify(names));
             print(JSON.stringify(Object.keys({'2':1,z:1,'10':1,a:1})));
         "#;
+
+#[test]
+fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
     let modules = |host: TestHost| {
         host.without_globals().with_modules(
             |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
                 assert_eq!(specifier, "./ordered-namespace.mjs");
                 Ok(Some(crate::host::ModuleSource::text(
                     "ordered-namespace.mjs",
-                    DEPENDENCY,
+                    NAMESPACE_KEYS_DEPENDENCY,
                 )))
             },
         )
@@ -445,7 +447,7 @@ fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
     ] {
         let view = TestHost::default().with_test262();
         let mut runtime = Runtime::new(modules(view.clone()));
-        let program = compile(SOURCE, "namespace-order.mjs").unwrap();
+        let program = compile(NAMESPACE_KEYS_SOURCE, "namespace-order.mjs").unwrap();
         runtime.execute(&program).unwrap();
         assert_eq!(
             view.lines().as_slice(),
