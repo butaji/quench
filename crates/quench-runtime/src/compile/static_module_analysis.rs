@@ -166,33 +166,11 @@ impl Engine {
                 .len()
                 .saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE),
         );
-        let mut parsed = Parser::new(
-            &allocator,
-            &normalized,
-            SourceType::mjs().with_typescript(typescript),
-        )
-        .parse();
-        if stack::validate_parsed(&parsed).is_err() {
-            return unbounded;
-        }
-        if let Some(error) = parsed.diagnostics.first() {
-            return StaticModuleAnalysis {
-                early_error: Some(syntax_message::parse_failure(&normalized, error)),
-                plan: None,
+        let (mut parsed, type_only_imports) =
+            match checked_module_parse(&allocator, &normalized, typescript) {
+                Ok(checked) => checked,
+                Err(analysis) => return analysis,
             };
-        }
-        let semantic = oxc_semantic::SemanticBuilder::new()
-            .with_check_syntax_error(true)
-            .build(&parsed.program);
-        if let Some(error) = semantic.diagnostics.first() {
-            return StaticModuleAnalysis {
-                early_error: Some(error.message.to_string()),
-                plan: None,
-            };
-        }
-        let type_only_imports =
-            typescript::type_only_imports(&parsed.program, semantic.semantic.scoping());
-        drop(semantic);
         Self::admit_typescript(&allocator, &mut parsed.program);
         typescript::elide_type_only_imports(
             &mut parsed.program,
@@ -602,4 +580,45 @@ fn push_specifier_exports(specifiers: &[ExportSpecifier<'_>], exports: &mut Vec<
             module_export_name(&specifier.exported),
         ));
     }
+}
+
+/// The module's parse, checked as its analysis needs: an `Err` analysis when the tree exhausts
+/// the stack or the parse or semantic check reports an error, else the parse with the spans of
+/// its type-only imports.
+fn checked_module_parse<'a>(
+    allocator: &'a Allocator,
+    normalized: &'a str,
+    typescript: bool,
+) -> Result<(oxc_parser::ParserReturn<'a>, Vec<Span>), StaticModuleAnalysis> {
+    let parsed = Parser::new(
+        allocator,
+        normalized,
+        SourceType::mjs().with_typescript(typescript),
+    )
+    .parse();
+    if stack::validate_parsed(&parsed).is_err() {
+        return Err(StaticModuleAnalysis {
+            early_error: None,
+            plan: None,
+        });
+    }
+    if let Some(error) = parsed.diagnostics.first() {
+        return Err(StaticModuleAnalysis {
+            early_error: Some(syntax_message::parse_failure(normalized, error)),
+            plan: None,
+        });
+    }
+    let semantic = oxc_semantic::SemanticBuilder::new()
+        .with_check_syntax_error(true)
+        .build(&parsed.program);
+    if let Some(error) = semantic.diagnostics.first() {
+        return Err(StaticModuleAnalysis {
+            early_error: Some(error.message.to_string()),
+            plan: None,
+        });
+    }
+    let type_only_imports =
+        typescript::type_only_imports(&parsed.program, semantic.semantic.scoping());
+    drop(semantic);
+    Ok((parsed, type_only_imports))
 }
