@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction · Quench blog</title>
+<meta name="description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Every instruction the AOT compiler emits now comes from a shared staged row or a structural driver operation; a hand-written handler is a compile error. The four primitive kernels reach 100% row-or-fold provenance. Also: a second purity count for checks on hot paths, deterministic gate censuses, and why two richards baselines were not raised." />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="theme-color" content="#EF5102" />
+<link rel="canonical" href="https://quench.run/blog/progress-2026-12-01-aot-emits-only-staged-rows/" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
+<meta property="og:site_name" content="Quench" />
+<meta property="og:url" content="https://quench.run/blog/progress-2026-12-01-aot-emits-only-staged-rows/" />
+<meta property="og:title" content="Progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction · Quench blog" />
+<meta property="og:description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Every instruction the AOT compiler emits now comes from a shared staged row or a structural driver operation; a hand-written handler is a compile error. The four primitive kernels reach 100% row-or-fold provenance. Also: a second purity count for checks on hot paths, deterministic gate censuses, and why two richards baselines were not raised." />
+<meta property="og:image" content="https://quench.run/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2026-12-01" />
+<link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
+<link rel="stylesheet" href="/blog/blog.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction", "description": "Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Every instruction the AOT compiler emits now comes from a shared staged row or a structural driver operation; a hand-written handler is a compile error. The four primitive kernels reach 100% row-or-fold provenance. Also: a second purity count for checks on hot paths, deterministic gate censuses, and why two richards baselines were not raised.", "datePublished": "2026-12-01", "dateModified": "2026-12-01", "url": "https://quench.run/blog/progress-2026-12-01-aot-emits-only-staged-rows/", "image": "https://quench.run/og.png", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "mainEntityOfPage": "https://quench.run/blog/progress-2026-12-01-aot-emits-only-staged-rows/", "keywords": "Quench progress, AOT compiler JavaScript, partial evaluation, staged interpreter, one semantics every tier, TypeScript runtime in Rust, deterministic benchmarks, instruction count"}</script>
+</head>
+<body>
+<div class="wrap">
+<header class="topbar">
+<a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
+<nav class="badges" aria-label="Links">
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
+</nav>
+</header>
+<main>
+<article>
+<header class="frame hero">
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>DAILY PROGRESS</span><span>1 DEC 2026</span></div></div>
+<div class="tile title">
+<p class="mono meta"><a href="/blog/">blog</a> / <time datetime="2026-12-01">1 December 2026</time> · 4 min read · progress</p>
+<h1>Progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction</h1>
+<p class="lead">Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Every instruction the AOT compiler emits now comes from a shared staged row or a structural driver operation; a hand-written handler is a compile error. The four primitive kernels reach 100% row-or-fold provenance. Also: a second purity count for checks on hot paths, deterministic gate censuses, and why two richards baselines were not raised.</p>
+</div>
+<div class="tile metal" aria-hidden="true"></div>
+</header>
+<div class="frame"><div class="tile prose">
+<p>Seventh daily post, covering 30 November 12:28 UTC to 1 December 09:12 UTC: 18 commits on the main line. Numbers are measured and name their commit; targets are labelled as targets. Since yesterday, a result is called a win here only when its purity certificate is 100%.</p>
+<h2 id="hand-written-aot-code-is-now-a-compile-error">Hand-written AOT code is now a compile error</h2>
+<p>Yesterday's post corrected an overclaim: the residual AOT compiler's C-level counts on three primitives came from code that was only 57%, 77% and 80% from shared staged rows. Today's work closed that gap from the other side.</p>
+<p><b>The last hand paths moved onto rows.</b> <code>++</code>/<code>--</code> and unary <code>+</code>/<code>-</code>, environment locals, array literals and fixed-index reads, masked-index reads, <code>argv</code> strings, string concatenation and value relations (<code>===</code>, <code>&lt;</code> and friends) all run their staged rows now. The hand-written numeric emitter and binary operator code are deleted. At commit <code>50f422c2a1</code> the provenance report for the four primitive kernels P1 to P4 lists no hand-written instructions at all: 100% of their emitted code comes from a staged row or a fold of a build-time fact.</p>
+<p><b>And it stays that way by construction.</b> The runtime no longer re-exports Cranelift to the AOT crate. The AOT compiler can name the code generator's values, blocks and signatures, but has no instruction builder: every instruction it emits is a staged row or one of a short list of structural driver operations (constants, jumps, returns, calls, slot addresses, dispatch over a sealed class set). A hand-written handler in the AOT crate is now a compile error rather than a line in a ratchet file. Emitted code did not change in that commit (P1 to P4 AOT instruction counts identical, <code>c04b5504e5</code>).</p>
+<h2 id="are-p1-to-p3-wins-now">Are P1 to P3 wins now?</h2>
+<p>Not on this site yet. Their row share reached 100%, but two things are still open: the purity certificate now has a second count (below) that is not yet reported per primitive, and the AOT instruction counts have not been republished on a build after the last row moves. Until both are in, P1 to P3 stay labelled "hand-written, being rebuilt" on the site, with this progress noted.</p>
+<h2 id="a-second-purity-count-checks-on-hot-paths">A second purity count: checks on hot paths</h2>
+<p>Row share says where code comes from. It does not say whether that code keeps re-checking things that were already proven. A new <b>checks certificate</b> counts the exit sites in every compiled u-jit region and the exit edges of every b-jit body and region, summed over the primitives and the V8 v7 benchmarks. The target is 0. The first count was about 26,000 to 30,000, but it ran each V8 benchmark for a fixed wall-clock time with background compiles, so the compiled set followed machine speed: one binary measured 26,112, 26,250 and 26,534 on three runs. The census now runs fixed work (each benchmark 100 times, synchronous compiles, address randomization off, fresh cache), three runs of one binary agree exactly, and the baseline waits until it is recorded from three exact matches. A number that moves between identical runs is a bug, not a measurement.</p>
+<h2 id="two-baselines-that-were-not-raised">Two baselines that were not raised</h2>
+<p>The gate's richards thresholds are 23.25 million instructions in b-jit and 34.45 million in default. A re-record raised them to the counts a current build reproduces (24.47 and 36.36 million). That was reverted: a threshold is never widened to make a gate pass. The gap is tracked as work instead, and the first step landed the same evening. A call now carries the callee's published body as its proof, asked once instead of twice, and richards dropped to 24.42 million in b-jit and 36.14 million in default (<code>218f2eb1fd</code>). A file split that changed generated code (+2 instructions per operation on P2 without the JIT) was also reverted.</p>
+<h2 id="measured">Measured</h2>
+<p>No new V8 v7 sweep was published; the latest is still <code>c33c6c44e3</code>: with the JIT off, 1.37x the best of Node and Bun at 0.43x the memory; with the JITs on, 0.08x the score at 0.36x the memory. The target in every mode is 1.5x the score at 0.5x the memory.</p>
+<h2 id="next">Next</h2>
+<p>Publish P1 to P4 AOT counts with both purity counts on the current build. Record the checks baseline from the fixed-work census and start lowering it. Close the richards b-jit and default gaps to their unchanged thresholds.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>
+</div></div>
+</article>
+<nav class="frame cols-2" aria-label="More posts"><a class="tile navt" href="/blog/progress-2026-11-30-one-specializer-at-c-parity/"><span class="mono">← earlier · 30 November 2026</span><b>Progress, 30 November 2026: one whole-program specializer for AOT and the JIT; C-level counts on three primitives, still partly hand-written</b></a><a class="tile navt right" href="/blog/"><span class="mono">that is the latest →</span><b>All posts</b></a></nav>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs TypeScript, JavaScript and WebAssembly.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreter, JIT, AOT, GC, Node APIs. Every claim on this blog has a measurement you can rerun.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
+</main>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+</div>
+</body>
+</html>
