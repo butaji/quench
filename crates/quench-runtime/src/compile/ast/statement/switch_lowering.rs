@@ -204,6 +204,25 @@ impl FunctionCompiler<'_, '_> {
         (case_edges, no_match)
     }
 
+    /// The operand a case test compares against: a `typeof` switch's name index, a constant, or
+    /// the test's value. `None` for a `typeof` case naming no type.
+    fn case_test_operand(
+        &mut self,
+        typeof_operand: Option<&Expression<'_>>,
+        test: &Expression<'_>,
+    ) -> Option<Operand> {
+        Some(match (typeof_operand, test) {
+            (Some(_), Expression::StringLiteral(name)) => {
+                let index = crate::bytecode::typeof_name_index(name.value.as_str())?;
+                self.constant_operand(Constant::Number(index as f64))
+            }
+            _ => match binding_time::expression(test) {
+                Some(constant) => self.constant_operand(constant),
+                None => Operand::register(self.expression(test)),
+            },
+        })
+    }
+
     /// The case edges of a switch whose tests are compared in turn against one loaded
     /// discriminant (`typeof` switches compare the index of their name instead).
     fn comparison_case_edges(
@@ -224,16 +243,7 @@ impl FunctionCompiler<'_, '_> {
             .then(|| self.load_atom(discriminant_binding));
         for case in &item.cases {
             case_edges.push(case.test.as_ref().and_then(|test| {
-                let test = match (typeof_operand, test) {
-                    (Some(_), Expression::StringLiteral(name)) => {
-                        let index = crate::bytecode::typeof_name_index(name.value.as_str())?;
-                        self.constant_operand(Constant::Number(index as f64))
-                    }
-                    _ => match binding_time::expression(test) {
-                        Some(constant) => self.constant_operand(constant),
-                        None => Operand::register(self.expression(test)),
-                    },
-                };
+                let test = self.case_test_operand(typeof_operand, test)?;
                 let discriminant =
                     discriminant.expect("a case with a test loaded the discriminant");
                 // `!(d !== t)` is exactly `d === t`: one fused test selects the clause.
