@@ -546,19 +546,13 @@ fn planned_row(
             [(dst, dst_hole), (a, a_hole), (b, b_hole)],
         );
     }
-    // A frame slot the int32 proof holds reads as the int32 its low bits hold, with no tag test (`proven_int_operands`).
-    // A kind whose library holds no MemInt row for that operand keeps the tested read.
-    let proven_a = proven_int_place(a, decoded.int_a);
-    let proven_b = proven_int_place(b, decoded.int_b);
-    if (proven_a, proven_b) != (a, b)
-        && let Ok(planned) = number_plan(
-            decoded,
-            layout,
-            pc,
-            (general, variant, helpers),
-            [(dst, dst_hole), (proven_a, a_hole), (proven_b, b_hole)],
-        )
-    {
+    if let Some(planned) = proven_int_row(
+        decoded,
+        layout,
+        pc,
+        (general, variant, helpers),
+        [(dst, dst_hole), (a, a_hole), (b, b_hole)],
+    ) {
         return Ok(planned);
     }
     number_plan(
@@ -660,6 +654,10 @@ use self::numbers::*;
 #[path = "plan/ic.rs"]
 mod ic;
 use self::ic::*;
+
+#[path = "plan/int_rows.rs"]
+mod int_rows;
+use int_rows::*;
 
 /// Whether `place` holds a number the row reads or writes in a register or as an int32 in memory, not a tagged word.
 pub(crate) fn holds_number(place: Place) -> bool {
