@@ -47,12 +47,8 @@ fn lane_bodies_run_environment_activations() {
     );
 }
 
-/// A lane body reads its own `arguments`: the count and the kept values a keeping activation
-/// holds, and the object's own data once a binding is materialized. The values are the
-/// interpreter's in both cases.
-#[test]
-fn lane_bodies_read_their_arguments_binding() {
-    let kept = r#"
+/// The `kept` text of `lane_bodies_read_their_arguments_binding`.
+const LANE_BODIES_READ_THEIR_ARGUMENTS_BINDING_KEPT: &str = r#"
       function total(first) {
         let sum = 0;
         for (let i = 0; i < arguments.length; i = (i + 1) | 0) sum = (sum + arguments[i]) | 0;
@@ -62,6 +58,26 @@ fn lane_bodies_read_their_arguments_binding() {
       for (let calls = 0; calls < 3000; calls = (calls + 1) | 0) t = (t + total(calls, 1, 2, 3)) | 0;
       print(t);
     "#;
+
+/// The `materialized` text of `lane_bodies_read_their_arguments_binding`.
+const LANE_BODIES_READ_THEIR_ARGUMENTS_BINDING_MATERIALIZED: &str = r#"
+      function gather(first) {
+        const all = arguments;
+        let sum = 0;
+        for (let i = 0; i < all.length; i = (i + 1) | 0) sum = (sum + all[i]) | 0;
+        return (sum + first) | 0;
+      }
+      let t = 0;
+      for (let calls = 0; calls < 3000; calls = (calls + 1) | 0) t = (t + gather(calls, 4, 5)) | 0;
+      print(t);
+    "#;
+
+/// A lane body reads its own `arguments`: the count and the kept values a keeping activation
+/// holds, and the object's own data once a binding is materialized. The values are the
+/// interpreter's in both cases.
+#[test]
+fn lane_bodies_read_their_arguments_binding() {
+    let kept = LANE_BODIES_READ_THEIR_ARGUMENTS_BINDING_KEPT;
     let interpreted = printed(
         kept,
         "lane-arguments.js",
@@ -88,17 +104,7 @@ fn lane_bodies_read_their_arguments_binding() {
         interpreted
     );
     // The binding is materialized before the loop reads it: the object's own data answers.
-    let materialized = r#"
-      function gather(first) {
-        const all = arguments;
-        let sum = 0;
-        for (let i = 0; i < all.length; i = (i + 1) | 0) sum = (sum + all[i]) | 0;
-        return (sum + first) | 0;
-      }
-      let t = 0;
-      for (let calls = 0; calls < 3000; calls = (calls + 1) | 0) t = (t + gather(calls, 4, 5)) | 0;
-      print(t);
-    "#;
+    let materialized = LANE_BODIES_READ_THEIR_ARGUMENTS_BINDING_MATERIALIZED;
     let interpreted = printed(
         materialized,
         "lane-arguments-object.js",

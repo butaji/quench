@@ -2,11 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+/// The `source` text of `shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native`.
+const SHARED_OSR_SUM_THAT_OVERFLOWS_INT32_EACH_ITERATION_WIDENS_AND_STAYS_NATIVE_SOURCE: &str = r#"
         function f(a) {
           let s = 0;
           for (let i = 0; i < 20000; i++) {
@@ -17,6 +14,12 @@ fn shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native() 
         }
         var result = f([2147483647, 2147483646, 2147483645, 2147483644, 2147483643, 2147483642, 2147483641, 2147483640]);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native() {
+    crate::vm::tier_policy::force_admission();
+    let source = SHARED_OSR_SUM_THAT_OVERFLOWS_INT32_EACH_ITERATION_WIDENS_AND_STAYS_NATIVE_SOURCE;
     let program = Engine::compile(crate::ExecutionRequest::script(
         source,
         "osr-int32-overflow-widen.js",
@@ -49,14 +52,8 @@ fn shared_osr_sum_that_overflows_int32_each_iteration_widens_and_stays_native() 
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_setters() {
-    crate::vm::tier_policy::force_admission();
-    // Appends at the length store in place within the proved room and reserve past it: into
-    // `[]` and a `slice(0)` copy, across capacity growths, of doubles, and after
-    // `Array.prototype` gains an indexed setter between runs, which the next reserve sees.
-    let source = r#"
+/// The `source` text of `shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_setters`.
+const SHARED_OSR_APPENDS_MATCH_THE_INTERPRETER_ACROSS_GROWTH_DOUBLES_AND_PROTOTYPE_SETTERS_SOURCE: &str = r#"
       function fill(a, start, n, k) {
         for (let i = start; i < n; i++) a[i] = (i * k + 3) & 1023;
         return a;
@@ -76,6 +73,16 @@ fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_
       delete Array.prototype[120];
       print(out.join(",") + ":" + hits);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_setters() {
+    crate::vm::tier_policy::force_admission();
+    // Appends at the length store in place within the proved room and reserve past it: into
+    // `[]` and a `slice(0)` copy, across capacity growths, of doubles, and after
+    // `Array.prototype` gains an indexed setter between runs, which the next reserve sees.
+    let source =
+        SHARED_OSR_APPENDS_MATCH_THE_INTERPRETER_ACROSS_GROWTH_DOUBLES_AND_PROTOTYPE_SETTERS_SOURCE;
     let program =
         Engine::compile(crate::ExecutionRequest::script(source, "osr-appends.js")).unwrap();
     let (expected, _) = printed_run(

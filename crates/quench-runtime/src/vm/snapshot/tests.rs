@@ -2,9 +2,8 @@ use crate::{Engine, Host, NativeContext, RootId, RootedError, Runtime};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[test]
-fn native_loop_calls_return_their_integer_state_with_a_captured_constant() {
-    let body = r#"
+/// The `body` text of `native_loop_calls_return_their_integer_state_with_a_captured_constant`.
+const NATIVE_LOOP_CALLS_RETURN_THEIR_INTEGER_STATE_WITH_A_CAPTURED_CONSTANT_BODY: &str = r#"
             const feedback = 0xD008;
             function state(n, seed) {
                 n |= 0; let x = seed | 0;
@@ -21,6 +20,10 @@ fn native_loop_calls_return_their_integer_state_with_a_captured_constant() {
             print(state(Number(args[3]), Number(args[2])));
             print(state(Number(args[4]), Number(args[2])));
         "#;
+
+#[test]
+fn native_loop_calls_return_their_integer_state_with_a_captured_constant() {
+    let body = NATIVE_LOOP_CALLS_RETURN_THEIR_INTEGER_STATE_WITH_A_CAPTURED_CONSTANT_BODY;
     let method = format!(
         "const sink = {{ log: print }}; {}",
         body.replace("print(state(", "sink.log(state(")
