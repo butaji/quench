@@ -239,6 +239,20 @@ impl Found {
     }
 }
 
+/// A failure for each listed inversion whose bench this sweep did not measure, to remove from `file`.
+fn unmeasured(cells: &Cells, debt: &Debt, file: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (cell, pair, metric) in debt.keys() {
+        if !cells.keys().any(|(name, _)| name == cell) {
+            failures.push(format!(
+                "{cell} {pair} {}: not measured in this sweep; remove it from {file}",
+                metric.name()
+            ));
+        }
+    }
+    failures
+}
+
 pub fn judge(file: &str, cells: &Cells, debt: &Debt) -> Judgement {
     let names: BTreeSet<&String> = cells.keys().map(|(cell, _)| cell).collect();
     let mut found = Found::default();
@@ -262,14 +276,7 @@ pub fn judge(file: &str, cells: &Cells, debt: &Debt) -> Judgement {
             }
         }
     }
-    for (cell, pair, metric) in debt.keys() {
-        if !cells.keys().any(|(name, _)| name == cell) {
-            found.failures.push(format!(
-                "{cell} {pair} {}: not measured in this sweep; remove it from {file}",
-                metric.name()
-            ));
-        }
-    }
+    found.failures.extend(unmeasured(cells, debt, file));
     let report = format!(
         "tier order: {} inversions ({} listed), {rss_inversions} RSS inversions (reported, not judged)\n{}",
         found.inversions.len(),
