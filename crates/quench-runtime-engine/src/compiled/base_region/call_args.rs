@@ -65,13 +65,7 @@ pub(crate) fn proven_arguments(
         native_calls: true,
         raises: &[],
     };
-    let seeds = Seeds {
-        contracts: &[],
-        observed: Observed::NONE,
-        entering: &[],
-        model: None,
-        signless: &[],
-    };
+    let seeds = unseeded();
     let mut masks = vec![0u64; instructions.len()];
     facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
         let instruction = instructions[pc];
@@ -84,9 +78,20 @@ pub(crate) fn proven_arguments(
     Some(masks.into_boxed_slice())
 }
 
+pub(super) fn unseeded() -> Seeds<'static> {
+    let seeds = Seeds {
+        contracts: &[],
+        observed: Observed::NONE,
+        entering: &[],
+        model: None,
+        signless: &[],
+    };
+    seeds
+}
+
 /// Whether the analysis models `function` in full: no handler, generator, async body, dynamic scope access or
 /// `arguments` object.
-fn is_modelled(function: &Function) -> bool {
+pub(super) fn is_modelled(function: &Function) -> bool {
     function.handlers.is_empty()
         && !function.is_generator
         && !function.is_async

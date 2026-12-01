@@ -29,6 +29,17 @@ pub(crate) fn numeric_row(
                 .filter(|_| plain),
         );
     }
+    if let Some(row) = meaning_row(numbers, instruction, plain) {
+        return Some(row);
+    }
+    None
+}
+
+fn meaning_row(
+    numbers: Numbers,
+    instruction: WideInstruction,
+    plain: bool,
+) -> Option<Option<Decoded>> {
     if quench_runtime::staged::meaning::means(
         instruction,
         quench_runtime::staged::meaning::Meaning::Binary,

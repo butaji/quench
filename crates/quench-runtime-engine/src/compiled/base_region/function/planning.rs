@@ -265,22 +265,13 @@ pub(crate) fn kernel_entries(
         return Ok(());
     }
     for &header in heads {
-        let Some(row) = (1..decoded.len() as u32)
-            .find(|&row| !layout.inlined(row) && layout.record(row) == header)
-        else {
+        let Some(row) = entered_row(layout, decoded.len(), header) else {
             continue;
         };
         let before = row as usize - 1;
         // The row falls into the head: no jump, and a conditional branch only on its fall-through (`if (n > 0) do ...`),
         // where its run's parts after it (`Planned::then_run`) are laid out.
-        let falls = reached.contains(before)
-            && !layout.inlined(row - 1)
-            && decoded[before].kind != Kind::Jump
-            && !leaves(layout, &decoded[before]);
-        if !falls
-            || planned[before].stop.is_some()
-            || matches!(planned[before].branch, Some(Branch::Part(_)))
-        {
+        if !falls_into_head(layout, decoded, reached, planned, before, row) {
             continue;
         }
         let chain = super::steps::helper_chain(
@@ -293,4 +284,26 @@ pub(crate) fn kernel_entries(
         planned[before].then_run(chain);
     }
     Ok(())
+}
+
+/// Whether row `before` falls into the head at `row`, with no stop or part branch of its own.
+fn falls_into_head(
+    layout: &Layout,
+    decoded: &[Decoded],
+    reached: &Bits,
+    planned: &[Planned],
+    before: usize,
+    row: u32,
+) -> bool {
+    reached.contains(before)
+        && !layout.inlined(row - 1)
+        && decoded[before].kind != Kind::Jump
+        && !leaves(layout, &decoded[before])
+        && planned[before].stop.is_none()
+        && !matches!(planned[before].branch, Some(Branch::Part(_)))
+}
+
+/// The first row past the entry (`1..count`) that is not inlined and records `header`.
+fn entered_row(layout: &Layout, count: usize, header: u32) -> Option<u32> {
+    (1..count as u32).find(|&row| !layout.inlined(row) && layout.record(row) == header)
 }

@@ -91,18 +91,8 @@ fn cached_read(
     (object, first, second): (Option<Register>, u16, Option<u16>),
     dst: Register,
 ) -> Decoded {
-    let folded = second
-        .is_none()
-        .then(|| folded_read(known, first))
-        .flatten();
-    let heap = match (object.is_none(), second.is_some(), folded.is_some()) {
-        (false, false, false) => Heap::Site,
-        (false, true, _) => Heap::SiteChain,
-        (true, false, false) => Heap::ThisSite,
-        (true, true, _) => Heap::ThisChain,
-        (false, false, true) => Heap::Held,
-        (true, false, true) => Heap::ThisHeld,
-    };
+    let folded = folded_at(known, second, first);
+    let heap = read_heap(object, second, folded.is_some());
     let hole = entry_offset(first)
         | second.map_or(0, |second| {
             entry_offset(second) << numeric::site_bits::CHAIN_SECOND_AT
@@ -130,6 +120,26 @@ fn cached_read(
             }
         }
     }
+}
+
+fn folded_at(known: Known, second: Option<u16>, first: u16) -> Option<(Folded, u64)> {
+    let folded = second
+        .is_none()
+        .then(|| folded_read(known, first))
+        .flatten();
+    folded
+}
+
+fn read_heap(object: Option<Register>, second: Option<u16>, folded: bool) -> Heap {
+    let heap = match (object.is_none(), second.is_some(), folded) {
+        (false, false, false) => Heap::Site,
+        (false, true, _) => Heap::SiteChain,
+        (true, false, false) => Heap::ThisSite,
+        (true, true, _) => Heap::ThisChain,
+        (false, false, true) => Heap::Held,
+        (true, false, true) => Heap::ThisHeld,
+    };
+    heap
 }
 
 /// The row of a field the loop's entry recorded: its value, which the loop does not write (`Facts::Entry`).

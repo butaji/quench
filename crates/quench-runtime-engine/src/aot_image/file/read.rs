@@ -43,20 +43,21 @@ pub(super) fn read_call(words: &mut Words<'_>) -> Result<CallSite, String> {
     })
 }
 
+const FACTS: [ExitFact; 6] = [
+    ExitFact::NumberKind,
+    ExitFact::Shape,
+    ExitFact::Callee,
+    ExitFact::Element,
+    ExitFact::Global,
+    ExitFact::Unclassified,
+];
+
 pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
     const KINDS: [ExitKind; 4] = [
         ExitKind::At,
         ExitKind::Inlined,
         ExitKind::Callee,
         ExitKind::Entry,
-    ];
-    const FACTS: [ExitFact; 6] = [
-        ExitFact::NumberKind,
-        ExitFact::Shape,
-        ExitFact::Callee,
-        ExitFact::Element,
-        ExitFact::Global,
-        ExitFact::Unclassified,
     ];
     let sigs = (0..words.half()?)
         .map(|_| {
@@ -74,6 +75,16 @@ pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
             Ok(ExitSig { kind, live })
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let sites = read_sites(words)?;
+    let crossings = (0..sites.len()).map(|_| std::cell::Cell::new(0)).collect();
+    Ok(ExitTable {
+        sigs,
+        sites,
+        crossings,
+    })
+}
+
+fn read_sites(words: &mut Words<'_>) -> Result<Vec<ExitSite>, String> {
     let sites = (0..words.half()?)
         .map(|_| {
             let word = words.quad()?;
@@ -90,12 +101,7 @@ pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let crossings = (0..sites.len()).map(|_| std::cell::Cell::new(0)).collect();
-    Ok(ExitTable {
-        sigs,
-        sites,
-        crossings,
-    })
+    Ok(sites)
 }
 
 pub(super) fn read_recipes(words: &mut Words<'_>) -> Result<Recipes, String> {

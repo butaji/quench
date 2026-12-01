@@ -22,16 +22,7 @@ pub(crate) struct ChainRead {
 /// last read's to the helper row; the direct row's completion is `taken` to the continuation, and its refusal falls to the
 /// next read (or the helper), which is sound as the direct row compares the callee's identity. None where no entry pairs.
 pub(crate) fn chained_reads(plan: &CallPlan) -> Result<Option<CallChain>, String> {
-    let pairs: Vec<(&ChainRead, &DirectFacts)> = plan
-        .chain
-        .iter()
-        .filter_map(|read| {
-            plan.direct
-                .iter()
-                .find(|facts| facts.callee == read.callee)
-                .map(|facts| (read, facts))
-        })
-        .collect();
+    let pairs = paired_reads(plan);
     if pairs.is_empty() {
         return Ok(None);
     }
@@ -63,4 +54,18 @@ pub(crate) fn chained_reads(plan: &CallPlan) -> Result<Option<CallChain>, String
         records,
         choice: Choice::Direct,
     }))
+}
+
+fn paired_reads<'a>(plan: &'a CallPlan) -> Vec<(&'a ChainRead, &'a DirectFacts)> {
+    let pairs: Vec<(&ChainRead, &DirectFacts)> = plan
+        .chain
+        .iter()
+        .filter_map(|read| {
+            plan.direct
+                .iter()
+                .find(|facts| facts.callee == read.callee)
+                .map(|facts| (read, facts))
+        })
+        .collect();
+    pairs
 }
