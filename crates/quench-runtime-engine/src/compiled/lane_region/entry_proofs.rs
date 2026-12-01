@@ -549,6 +549,26 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The entry value of the unwritten register `register`, which holds it at either start, in the file.
+    fn register_entry_bits(&mut self, register: usize) -> ir::Value {
+        let base = self.values.registers_base;
+        self.raw_load(
+            Lane::I64,
+            regions::frame(),
+            base,
+            register_offset(register as Register),
+        )
+    }
+
+    /// The receiver's object record, guarded to be present: `exit` when it is not.
+    fn receiver_record(&mut self, receiver: &LaneReceiver, exit: ir::Block) -> ObjectRecord {
+        // emit_lane_receiver already owns family/range/base admission.
+        let record = self.builder.use_var(receiver.object);
+        let present = self.raw_compare_imm(Relation::NotEqual, record, 0);
+        emit_js_guard(&mut self.builder, present, exit);
+        ObjectRecord::Address(record)
+    }
+
     /// Bind physical receiver facts once. The expanded unit's write set owns
     /// invariance, including renamed callee registers and synthesized returns.
     pub(super) fn invariant_field_records(
@@ -566,11 +586,7 @@ impl Lowering<'_, '_> {
         for owner in owners.iter() {
             let exit = *miss.get_or_insert_with(|| self.builder.create_block());
             admitted[owner] = Some(if owner == count {
-                // emit_lane_receiver already owns family/range/base admission.
-                let record = self.builder.use_var(receiver.object);
-                let present = self.raw_compare_imm(Relation::NotEqual, record, 0);
-                emit_js_guard(&mut self.builder, present, exit);
-                ObjectRecord::Address(record)
+                self.receiver_record(receiver, exit)
             } else {
                 let records = match object_table {
                     Some(table) => ObjectTable::Checked(table),
@@ -582,14 +598,7 @@ impl Lowering<'_, '_> {
                         )
                     })),
                 };
-                // An unwritten register holds its entry value at either start, in the file.
-                let base = self.values.registers_base;
-                let bits = self.raw_load(
-                    Lane::I64,
-                    regions::frame(),
-                    base,
-                    register_offset(owner as Register),
-                );
+                let bits = self.register_entry_bits(owner);
                 ObjectRecord::prove(&mut self.builder, bits, records, None, exit)
             });
         }

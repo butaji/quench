@@ -185,6 +185,23 @@ impl Lowering<'_, '_> {
         (int32, number)
     }
 
+    /// The candidate callee `target`'s match against the loaded `value`, and the type that an admitted match gives.
+    fn candidate_callee(&mut self, value: ir::Value, target: CallTarget) -> (ir::Value, Type) {
+        match target.callee {
+            CalleeBinding::Function => (
+                self.function_binding(value, target.function),
+                Type::function_body(target.function),
+            ),
+            CalleeBinding::Identity(identity)
+            | CalleeBinding::Forwarded {
+                callee: identity, ..
+            } => (
+                self.is_identity(value, identity),
+                Type::function(identity).expect("admitted callee locator"),
+            ),
+        }
+    }
+
     /// The type the loop holds the read in: an int32 or a Number, else the callee its closure is admitted to be.
     pub(super) fn hoisted_type(
         &mut self,
@@ -215,19 +232,7 @@ impl Lowering<'_, '_> {
         let Some(target) = target else {
             return Type::ANY;
         };
-        let (matched, admitted) = match target.callee {
-            CalleeBinding::Function => (
-                self.function_binding(value, target.function),
-                Type::function_body(target.function),
-            ),
-            CalleeBinding::Identity(identity)
-            | CalleeBinding::Forwarded {
-                callee: identity, ..
-            } => (
-                self.is_identity(value, identity),
-                Type::function(identity).expect("admitted callee locator"),
-            ),
-        };
+        let (matched, admitted) = self.candidate_callee(value, target);
         emit_js_guard(&mut self.builder, matched, site.exit);
         admitted
     }
