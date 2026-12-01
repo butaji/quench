@@ -31,7 +31,14 @@ const BASELINE_NAMES: &[(&str, IsaBaseline)] = &[
     ("native", IsaBaseline::Native),
 ];
 
-const X86_V2_FLAGS: &[&str] = &["has_sse3", "has_ssse3", "has_sse41", "has_sse42", "has_popcnt", "has_cmpxchg16b"];
+const X86_V2_FLAGS: &[&str] = &[
+    "has_sse3",
+    "has_ssse3",
+    "has_sse41",
+    "has_sse42",
+    "has_popcnt",
+    "has_cmpxchg16b",
+];
 const ARMV82_FLAGS: &[&str] = &["has_lse", "has_fp16", "has_dotprod"];
 
 impl IsaBaseline {
@@ -45,7 +52,10 @@ impl IsaBaseline {
 
     /// The CLI name of this baseline.
     fn name(self) -> &'static str {
-        BASELINE_NAMES.iter().find(|(_, baseline)| *baseline == self).map_or("", |(name, _)| *name)
+        BASELINE_NAMES
+            .iter()
+            .find(|(_, baseline)| *baseline == self)
+            .map_or("", |(name, _)| *name)
     }
 
     /// Whether this baseline is for `architecture` (`Native` is for the host's, checked there).
@@ -62,7 +72,15 @@ impl IsaBaseline {
     fn flags(self) -> Vec<&'static str> {
         match self {
             Self::X86V2 => X86_V2_FLAGS.to_vec(),
-            Self::X86V3 => X86_V2_FLAGS.iter().copied().chain(quench_bjit::X86_64_V3_FEATURES.iter().filter_map(|(_, flag)| *flag)).collect(),
+            Self::X86V3 => X86_V2_FLAGS
+                .iter()
+                .copied()
+                .chain(
+                    quench_bjit::X86_64_V3_FEATURES
+                        .iter()
+                        .filter_map(|(_, flag)| *flag),
+                )
+                .collect(),
             Self::Armv8 | Self::Native => Vec::new(),
             Self::Armv82 => ARMV82_FLAGS.to_vec(),
         }
@@ -85,7 +103,10 @@ impl FromStr for IsaBaseline {
             .map(|(_, baseline)| *baseline)
             .ok_or_else(|| {
                 let accepted: Vec<&str> = BASELINE_NAMES.iter().map(|(known, _)| *known).collect();
-                format!("unknown CPU baseline {name}; accepted: {}", accepted.join(", "))
+                format!(
+                    "unknown CPU baseline {name}; accepted: {}",
+                    accepted.join(", ")
+                )
             })
     }
 }
@@ -101,7 +122,10 @@ impl Default for NativeTarget {
     /// The host triple with its architecture's baseline.
     fn default() -> Self {
         let triple = Triple::host();
-        Self { baseline: IsaBaseline::default_for(&triple), triple }
+        Self {
+            baseline: IsaBaseline::default_for(&triple),
+            triple,
+        }
     }
 }
 
@@ -109,7 +133,10 @@ impl NativeTarget {
     /// The host's CPU on the host triple: what the live JIT compiles for, and an image this
     /// process lowers for itself (an in-process `.qimg`).
     pub fn host() -> Self {
-        Self { baseline: IsaBaseline::Native, triple: Triple::host() }
+        Self {
+            baseline: IsaBaseline::Native,
+            triple: Triple::host(),
+        }
     }
 
     /// Whether this target's base bodies take their stencils from the x86-64-v3 library
@@ -126,7 +153,9 @@ impl NativeTarget {
     /// The target the CLI names. An absent triple is the host's; an absent CPU is the triple's default.
     pub fn from_names(cpu: Option<&str>, triple: Option<&str>) -> Result<Self, String> {
         let triple = match triple {
-            Some(text) => text.parse::<Triple>().map_err(|error| format!("unknown target {text}: {error}"))?,
+            Some(text) => text
+                .parse::<Triple>()
+                .map_err(|error| format!("unknown target {text}: {error}"))?,
             None => Triple::host(),
         };
         let baseline = match cpu {
@@ -141,17 +170,26 @@ impl NativeTarget {
     /// Rejects a baseline for another architecture, and `native` for a triple other than the host's.
     fn check(&self) -> Result<(), String> {
         if !self.baseline.applies_to(&self.triple.architecture) {
-            return Err(format!("CPU baseline {} does not apply to {}", self.baseline.name(), self.triple));
+            return Err(format!(
+                "CPU baseline {} does not apply to {}",
+                self.baseline.name(),
+                self.triple
+            ));
         }
         if self.baseline == IsaBaseline::Native && self.triple != Triple::host() {
-            return Err(format!("CPU baseline native is the host's CPU; {} is not the host", self.triple));
+            return Err(format!(
+                "CPU baseline native is the host's CPU; {} is not the host",
+                self.triple
+            ));
         }
         Ok(())
     }
 
     /// The Cranelift ISA of this target under the shared `flags` of a publication and level.
     pub(super) fn isa(&self, flags: settings::Flags) -> Result<OwnedTargetIsa, String> {
-        self.builder()?.finish(flags).map_err(|error| error.to_string())
+        self.builder()?
+            .finish(flags)
+            .map_err(|error| error.to_string())
     }
 
     /// The ISA builder for the triple, with the baseline's flags enabled. `Native` is the
@@ -160,9 +198,12 @@ impl NativeTarget {
         if self.baseline == IsaBaseline::Native {
             return host_builder();
         }
-        let mut builder = isa::lookup(self.triple.clone()).map_err(|error| format!("{}: {error}", self.triple))?;
+        let mut builder = isa::lookup(self.triple.clone())
+            .map_err(|error| format!("{}: {error}", self.triple))?;
         for flag in self.baseline.flags() {
-            builder.enable(flag).map_err(|error| format!("{flag}: {error}"))?;
+            builder
+                .enable(flag)
+                .map_err(|error| format!("{flag}: {error}"))?;
         }
         Ok(builder)
     }
@@ -171,4 +212,3 @@ impl NativeTarget {
 fn host_builder() -> Result<isa::Builder, String> {
     cranelift_native::builder().map_err(|error| error.to_string())
 }
-

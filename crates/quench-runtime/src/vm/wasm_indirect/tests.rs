@@ -4,8 +4,8 @@
 use super::*;
 use crate::wasm::CanonicalSignature;
 use crate::{
-    Engine, WasmCallableType, WasmFunctionBody, WasmInstance, WasmTable, WasmTrap,
-    WasmTypes, WasmValue,
+    Engine, WasmCallableType, WasmFunctionBody, WasmInstance, WasmTable, WasmTrap, WasmTypes,
+    WasmValue,
 };
 use wasmparser::{BinaryReaderError, FuncType, Operator, RefType, TableType, ValType};
 
@@ -85,7 +85,11 @@ fn call(vm: &mut Vm, instance: &WasmInstance, index: i32) -> Result<i32, WasmTra
 
 fn signatures(vm: &Vm, table: Value) -> Vec<CanonicalSignature> {
     match vm.heap.get(table) {
-        Some(Cell::WasmTable { elements, .. }) => elements.targets().iter().map(|target| target.signature).collect(),
+        Some(Cell::WasmTable { elements, .. }) => elements
+            .targets()
+            .iter()
+            .map(|target| target.signature)
+            .collect(),
         _ => panic!("a table"),
     }
 }
@@ -103,10 +107,19 @@ fn each_check_of_an_indirect_call_traps_as_the_rule_orders_them() {
     vm.wasm_table_fill(table, 2, other_function, 1).unwrap();
 
     assert_eq!(call(&mut vm, &instance, 0), Ok(SEVEN));
-    assert_eq!(call(&mut vm, &instance, 1), Err(WasmTrap::UninitializedElement));
-    assert_eq!(call(&mut vm, &instance, 2), Err(WasmTrap::IndirectCallTypeMismatch));
+    assert_eq!(
+        call(&mut vm, &instance, 1),
+        Err(WasmTrap::UninitializedElement)
+    );
+    assert_eq!(
+        call(&mut vm, &instance, 2),
+        Err(WasmTrap::IndirectCallTypeMismatch)
+    );
     assert_eq!(call(&mut vm, &instance, 3), Err(WasmTrap::UndefinedElement));
-    assert_eq!(call(&mut vm, &instance, -1), Err(WasmTrap::UndefinedElement));
+    assert_eq!(
+        call(&mut vm, &instance, -1),
+        Err(WasmTrap::UndefinedElement)
+    );
 }
 
 #[test]
@@ -125,7 +138,10 @@ fn a_table_carries_the_signature_of_each_element_through_every_write() {
     let function = vm.wasm_table_get(other, 0).unwrap();
     vm.wasm_table_fill(table, 1, function, 1).unwrap();
     vm.wasm_table_fill(table, 2, Value::NULL, 1).unwrap();
-    assert_eq!(signatures(&vm, table), [first, second, CanonicalSignature::NULL]);
+    assert_eq!(
+        signatures(&vm, table),
+        [first, second, CanonicalSignature::NULL]
+    );
 
     vm.wasm_table_grow(table, function, 2).unwrap();
     assert_eq!(
@@ -138,7 +154,10 @@ fn a_table_carries_the_signature_of_each_element_through_every_write() {
         signatures(&vm, table),
         [first, second, second, first, second]
     );
-    assert_eq!(signatures(&vm, table).len(), vm.wasm_table_elements(table).unwrap().len());
+    assert_eq!(
+        signatures(&vm, table).len(),
+        vm.wasm_table_elements(table).unwrap().len()
+    );
 }
 
 fn rows(vm: &Vm, table: Value) -> Vec<TableTarget> {
@@ -154,15 +173,24 @@ fn a_row_names_the_function_and_the_instance_of_its_element_through_every_write(
     let built = module();
     let instance = vm.instantiate_wasm_module(&built).unwrap();
     let environment = vm.root_value(instance.environment).unwrap();
-    let program = vm.programs.find_shared(&built.program).expect("a registered program");
-    let record = vm.wasm_instance_address(environment, program).expect("an instance record") as u64;
+    let program = vm
+        .programs
+        .find_shared(&built.program)
+        .expect("a registered program");
+    let record = vm
+        .wasm_instance_address(environment, program)
+        .expect("an instance record") as u64;
     let (table, other) = (
         vm.wasm_table(&instance, 0).unwrap(),
         vm.wasm_table(&instance, 1).unwrap(),
     );
     let (first, second_row) = (rows(&vm, table)[0], rows(&vm, other)[0]);
     let function = |entry: u32| TableTarget {
-        signature: if entry == 0 { first.signature } else { second_row.signature },
+        signature: if entry == 0 {
+            first.signature
+        } else {
+            second_row.signature
+        },
         entry,
         instance: record,
         body: InstanceContext::published_body(record as usize, entry),
@@ -172,19 +200,30 @@ fn a_row_names_the_function_and_the_instance_of_its_element_through_every_write(
     let second = vm.wasm_table_get(other, 0).unwrap();
     vm.wasm_table_fill(table, 1, second, 1).unwrap();
     vm.wasm_table_fill(table, 2, Value::NULL, 1).unwrap();
-    assert_eq!(rows(&vm, table), [function(0), function(1), TableTarget::NULL]);
+    assert_eq!(
+        rows(&vm, table),
+        [function(0), function(1), TableTarget::NULL]
+    );
 
     vm.wasm_table_grow(table, second, 1).unwrap();
     vm.wasm_table_copy(table, table, 0, 1, 2).unwrap();
     assert_eq!(
         rows(&vm, table),
-        [function(1), TableTarget::NULL, TableTarget::NULL, function(1)]
+        [
+            function(1),
+            TableTarget::NULL,
+            TableTarget::NULL,
+            function(1)
+        ]
     );
 }
 
 /// The results of calling each index in `indices` through the caller of `instance`.
 fn calls(vm: &mut Vm, instance: &WasmInstance, indices: &[i32]) -> Vec<Result<i32, WasmTrap>> {
-    indices.iter().map(|index| call(vm, instance, *index)).collect()
+    indices
+        .iter()
+        .map(|index| call(vm, instance, *index))
+        .collect()
 }
 
 fn vm_running(compiled: bool) -> Vm {
@@ -199,7 +238,10 @@ fn vm_running(compiled: bool) -> Vm {
 /// How many times the VM entered function `index` of `module`'s compiled code.
 pub fn entries(vm: &Vm, module: &crate::WasmModule, index: usize) -> Option<u64> {
     let program = vm.programs.find_shared(&module.program)?;
-    vm.programs.compiled(program).flatten()?.native_entries(index)
+    vm.programs
+        .compiled(program)
+        .flatten()?
+        .native_entries(index)
 }
 
 #[test]
@@ -248,18 +290,28 @@ fn a_write_to_a_table_changes_the_target_of_the_next_call_in_the_tier() {
         );
         let mut results = calls(&mut vm, &instance, &[0, 1]);
         // Another module's function of the same type, then of another type, then back.
-        for (index, replacement) in [(0, same_type), (1, other_type), (0, same_module), (1, same_type)] {
+        for (index, replacement) in [
+            (0, same_type),
+            (1, other_type),
+            (0, same_module),
+            (1, same_type),
+        ] {
             vm.wasm_table_fill(table, index, replacement, 1).unwrap();
             results.extend(calls(&mut vm, &instance, &[0, 1]));
         }
         results
     };
     let expected = vec![
-        Ok(SEVEN), Ok(SEVEN),
-        Ok(SEVEN + 2), Ok(SEVEN),
-        Ok(SEVEN + 2), Err(WasmTrap::IndirectCallTypeMismatch),
-        Ok(SEVEN), Err(WasmTrap::IndirectCallTypeMismatch),
-        Ok(SEVEN), Ok(SEVEN + 2),
+        Ok(SEVEN),
+        Ok(SEVEN),
+        Ok(SEVEN + 2),
+        Ok(SEVEN),
+        Ok(SEVEN + 2),
+        Err(WasmTrap::IndirectCallTypeMismatch),
+        Ok(SEVEN),
+        Err(WasmTrap::IndirectCallTypeMismatch),
+        Ok(SEVEN),
+        Ok(SEVEN + 2),
     ];
     assert_eq!(run(false), expected);
     assert_eq!(run(true), expected);
@@ -279,7 +331,10 @@ fn another_instances_function_in_a_shared_table_is_called_natively_once_it_is_pu
     let table = vm.wasm_table(&instance, 0).unwrap();
     let function = vm.wasm_function(&other, 0).unwrap();
     vm.wasm_table_fill(table, 0, function, 1).unwrap();
-    let (before, caller) = (entries(&vm, &foreign, 0), entries(&vm, &own, CALLER as usize));
+    let (before, caller) = (
+        entries(&vm, &foreign, 0),
+        entries(&vm, &own, CALLER as usize),
+    );
     assert_eq!(before, Some(1));
     for _ in 0..3 {
         assert_eq!(call(&mut vm, &instance, 0), Ok(SEVEN + 2));
@@ -288,7 +343,10 @@ fn another_instances_function_in_a_shared_table_is_called_natively_once_it_is_pu
     // only the caller, and its callout never ran the target.
     assert_eq!(entries(&vm, &foreign, 0), before);
     // The caller's code is compiled at its first entry, so before the calls it has no count.
-    assert_eq!(entries(&vm, &own, CALLER as usize), Some(caller.unwrap_or(0) + 3));
+    assert_eq!(
+        entries(&vm, &own, CALLER as usize),
+        Some(caller.unwrap_or(0) + 3)
+    );
 }
 
 #[test]
@@ -301,8 +359,13 @@ fn a_row_names_the_record_its_function_keeps_alive() {
     let function = vm.wasm_function(&other, 0).unwrap();
     vm.wasm_table_fill(table, 0, function, 1).unwrap();
     let environment = vm.root_value(other.environment).unwrap();
-    let program = vm.programs.find_shared(&foreign.program).expect("a registered program");
-    let record = vm.wasm_instance_address(environment, program).expect("a record");
+    let program = vm
+        .programs
+        .find_shared(&foreign.program)
+        .expect("a registered program");
+    let record = vm
+        .wasm_instance_address(environment, program)
+        .expect("a record");
     assert_eq!(rows(&vm, table)[0].instance, record as u64);
     assert!(vm.release_root(other.environment));
     vm.collect_now(own.residual());
@@ -354,19 +417,41 @@ fn a_call_into_another_instance_sees_the_memory_it_grew() {
         let instance = vm.instantiate_wasm_module(&own).unwrap();
         let other = vm.instantiate_wasm_module(&foreign).unwrap();
         // The VM enters the other instance once, which publishes its code and memory.
-        assert_eq!(vm.invoke_wasm(&other, 1, &[]).unwrap(), Some(WasmValue::I32(1)));
+        assert_eq!(
+            vm.invoke_wasm(&other, 1, &[]).unwrap(),
+            Some(WasmValue::I32(1))
+        );
         let table = vm.wasm_table(&instance, 0).unwrap();
         let grow = vm.wasm_function(&other, 0).unwrap();
         let size = vm.wasm_function(&other, 1).unwrap();
         vm.wasm_table_fill(table, 0, grow, 1).unwrap();
         vm.wasm_table_fill(table, 1, size, 1).unwrap();
         for round in 0..3 {
-            assert_eq!(call(&mut vm, &instance, 0), Ok(1 + round), "grow, compiled={compiled}");
-            assert_eq!(call(&mut vm, &instance, 1), Ok(2 + round), "size, compiled={compiled}");
+            assert_eq!(
+                call(&mut vm, &instance, 0),
+                Ok(1 + round),
+                "grow, compiled={compiled}"
+            );
+            assert_eq!(
+                call(&mut vm, &instance, 1),
+                Ok(2 + round),
+                "size, compiled={compiled}"
+            );
         }
         // The VM's own read agrees, and a failed growth changes nothing.
-        assert_eq!(vm.invoke_wasm(&other, 1, &[]).unwrap(), Some(WasmValue::I32(4)));
-        assert_eq!(call(&mut vm, &instance, 0), Ok(-1), "grow past the maximum, compiled={compiled}");
-        assert_eq!(call(&mut vm, &instance, 1), Ok(4), "size at the maximum, compiled={compiled}");
+        assert_eq!(
+            vm.invoke_wasm(&other, 1, &[]).unwrap(),
+            Some(WasmValue::I32(4))
+        );
+        assert_eq!(
+            call(&mut vm, &instance, 0),
+            Ok(-1),
+            "grow past the maximum, compiled={compiled}"
+        );
+        assert_eq!(
+            call(&mut vm, &instance, 1),
+            Ok(4),
+            "size at the maximum, compiled={compiled}"
+        );
     }
 }

@@ -1,10 +1,10 @@
 //! A direct call's native frame as one row every tier runs (one-frame-one-call.md F5): the push and the pop
 //! the b-jit's call row and the u-jit's lane frame share, over the lane's state words.
 
-use super::protocol::{push_body_header, set_plain, BodyHeader, LaneTops};
 use super::layout_offsets::{JS_STEP_BODY_TOP, JS_STEP_LANE_VALUES_TOP, JS_STEP_PLAIN_DEPTH};
+use super::protocol::{BodyHeader, LaneTops, push_body_header, set_plain};
 use super::region::Region;
-use super::{word_bytes, Stage};
+use super::{Stage, word_bytes};
 
 /// Where the lane's state words are, as a row reads them: words read once (`LaneTops`, the b-jit's admission),
 /// or reads of the dispatch payload at each use (`PayloadTops`, the u-jit's), so a specializer keeps no
@@ -17,11 +17,17 @@ pub trait LaneWords<S: Stage> {
 
 impl<S: Stage> LaneWords<S> for LaneTops<S::Word> {
     #[inline(always)]
-    fn values_at(&self, _stage: &mut S) -> S::Word { self.values_at }
+    fn values_at(&self, _stage: &mut S) -> S::Word {
+        self.values_at
+    }
     #[inline(always)]
-    fn plain_at(&self, _stage: &mut S) -> S::Word { self.plain_at }
+    fn plain_at(&self, _stage: &mut S) -> S::Word {
+        self.plain_at
+    }
     #[inline(always)]
-    fn body_top_at(&self, _stage: &mut S) -> S::Word { self.body_top_at }
+    fn body_top_at(&self, _stage: &mut S) -> S::Word {
+        self.body_top_at
+    }
 }
 
 /// The lane's state words read from the dispatch `payload` where each is used.
@@ -32,11 +38,29 @@ pub struct PayloadTops<W> {
 
 impl<S: Stage> LaneWords<S> for PayloadTops<S::Word> {
     #[inline(always)]
-    fn values_at(&self, stage: &mut S) -> S::Word { stage.load_u64(Region::Dispatch.mutable(), self.payload, JS_STEP_LANE_VALUES_TOP as i32) }
+    fn values_at(&self, stage: &mut S) -> S::Word {
+        stage.load_u64(
+            Region::Dispatch.mutable(),
+            self.payload,
+            JS_STEP_LANE_VALUES_TOP as i32,
+        )
+    }
     #[inline(always)]
-    fn plain_at(&self, stage: &mut S) -> S::Word { stage.load_u64(Region::Dispatch.mutable(), self.payload, JS_STEP_PLAIN_DEPTH as i32) }
+    fn plain_at(&self, stage: &mut S) -> S::Word {
+        stage.load_u64(
+            Region::Dispatch.mutable(),
+            self.payload,
+            JS_STEP_PLAIN_DEPTH as i32,
+        )
+    }
     #[inline(always)]
-    fn body_top_at(&self, stage: &mut S) -> S::Word { stage.load_u64(Region::Dispatch.mutable(), self.payload, JS_STEP_BODY_TOP as i32) }
+    fn body_top_at(&self, stage: &mut S) -> S::Word {
+        stage.load_u64(
+            Region::Dispatch.mutable(),
+            self.payload,
+            JS_STEP_BODY_TOP as i32,
+        )
+    }
 }
 
 /// Moves the values' top to `values`, through the word `tops` addresses.
@@ -81,10 +105,19 @@ pub struct NativePlaces<W> {
 /// first; `places` answers where the rest goes, which a specializer loads only then, so its addresses are not
 /// live across the header's stores.
 #[inline(always)]
-pub fn push_native_frame<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, frame: NativeFrame<S::Word>,
-    places: impl FnOnce(&mut S) -> NativePlaces<S::Word>) {
+pub fn push_native_frame<S: Stage>(
+    stage: &mut S,
+    tops: &impl LaneWords<S>,
+    frame: NativeFrame<S::Word>,
+    places: impl FnOnce(&mut S) -> NativePlaces<S::Word>,
+) {
     push_body_header(stage, frame.window, frame.header);
-    let NativePlaces { bodies, descriptors, plain_at, depth } = places(stage);
+    let NativePlaces {
+        bodies,
+        descriptors,
+        plain_at,
+        depth,
+    } = places(stage);
     let offset = stage.mul_imm(frame.index, word_bytes(1));
     let body_at = stage.add(bodies, offset);
     stage.store_u64(Region::Frame.mutable(), body_at, 0, frame.body);
@@ -104,27 +137,44 @@ pub fn push_native_frame<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, fram
 /// pops it where Rust keeps it (`LaneStack::pop_observed_header`). The body top returns to `index` and the values'
 /// top to `window`.
 #[inline(always)]
-pub fn pop_native_frame<S: Stage>(stage: &mut S, tops: &impl LaneWords<S>, window: S::Word, index: S::Word,
-    restore: Option<(S::Word, S::Word)>, observed: impl FnOnce(&mut S)) {
+pub fn pop_native_frame<S: Stage>(
+    stage: &mut S,
+    tops: &impl LaneWords<S>,
+    window: S::Word,
+    index: S::Word,
+    restore: Option<(S::Word, S::Word)>,
+    observed: impl FnOnce(&mut S),
+) {
     use super::frame::{CONTEXT_CALLER_REGISTERS, CONTEXT_PACKED, NATIVE_FLAG, PLAIN_DEPTH_AT};
     let at = |index: usize| -((index * core::mem::size_of::<u64>()) as i32);
     let plain_at = tops.plain_at(stage);
     let depth = stage.load_u64(Region::Payload.mutable(), plain_at, PLAIN_DEPTH_AT as i32);
     let plain = stage.ne_imm(depth, 0_u64);
-    stage.effect_if_both(plain, #[inline(always)] |stage| {
-        let packed = stage.load_u64(Region::Frame.mutable(), window, at(CONTEXT_PACKED));
-        let native = stage.and_imm(packed, NATIVE_FLAG);
-        stage.ne_imm(native, 0_u64)
-    }, #[inline(always)] |stage| {
-        let (depth, registers) = match restore {
-            Some(restore) => restore,
-            None => {
-                let registers = stage.load_u64(Region::Frame.mutable(), window, at(CONTEXT_CALLER_REGISTERS));
-                (stage.add_imm(depth, u64::MAX), registers)
-            }
-        };
-        set_plain(stage, plain_at, depth, registers);
-    }, observed);
+    stage.effect_if_both(
+        plain,
+        #[inline(always)]
+        |stage| {
+            let packed = stage.load_u64(Region::Frame.mutable(), window, at(CONTEXT_PACKED));
+            let native = stage.and_imm(packed, NATIVE_FLAG);
+            stage.ne_imm(native, 0_u64)
+        },
+        #[inline(always)]
+        |stage| {
+            let (depth, registers) = match restore {
+                Some(restore) => restore,
+                None => {
+                    let registers = stage.load_u64(
+                        Region::Frame.mutable(),
+                        window,
+                        at(CONTEXT_CALLER_REGISTERS),
+                    );
+                    (stage.add_imm(depth, u64::MAX), registers)
+                }
+            };
+            set_plain(stage, plain_at, depth, registers);
+        },
+        observed,
+    );
     set_body_top(stage, tops, index);
     set_values(stage, tops, window);
 }

@@ -68,12 +68,7 @@ pub(crate) fn unreachable() -> Emission {
 }
 
 /// `result = condition ? left : right`.
-pub fn select(
-    result: Register,
-    left: Register,
-    right: Register,
-    condition: Register,
-) -> Emission {
+pub fn select(result: Register, left: Register, right: Register, condition: Register) -> Emission {
     Emission::new(
         Op::WasmSelect,
         result,

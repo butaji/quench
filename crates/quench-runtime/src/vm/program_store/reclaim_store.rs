@@ -4,7 +4,11 @@ use super::*;
 
 impl ProgramStore {
     /// Inserts dynamic code that `reclaim_unreferenced` may later drop.
-    pub(crate) fn insert_reclaimable_shared(&mut self, program: Rc<ResidualProgram>, footprint: usize) -> Option<ProgramId> {
+    pub(crate) fn insert_reclaimable_shared(
+        &mut self,
+        program: Rc<ResidualProgram>,
+        footprint: usize,
+    ) -> Option<ProgramId> {
         let id = self.insert_shared(program)?;
         if let Some(entry) = self.entry_mut(id) {
             entry.reclaimable = Some(footprint);
@@ -111,7 +115,9 @@ impl ProgramStore {
         let mut settled = 0usize;
         for (index, slot) in self.programs.iter_mut().enumerate() {
             let Some(entry) = slot else { continue };
-            let Some(footprint) = entry.reclaimable else { continue };
+            let Some(footprint) = entry.reclaimable else {
+                continue;
+            };
             if referenced.get(index).copied().unwrap_or(true) {
                 if entry.pass < previous_pass {
                     settled = settled.saturating_add(footprint);
@@ -122,7 +128,13 @@ impl ProgramStore {
                 pending += 1;
                 continue;
             }
-            Self::tally_released_tiers(entry, &mut reclaimed_tiers, &mut reclaimed_rejected, &mut reclaimed_wasm_tiers, &mut reclaimed_wasm_baselines);
+            Self::tally_released_tiers(
+                entry,
+                &mut reclaimed_tiers,
+                &mut reclaimed_rejected,
+                &mut reclaimed_wasm_tiers,
+                &mut reclaimed_wasm_baselines,
+            );
             if let Some(code) = entry.residual.if_decoded()
                 && let key = Rc::as_ptr(code) as usize
                 && self.shared_ids.get(&key).copied() == ProgramId::from_index(index)
@@ -201,7 +213,10 @@ impl ProgramStore {
         self.programs
             .iter()
             .position(|entry| {
-                entry.as_ref().and_then(|entry| entry.residual.if_decoded()).is_some_and(|code| Rc::ptr_eq(code, program))
+                entry
+                    .as_ref()
+                    .and_then(|entry| entry.residual.if_decoded())
+                    .is_some_and(|code| Rc::ptr_eq(code, program))
             })
             .and_then(ProgramId::from_index)
     }
@@ -226,9 +241,15 @@ impl ProgramStore {
         let function_sources = FxHashMap::default();
         let views_in_lane = LaneViews::default();
         let lane_deferred = zeroed_counts(program.functions.capacity());
-        let origin = if program.kind == crate::bytecode::ProgramKind::Eval { CompilationOrigin::Eval { caller: None } } else { CompilationOrigin::Source };
+        let origin = if program.kind == crate::bytecode::ProgramKind::Eval {
+            CompilationOrigin::Eval { caller: None }
+        } else {
+            CompilationOrigin::Source
+        };
         self.context_epoch += 1;
-        self.shared_ids.entry(Rc::as_ptr(&program) as usize).or_insert(id);
+        self.shared_ids
+            .entry(Rc::as_ptr(&program) as usize)
+            .or_insert(id);
         self.programs.push(Some(Box::new(ProgramEntry {
             residual: Residual::decoded(program),
             wasm_signatures: None,

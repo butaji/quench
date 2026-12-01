@@ -48,7 +48,8 @@ pub(crate) const MAX_HEAP_CELLS: usize = 1 << 27;
 pub(crate) const PROTO_RECORD_WINDOW: usize = 1 << 24;
 /// The prototype index of the first object record, and of each family's window after it.
 pub(crate) const PROTO_OBJECT_RECORD_BASE: u32 = MAX_HEAP_CELLS as u32;
-pub(crate) const PROTO_ARRAY_RECORD_BASE: u32 = PROTO_OBJECT_RECORD_BASE + PROTO_RECORD_WINDOW as u32;
+pub(crate) const PROTO_ARRAY_RECORD_BASE: u32 =
+    PROTO_OBJECT_RECORD_BASE + PROTO_RECORD_WINDOW as u32;
 /// The records each record space holds (`heap::records`), the one source the heap's spaces and the
 /// layouts generated code reads (`layout_offsets`) take. The spaces reserve address space only
 /// (`MAP_NORESERVE`), so a large capacity costs no memory until records are used. Every capacity is

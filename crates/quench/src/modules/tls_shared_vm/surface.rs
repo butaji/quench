@@ -2,55 +2,59 @@
 //! `SecureContext` facades, `TLSSocket` and `Server` over the native session operations,
 //! and the module functions.
 
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::host_members::{accessors, constructor, current, function, members, methods};
 use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, set};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{RootId, RootedError};
 
-members!(Surface, "tlsSurface", [
-    NativeSecureContext,
-    NativeExternal,
-    SecureContext,
-    CreateSecureContext,
-    TlsSocket,
-    Server,
-    CreateServer,
-    Connect,
-    GetCiphers,
-    ConvertAlpnProtocols,
-    GetCaCertificates,
-    SetDefaultCaCertificates,
-    CheckServerIdentity,
-    GetProtocol,
-    GetPeerCertificate,
-    GetCertificate,
-    GetPeerX509Certificate,
-    GetX509Certificate,
-    GetCipher,
-    GetSession,
-    GetTlsTicket,
-    IsSessionReused,
-    DestroySoon,
-    Start,
-    TlsError,
-    /// `_emitTLSError(err)`: the error `_tlsError` releases, as an `error` event.
-    EmitTlsError,
-    /// `_handleTimeout()`: the handshake deadline passed.
-    HandleTimeout,
-    /// `keylogNewListener(event)`: the first `keylog` listener turns on the session's key
-    /// log; `onSocketKeylog(line)` forwards a server socket's lines to its server.
-    KeylogNewListener,
-    ServerSocketKeylog,
-    ReleaseControl,
-    ServerRejection,
-    SetSecureContext,
-    SetTicketKeys,
-    GetTicketKeys,
-    AddContext,
-    /// `tls.connect`'s `onConnectEnd` and its reset-error projection, on the socket.
-    ConnectEnd,
-    ConnectError,
-]);
+members!(
+    Surface,
+    "tlsSurface",
+    [
+        NativeSecureContext,
+        NativeExternal,
+        SecureContext,
+        CreateSecureContext,
+        TlsSocket,
+        Server,
+        CreateServer,
+        Connect,
+        GetCiphers,
+        ConvertAlpnProtocols,
+        GetCaCertificates,
+        SetDefaultCaCertificates,
+        CheckServerIdentity,
+        GetProtocol,
+        GetPeerCertificate,
+        GetCertificate,
+        GetPeerX509Certificate,
+        GetX509Certificate,
+        GetCipher,
+        GetSession,
+        GetTlsTicket,
+        IsSessionReused,
+        DestroySoon,
+        Start,
+        TlsError,
+        /// `_emitTLSError(err)`: the error `_tlsError` releases, as an `error` event.
+        EmitTlsError,
+        /// `_handleTimeout()`: the handshake deadline passed.
+        HandleTimeout,
+        /// `keylogNewListener(event)`: the first `keylog` listener turns on the session's key
+        /// log; `onSocketKeylog(line)` forwards a server socket's lines to its server.
+        KeylogNewListener,
+        ServerSocketKeylog,
+        ReleaseControl,
+        ServerRejection,
+        SetSecureContext,
+        SetTicketKeys,
+        GetTicketKeys,
+        AddContext,
+        /// `tls.connect`'s `onConnectEnd` and its reset-error projection, on the socket.
+        ConnectEnd,
+        ConnectError,
+    ]
+);
 
 /// The largest ALPN protocol name, in bytes.
 const MAX_ALPN_PROTOCOL: usize = u8::MAX as usize;
@@ -65,7 +69,11 @@ const DEFAULT_STORE: &str = "default";
 pub(crate) fn context_facades(c: &mut Context<'_>) -> Outcome {
     let native = constructor(c, Surface::NativeSecureContext, "SecureContext")?;
     let prototype = get(c, native, "prototype")?;
-    accessors(c, prototype, &[("_external", Surface::NativeExternal, None)])?;
+    accessors(
+        c,
+        prototype,
+        &[("_external", Surface::NativeExternal, None)],
+    )?;
     let secure_context = constructor(c, Surface::SecureContext, "SecureContext")?;
     let create = function(c, Surface::CreateSecureContext, "createSecureContext", &[])?;
     let api = c.object_rooted()?;
@@ -78,26 +86,35 @@ pub(crate) fn context_facades(c: &mut Context<'_>) -> Outcome {
 }
 
 /// The `tls` module: its constants and functions, `TLSSocket` and `Server`.
-pub(crate) fn build(c: &mut Context<'_>, api: RootId, net: RootId, defaults: &[(&str, String)]) -> Outcome {
+pub(crate) fn build(
+    c: &mut Context<'_>,
+    api: RootId,
+    net: RootId,
+    defaults: &[(&str, String)],
+) -> Outcome {
     let socket = constructor(c, Surface::TlsSocket, "TLSSocket")?;
     let prototype = get(c, socket, "prototype")?;
-    methods(c, prototype, &[
-        ("getProtocol", Surface::GetProtocol),
-        ("getPeerCertificate", Surface::GetPeerCertificate),
-        ("getCertificate", Surface::GetCertificate),
-        ("getPeerX509Certificate", Surface::GetPeerX509Certificate),
-        ("getX509Certificate", Surface::GetX509Certificate),
-        ("getCipher", Surface::GetCipher),
-        ("getSession", Surface::GetSession),
-        ("getTLSTicket", Surface::GetTlsTicket),
-        ("isSessionReused", Surface::IsSessionReused),
-        ("destroySoon", Surface::DestroySoon),
-        ("_start", Surface::Start),
-        ("_tlsError", Surface::TlsError),
-        ("_emitTLSError", Surface::EmitTlsError),
-        ("_handleTimeout", Surface::HandleTimeout),
-        ("_releaseControl", Surface::ReleaseControl),
-    ])?;
+    methods(
+        c,
+        prototype,
+        &[
+            ("getProtocol", Surface::GetProtocol),
+            ("getPeerCertificate", Surface::GetPeerCertificate),
+            ("getCertificate", Surface::GetCertificate),
+            ("getPeerX509Certificate", Surface::GetPeerX509Certificate),
+            ("getX509Certificate", Surface::GetX509Certificate),
+            ("getCipher", Surface::GetCipher),
+            ("getSession", Surface::GetSession),
+            ("getTLSTicket", Surface::GetTlsTicket),
+            ("isSessionReused", Surface::IsSessionReused),
+            ("destroySoon", Surface::DestroySoon),
+            ("_start", Surface::Start),
+            ("_tlsError", Surface::TlsError),
+            ("_emitTLSError", Surface::EmitTlsError),
+            ("_handleTimeout", Surface::HandleTimeout),
+            ("_releaseControl", Surface::ReleaseControl),
+        ],
+    )?;
     inherit(c, socket, net, "Socket")?;
     let server = constructor(c, Surface::Server, "Server")?;
     let prototype = get(c, server, "prototype")?;
@@ -109,12 +126,16 @@ pub(crate) fn build(c: &mut Context<'_>, api: RootId, net: RootId, defaults: &[(
     };
     let handler = function(c, Surface::ServerRejection, "", &[])?;
     c.define_data_property_rooted(prototype, rejection, handler, true, true, true)?;
-    methods(c, prototype, &[
-        ("setSecureContext", Surface::SetSecureContext),
-        ("setTicketKeys", Surface::SetTicketKeys),
-        ("getTicketKeys", Surface::GetTicketKeys),
-        ("addContext", Surface::AddContext),
-    ])?;
+    methods(
+        c,
+        prototype,
+        &[
+            ("setSecureContext", Surface::SetSecureContext),
+            ("setTicketKeys", Surface::SetTicketKeys),
+            ("getTicketKeys", Surface::GetTicketKeys),
+            ("addContext", Surface::AddContext),
+        ],
+    )?;
     inherit(c, server, net, "Server")?;
     let module = c.object_rooted()?;
     let limit = c.number(CLIENT_RENEG_LIMIT);
@@ -130,7 +151,10 @@ pub(crate) fn build(c: &mut Context<'_>, api: RootId, net: RootId, defaults: &[(
     super::bundled::install(c, module)?;
     for (name, member) in [
         ("getCACertificates", Surface::GetCaCertificates),
-        ("setDefaultCACertificates", Surface::SetDefaultCaCertificates),
+        (
+            "setDefaultCACertificates",
+            Surface::SetDefaultCaCertificates,
+        ),
         ("convertALPNProtocols", Surface::ConvertAlpnProtocols),
         ("checkServerIdentity", Surface::CheckServerIdentity),
     ] {
@@ -148,8 +172,16 @@ pub(crate) fn build(c: &mut Context<'_>, api: RootId, net: RootId, defaults: &[(
     let connect = function(c, Surface::Connect, "connect", &[])?;
     set(c, module, "connect", connect)?;
     for (field, member, name) in [
-        (KEYLOG_NEW_LISTENER, Surface::KeylogNewListener, "keylogNewListener"),
-        (SERVER_SOCKET_KEYLOG, Surface::ServerSocketKeylog, "onSocketKeylog"),
+        (
+            KEYLOG_NEW_LISTENER,
+            Surface::KeylogNewListener,
+            "keylogNewListener",
+        ),
+        (
+            SERVER_SOCKET_KEYLOG,
+            Surface::ServerSocketKeylog,
+            "onSocketKeylog",
+        ),
     ] {
         let listener = function(c, member, name, &[])?;
         set(c, api, field, listener)?;
@@ -197,7 +229,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Surface::Server => {
             let class = get_api(c, "serverConstructor")?;
             let initializes = c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?;
-            let target = c.new_target_rooted().unwrap_or(if initializes { class } else { undefined });
+            let target =
+                c.new_target_rooted()
+                    .unwrap_or(if initializes { class } else { undefined });
             super::server::construct(c, undefined, &[this, target, at(0), at(1)])
         }
         Surface::CreateServer => super::server::create(c, undefined, &[at(0), at(1)]),
@@ -216,7 +250,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             c.delete_property_rooted(cache, key)?;
             Ok(undefined)
         }
-        Surface::CheckServerIdentity => super::identity::check_server_identity(c, undefined, &[at(0), at(1)]),
+        Surface::CheckServerIdentity => {
+            super::identity::check_server_identity(c, undefined, &[at(0), at(1)])
+        }
         Surface::GetProtocol => info(c, this, "protocol", &[]),
         Surface::GetPeerCertificate => info(c, this, "peerCertificate", &[at(0)]),
         Surface::GetCertificate => info(c, this, "certificate", &[]),
@@ -255,7 +291,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Surface::HandleTimeout => {
             let error = c.error_rooted("TLS handshake timeout")?;
-            crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TLS_HANDSHAKE_TIMEOUT)?;
+            crate::modules::node_errors_shared_vm::decorate_error(
+                c,
+                error,
+                crate::modules::codes::TLS_HANDSHAKE_TIMEOUT,
+            )?;
             call_method(c, this, "_emitTLSError", &[error])?;
             Ok(undefined)
         }
@@ -301,10 +341,18 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Surface::SetSecureContext => super::server::set_context(c, this, &[at(0)]),
         Surface::SetTicketKeys | Surface::GetTicketKeys => {
             let credentials = get(c, this, "_sharedCreds")?;
-            let inner = if is_nullish(c, credentials) { undefined } else { get(c, credentials, "context")? };
+            let inner = if is_nullish(c, credentials) {
+                undefined
+            } else {
+                get(c, credentials, "context")?
+            };
             if is_nullish(c, inner) {
                 let error = c.error_rooted("TLS server context is unavailable")?;
-                crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TLS_INVALID_STATE)?;
+                crate::modules::node_errors_shared_vm::decorate_error(
+                    c,
+                    error,
+                    crate::modules::codes::TLS_INVALID_STATE,
+                )?;
                 return Err(c.throw(error));
             }
             if current::<Surface>(c)? == Surface::SetTicketKeys {
@@ -337,7 +385,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             }
             let yes = c.boolean(true);
             set(c, this, "_hadError", yes)?;
-            let error = plain_coded(c, Plain::Error, "ECONNRESET", "Client network socket disconnected before secure TLS connection was established")?;
+            let error = plain_coded(
+                c,
+                Plain::Error,
+                "ECONNRESET",
+                "Client network socket disconnected before secure TLS connection was established",
+            )?;
             connect_fields(c, this, error)?;
             call_method(c, this, "destroy", &[error])
         }
@@ -387,7 +440,10 @@ fn connect_fields(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<
 fn connect(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let undefined = c.undefined();
     let socket = super::socket::connect(c, undefined, args)?;
-    for (event, member, name) in [("end", Surface::ConnectEnd, "onConnectEnd"), ("error", Surface::ConnectError, "onConnectError")] {
+    for (event, member, name) in [
+        ("end", Surface::ConnectEnd, "onConnectEnd"),
+        ("error", Surface::ConnectError, "onConnectError"),
+    ] {
         let listener = function(c, member, name, &[])?;
         let event = c.string_rooted(event);
         call_method(c, socket, "prependListener", &[event, listener])?;
@@ -429,13 +485,24 @@ fn x509(c: &mut Context<'_>, certificate: RootId) -> Outcome {
 
 /// `tls.getCACertificates(type)`, cached per store.
 fn ca_certificates(c: &mut Context<'_>, kind: RootId) -> Outcome {
-    let kind = if c.rooted_value(kind).is_some_and(|value| value.is_undefined()) { c.string_rooted(DEFAULT_STORE) } else { kind };
+    let kind = if c
+        .rooted_value(kind)
+        .is_some_and(|value| value.is_undefined())
+    {
+        c.string_rooted(DEFAULT_STORE)
+    } else {
+        kind
+    };
     if c.string_text(kind)?.as_deref() == Some(BUNDLED_STORE) {
         let module = get_api(c, "module")?;
         return get(c, module, "rootCertificates");
     }
     let cache = get_api(c, "caCertificates")?;
-    let cached = if let Some(name) = c.string_text(kind)? { Some((name.clone(), get(c, cache, &name)?)) } else { None };
+    let cached = if let Some(name) = c.string_text(kind)? {
+        Some((name.clone(), get(c, cache, &name)?))
+    } else {
+        None
+    };
     if let Some((_, value)) = cached.filter(|(_, value)| !is_nullish(c, *value)) {
         return Ok(value);
     }
@@ -468,8 +535,14 @@ fn alpn_value_error(c: &mut Context<'_>, value: RootId, reason: &str) -> RootedE
         Ok(shown) => shown,
         Err(error) => return error,
     };
-    match c.type_error_rooted(&format!("The argument 'ALPNProtocols' {reason}. Received {shown}")) {
-        Ok(error) => match crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_VALUE) {
+    match c.type_error_rooted(&format!(
+        "The argument 'ALPNProtocols' {reason}. Received {shown}"
+    )) {
+        Ok(error) => match crate::modules::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_ARG_VALUE,
+        ) {
             Ok(()) => c.throw(error),
             Err(failure) => failure,
         },
@@ -478,20 +551,36 @@ fn alpn_value_error(c: &mut Context<'_>, value: RootId, reason: &str) -> RootedE
 }
 
 /// `convertALPNProtocols(protocols, out)`: the wire form, as `out.ALPNProtocols`.
-fn convert_alpn_protocols(c: &mut Context<'_>, protocols: RootId, out: RootId) -> Result<(), RootedError> {
+fn convert_alpn_protocols(
+    c: &mut Context<'_>,
+    protocols: RootId,
+    out: RootId,
+) -> Result<(), RootedError> {
     if c.is_array_rooted(protocols)? {
         let mut wire = Vec::new();
-        for (index, protocol) in c.array_like_values_rooted(protocols)?.into_iter().enumerate() {
+        for (index, protocol) in c
+            .array_like_values_rooted(protocols)?
+            .into_iter()
+            .enumerate()
+        {
             let text = c.to_string(protocol)?;
             let length = text.len();
             if length == 0 {
-                return Err(alpn_value_error(c, protocol, &format!("at index {index} must be a non-empty string")));
+                return Err(alpn_value_error(
+                    c,
+                    protocol,
+                    &format!("at index {index} must be a non-empty string"),
+                ));
             }
             if length > MAX_ALPN_PROTOCOL {
                 let error = c.range_error_rooted(&format!(
                     "The byte length of the protocol at index {index} exceeds the maximum length. It must be <= {MAX_ALPN_PROTOCOL}. Received {length}"
                 ))?;
-                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
+                crate::modules::node_errors_shared_vm::decorate_range_error(
+                    c,
+                    error,
+                    crate::modules::codes::OUT_OF_RANGE,
+                )?;
                 return Err(c.throw(error));
             }
             wire.push(length as u8);
@@ -506,7 +595,11 @@ fn convert_alpn_protocols(c: &mut Context<'_>, protocols: RootId, out: RootId) -
         while offset < bytes.len() {
             let length = usize::from(bytes[offset]);
             if length == 0 {
-                return Err(alpn_value_error(c, buffer, "must not contain zero-length protocol"));
+                return Err(alpn_value_error(
+                    c,
+                    buffer,
+                    "must not contain zero-length protocol",
+                ));
             }
             if offset + 1 + length > bytes.len() {
                 return Err(alpn_value_error(c, buffer, "contains truncated protocol"));

@@ -157,16 +157,25 @@ impl Vm {
         if let Some(name) = plain_time_getter_field(native) {
             return self.temporal_plain_time_getter(p, this, name);
         }
-        if matches!(native, Native::TemporalPlainTimeAdd | Native::TemporalPlainTimeSubtract) {
+        if matches!(
+            native,
+            Native::TemporalPlainTimeAdd | Native::TemporalPlainTimeSubtract
+        ) {
             return self.temporal_plain_time_add(p, native, this, args);
         }
         if native == Native::TemporalPlainTimeEquals {
             return self.temporal_plain_time_equals(p, this, args);
         }
-        if matches!(native, Native::TemporalPlainTimeUntil | Native::TemporalPlainTimeSince) {
+        if matches!(
+            native,
+            Native::TemporalPlainTimeUntil | Native::TemporalPlainTimeSince
+        ) {
             return self.temporal_plain_time_difference(p, native, this, args);
         }
-        if matches!(native, Native::TemporalPlainTimeToString | Native::TemporalPlainTimeToJSON) {
+        if matches!(
+            native,
+            Native::TemporalPlainTimeToString | Native::TemporalPlainTimeToJSON
+        ) {
             let options = if native == Native::TemporalPlainTimeToJSON {
                 Value::UNDEFINED
             } else {
@@ -233,8 +242,8 @@ impl Vm {
                 .map(|(value, scale)| *value as i128 * scale)
                 .sum::<i128>();
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
-        let total = (time_of_day_nanos(time) + duration_nanoseconds * direction)
-            .rem_euclid(NANOS_PER_DAY);
+        let total =
+            (time_of_day_nanos(time) + duration_nanoseconds * direction).rem_euclid(NANOS_PER_DAY);
         self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(total))
     }
 
@@ -277,19 +286,14 @@ impl Vm {
             scale,
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
-        let mode = crate::temporal_instant_round::validate_mode(
-            self,
-            p,
-            parsed.rounding_mode.as_deref(),
-        )?;
+        let mode =
+            crate::temporal_instant_round::validate_mode(self, p, parsed.rounding_mode.as_deref())?;
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let quantum = scale * increment;
-        let rounded = (quench_temporal::round_temporal_nanoseconds(
-            time_of_day_nanos(time),
-            quantum,
-            mode,
-        ) * quantum)
-            .rem_euclid(NANOS_PER_DAY);
+        let rounded =
+            (quench_temporal::round_temporal_nanoseconds(time_of_day_nanos(time), quantum, mode)
+                * quantum)
+                .rem_euclid(NANOS_PER_DAY);
         self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(rounded))
     }
 

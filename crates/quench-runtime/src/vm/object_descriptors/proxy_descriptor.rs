@@ -152,8 +152,7 @@ impl Vm {
                 "proxy getOwnPropertyDescriptor trap cannot hide a target property".into(),
             ));
         }
-        let extensible =
-            self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if !self.truthy(extensible) {
             return Err(self.type_error(
                 p,
@@ -172,8 +171,7 @@ impl Vm {
         result: crate::heap::RootId,
         current: crate::heap::RootId,
     ) -> Result<Value, JsError> {
-        let extensible =
-            self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         let extensible = self.truthy(extensible);
         let record = self.to_property_descriptor(p, self.heap.root_value(result).unwrap())?;
         let normalized = self.complete_property_descriptor(record)?;
@@ -190,8 +188,7 @@ impl Vm {
         {
             return Err(self.type_error(
                 p,
-                "proxy getOwnPropertyDescriptor trap returned an incompatible descriptor"
-                    .into(),
+                "proxy getOwnPropertyDescriptor trap returned an incompatible descriptor".into(),
             ));
         }
         Ok(normalized)

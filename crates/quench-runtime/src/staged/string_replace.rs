@@ -23,11 +23,19 @@ const INLINE_PIECE_BYTES: usize = 2 * size_of::<usize>();
 /// `replace_all`. Matches of a non-empty search do not overlap, so each search starts past the
 /// previous match; an empty search matches at each unit boundary, so a replace-all search resumes
 /// one unit on.
-pub(crate) fn match_starts<'a>(input: Units<'a>, search: Units<'a>, replace_all: bool) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn match_starts<'a>(
+    input: Units<'a>,
+    search: Units<'a>,
+    replace_all: bool,
+) -> impl Iterator<Item = usize> + 'a {
     let advance = search.len().max(1);
     std::iter::successors(input.find(search, 0), move |&index| {
         let next = index + advance;
-        if replace_all && next <= input.len() { input.find(search, next) } else { None }
+        if replace_all && next <= input.len() {
+            input.find(search, next)
+        } else {
+            None
+        }
     })
 }
 
@@ -71,22 +79,35 @@ pub(crate) enum ReplacePlan {
 /// The plan of a replace over the flat ASCII `text`, `needle` and `with`, all read in place. `None`
 /// when the replace needs the general path: a `$` in the replacement (its GetSubstitution), or a
 /// length past the longest string.
-pub(crate) fn ascii_plan(text: &[u8], needle: &[u8], with: &[u8], replace_all: bool) -> Option<ReplacePlan> {
+pub(crate) fn ascii_plan(
+    text: &[u8],
+    needle: &[u8],
+    with: &[u8],
+    replace_all: bool,
+) -> Option<ReplacePlan> {
     if with.contains(&b'$') {
         return None;
     }
-    let offsets: MatchOffsets = match_starts(Units::Ascii(text), Units::Ascii(needle), replace_all).collect();
+    let offsets: MatchOffsets =
+        match_starts(Units::Ascii(text), Units::Ascii(needle), replace_all).collect();
     if offsets.is_empty() {
         return Some(ReplacePlan::Unchanged);
     }
     let length = replaced_len(text.len(), needle.len(), with.len(), offsets.len())?;
     let ranges = offsets.iter().map(|&index| index..index + needle.len());
-    Some(ReplacePlan::Derived(replaced_ascii(text, with, ranges, length)))
+    Some(ReplacePlan::Derived(replaced_ascii(
+        text, with, ranges, length,
+    )))
 }
 
 /// The length of a replace's result: `text_len` less `count` matches of `needle_len` bytes, plus
 /// `count` replacements of `with_len`; `None` past the longest string.
-fn replaced_len(text_len: usize, needle_len: usize, with_len: usize, count: usize) -> Option<usize> {
+fn replaced_len(
+    text_len: usize,
+    needle_len: usize,
+    with_len: usize,
+    count: usize,
+) -> Option<usize> {
     let kept = text_len.checked_sub(count.checked_mul(needle_len)?)?;
     let length = kept.checked_add(count.checked_mul(with_len)?)?;
     (length <= MAX_STRING_UNITS).then_some(length)
@@ -103,15 +124,24 @@ pub(crate) fn replaced_ascii(
 ) -> JsString {
     JsString::from_ascii_filled(length, |out| {
         let mut at = 0;
-        let written = walk_matches(text.len(), ranges, Range::clone, |piece| -> Result<(), Infallible> {
-            at = match piece {
-                Piece::Gap(gap) => put(out, at, &text[gap]),
-                Piece::Match(_) => put(out, at, with),
-            };
-            Ok(())
-        });
+        let written = walk_matches(
+            text.len(),
+            ranges,
+            Range::clone,
+            |piece| -> Result<(), Infallible> {
+                at = match piece {
+                    Piece::Gap(gap) => put(out, at, &text[gap]),
+                    Piece::Match(_) => put(out, at, with),
+                };
+                Ok(())
+            },
+        );
         written.unwrap_or_else(|never| match never {});
-        assert_eq!(at, out.len(), "the matches fill the length the replace counted");
+        assert_eq!(
+            at,
+            out.len(),
+            "the matches fill the length the replace counted"
+        );
     })
 }
 

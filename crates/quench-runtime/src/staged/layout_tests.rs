@@ -1,12 +1,12 @@
 //! The object layouts and narrow encodings on the concrete stage, against the interpreter's own
 //! object model.
 
-use super::*;
 use super::object::decode_narrow;
+use super::*;
+use crate::Value;
 use crate::heap::{Cell, Heap, Object};
 use crate::value::NarrowLayout;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
-use crate::Value;
 
 /// The storage forms an exact-shape object can take, by how the interpreter's object API
 /// (independent of `staged`) describes it.
@@ -19,7 +19,10 @@ enum Observed {
 }
 
 fn observed(object: &Object) -> Observed {
-    match (object.inline_properties().is_some(), object.plain_property_storage().is_some()) {
+    match (
+        object.inline_properties().is_some(),
+        object.plain_property_storage().is_some(),
+    ) {
         (true, true) => Observed::Packed,
         (false, true) => Observed::Arena,
         (true, false) => Observed::DisplacedInline,
@@ -74,8 +77,16 @@ fn the_interpreter_reading_of_own_layout_matches_the_object_model_in_every_form(
             assert_eq!(staged, *expected, "{:?} slot {slot}", observed(data));
         }
     }
-    for form in [Observed::Packed, Observed::Arena, Observed::DisplacedInline, Observed::DisplacedArena] {
-        assert!(forms.contains(&form), "the corpus covers {form:?}: {forms:?}");
+    for form in [
+        Observed::Packed,
+        Observed::Arena,
+        Observed::DisplacedInline,
+        Observed::DisplacedArena,
+    ] {
+        assert!(
+            forms.contains(&form),
+            "the corpus covers {form:?}: {forms:?}"
+        );
     }
 }
 
@@ -84,13 +95,28 @@ fn a_narrow_decode_inverts_every_narrow_encoding() {
     let mut heap = Heap::new();
     let reference = heap.alloc(Cell::Error("reference".into()));
     let limit = 1_i32 << (NarrowLayout::INTEGER_BITS - 1);
-    let values = [Value::number(0.0), Value::number(f64::from(limit - 1)), Value::number(f64::from(-limit)),
-        Value::UNDEFINED, Value::NULL, Value::TRUE, Value::FALSE, Value::DELETED, reference];
+    let values = [
+        Value::number(0.0),
+        Value::number(f64::from(limit - 1)),
+        Value::number(f64::from(-limit)),
+        Value::UNDEFINED,
+        Value::NULL,
+        Value::TRUE,
+        Value::FALSE,
+        Value::DELETED,
+        reference,
+    ];
     let mut stage = Concrete::new(std::ptr::null());
     for value in values {
-        let narrow = value.to_narrow().unwrap_or_else(|| panic!("{value:?} has a narrow form"));
+        let narrow = value
+            .to_narrow()
+            .unwrap_or_else(|| panic!("{value:?} has a narrow form"));
         let decoded = decode_narrow(&mut stage, u64::from(narrow));
-        assert_eq!(Value::from_bits(decoded), Value::from_narrow(narrow), "{value:?}");
+        assert_eq!(
+            Value::from_bits(decoded),
+            Value::from_narrow(narrow),
+            "{value:?}"
+        );
         assert_eq!(Value::from_bits(decoded), value);
     }
 }
@@ -100,9 +126,22 @@ fn a_narrow_decode_inverts_every_narrow_encoding() {
 #[test]
 fn a_prototype_link_names_the_object_record_the_staged_rule_names() {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-    let edges = [0, OBJECT.proto_record_base, OBJECT.proto_record_end, OBJECT.proto_mask];
-    for link in edges.iter().flat_map(|edge| [edge.wrapping_sub(1), *edge, edge + 1]).filter(|link| *link <= OBJECT.proto_mask) {
-        let staged = super::object::proto_object_record_id(&mut Concrete::new(std::ptr::null()), u64::from(link), ());
+    let edges = [
+        0,
+        OBJECT.proto_record_base,
+        OBJECT.proto_record_end,
+        OBJECT.proto_mask,
+    ];
+    for link in edges
+        .iter()
+        .flat_map(|edge| [edge.wrapping_sub(1), *edge, edge + 1])
+        .filter(|link| *link <= OBJECT.proto_mask)
+    {
+        let staged = super::object::proto_object_record_id(
+            &mut Concrete::new(std::ptr::null()),
+            u64::from(link),
+            (),
+        );
         let interpreter = crate::heap::ProtoLink::from_bits(link).object_record_id();
         assert_eq!(interpreter.map(u64::from), staged, "link {link:#x}");
     }

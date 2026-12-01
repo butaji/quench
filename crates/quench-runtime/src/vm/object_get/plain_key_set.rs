@@ -32,10 +32,16 @@ impl Vm {
                 if attributes.accessor || !attributes.writable {
                     return None;
                 }
-                return Some(match self.heap.property_get(data, slot).filter(|_| current == object) {
-                    Some(old) => PlainWriteTarget::Own { slot, old },
-                    None => PlainWriteTarget::Add,
-                });
+                return Some(
+                    match self
+                        .heap
+                        .property_get(data, slot)
+                        .filter(|_| current == object)
+                    {
+                        Some(old) => PlainWriteTarget::Own { slot, old },
+                        None => PlainWriteTarget::Add,
+                    },
+                );
             }
             current = data.proto();
             if current.is_null() {
@@ -53,8 +59,16 @@ impl Vm {
     }
 
     /// Overwrites `object`'s data property `key` at `slot`, proved writable, read as `old`.
-    pub(in crate::vm) fn write_shape_slot(&mut self, object: Value, key: PropertyKey, slot: usize, old: Option<Value>, value: Value) {
-        let invalidates_method = self.is_function(value) || old.is_some_and(|old| self.is_function(old));
+    pub(in crate::vm) fn write_shape_slot(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+        slot: usize,
+        old: Option<Value>,
+        value: Value,
+    ) {
+        let invalidates_method =
+            self.is_function(value) || old.is_some_and(|old| self.is_function(old));
         self.heap.property_set(object, slot, value);
         if invalidates_method {
             self.invalidate_method_caches_for_key(key);
@@ -63,13 +77,21 @@ impl Vm {
 
     /// The store of `set_plain_named_property` for a key the caller admitted. `record_add`
     /// remembers an add for `keyed_add_hit` to replay.
-    pub fn set_plain_key_property(&mut self, object: Value, atom: Atom, value: Value, record_add: bool) -> Option<()> {
+    pub fn set_plain_key_property(
+        &mut self,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        record_add: bool,
+    ) -> Option<()> {
         let key = PropertyKey::string(atom);
         if let PlainWriteTarget::Own { slot, old } = self.plain_write_target(object, key)? {
             self.write_shape_slot(object, key, slot, Some(old), value);
             return Some(());
         }
-        let guard = record_add.then(|| self.keyed_add_guard(object, atom)).flatten();
+        let guard = record_add
+            .then(|| self.keyed_add_guard(object, atom))
+            .flatten();
         self.set_shape_property(object, key, value).ok()?;
         if let Some((shape, guard)) = guard {
             self.record_keyed_add(object, atom, shape, guard);
@@ -88,7 +110,10 @@ impl Vm {
             return false;
         }
         // An add a keyed store made before replays from its entry (`keyed_add_hit`).
-        self.keyed_add_hit(object, atom, value) || self.set_plain_key_property(object, atom, value, true).is_some()
+        self.keyed_add_hit(object, atom, value)
+            || self
+                .set_plain_key_property(object, atom, value, true)
+                .is_some()
     }
 
     /// `delete object[key]` of a string key on an ordinary object whose access its shape
@@ -96,20 +121,35 @@ impl Vm {
     /// property held in the shape, which goes. `None` leaves globals, exotic objects, boxed
     /// primitives, namespaces, side-table descriptors, accessors (lazy members among them) and
     /// the keys `plain_named_key` refuses to the general path.
-    pub(in crate::vm) fn plain_string_key_delete(&mut self, object: Value, key: Value) -> Option<Value> {
-        let data = self.heap.ordinary_object(object).filter(|data| self.shape_holds_every_property(object, data))?;
+    pub(in crate::vm) fn plain_string_key_delete(
+        &mut self,
+        object: Value,
+        key: Value,
+    ) -> Option<Value> {
+        let data = self
+            .heap
+            .ordinary_object(object)
+            .filter(|data| self.shape_holds_every_property(object, data))?;
         if !self.heap.is_string(key) {
             return None;
         }
         // A name no atom spells names no property of any shape.
         let Some(atom) = self.lookup_string_atom(key) else {
-            return self.heap.string(key)?.host_string().parse::<u32>().is_err().then_some(Value::TRUE);
+            return self
+                .heap
+                .string(key)?
+                .host_string()
+                .parse::<u32>()
+                .is_err()
+                .then_some(Value::TRUE);
         };
         if !self.plain_named_key(atom) {
             return None;
         }
         let key = PropertyKey::string(atom);
-        let Some(slot) = self.property_shape_slot(data.shape(), key).filter(|&slot| self.heap.property_get(data, slot).is_some())
+        let Some(slot) = self
+            .property_shape_slot(data.shape(), key)
+            .filter(|&slot| self.heap.property_get(data, slot).is_some())
         else {
             return Some(Value::TRUE);
         };
@@ -137,7 +177,12 @@ impl Vm {
     }
 
     /// Deletes `object`'s property `key`, held at `slot` of its shape.
-    pub(in crate::vm) fn delete_shape_slot(&mut self, object: Value, slot: usize, key: PropertyKey) {
+    pub(in crate::vm) fn delete_shape_slot(
+        &mut self,
+        object: Value,
+        slot: usize,
+        key: PropertyKey,
+    ) {
         self.heap.property_set(object, slot, Value::DELETED);
         self.delete_shape_property(object, key);
     }

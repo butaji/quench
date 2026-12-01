@@ -1,7 +1,7 @@
 //! Process events and warnings: emitting process events, the warning policy and rejection warnings.
 
-use crate::modules::js::node_state;
 use super::*;
+use crate::modules::js::node_state;
 
 fn call_process_event(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
@@ -201,7 +201,9 @@ pub(crate) fn initialize_warning_policy(
         // more event type) but made on the first read of that entry: by an emitted
         // warning or a look at the listeners. Most runs never warn.
         let events = get(context, process, "_events")?;
-        let initializer = context.host_function(crate::host::shared_vm::operation!("processWarningListenerInitialize"))?;
+        let initializer = context.host_function(crate::host::shared_vm::operation!(
+            "processWarningListenerInitialize"
+        ))?;
         context.define_lazy_data_properties_rooted(events, &[WARNING_EVENT], true, initializer)?;
         let count = get(context, process, "_eventsCount")?;
         let count = context.to_number(count)? + 1.0;
@@ -239,11 +241,7 @@ pub(crate) fn initialize_warning_policy(
                     "The flag {flag} must be used with extreme caution. It could invalidate the permission model."
                 ));
                 let code = context.string_rooted(code);
-                context.call_rooted(
-                    emit_warning,
-                    process,
-                    &[message, warning_type, code],
-                )?;
+                context.call_rooted(emit_warning, process, &[message, warning_type, code])?;
             }
         }
     }
@@ -252,7 +250,10 @@ pub(crate) fn initialize_warning_policy(
         let binding = super::super::util_module_shared_vm::deprecated_export(
             context,
             binding,
-            ("DEP0111", "process.binding() is deprecated. Please use public APIs instead."),
+            (
+                "DEP0111",
+                "process.binding() is deprecated. Please use public APIs instead.",
+            ),
         )?;
         install(context, process, "binding", binding)?;
     }
@@ -260,8 +261,15 @@ pub(crate) fn initialize_warning_policy(
 }
 
 /// Defines `process.emitWarning` (`process_warning_shared_vm`).
-pub(crate) fn initialize_emit_warning(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+pub(crate) fn initialize_emit_warning(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    let process = node_state(context)
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit_warning = crate::modules::process_warning_shared_vm::emit_warning(context)?;
     let key = context.string_rooted("emitWarning");
     context.define_data_property_rooted(process, key, emit_warning, true, true, true)?;
@@ -273,9 +281,16 @@ const WARNING_EVENT: &str = "warning";
 
 /// Installs the default `warning` listener, Node's `onWarning` (`process_warning_shared_vm`),
 /// as the `process._events` entry `initialize_warning_policy` deferred.
-pub(crate) fn initialize_warning_listener(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn initialize_warning_listener(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     use crate::modules::js::get;
-    let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = node_state(context)
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let listener = crate::modules::process_warning_shared_vm::on_warning(context)?;
     let events = get(context, process, "_events")?;
     let key = context.string_rooted(WARNING_EVENT);

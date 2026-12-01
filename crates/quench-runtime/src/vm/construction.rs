@@ -1,18 +1,18 @@
 use super::*;
 
-mod realm_records;
-mod function_names;
-mod construct_dispatch;
-mod closure_creation;
-mod inline_construct;
-mod prototype_lookup;
-mod native_construct;
 #[path = "array_construction.rs"]
 mod array_construction;
+mod closure_creation;
+mod closure_scope;
+mod construct_dispatch;
 #[cfg(test)]
 #[path = "derived_construct_tests.rs"]
 mod derived_construct_tests;
-mod closure_scope;
+mod function_names;
+mod inline_construct;
+mod native_construct;
+mod prototype_lookup;
+mod realm_records;
 mod shortcut;
 
 /// The shapes an ordinary closure's own properties step through as `Vm::closure_in_realm`
@@ -99,9 +99,9 @@ fn finished_closure_slots(
     debug_assert!(finished_closure_fits(prototype));
     let mut slots = [Value::UNDEFINED; crate::value_vec::INLINE_PROPERTY_COUNT];
     slots[..FINISHED_CLOSURE_NAMED_SLOTS].copy_from_slice(named);
-    if let (Some(prototype), Some(slot)) = (prototype, slots.get_mut(FINISHED_CLOSURE_NAMED_SLOTS)) {
+    if let (Some(prototype), Some(slot)) = (prototype, slots.get_mut(FINISHED_CLOSURE_NAMED_SLOTS))
+    {
         *slot = prototype;
     }
     slots
 }
-

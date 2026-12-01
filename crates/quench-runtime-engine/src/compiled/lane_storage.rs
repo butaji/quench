@@ -1,8 +1,8 @@
 //! What a lane run binds in the thread's lane frame: a VM's constants once, the rest per run.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 #[quench_macros::ext(JsStepDispatchOps2)]
 impl JsStepDispatch {
@@ -11,8 +11,11 @@ impl JsStepDispatch {
     /// once, where the frame first meets the VM (`bind_native_storage`), not per entry.
     #[inline(always)]
     pub(crate) fn bind_run_storage(&mut self, vm: &Vm) {
-        self.call_targets = if vm.direct_eval || vm.parameter_eval { NO_CALL_TARGETS.as_ptr() }
-            else { vm.call_targets.as_ptr() } as usize;
+        self.call_targets = if vm.direct_eval || vm.parameter_eval {
+            NO_CALL_TARGETS.as_ptr()
+        } else {
+            vm.call_targets.as_ptr()
+        } as usize;
     }
 
     /// The storage a lane run reads: the thread's lane frame binds a VM's constants when it

@@ -5,7 +5,7 @@
 
 use std::hash::Hasher;
 
-use super::{is_ascii_unit, FlatUnits, JsString, Repr, ShortAscii, Units, SHORT_ASCII_CAPACITY};
+use super::{FlatUnits, JsString, Repr, SHORT_ASCII_CAPACITY, ShortAscii, Units, is_ascii_unit};
 
 /// A text hash: 32 bits, never zero, so a record's unset cache entry needs no extra bit.
 pub(crate) type TextHash = u32;
@@ -22,9 +22,15 @@ impl Units<'_> {
             Units::Latin1(bytes) if bytes.is_ascii() => ascii_hash(bytes),
             Units::Latin1(bytes) => fold(hash_latin1(bytes)),
             Units::Wide(units) if units.iter().all(|unit| is_ascii_unit(*unit)) => {
-                fold(hash_ascii_words(units.len(), units.chunks(ASCII_BYTES_PER_WORD).map(|chunk| {
-                    chunk.iter().rev().fold(0, |word, unit| (word << u8::BITS) | u64::from(*unit))
-                })))
+                fold(hash_ascii_words(
+                    units.len(),
+                    units.chunks(ASCII_BYTES_PER_WORD).map(|chunk| {
+                        chunk
+                            .iter()
+                            .rev()
+                            .fold(0, |word, unit| (word << u8::BITS) | u64::from(*unit))
+                    }),
+                ))
             }
             Units::Wide(units) => fold(hash_wide(units)),
         }
@@ -78,15 +84,26 @@ fn fold(hash: u64) -> TextHash {
 /// their bytes would, so equal texts agree whatever their storage.
 fn ascii_hash(bytes: &[u8]) -> TextHash {
     let (words, rest) = bytes.as_chunks::<ASCII_BYTES_PER_WORD>();
-    let last = (!rest.is_empty()).then(|| rest.iter().rev().fold(0, |word, byte| (word << u8::BITS) | u64::from(*byte)));
-    fold(hash_ascii_words(bytes.len(), words.iter().map(|word| u64::from_le_bytes(*word)).chain(last)))
+    let last = (!rest.is_empty()).then(|| {
+        rest.iter()
+            .rev()
+            .fold(0, |word, byte| (word << u8::BITS) | u64::from(*byte))
+    });
+    fold(hash_ascii_words(
+        bytes.len(),
+        words
+            .iter()
+            .map(|word| u64::from_le_bytes(*word))
+            .chain(last),
+    ))
 }
 
 /// `ascii_hash` of inline text, its words read in place: copying them out first would
 /// make each word's load wait on the copy's narrower stores.
 fn short_hash(text: &ShortAscii) -> TextHash {
     let length = usize::from(text.length);
-    let words = (0..length.div_ceil(ASCII_BYTES_PER_WORD)).map(|index| short_word(&text.bytes, index));
+    let words =
+        (0..length.div_ceil(ASCII_BYTES_PER_WORD)).map(|index| short_word(&text.bytes, index));
     fold(hash_ascii_words(length, words))
 }
 
@@ -95,7 +112,9 @@ fn short_hash(text: &ShortAscii) -> TextHash {
 fn short_word(bytes: &[u8; SHORT_ASCII_CAPACITY], index: usize) -> u64 {
     let wanted = index * ASCII_BYTES_PER_WORD;
     let start = wanted.min(SHORT_ASCII_CAPACITY - ASCII_BYTES_PER_WORD);
-    let word = bytes[start..].first_chunk::<ASCII_BYTES_PER_WORD>().expect("a whole word fits");
+    let word = bytes[start..]
+        .first_chunk::<ASCII_BYTES_PER_WORD>()
+        .expect("a whole word fits");
     u64::from_le_bytes(*word) >> ((wanted - start) as u32 * u8::BITS)
 }
 
@@ -113,9 +132,14 @@ fn hash_latin1(bytes: &[u8]) -> u64 {
     hasher.write_usize(bytes.len());
     let (words, rest) = bytes.as_chunks::<WIDE_UNITS_PER_WORD>();
     for word in words {
-        hasher.write_u64(word.iter().rev().fold(0, |word, byte| (word << u16::BITS) | u64::from(*byte)));
+        hasher.write_u64(
+            word.iter()
+                .rev()
+                .fold(0, |word, byte| (word << u16::BITS) | u64::from(*byte)),
+        );
     }
-    rest.iter().for_each(|byte| hasher.write_u16(u16::from(*byte)));
+    rest.iter()
+        .for_each(|byte| hasher.write_u16(u16::from(*byte)));
     hasher.finish()
 }
 
@@ -127,7 +151,11 @@ fn hash_wide(units: &[u16]) -> u64 {
     hasher.write_usize(units.len());
     let (words, rest) = units.as_chunks::<WIDE_UNITS_PER_WORD>();
     for word in words {
-        hasher.write_u64(word.iter().rev().fold(0, |word, unit| (word << u16::BITS) | u64::from(*unit)));
+        hasher.write_u64(
+            word.iter()
+                .rev()
+                .fold(0, |word, unit| (word << u16::BITS) | u64::from(*unit)),
+        );
     }
     rest.iter().for_each(|unit| hasher.write_u16(*unit));
     hasher.finish()
@@ -142,13 +170,25 @@ mod tests {
         for len in 0..=text.len() {
             let ascii = &text.as_bytes()[..len];
             let wide: Vec<u16> = ascii.iter().map(|&byte| u16::from(byte)).collect();
-            assert_eq!(super::Units::Ascii(ascii).text_hash(), super::Units::Wide(&wide).text_hash());
-            assert_eq!(super::str_text_hash(&text[..len]), super::Units::Ascii(ascii).text_hash());
+            assert_eq!(
+                super::Units::Ascii(ascii).text_hash(),
+                super::Units::Wide(&wide).text_hash()
+            );
+            assert_eq!(
+                super::str_text_hash(&text[..len]),
+                super::Units::Ascii(ascii).text_hash()
+            );
             let inline = super::JsString::from_str(&text[..len]);
-            assert_eq!(inline.inline_text_hash(), Some(super::Units::Ascii(ascii).text_hash()));
+            assert_eq!(
+                inline.inline_text_hash(),
+                Some(super::Units::Ascii(ascii).text_hash())
+            );
         }
         let wide = "ключ-значение";
         let units: Vec<u16> = wide.encode_utf16().collect();
-        assert_eq!(super::str_text_hash(wide), super::Units::Wide(&units).text_hash());
+        assert_eq!(
+            super::str_text_hash(wide),
+            super::Units::Wide(&units).text_hash()
+        );
     }
 }

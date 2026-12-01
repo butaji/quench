@@ -10,7 +10,9 @@ impl Vm {
     /// `None` where no tier runs it: the interpreter takes the call.
     pub(crate) fn offer_compiled(&mut self, caller: usize, id: u32) -> Option<Rc<CompiledProgram>> {
         #[cfg(feature = "jit")]
-        { self.offer_compiled_compiled(caller, id) }
+        {
+            self.offer_compiled_compiled(caller, id)
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (caller, id);
@@ -37,7 +39,9 @@ impl Vm {
         window: quench_runtime::bytecode::RegisterWindow,
     ) -> Option<Result<Value, JsError>> {
         #[cfg(feature = "jit")]
-        { self.run_offered_compiled(compiled, caller, id, window) }
+        {
+            self.run_offered_compiled(compiled, caller, id, window)
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (compiled, caller, id, window);
@@ -57,7 +61,11 @@ impl Vm {
             let frame = self.frames.get(caller)?;
             (frame.program, frame.env)
         };
-        let args = CompiledArgs::RegisterWindow { caller, base: usize::from(window.base), count: usize::from(window.count) };
+        let args = CompiledArgs::RegisterWindow {
+            caller,
+            base: usize::from(window.base),
+            count: usize::from(window.count),
+        };
         self.run_offered_in(compiled, program, env, id, args)
     }
 
@@ -72,7 +80,9 @@ impl Vm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
         #[cfg(feature = "jit")]
-        { self.run_offered_in(compiled, program, env, id, CompiledArgs::Values(args)) }
+        {
+            self.run_offered_in(compiled, program, env, id, CompiledArgs::Values(args))
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (compiled, program, env, id, args);
@@ -91,7 +101,9 @@ impl Vm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
         #[cfg(feature = "jit")]
-        { self.run_compiled_inner(program, env, id, CompiledArgs::Values(args)) }
+        {
+            self.run_compiled_inner(program, env, id, CompiledArgs::Values(args))
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (program, env, id, args);
@@ -150,7 +162,12 @@ impl Vm {
     /// program's first decision, a selective module's whole compile, a hot root's tier). `None`
     /// where no tier holds it, which is noted as the function's interpreter fallback.
     #[inline(always)]
-    fn offer_compiled_in(&mut self, program: ProgramId, env: Value, id: u32) -> Option<Rc<CompiledProgram>> {
+    fn offer_compiled_in(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        id: u32,
+    ) -> Option<Rc<CompiledProgram>> {
         if self.execution_mode != ExecutionMode::Compiled {
             return None;
         }
@@ -167,7 +184,12 @@ impl Vm {
     /// `offer_compiled_in` of a function the program's whole compile does not hold.
     #[cold]
     #[inline(never)]
-    fn offer_compiled_cold(&mut self, program: ProgramId, env: Value, id: u32) -> Option<Rc<CompiledProgram>> {
+    fn offer_compiled_cold(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        id: u32,
+    ) -> Option<Rc<CompiledProgram>> {
         if !cfg!(feature = "jit") || self.execution_mode != ExecutionMode::Compiled {
             return None;
         }
@@ -201,7 +223,17 @@ impl Vm {
                     let root = jit_root_override().ok().flatten();
                     let compiled = root
                         .and_then(|root| {
-                            self.wasm_module_unit(program, Some(root), true).and_then(|unit| self.compile_program_with_diagnostics_and_root_mode(program, env, diagnose, Some(root), true, unit))
+                            self.wasm_module_unit(program, Some(root), true)
+                                .and_then(|unit| {
+                                    self.compile_program_with_diagnostics_and_root_mode(
+                                        program,
+                                        env,
+                                        diagnose,
+                                        Some(root),
+                                        true,
+                                        unit,
+                                    )
+                                })
                         })
                         .map(Rc::new);
                     if diagnose && compiled.is_none() {
@@ -236,12 +268,15 @@ impl Vm {
                     None
                 } else {
                     let diagnose = jit_diagnostics_enabled()
-                        && self
-                            .programs
-                            .get(program)
-                            .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
+                        && self.programs.get(program).is_some_and(|code| {
+                            code.kind == quench_runtime::bytecode::ProgramKind::Wasm
+                        });
                     let started = diagnose.then(std::time::Instant::now);
-                    let compiled = jit_root_override().ok().and_then(|root| self.wasm_module_unit(program, root, false)).and_then(|unit| self.compile_program(program, env, unit)).map(Rc::new);
+                    let compiled = jit_root_override()
+                        .ok()
+                        .and_then(|root| self.wasm_module_unit(program, root, false))
+                        .and_then(|unit| self.compile_program(program, env, unit))
+                        .map(Rc::new);
                     if diagnose && compiled.is_none() {
                         let total_functions = self
                             .programs
@@ -265,7 +300,13 @@ impl Vm {
         };
         // The program's first entry decided its whole compile above; the entry's counters and the
         // compiles they make due are the staged rule both interpreters run.
-        let mut tiers = GeneralTiers { vm: self, program, env, root_only: wasm_root_only, root_first: wasm_root_first };
+        let mut tiers = GeneralTiers {
+            vm: self,
+            program,
+            env,
+            root_only: wasm_root_only,
+            root_first: wasm_root_first,
+        };
         match quench_runtime::staged::wasm_activation::offer_entry(&mut tiers, id) {
             quench_runtime::staged::wasm_activation::EntryOffer::Held(code) => Some(code),
             _ => None,
@@ -287,11 +328,17 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     type Code = Rc<CompiledProgram>;
 
     fn whole(&mut self, function: u32) -> Option<Rc<CompiledProgram>> {
-        self.vm.programs.compiled(self.program).flatten().filter(|compiled| compiled.has_function(function as usize))
+        self.vm
+            .programs
+            .compiled(self.program)
+            .flatten()
+            .filter(|compiled| compiled.has_function(function as usize))
     }
 
     fn note_module_work(&mut self) -> bool {
-        !self.root_only && !self.root_first && matches!(self.vm.programs.compiled(self.program), Some(None))
+        !self.root_only
+            && !self.root_first
+            && matches!(self.vm.programs.compiled(self.program), Some(None))
             && self.vm.programs.note_wasm_module_entry(self.program)
     }
 
@@ -305,7 +352,9 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     }
 
     fn root(&mut self, function: u32) -> Option<Rc<CompiledProgram>> {
-        self.vm.programs.wasm_tier_containing(self.program, function)
+        self.vm
+            .programs
+            .wasm_tier_containing(self.program, function)
     }
 
     /// Root-first mode earns further tiering only after its selected root produced an artifact:
@@ -314,20 +363,31 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     fn root_admissible(&mut self, function: u32) -> bool {
         !self.root_only
             && (!self.root_first || self.vm.programs.compiled(self.program).flatten().is_some())
-            && self.vm.programs.wasm_root_admissible(self.program, function)
+            && self
+                .vm
+                .programs
+                .wasm_root_admissible(self.program, function)
     }
 
     fn note_root_entry(&mut self, function: u32) -> bool {
-        self.vm.programs.note_wasm_root_entry(self.program, function, false)
+        self.vm
+            .programs
+            .note_wasm_root_entry(self.program, function, false)
     }
 
     fn compile_root(&mut self, function: u32) -> quench_runtime::staged::wasm_activation::Compile {
         use quench_runtime::staged::wasm_activation::Compile;
-        if self.vm.compile_wasm_root(self.program, self.env, function) { Compile::Made } else { Compile::Refused }
+        if self.vm.compile_wasm_root(self.program, self.env, function) {
+            Compile::Made
+        } else {
+            Compile::Refused
+        }
     }
 
     fn note_fallback(&mut self, function: u32) {
-        self.vm.programs.has_compiled_function_or_note_fallback(self.program, function as usize);
+        self.vm
+            .programs
+            .has_compiled_function_or_note_fallback(self.program, function as usize);
     }
 }
 

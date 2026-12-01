@@ -125,7 +125,9 @@ fn deleting_the_last_added_property_returns_to_the_earlier_shape() {
     let global = vm.realm.globals;
     let shape_of = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        let object = vm.own_property(global, atom).expect("global binding exists");
+        let object = vm
+            .own_property(global, atom)
+            .expect("global binding exists");
         vm.object_data(object).expect("object value").shape()
     };
     // Each key is deleted while it is the last one added: the object is back on the shape
@@ -133,7 +135,12 @@ fn deleting_the_last_added_property_returns_to_the_earlier_shape() {
     assert_eq!(shape_of(&mut vm, "stack"), shape_of(&mut vm, "base"));
     let deletions = vm.shapes[shapes_before..]
         .iter()
-        .filter(|shape| matches!(shape.transition, super::super::ShapeTransition::Delete { .. }))
+        .filter(|shape| {
+            matches!(
+                shape.transition,
+                super::super::ShapeTransition::Delete { .. }
+            )
+        })
         .count();
     assert_eq!(deletions, 0);
     assert_eq!(output.borrow().as_slice(), ["a 1 false"]);

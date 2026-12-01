@@ -68,7 +68,11 @@ pub fn static_number_binary(op: u32, left: f64, right: f64) -> Option<Constant> 
     if op <= LAST_COMPARISON_OPERATOR {
         return Some(Constant::Boolean(number_comparison(op, left, right)));
     }
-    Some(Constant::Number(numeric_number_result(numeric_binary_operator(op)?, left, right)))
+    Some(Constant::Number(numeric_number_result(
+        numeric_binary_operator(op)?,
+        left,
+        right,
+    )))
 }
 
 #[quench_macros::test_visible]
@@ -110,7 +114,8 @@ impl Vm {
         // int32s (`integer_binary`), as two int32 Numbers do. Only a numeric or relational operator:
         // an equality compares types first, which `integer_binary`'s relations would not.
         if let (Some(a), Some(b)) = (immediate_int(left), immediate_int(right))
-            && (numeric_binary_operator(op).is_some() || RelationalOperator::from_immediate(op).is_some())
+            && (numeric_binary_operator(op).is_some()
+                || RelationalOperator::from_immediate(op).is_some())
             && let Some(value) = super::integer_binary(op, a, b)
         {
             return Some(value);

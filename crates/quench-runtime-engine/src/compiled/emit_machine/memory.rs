@@ -1,15 +1,15 @@
 //! The memory family of the machine: `MachineAccess` as Cranelift loads, stores and calls. An
 //! `Access` of Wasm memory is a lane, an extension and a result lane over the primitives.
 
+use super::super::{Kind, scalar_ir};
+use super::{Builds, machine_type, of_in_lane};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{Builds, of_in_lane, machine_type};
-use quench_runtime::staged::machine::{CallTarget, Extend, Lane, MachineAccess};
-use quench_runtime::staged::wasm_memory::Access;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_codegen::isa::CallConv;
 use cranelift_frontend::FunctionBuilder;
-use super::super::{Kind, scalar_ir};
+use quench_runtime::staged::machine::{CallTarget, Extend, Lane, MachineAccess};
+use quench_runtime::staged::wasm_memory::Access;
 
 /// The byte widths of the narrow accesses.
 const BYTE: usize = size_of::<u8>();

@@ -63,7 +63,11 @@ pub(crate) fn frame_memory_view(
 pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     let cx = context_in_lane();
     // SAFETY: called only while a lane runs, from one of its handlers.
-    if unsafe { vm(cx) }.collection_due() || unsafe { vm(cx) }.execution_interrupt.is_termination_requested() {
+    if unsafe { vm(cx) }.collection_due()
+        || unsafe { vm(cx) }
+            .execution_interrupt
+            .is_termination_requested()
+    {
         // SAFETY: as above.
         unsafe { (*cx).fuel = 0 };
         return exit(ip);
@@ -106,7 +110,13 @@ pub(super) fn safepoint_writing(
 /// The head record of a move pair followed by a jump (`(Move, Move, Jump)`, a `FUSED_CHAINS`
 /// entry). The pair's two moves and the jump run as one record, whichever way the jump goes.
 pub(super) fn move_pair_jump_handler() -> Handler {
-    lane_frame::chain_row::<{ quench_runtime::staged::MOVE_ROW }, { quench_runtime::staged::MOVE_ROW }, { quench_runtime::staged::JUMP_ROW }, { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::FUSED_PLAIN }>()
+    lane_frame::chain_row::<
+        { quench_runtime::staged::MOVE_ROW },
+        { quench_runtime::staged::MOVE_ROW },
+        { quench_runtime::staged::JUMP_ROW },
+        { quench_runtime::staged::NO_LINK },
+        { quench_runtime::staged::FUSED_PLAIN },
+    >()
 }
 
 /// Continue in `frame` at `pc`: the record the frame's function resumes at.
@@ -136,7 +146,9 @@ pub(super) fn frame_state_in_lane(
     let program = unsafe { (*cx).program };
     // The context's table holds the frame's program's views: a derived one is read there.
     // SAFETY: the table lives as long as its program entry.
-    let derived = unsafe { &*(*cx).views }.get(function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view);
+    let derived = unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view);
     let view_in_lane = match derived {
         Some(view) => view,
         None => {
@@ -144,10 +156,19 @@ pub(super) fn frame_state_in_lane(
                 unreachable!("a host that runs no lane has no lane frame");
             }
             // The same derivation as every entry's (`ahead_runner::view_in_lane`).
-            let image = vm.programs.residual(program).is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
-            let Some(view_in_lane) = vm.programs.view_in_lane(program, function, |code, constants, kind, live, sites| {
-                crate::ahead_runner::view_in_lane(vm, function, code, constants, kind, live, sites, image)
-            }) else {
+            let image = vm
+                .programs
+                .residual(program)
+                .is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
+            let Some(view_in_lane) = vm.programs.view_in_lane(
+                program,
+                function,
+                |code, constants, kind, live, sites| {
+                    crate::ahead_runner::view_in_lane(
+                        vm, function, code, constants, kind, live, sites, image,
+                    )
+                },
+            ) else {
                 unreachable!("an inline Wasm frame runs a function of its program");
             };
             // SAFETY: views live as long as their program entry.

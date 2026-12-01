@@ -1,6 +1,6 @@
 use crate::Value;
-use crate::staged::property_buffer::PropertyBufferHead;
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
+use crate::staged::property_buffer::PropertyBufferHead;
 use std::{
     mem::ManuallyDrop,
     ops::{Deref, DerefMut},
@@ -43,8 +43,10 @@ pub struct NativePropertyBufferLayout {
 }
 
 pub const NATIVE_PROPERTY_BUFFER_LAYOUT: NativePropertyBufferLayout = NativePropertyBufferLayout {
-    base: std::mem::offset_of!(PropertyBuffer, head) + std::mem::offset_of!(PropertyBufferHead<NonNull<Value>>, base),
-    length: std::mem::offset_of!(PropertyBuffer, head) + std::mem::offset_of!(PropertyBufferHead<NonNull<Value>>, length),
+    base: std::mem::offset_of!(PropertyBuffer, head)
+        + std::mem::offset_of!(PropertyBufferHead<NonNull<Value>>, base),
+    length: std::mem::offset_of!(PropertyBuffer, head)
+        + std::mem::offset_of!(PropertyBufferHead<NonNull<Value>>, length),
 };
 
 // SAFETY: like Vec<Value>, the buffer owns its allocation, mutation requires
@@ -128,7 +130,10 @@ impl PropertyBuffer {
     /// heap allocation's tail is filled, as `resize` fills it.
     pub(super) fn extend_unfilled(&mut self, length: usize) -> bool {
         #[cfg(unix)]
-        if length > self.head.length && (length <= self.capacity || self.grow(length)) && matches!(self.allocation, Allocation::Reserved { .. }) {
+        if length > self.head.length
+            && (length <= self.capacity || self.grow(length))
+            && matches!(self.allocation, Allocation::Reserved { .. })
+        {
             self.head.length = length;
             return true;
         }
@@ -191,7 +196,8 @@ impl PropertyBuffer {
                     Vec::from_raw_parts(self.head.base.as_ptr(), self.head.length, self.capacity)
                 });
                 let success = values.try_reserve_exact(wanted - self.head.length).is_ok();
-                self.head.base = NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
+                self.head.base =
+                    NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
                 self.capacity = values.capacity();
                 success
             }
@@ -222,9 +228,8 @@ impl PropertyBuffer {
         };
         // SAFETY: an anonymous, inaccessible mapping reserves addresses without
         // touching existing mappings or allocating resident property values.
-        let base = unsafe {
-            quench_alloc::map_anonymous(bytes, libc::PROT_NONE, libc::MAP_NORESERVE)
-        };
+        let base =
+            unsafe { quench_alloc::map_anonymous(bytes, libc::PROT_NONE, libc::MAP_NORESERVE) };
         if base == libc::MAP_FAILED {
             return false;
         }
@@ -311,7 +316,8 @@ impl PropertyBuffer {
                     Vec::from_raw_parts(self.head.base.as_ptr(), self.head.length, self.capacity)
                 });
                 values.shrink_to(wanted);
-                self.head.base = NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
+                self.head.base =
+                    NonNull::new(values.as_mut_ptr()).expect("Vec has a non-null base");
                 self.capacity = values.capacity();
             }
             Allocation::Unallocated => {}

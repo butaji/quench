@@ -28,13 +28,25 @@ use super::wasm_frame::{high, low};
 #[inline(always)]
 pub(crate) unsafe fn call_vm(mut s: S) -> Out {
     unsafe {
-        let (h0, h_a, h_b, h_fourth) = (hole64::<0>(), hole64::<HOLE_A>(), hole64::<HOLE_B>(), hole64::<HOLE_FOURTH>());
+        let (h0, h_a, h_b, h_fourth) = (
+            hole64::<0>(),
+            hole64::<HOLE_A>(),
+            hole64::<HOLE_B>(),
+            hole64::<HOLE_FOURTH>(),
+        );
         let destination = s.frame + low(h0) as usize;
         let window = s.frame + low(h_a) as usize;
         let length_at = high(h_a) as usize;
         let result = {
             let mut stage = CallStage { s: &mut s };
-            call_defined(&mut stage, h_b as usize, h_fourth, window, destination, length_at)
+            call_defined(
+                &mut stage,
+                h_b as usize,
+                h_fourth,
+                window,
+                destination,
+                length_at,
+            )
         };
         leave_with(s, result)
     }

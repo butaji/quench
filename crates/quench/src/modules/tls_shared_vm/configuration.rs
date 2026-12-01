@@ -1,5 +1,5 @@
 //! Configuration values are read once; public native-method hooks retain their effects.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) const METHODS: &[&str] = &[
     "setCiphers",
@@ -70,29 +70,48 @@ const TICKET_KEYS_LENGTH: usize = 48;
 /// The TLS 1.3 cipher suites' common name prefix (`processCiphers`).
 const TLS13_SUITE_PREFIX: &str = "TLS_";
 
-fn method_call(context: &mut NativeContext<'_>, receiver: RootId, name: &str, args: &[RootId]) -> Result<RootId, RootedError> {
+fn method_call(
+    context: &mut NativeContext<'_>,
+    receiver: RootId,
+    name: &str,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let function = get(context, receiver, name)?;
     context.call_rooted(function, receiver, args)
 }
 
 /// `validateKeyOrCertOption(name, value)`.
-fn validate_material(context: &mut NativeContext<'_>, name: &str, value: RootId) -> Result<(), RootedError> {
-    if context.string_text(value)?.is_some() || context.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)? {
+fn validate_material(
+    context: &mut NativeContext<'_>,
+    name: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
+    if context.string_text(value)?.is_some()
+        || context.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?
+    {
         return Ok(());
     }
-    Err(super::super::util_shared_vm::argument_type_error_with_expected(
-        context,
-        value,
-        name,
-        "of type string or an instance of Buffer, TypedArray, or DataView",
-    )?)
+    Err(
+        super::super::util_shared_vm::argument_type_error_with_expected(
+            context,
+            value,
+            name,
+            "of type string or an instance of Buffer, TypedArray, or DataView",
+        )?,
+    )
 }
 
-fn validate_string(context: &mut NativeContext<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
+fn validate_string(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     if context.string_text(value)?.is_some() {
         return Ok(());
     }
-    Err(super::super::util_shared_vm::argument_type_error(context, value, name, "string")?)
+    Err(super::super::util_shared_vm::argument_type_error(
+        context, value, name, "string",
+    )?)
 }
 
 fn list(context: &mut NativeContext<'_>, value: RootId) -> Result<Vec<RootId>, RootedError> {
@@ -130,14 +149,32 @@ fn configure_secure_context(
     }
     let key = option(context, "key")?;
     if context.truthy_rooted(key)? {
-        let keys = if context.is_array_rooted(key)? { context.array_like_values_rooted(key)? } else { vec![key] };
+        let keys = if context.is_array_rooted(key)? {
+            context.array_like_values_rooted(key)?
+        } else {
+            vec![key]
+        };
         let array = context.is_array_rooted(key)?;
         for value in keys {
             let (pem, pass) = if array && context.is_object_rooted(value)? {
                 let pem = get(context, value, "pem")?;
-                let pem = if context.rooted_value(pem).is_some_and(|value| value.is_undefined()) { value } else { pem };
+                let pem = if context
+                    .rooted_value(pem)
+                    .is_some_and(|value| value.is_undefined())
+                {
+                    value
+                } else {
+                    pem
+                };
                 let pass = get(context, value, "passphrase")?;
-                let pass = if context.rooted_value(pass).is_some_and(|value| value.is_undefined()) { passphrase } else { pass };
+                let pass = if context
+                    .rooted_value(pass)
+                    .is_some_and(|value| value.is_undefined())
+                {
+                    passphrase
+                } else {
+                    pass
+                };
                 (pem, pass)
             } else {
                 (value, passphrase)
@@ -153,7 +190,12 @@ fn configure_secure_context(
     if !absent(context, sigalgs) {
         validate_string(context, sigalgs, "options.sigalgs")?;
         if context.string_text(sigalgs)?.as_deref() == Some("") {
-            return Err(super::super::util_shared_vm::argument_value_error(context, sigalgs, "options.sigalgs", "is invalid")?);
+            return Err(super::super::util_shared_vm::argument_value_error(
+                context,
+                sigalgs,
+                "options.sigalgs",
+                "is invalid",
+            )?);
         }
         method_call(context, inner, "setSigalgs", &[sigalgs])?;
     }
@@ -161,7 +203,10 @@ fn configure_secure_context(
     if !absent(context, ciphers) {
         validate_string(context, ciphers, "options.ciphers")?;
     }
-    let ciphers_text = match context.string_text(ciphers)?.filter(|text| !text.is_empty()) {
+    let ciphers_text = match context
+        .string_text(ciphers)?
+        .filter(|text| !text.is_empty())
+    {
         Some(text) => text,
         None => {
             let api = super::facade::install(context)?;
@@ -176,9 +221,17 @@ fn configure_secure_context(
         .partition(|cipher| cipher.starts_with(TLS13_SUITE_PREFIX));
     let (suites, cipher_list) = (suites.join(":"), cipher_list.join(":"));
     if suites.is_empty() && cipher_list.is_empty() {
-        let parts = ciphers_text.split(':').map(|part| context.string_rooted(part)).collect::<Vec<_>>();
+        let parts = ciphers_text
+            .split(':')
+            .map(|part| context.string_rooted(part))
+            .collect::<Vec<_>>();
         let parts = context.array_rooted(&parts)?;
-        return Err(super::super::util_shared_vm::argument_value_error(context, parts, "options.ciphers", "is invalid")?);
+        return Err(super::super::util_shared_vm::argument_value_error(
+            context,
+            parts,
+            "options.ciphers",
+            "is invalid",
+        )?);
     }
     if !suites.is_empty() {
         let suites = context.string_rooted(&suites);
@@ -191,13 +244,18 @@ fn configure_secure_context(
         let maximum = method_call(context, inner, "getMaxProto", &[])?;
         let minimum = context.to_number(minimum)?;
         let maximum = context.to_number(maximum)?;
-        if minimum < f64::from(openssl_sys::TLS1_3_VERSION) && maximum > f64::from(openssl_sys::TLS1_2_VERSION) {
+        if minimum < f64::from(openssl_sys::TLS1_3_VERSION)
+            && maximum > f64::from(openssl_sys::TLS1_2_VERSION)
+        {
             let version = context.number(f64::from(openssl_sys::TLS1_3_VERSION));
             method_call(context, inner, "setMinProto", &[version])?;
         }
     }
     let curve = option(context, "ecdhCurve")?;
-    let curve = if context.rooted_value(curve).is_some_and(|value| value.is_undefined()) {
+    let curve = if context
+        .rooted_value(curve)
+        .is_some_and(|value| value.is_undefined())
+    {
         context.string_rooted("auto")
     } else {
         curve
@@ -207,7 +265,11 @@ fn configure_secure_context(
     let dhparam = option(context, "dhparam")?;
     if !absent(context, dhparam) {
         validate_material(context, "options.dhparam", dhparam)?;
-        let value = if context.string_text(dhparam)?.as_deref() == Some("auto") { context.boolean(true) } else { dhparam };
+        let value = if context.string_text(dhparam)?.as_deref() == Some("auto") {
+            context.boolean(true)
+        } else {
+            dhparam
+        };
         let warning = method_call(context, inner, "setDHParam", &[value])?;
         if context.truthy_rooted(warning)? {
             let process = context.global_root()?;
@@ -234,9 +296,17 @@ fn configure_secure_context(
         for value in list(context, pfx)? {
             let (raw, pass) = if array {
                 let buffer = get(context, value, "buf")?;
-                let raw = if context.truthy_rooted(buffer)? { buffer } else { value };
+                let raw = if context.truthy_rooted(buffer)? {
+                    buffer
+                } else {
+                    value
+                };
                 let pass = get(context, value, "passphrase")?;
-                let pass = if context.truthy_rooted(pass)? { pass } else { passphrase };
+                let pass = if context.truthy_rooted(pass)? {
+                    pass
+                } else {
+                    passphrase
+                };
                 (raw, pass)
             } else {
                 (value, passphrase)
@@ -254,22 +324,26 @@ fn configure_secure_context(
             method_call(context, inner, "setClientCertEngine", &[engine])?;
         }
     } else if !absent(context, engine) {
-        return Err(super::super::util_shared_vm::argument_type_error_with_expected(
-            context,
-            engine,
-            "options.clientCertEngine",
-            "of type string or one of null or undefined",
-        )?);
+        return Err(
+            super::super::util_shared_vm::argument_type_error_with_expected(
+                context,
+                engine,
+                "options.clientCertEngine",
+                "of type string or one of null or undefined",
+            )?,
+        );
     }
     let ticket_keys = option(context, "ticketKeys")?;
     if !absent(context, ticket_keys) {
         let Some(bytes) = context.view_bytes_rooted(ticket_keys) else {
-            return Err(super::super::util_shared_vm::argument_type_error_with_expected(
-                context,
-                ticket_keys,
-                "options.ticketKeys",
-                "an instance of Buffer, TypedArray, or DataView",
-            )?);
+            return Err(
+                super::super::util_shared_vm::argument_type_error_with_expected(
+                    context,
+                    ticket_keys,
+                    "options.ticketKeys",
+                    "an instance of Buffer, TypedArray, or DataView",
+                )?,
+            );
         };
         if bytes.len() != TICKET_KEYS_LENGTH {
             let length = context.number(bytes.len() as f64);
@@ -285,7 +359,13 @@ fn configure_secure_context(
     let timeout = option(context, "sessionTimeout")?;
     if !absent(context, timeout) {
         let maximum = context.number(f64::from(i32::MAX));
-        super::super::util_shared_vm::validate_integer(context, timeout, "options.sessionTimeout", 0.0, maximum)?;
+        super::super::util_shared_vm::validate_integer(
+            context,
+            timeout,
+            "options.sessionTimeout",
+            0.0,
+            maximum,
+        )?;
         method_call(context, inner, "setSessionTimeout", &[timeout])?;
     }
     Ok(())
@@ -358,7 +438,12 @@ pub(crate) fn method(
                         .is_some_and(|error| error.reason_code() == SSL_R_NO_CIPHER_MATCH);
                 if !cleared {
                     return Err(if action == "setECDHCurve" {
-                        throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve")
+                        throw_plain_coded(
+                            context,
+                            Plain::Error,
+                            crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                            "Failed to set ECDH curve",
+                        )
                     } else {
                         super::super::crypto_error_shared_vm::decorated(context, error)
                     });
@@ -464,9 +549,7 @@ pub(crate) fn method(
                 }
             };
             if !matches!(key_len, 48 | 80) {
-                return Err(RootedError::host(
-                    "unsupported OpenSSL ticket key layout",
-                ));
+                return Err(RootedError::host("unsupported OpenSSL ticket key layout"));
             }
             let mut openssl_keys = vec![0u8; key_len];
             if key_len == 48 {
@@ -513,9 +596,7 @@ pub(crate) fn method(
                 }
             };
             if !matches!(key_len, 48 | 80) {
-                return Err(RootedError::host(
-                    "unsupported OpenSSL ticket key layout",
-                ));
+                return Err(RootedError::host("unsupported OpenSSL ticket key layout"));
             }
             let mut openssl_keys = vec![0u8; key_len];
             let result = {
@@ -593,7 +674,14 @@ pub(crate) fn method(
                     .configuration(index)?
                     .set_tmp_dh(&dh);
                 let message = "Error setting temp DH parameter";
-                result.map_err(|_| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message))?;
+                result.map_err(|_| {
+                    throw_plain_coded(
+                        context,
+                        Plain::Error,
+                        crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                        message,
+                    )
+                })?;
                 if bits < RECOMMENDED_DH_BITS {
                     return Ok(context.string_rooted("DH parameter is less than 2048 bits"));
                 }
@@ -604,9 +692,14 @@ pub(crate) fn method(
             let chain = openssl::x509::X509::stack_from_pem(&bytes)
                 .map_err(|error| super::super::crypto_error_shared_vm::decorated(context, error))?;
             let mut chain = chain.into_iter();
-            let cert = chain
-                .next()
-                .ok_or_else(|| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failed to parse certificate"))?;
+            let cert = chain.next().ok_or_else(|| {
+                throw_plain_coded(
+                    context,
+                    Plain::Error,
+                    crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                    "Failed to parse certificate",
+                )
+            })?;
             let result = {
                 let mut state = shared.borrow_mut();
                 let configuration = state.tls_contexts.configuration(index)?;
@@ -702,8 +795,14 @@ pub(crate) fn method(
         }
         "addCRL" => {
             let bytes = super::material_bytes(context, value, "options.crl")?;
-            let crl = openssl::x509::X509Crl::from_pem(&bytes)
-                .map_err(|_| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failed to parse CRL"))?;
+            let crl = openssl::x509::X509Crl::from_pem(&bytes).map_err(|_| {
+                throw_plain_coded(
+                    context,
+                    Plain::Error,
+                    crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                    "Failed to parse CRL",
+                )
+            })?;
             let result = {
                 let mut state = shared.borrow_mut();
                 let store = state.tls_contexts.configuration(index)?.cert_store_mut();

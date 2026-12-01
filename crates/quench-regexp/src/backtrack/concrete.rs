@@ -119,7 +119,11 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
 
     #[inline(always)]
     fn push_capture_restore(&mut self, capture: u32, start: usize, end: usize) {
-        self.push(Frame::RestoreCapture { capture, start, end });
+        self.push(Frame::RestoreCapture {
+            capture,
+            start,
+            end,
+        });
     }
 
     #[inline(always)]
@@ -129,12 +133,21 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
 
     #[inline(always)]
     fn push_greedy(&mut self, pc: u32, floor: usize, position: usize) {
-        self.push(Frame::Greedy { pc, floor, position });
+        self.push(Frame::Greedy {
+            pc,
+            floor,
+            position,
+        });
     }
 
     #[inline(always)]
     fn push_lazy(&mut self, pc: u32, test: UnitTest, ceiling: usize, position: usize) {
-        self.push(Frame::Lazy { pc, test, ceiling, position });
+        self.push(Frame::Lazy {
+            pc,
+            test,
+            ceiling,
+            position,
+        });
     }
 
     #[inline(always)]
@@ -151,12 +164,21 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
 
     #[inline(always)]
     fn keep_greedy(&mut self, pc: u32, floor: usize, position: usize) {
-        self.keep(Frame::Greedy { pc, floor, position });
+        self.keep(Frame::Greedy {
+            pc,
+            floor,
+            position,
+        });
     }
 
     #[inline(always)]
     fn keep_lazy(&mut self, pc: u32, test: UnitTest, ceiling: usize, position: usize) {
-        self.keep(Frame::Lazy { pc, test, ceiling, position });
+        self.keep(Frame::Lazy {
+            pc,
+            test,
+            ceiling,
+            position,
+        });
     }
 
     #[inline(always)]
@@ -180,7 +202,11 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     /// The body runs as a nested run above a barrier (`nested_look`).
     #[inline(always)]
     fn lookaround(&mut self, (negative, end): (bool, u32), at: Cursor) -> Step {
-        if self.nested_look(at.next(), negative) { Step::Continue(at.jump(end)) } else { Step::Fail }
+        if self.nested_look(at.next(), negative) {
+            Step::Continue(at.jump(end))
+        } else {
+            Step::Fail
+        }
     }
 
     /// The nested run ends where its body matched.
@@ -190,16 +216,29 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     }
 
     #[inline(always)]
-    fn dispatch_on(&mut self, unit: u32, table: u32, mut arm: impl FnMut(&mut Self, (u32, u32)) -> Step) -> Step {
+    fn dispatch_on(
+        &mut self,
+        unit: u32,
+        table: u32,
+        mut arm: impl FnMut(&mut Self, (u32, u32)) -> Step,
+    ) -> Step {
         match self.program.dispatch_interval(table, unit) {
             Some(branches) => arm(self, branches),
             None => Step::Fail,
         }
     }
 
-    fn class_ends(&mut self, class: u32, position: usize, backward: bool, pc: u32) -> (bool, usize) {
+    fn class_ends(
+        &mut self,
+        class: u32,
+        position: usize,
+        backward: bool,
+        pc: u32,
+    ) -> (bool, usize) {
         let ends = self.program.classes[class as usize].ends(self.text, position, backward);
-        let Some((&first, rest)) = ends.split_first() else { return (false, position) };
+        let Some((&first, rest)) = ends.split_first() else {
+            return (false, position);
+        };
         for &end in rest.iter().rev() {
             self.push(Frame::Choice { pc, position: end });
         }
@@ -232,29 +271,59 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     }
 
     #[inline(always)]
-    fn same_units(&mut self, (from, to): (usize, usize), at: usize, (ignore_case, unicode): (bool, bool)) -> bool {
+    fn same_units(
+        &mut self,
+        (from, to): (usize, usize),
+        at: usize,
+        (ignore_case, unicode): (bool, bool),
+    ) -> bool {
         let distance = at.wrapping_sub(from);
-        (from..to).all(|expected| equal(self.text.unit(expected), self.text.unit(expected.wrapping_add(distance)), ignore_case, unicode))
+        (from..to).all(|expected| {
+            equal(
+                self.text.unit(expected),
+                self.text.unit(expected.wrapping_add(distance)),
+                ignore_case,
+                unicode,
+            )
+        })
     }
 
     #[inline(always)]
     fn push_greedy_back(&mut self, pc: u32, ceiling: usize, position: usize) {
-        self.push(Frame::GreedyBack { pc, ceiling, position });
+        self.push(Frame::GreedyBack {
+            pc,
+            ceiling,
+            position,
+        });
     }
 
     #[inline(always)]
     fn push_lazy_back(&mut self, pc: u32, test: UnitTest, floor: usize, position: usize) {
-        self.push(Frame::LazyBack { pc, test, floor, position });
+        self.push(Frame::LazyBack {
+            pc,
+            test,
+            floor,
+            position,
+        });
     }
 
     #[inline(always)]
     fn keep_greedy_back(&mut self, pc: u32, ceiling: usize, position: usize) {
-        self.keep(Frame::GreedyBack { pc, ceiling, position });
+        self.keep(Frame::GreedyBack {
+            pc,
+            ceiling,
+            position,
+        });
     }
 
     #[inline(always)]
     fn keep_lazy_back(&mut self, pc: u32, test: UnitTest, floor: usize, position: usize) {
-        self.keep(Frame::LazyBack { pc, test, floor, position });
+        self.keep(Frame::LazyBack {
+            pc,
+            test,
+            floor,
+            position,
+        });
     }
 
     #[inline(always)]
@@ -270,7 +339,12 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     }
 
     #[inline(always)]
-    fn choose(&mut self, flag: bool, then: impl FnOnce(&mut Self) -> Step, otherwise: impl FnOnce(&mut Self) -> Step) -> Step {
+    fn choose(
+        &mut self,
+        flag: bool,
+        then: impl FnOnce(&mut Self) -> Step,
+        otherwise: impl FnOnce(&mut Self) -> Step,
+    ) -> Step {
         if flag { then(self) } else { otherwise(self) }
     }
 }
@@ -313,7 +387,6 @@ impl<T: Text + ?Sized> Concrete<'_, T> {
     pub(in crate::backtrack) fn pop(&mut self) -> Option<Frame> {
         self.stack.pop()
     }
-
 }
 
 impl<T: Text + ?Sized> Concrete<'_, T> {
@@ -324,7 +397,16 @@ impl<T: Text + ?Sized> Concrete<'_, T> {
     fn nested_look(&mut self, body: Cursor, negative: bool) -> bool {
         let base = self.stack.len();
         self.push(Frame::Barrier);
-        let found = self.program.run(self.text, (body.pc, body.position, body.position), None, self.registers, self.stack).is_some();
+        let found = self
+            .program
+            .run(
+                self.text,
+                (body.pc, body.position, body.position),
+                None,
+                self.registers,
+                self.stack,
+            )
+            .is_some();
         if found && !negative {
             // A lookahead is atomic: its choices go, the restores of its captures stay for
             // backtracking past it.

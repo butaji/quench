@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_data_view(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_data_view(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::DataView);
         self.set_builtin_function_name(constructor, "DataView")?;
         self.data_view_proto = self
@@ -62,7 +65,11 @@ impl Vm {
                 },
             )?;
         }
-        if self.well_known_symbols.get(WellKnownSymbol::ToStringTag).is_some() {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
             self.install_builtin_to_string_tag(prototype, "DataView")?;
         }
         if global == self.realm.globals {
@@ -114,7 +121,10 @@ impl Vm {
         if offset > buffer_length {
             return Err(self.range_error(p, "DataView byte offset is out of range".into()));
         }
-        let requested_length = args.get(BYTE_LENGTH_ARGUMENT).copied().filter(|value| !value.is_undefined());
+        let requested_length = args
+            .get(BYTE_LENGTH_ARGUMENT)
+            .copied()
+            .filter(|value| !value.is_undefined());
         let length = match requested_length {
             Some(value) => self.data_view_index(p, Some(value))?,
             None => buffer_length - offset,
@@ -131,7 +141,10 @@ impl Vm {
                 offset,
             }),
             buffer,
-            length: crate::heap::ViewLength::new(length, self.array_buffer_resizable(buffer) && requested_length.is_none()),
+            length: crate::heap::ViewLength::new(
+                length,
+                self.array_buffer_resizable(buffer) && requested_length.is_none(),
+            ),
         }))
     }
 }

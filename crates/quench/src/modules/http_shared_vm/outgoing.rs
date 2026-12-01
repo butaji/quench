@@ -3,12 +3,16 @@
 //! buffering what it is given before one is.
 
 use super::{
-    byte_length, captured, current, format, function, get_slot, put_slot, throw_coded, ErrorClass,
-    Slot,
+    ErrorClass, Slot, byte_length, captured, current, format, function, get_slot, put_slot,
+    throw_coded,
 };
 use crate::modules::http_protocol::{is_http_token_char, utc_date, valid_header_unit};
-use crate::modules::js::{arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, next_tick, number, once, put_bool, put_number, truthy_member};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put,
+};
+use crate::modules::stream_shared_vm::{
+    emit, next_tick, number, once, put_bool, put_number, truthy_member,
+};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// Node's `getDefaultHighWaterMark()` for byte streams.
@@ -17,57 +21,61 @@ use crate::modules::keys::CRLF;
 /// The radix of a chunk-size line.
 pub(crate) const CHUNK_SIZE_RADIX: u32 = 16;
 
-crate::modules::host_members::members!(Member, "httpOutgoing", [
-    Construct,
-    Errored,
-    Closed,
-    WritableFinished,
-    WritableObjectMode,
-    WritableLength,
-    WritableHighWaterMark,
-    WritableCorked,
-    Connection,
-    SetConnection,
-    RenderHeaders,
-    Cork,
-    Uncork,
-    SetTimeout,
-    Destroy,
-    Send,
-    WriteRaw,
-    StoreHeader,
-    SetHeader,
-    SetHeaders,
-    AppendHeader,
-    GetHeader,
-    GetHeaderNames,
-    GetRawHeaderNames,
-    GetHeaders,
-    HasHeader,
-    RemoveHeader,
-    ImplicitHeader,
-    HeadersSent,
-    WritableEnded,
-    WritableNeedDrain,
-    Write,
-    AddTrailers,
-    End,
-    Finish,
-    Flush,
-    FlushOutput,
-    FlushHeaders,
-    Pipe,
-    /// `onFinish.bind(undefined, msg)`.
-    OnFinish,
-    /// `emitErrorNt(msg, err, callback)`.
-    EmitError,
-    /// `connectionCorkNT(socket)`.
-    UncorkSocket,
-    /// `socket.setTimeout(msecs)` once a socket is assigned.
-    SocketSetTimeout,
-    /// `socket.destroy(error)` once a socket is assigned.
-    SocketDestroy,
-]);
+crate::modules::host_members::members!(
+    Member,
+    "httpOutgoing",
+    [
+        Construct,
+        Errored,
+        Closed,
+        WritableFinished,
+        WritableObjectMode,
+        WritableLength,
+        WritableHighWaterMark,
+        WritableCorked,
+        Connection,
+        SetConnection,
+        RenderHeaders,
+        Cork,
+        Uncork,
+        SetTimeout,
+        Destroy,
+        Send,
+        WriteRaw,
+        StoreHeader,
+        SetHeader,
+        SetHeaders,
+        AppendHeader,
+        GetHeader,
+        GetHeaderNames,
+        GetRawHeaderNames,
+        GetHeaders,
+        HasHeader,
+        RemoveHeader,
+        ImplicitHeader,
+        HeadersSent,
+        WritableEnded,
+        WritableNeedDrain,
+        Write,
+        AddTrailers,
+        End,
+        Finish,
+        Flush,
+        FlushOutput,
+        FlushHeaders,
+        Pipe,
+        /// `onFinish.bind(undefined, msg)`.
+        OnFinish,
+        /// `emitErrorNt(msg, err, callback)`.
+        EmitError,
+        /// `connectionCorkNT(socket)`.
+        UncorkSocket,
+        /// `socket.setTimeout(msecs)` once a socket is assigned.
+        SocketSetTimeout,
+        /// `socket.destroy(error)` once a socket is assigned.
+        SocketDestroy,
+    ]
+);
 
 pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let stream_module = crate::modules::stream_shared_vm::module(c)?;
@@ -75,52 +83,72 @@ pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let class = super::constructor(c, Member::Construct, "OutgoingMessage")?;
     crate::modules::stream_shared_vm::inherit(c, class, stream)?;
     let prototype = get(c, class, "prototype")?;
-    super::accessors(c, prototype, &[
-        ("errored", Member::Errored, None),
-        ("closed", Member::Closed, None),
-        ("writableFinished", Member::WritableFinished, None),
-        ("writableObjectMode", Member::WritableObjectMode, None),
-        ("writableLength", Member::WritableLength, None),
-        ("writableHighWaterMark", Member::WritableHighWaterMark, None),
-        ("writableCorked", Member::WritableCorked, None),
-        ("connection", Member::Connection, Some(Member::SetConnection)),
-        ("socket", Member::Connection, Some(Member::SetConnection)),
-    ])?;
-    super::methods(c, prototype, &[
-        ("_renderHeaders", Member::RenderHeaders),
-        ("cork", Member::Cork),
-        ("uncork", Member::Uncork),
-        ("setTimeout", Member::SetTimeout),
-        ("destroy", Member::Destroy),
-        ("_send", Member::Send),
-        ("_writeRaw", Member::WriteRaw),
-        ("_storeHeader", Member::StoreHeader),
-        ("setHeader", Member::SetHeader),
-        ("setHeaders", Member::SetHeaders),
-        ("appendHeader", Member::AppendHeader),
-        ("getHeader", Member::GetHeader),
-        ("getHeaderNames", Member::GetHeaderNames),
-        ("getRawHeaderNames", Member::GetRawHeaderNames),
-        ("getHeaders", Member::GetHeaders),
-        ("hasHeader", Member::HasHeader),
-        ("removeHeader", Member::RemoveHeader),
-        ("_implicitHeader", Member::ImplicitHeader),
-    ])?;
-    super::accessors(c, prototype, &[
-        ("headersSent", Member::HeadersSent, None),
-        ("writableEnded", Member::WritableEnded, None),
-        ("writableNeedDrain", Member::WritableNeedDrain, None),
-    ])?;
-    super::methods(c, prototype, &[
-        ("write", Member::Write),
-        ("addTrailers", Member::AddTrailers),
-        ("end", Member::End),
-        ("_finish", Member::Finish),
-        ("_flush", Member::Flush),
-        ("_flushOutput", Member::FlushOutput),
-        ("flushHeaders", Member::FlushHeaders),
-        ("pipe", Member::Pipe),
-    ])?;
+    super::accessors(
+        c,
+        prototype,
+        &[
+            ("errored", Member::Errored, None),
+            ("closed", Member::Closed, None),
+            ("writableFinished", Member::WritableFinished, None),
+            ("writableObjectMode", Member::WritableObjectMode, None),
+            ("writableLength", Member::WritableLength, None),
+            ("writableHighWaterMark", Member::WritableHighWaterMark, None),
+            ("writableCorked", Member::WritableCorked, None),
+            (
+                "connection",
+                Member::Connection,
+                Some(Member::SetConnection),
+            ),
+            ("socket", Member::Connection, Some(Member::SetConnection)),
+        ],
+    )?;
+    super::methods(
+        c,
+        prototype,
+        &[
+            ("_renderHeaders", Member::RenderHeaders),
+            ("cork", Member::Cork),
+            ("uncork", Member::Uncork),
+            ("setTimeout", Member::SetTimeout),
+            ("destroy", Member::Destroy),
+            ("_send", Member::Send),
+            ("_writeRaw", Member::WriteRaw),
+            ("_storeHeader", Member::StoreHeader),
+            ("setHeader", Member::SetHeader),
+            ("setHeaders", Member::SetHeaders),
+            ("appendHeader", Member::AppendHeader),
+            ("getHeader", Member::GetHeader),
+            ("getHeaderNames", Member::GetHeaderNames),
+            ("getRawHeaderNames", Member::GetRawHeaderNames),
+            ("getHeaders", Member::GetHeaders),
+            ("hasHeader", Member::HasHeader),
+            ("removeHeader", Member::RemoveHeader),
+            ("_implicitHeader", Member::ImplicitHeader),
+        ],
+    )?;
+    super::accessors(
+        c,
+        prototype,
+        &[
+            ("headersSent", Member::HeadersSent, None),
+            ("writableEnded", Member::WritableEnded, None),
+            ("writableNeedDrain", Member::WritableNeedDrain, None),
+        ],
+    )?;
+    super::methods(
+        c,
+        prototype,
+        &[
+            ("write", Member::Write),
+            ("addTrailers", Member::AddTrailers),
+            ("end", Member::End),
+            ("_finish", Member::Finish),
+            ("_flush", Member::Flush),
+            ("_flushOutput", Member::FlushOutput),
+            ("flushHeaders", Member::FlushHeaders),
+            ("pipe", Member::Pipe),
+        ],
+    )?;
     Ok(class)
 }
 
@@ -136,26 +164,39 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Errored => get_slot(c, this, Slot::Errored),
         Member::Closed => get(c, this, "_closed"),
         Member::WritableFinished => {
-            let finished = truthy_member(c, this, "finished")? && number(c, this, "outputSize")? == 0.0 && {
-                let socket = socket(c, this)?;
-                is_nullish(c, socket) || number(c, socket, "writableLength")? == 0.0
-            };
+            let finished =
+                truthy_member(c, this, "finished")? && number(c, this, "outputSize")? == 0.0 && {
+                    let socket = socket(c, this)?;
+                    is_nullish(c, socket) || number(c, socket, "writableLength")? == 0.0
+                };
             Ok(c.boolean(finished))
         }
         Member::WritableObjectMode => Ok(c.boolean(false)),
         Member::WritableLength => {
             let socket = socket(c, this)?;
-            let buffered = if is_nullish(c, socket) { 0.0 } else { number(c, socket, "writableLength")? };
+            let buffered = if is_nullish(c, socket) {
+                0.0
+            } else {
+                number(c, socket, "writableLength")?
+            };
             let length = number(c, this, "outputSize")? + buffered;
             Ok(c.number(length))
         }
         Member::WritableHighWaterMark => {
             let socket = socket(c, this)?;
-            if is_nullish(c, socket) { get_slot(c, this, Slot::HighWaterMark) } else { get(c, socket, "writableHighWaterMark") }
+            if is_nullish(c, socket) {
+                get_slot(c, this, Slot::HighWaterMark)
+            } else {
+                get(c, socket, "writableHighWaterMark")
+            }
         }
         Member::WritableCorked => {
             let socket = socket(c, this)?;
-            let socket_corked = if is_nullish(c, socket) { 0.0 } else { number(c, socket, "writableCorked")? };
+            let socket_corked = if is_nullish(c, socket) {
+                0.0
+            } else {
+                number(c, socket, "writableCorked")?
+            };
             let corked = corked(c, this)?;
             Ok(c.number(socket_corked + corked))
         }
@@ -229,7 +270,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             c.array_rooted(&keys)
         }
         Member::GetRawHeaderNames => {
-            let names = header_entries(c, this)?.into_iter().map(|(_, name, _)| name).collect::<Vec<_>>();
+            let names = header_entries(c, this)?
+                .into_iter()
+                .map(|(_, name, _)| name)
+                .collect::<Vec<_>>();
             c.array_rooted(&names)
         }
         Member::GetHeaders => {
@@ -262,10 +306,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::WritableEnded => get(c, this, "finished"),
         Member::WritableNeedDrain => {
-            let need = !truthy_member(c, this, "destroyed")? && !truthy_member(c, this, "finished")? && {
-                let need = get_slot(c, this, Slot::NeedDrain)?;
-                c.truthy_rooted(need)?
-            };
+            let need =
+                !truthy_member(c, this, "destroyed")? && !truthy_member(c, this, "finished")? && {
+                    let need = get_slot(c, this, Slot::NeedDrain)?;
+                    c.truthy_rooted(need)?
+                };
             Ok(c.boolean(need))
         }
         Member::Write => {
@@ -349,7 +394,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 }
 
 /// `OutgoingMessage.call(this, options)`: the fields Node's constructor assigns, in order.
-pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
+pub(crate) fn initialize(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let stream_module = crate::modules::stream_shared_vm::module(c)?;
     let stream = get(c, stream_module, "Stream")?;
     c.call_rooted(stream, this, &[])?;
@@ -390,11 +439,27 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> 
     put(c, this, "_onPendingData", nop)?;
     put_slot(c, this, Slot::Errored, null)?;
     let options_given = !is_nullish(c, options);
-    let mark = if options_given { get(c, options, "highWaterMark")? } else { c.undefined() };
-    let mark = if is_nullish(c, mark) { c.number(DEFAULT_HIGH_WATER_MARK) } else { mark };
+    let mark = if options_given {
+        get(c, options, "highWaterMark")?
+    } else {
+        c.undefined()
+    };
+    let mark = if is_nullish(c, mark) {
+        c.number(DEFAULT_HIGH_WATER_MARK)
+    } else {
+        mark
+    };
     put_slot(c, this, Slot::HighWaterMark, mark)?;
-    let reject = if options_given { get(c, options, "rejectNonStandardBodyWrites")? } else { c.undefined() };
-    let reject = if is_nullish(c, reject) { c.boolean(false) } else { reject };
+    let reject = if options_given {
+        get(c, options, "rejectNonStandardBodyWrites")?
+    } else {
+        c.undefined()
+    };
+    let reject = if is_nullish(c, reject) {
+        c.boolean(false)
+    } else {
+        reject
+    };
     put_slot(c, this, Slot::RejectNonStandardBodyWrites, reject)
 }
 
@@ -428,7 +493,12 @@ fn set_timeout(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     }
     let socket = socket(c, this)?;
     if is_nullish(c, socket) {
-        let listener = function(c, Member::SocketSetTimeout, "socketSetTimeoutOnConnect", &[msecs])?;
+        let listener = function(
+            c,
+            Member::SocketSetTimeout,
+            "socketSetTimeoutOnConnect",
+            &[msecs],
+        )?;
         once(c, this, "socket", listener)?;
     } else {
         call_method(c, socket, "setTimeout", &[msecs])?;
@@ -459,31 +529,59 @@ pub(crate) fn destroy(c: &mut Context<'_>, this: RootId, error: RootId) -> Outco
 /// `checkIsHttpToken(name)` over a string.
 pub(crate) fn is_token(c: &mut Context<'_>, name: RootId) -> Result<bool, RootedError> {
     Ok(c.string_code_units(name)?.is_some_and(|units| {
-        !units.is_empty() && units.iter().all(|&unit| char::from_u32(u32::from(unit)).is_some_and(is_http_token_char))
+        !units.is_empty()
+            && units
+                .iter()
+                .all(|&unit| char::from_u32(u32::from(unit)).is_some_and(is_http_token_char))
     }))
 }
 
 /// `checkInvalidHeaderChar(value)`: the value as a string holds a byte no field may.
-pub(crate) fn has_invalid_header_char(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
+pub(crate) fn has_invalid_header_char(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<bool, RootedError> {
     let units = c.to_string_code_units(value)?;
     Ok(!units.iter().all(|&unit| valid_header_unit(unit, false)))
 }
 
 /// `validateHeaderName(name, label)`.
-pub(crate) fn validate_header_name(c: &mut Context<'_>, name: RootId, label: RootId) -> Result<(), RootedError> {
+pub(crate) fn validate_header_name(
+    c: &mut Context<'_>,
+    name: RootId,
+    label: RootId,
+) -> Result<(), RootedError> {
     if is_token(c, name)? {
         return Ok(());
     }
-    let label = if c.truthy_rooted(label)? { label } else { c.string_rooted("Header name") };
+    let label = if c.truthy_rooted(label)? {
+        label
+    } else {
+        c.string_rooted("Header name")
+    };
     let message = format(c, "%s must be a valid HTTP token [\"%s\"]", &[label, name])?;
-    Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_HTTP_TOKEN, &message))
+    Err(throw_coded(
+        c,
+        ErrorClass::TypeError,
+        crate::modules::codes::INVALID_HTTP_TOKEN,
+        &message,
+    ))
 }
 
 /// `validateHeaderValue(name, value)`.
-pub(crate) fn validate_header_value(c: &mut Context<'_>, name: RootId, value: RootId) -> Result<(), RootedError> {
+pub(crate) fn validate_header_value(
+    c: &mut Context<'_>,
+    name: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if is_undefined(c, value) {
         let message = format(c, "Invalid value \"%s\" for header \"%s\"", &[value, name])?;
-        return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::HTTP_INVALID_HEADER_VALUE, &message));
+        return Err(throw_coded(
+            c,
+            ErrorClass::TypeError,
+            crate::modules::codes::HTTP_INVALID_HEADER_VALUE,
+            &message,
+        ));
     }
     if has_invalid_header_char(c, value)? {
         let name = c.to_string(name)?;
@@ -509,9 +607,11 @@ fn headers_sent_error(c: &mut Context<'_>, action: &str) -> RootedError {
 /// `validateString(name, 'name')`, then the name lowercased.
 fn lower_name(c: &mut Context<'_>, name: RootId, validate: bool) -> Result<String, RootedError> {
     if validate && !is_string(c, name) {
-        return Err(match crate::modules::util_shared_vm::argument_type_error(c, name, "name", "string") {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error(c, name, "name", "string") {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     Ok(c.to_string(name)?.to_lowercase())
 }
@@ -539,7 +639,10 @@ fn get_header(c: &mut Context<'_>, message: RootId, key: &str) -> Outcome {
 }
 
 /// The header store's entries: lowercase key, name as set, and value.
-fn header_entries(c: &mut Context<'_>, message: RootId) -> Result<Vec<(RootId, RootId, RootId)>, RootedError> {
+fn header_entries(
+    c: &mut Context<'_>,
+    message: RootId,
+) -> Result<Vec<(RootId, RootId, RootId)>, RootedError> {
     let headers = get_slot(c, message, Slot::OutHeaders)?;
     if is_nullish(c, headers) {
         return Ok(Vec::new());
@@ -554,7 +657,12 @@ fn header_entries(c: &mut Context<'_>, message: RootId) -> Result<Vec<(RootId, R
     Ok(entries)
 }
 
-pub(crate) fn set_header(c: &mut Context<'_>, this: RootId, name: RootId, value: RootId) -> Result<(), RootedError> {
+pub(crate) fn set_header(
+    c: &mut Context<'_>,
+    this: RootId,
+    name: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     if truthy_member(c, this, "_header")? {
         return Err(headers_sent_error(c, "set"));
     }
@@ -577,14 +685,16 @@ fn set_headers(c: &mut Context<'_>, this: RootId, headers: RootId) -> Outcome {
         c.is_callable_rooted(keys)? && c.is_callable_rooted(getter)?
     };
     if !valid {
-        return Err(match crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            headers,
-            "headers",
-            "an instance of Headers or Map",
-        ) {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                headers,
+                "headers",
+                "an instance of Headers or Map",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     let global = c.global_root()?;
     let array = get(c, global, "Array")?;
@@ -620,7 +730,11 @@ fn append_header(c: &mut Context<'_>, this: RootId, name: RootId, value: RootId)
     validate_header_value(c, name, value)?;
     let key = c.to_string(name)?.to_lowercase();
     let headers = get_slot(c, this, Slot::OutHeaders)?;
-    let existing = if is_nullish(c, headers) { c.undefined() } else { get(c, headers, &key)? };
+    let existing = if is_nullish(c, headers) {
+        c.undefined()
+    } else {
+        get(c, headers, &key)?
+    };
     if !c.truthy_rooted(existing)? {
         set_header(c, this, name, value)?;
         return Ok(this);
@@ -630,7 +744,11 @@ fn append_header(c: &mut Context<'_>, this: RootId, name: RootId, value: RootId)
         current = c.array_rooted(&[current])?;
         put(c, existing, "1", current)?;
     }
-    let added = if c.is_array_rooted(value)? { c.array_like_values_rooted(value)? } else { vec![value] };
+    let added = if c.is_array_rooted(value)? {
+        c.array_like_values_rooted(value)?
+    } else {
+        vec![value]
+    };
     for value in added {
         call_method(c, current, "push", &[value])?;
     }
@@ -674,12 +792,20 @@ fn add_trailers(c: &mut Context<'_>, this: RootId, headers: RootId) -> Result<()
     let label = c.string_rooted("Trailer name");
     for key in c.enumerable_own_keys_rooted(headers, false, true)? {
         let entry = c.get_property_rooted(headers, key)?;
-        let (field, value) = if is_array { (get(c, entry, "0")?, get(c, entry, "1")?) } else { (key, entry) };
+        let (field, value) = if is_array {
+            (get(c, entry, "0")?, get(c, entry, "1")?)
+        } else {
+            (key, entry)
+        };
         validate_header_name(c, field, label)?;
         let field_text = c.to_string(field)?;
         let values = if c.is_array_rooted(value)? {
             let values = c.array_like_values_rooted(value)?;
-            if values.len() > 1 { values } else { vec![joined(c, value, "; ")?] }
+            if values.len() > 1 {
+                values
+            } else {
+                vec![joined(c, value, "; ")?]
+            }
         } else {
             vec![value]
         };
@@ -730,7 +856,13 @@ pub(crate) fn has_token(value: &str, token: &str) -> bool {
     })
 }
 
-fn match_header(c: &mut Context<'_>, this: RootId, state: &mut HeaderState, field: &str, value: &str) -> Result<(), RootedError> {
+fn match_header(
+    c: &mut Context<'_>,
+    this: RootId,
+    state: &mut HeaderState,
+    field: &str,
+    value: &str,
+) -> Result<(), RootedError> {
     match field.to_ascii_lowercase().as_str() {
         "connection" => {
             state.connection = true;
@@ -763,7 +895,14 @@ fn match_header(c: &mut Context<'_>, this: RootId, state: &mut HeaderState, fiel
     Ok(())
 }
 
-fn store_header_line(c: &mut Context<'_>, this: RootId, state: &mut HeaderState, key: RootId, value: RootId, validate: bool) -> Result<(), RootedError> {
+fn store_header_line(
+    c: &mut Context<'_>,
+    this: RootId,
+    state: &mut HeaderState,
+    key: RootId,
+    value: RootId,
+    validate: bool,
+) -> Result<(), RootedError> {
     if validate {
         validate_header_value(c, key, value)?;
     }
@@ -773,14 +912,23 @@ fn store_header_line(c: &mut Context<'_>, this: RootId, state: &mut HeaderState,
     match_header(c, this, state, &key, &value)
 }
 
-fn process_header(c: &mut Context<'_>, this: RootId, state: &mut HeaderState, key: RootId, value: RootId, validate: bool) -> Result<(), RootedError> {
+fn process_header(
+    c: &mut Context<'_>,
+    this: RootId,
+    state: &mut HeaderState,
+    key: RootId,
+    value: RootId,
+    validate: bool,
+) -> Result<(), RootedError> {
     if validate {
         let undefined = c.undefined();
         validate_header_name(c, key, undefined)?;
     }
     if c.is_array_rooted(value)? {
         let values = c.array_like_values_rooted(value)?;
-        let cookie = c.string_text(key)?.is_some_and(|key| key.eq_ignore_ascii_case("cookie"));
+        let cookie = c
+            .string_text(key)?
+            .is_some_and(|key| key.eq_ignore_ascii_case("cookie"));
         if values.len() < 2 || !cookie {
             for value in values {
                 store_header_line(c, this, state, key, value, validate)?;
@@ -794,8 +942,16 @@ fn process_header(c: &mut Context<'_>, this: RootId, state: &mut HeaderState, ke
 }
 
 /// `OutgoingMessage.prototype._storeHeader(firstLine, headers)`: render the head.
-pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String, headers: RootId) -> Result<(), RootedError> {
-    let mut state = HeaderState { header: first_line, ..HeaderState::default() };
+pub(crate) fn store_header(
+    c: &mut Context<'_>,
+    this: RootId,
+    first_line: String,
+    headers: RootId,
+) -> Result<(), RootedError> {
+    let mut state = HeaderState {
+        header: first_line,
+        ..HeaderState::default()
+    };
     let own = get_slot(c, this, Slot::OutHeaders)?;
     if !is_nullish(c, headers) {
         if c.strict_equal_rooted(headers, own)? {
@@ -815,9 +971,16 @@ pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String
                 }
             } else {
                 if items.len() % 2 != 0 {
-                    return Err(match crate::modules::util_shared_vm::argument_value_error(c, headers, "headers", "is invalid") {
-                        Ok(error) | Err(error) => error,
-                    });
+                    return Err(
+                        match crate::modules::util_shared_vm::argument_value_error(
+                            c,
+                            headers,
+                            "headers",
+                            "is invalid",
+                        ) {
+                            Ok(error) | Err(error) => error,
+                        },
+                    );
                 }
                 for pair in items.chunks(2) {
                     process_header(c, this, &mut state, pair[0], pair[1], true)?;
@@ -831,7 +994,9 @@ pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String
         }
     }
     if truthy_member(c, this, "sendDate")? && !state.date {
-        state.header.push_str(&format!("Date: {}{CRLF}", utc_date()));
+        state
+            .header
+            .push_str(&format!("Date: {}{CRLF}", utc_date()));
     }
     let status = get(c, this, "statusCode")?;
     let status = c.rooted_value(status).and_then(|value| value.as_number());
@@ -844,7 +1009,9 @@ pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String
         put_bool(c, this, "_last", !keep_alive)?;
     } else if !state.connection {
         let send_keep_alive = keep_alive
-            && (state.content_length || truthy_member(c, this, "useChunkedEncodingByDefault")? || truthy_member(c, this, "agent")?);
+            && (state.content_length
+                || truthy_member(c, this, "useChunkedEncodingByDefault")?
+                || truthy_member(c, this, "agent")?);
         if send_keep_alive && truthy_member(c, this, "maxRequestsOnConnectionReached")? {
             state.header.push_str("Connection: close\r\n");
         } else if send_keep_alive {
@@ -854,9 +1021,19 @@ pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String
                 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
                 let seconds = (timeout / MILLISECONDS_PER_SECOND).floor();
                 let max_requests = get(c, this, "_maxRequestsPerSocket")?;
-                let max_requests = c.rooted_value(max_requests).and_then(|value| value.as_number()).unwrap_or(0.0).trunc();
-                let max = if max_requests > 0.0 { format!(", max={max_requests}") } else { String::new() };
-                state.header.push_str(&format!("Keep-Alive: timeout={seconds}{max}{CRLF}"));
+                let max_requests = c
+                    .rooted_value(max_requests)
+                    .and_then(|value| value.as_number())
+                    .unwrap_or(0.0)
+                    .trunc();
+                let max = if max_requests > 0.0 {
+                    format!(", max={max_requests}")
+                } else {
+                    String::new()
+                };
+                state
+                    .header
+                    .push_str(&format!("Keep-Alive: timeout={seconds}{max}{CRLF}"));
             }
         } else {
             put_bool(c, this, "_last", true)?;
@@ -871,8 +1048,14 @@ pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String
         } else {
             let length = get(c, this, "_contentLength")?;
             let length = c.rooted_value(length).and_then(|value| value.as_number());
-            if let (false, false, Some(length)) = (state.trailer, truthy_member(c, this, "_removedContLen")?, length) {
-                state.header.push_str(&format!("Content-Length: {length}{CRLF}"));
+            if let (false, false, Some(length)) = (
+                state.trailer,
+                truthy_member(c, this, "_removedContLen")?,
+                length,
+            ) {
+                state
+                    .header
+                    .push_str(&format!("Content-Length: {length}{CRLF}"));
             } else if !truthy_member(c, this, "_removedTE")? {
                 state.header.push_str("Transfer-Encoding: chunked\r\n");
                 put_bool(c, this, "chunkedEncoding", true)?;
@@ -909,7 +1092,10 @@ fn is_simple_string_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<bo
     if !c.truthy_rooted(encoding)? {
         return Ok(true);
     }
-    Ok(matches!(c.string_text(encoding)?.as_deref(), Some("utf8" | "latin1")))
+    Ok(matches!(
+        c.string_text(encoding)?.as_deref(),
+        Some("utf8" | "latin1")
+    ))
 }
 
 fn data_length(c: &mut Context<'_>, data: RootId) -> Result<f64, RootedError> {
@@ -923,7 +1109,13 @@ fn on_pending_data(c: &mut Context<'_>, this: RootId, length: f64) -> Result<(),
 }
 
 /// `_send(data, encoding, callback, byteLength)`: the first send carries the head.
-pub(crate) fn send(c: &mut Context<'_>, this: RootId, data: RootId, encoding: RootId, callback: RootId) -> Result<bool, RootedError> {
+pub(crate) fn send(
+    c: &mut Context<'_>,
+    this: RootId,
+    data: RootId,
+    encoding: RootId,
+    callback: RootId,
+) -> Result<bool, RootedError> {
     let mut data = data;
     let header = get(c, this, "_header")?;
     if !truthy_member(c, this, "_headerSent")? && !is_null(c, header) && !is_undefined(c, header) {
@@ -952,7 +1144,13 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, data: RootId, encoding: Ro
 
 /// `_writeRaw(data, encoding, callback)`: straight to the socket this message owns, or
 /// into the output buffer.
-fn write_raw(c: &mut Context<'_>, this: RootId, data: RootId, mut encoding: RootId, mut callback: RootId) -> Result<bool, RootedError> {
+fn write_raw(
+    c: &mut Context<'_>,
+    this: RootId,
+    data: RootId,
+    mut encoding: RootId,
+    mut callback: RootId,
+) -> Result<bool, RootedError> {
     let connection = socket(c, this)?;
     if !is_nullish(c, connection) && truthy_member(c, connection, "destroyed")? {
         return Ok(false);
@@ -1048,18 +1246,30 @@ fn flush_headers(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
 }
 
 /// `onError(msg, err, callback)`: `callback(err)` then `error`, on the next tick.
-fn on_error(c: &mut Context<'_>, this: RootId, error: RootId, callback: RootId) -> Result<(), RootedError> {
+fn on_error(
+    c: &mut Context<'_>,
+    this: RootId,
+    error: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     if truthy_member(c, this, "destroyed")? {
         return Ok(());
     }
-    let emit_error = function(c, Member::EmitError, "emitErrorNt", &[this, error, callback])?;
+    let emit_error = function(
+        c,
+        Member::EmitError,
+        "emitErrorNt",
+        &[this, error, callback],
+    )?;
     next_tick(c, emit_error, &[])
 }
 
 fn strict_content_length(c: &mut Context<'_>, this: RootId) -> Result<bool, RootedError> {
     let length = get(c, this, "_contentLength")?;
     Ok(truthy_member(c, this, "strictContentLength")?
-        && c.rooted_value(length).and_then(|value| value.as_number()).is_some()
+        && c.rooted_value(length)
+            .and_then(|value| value.as_number())
+            .is_some()
         && !truthy_member(c, this, "_removedContLen")?
         && truthy_member(c, this, "_hasBody")?
         && !truthy_member(c, this, "chunkedEncoding")?)
@@ -1070,13 +1280,26 @@ fn length_mismatch(c: &mut Context<'_>, written: f64, expected: f64) -> RootedEr
         c,
         ErrorClass::Error,
         crate::modules::codes::HTTP_CONTENT_LENGTH_MISMATCH,
-        &format!("Response body's content-length of {written} byte(s) does not match the content-length of {expected} byte(s) set in header"),
+        &format!(
+            "Response body's content-length of {written} byte(s) does not match the content-length of {expected} byte(s) set in header"
+        ),
     )
 }
 
 /// `write_(msg, chunk, encoding, callback, fromEnd)`.
-fn write_chunk(c: &mut Context<'_>, this: RootId, chunk: RootId, encoding: RootId, callback: RootId, from_end: bool) -> Result<bool, RootedError> {
-    let callback = if c.is_callable_rooted(callback)? { callback } else { crate::modules::stream_shared_vm::intrinsic(c, |i| i.nop)? };
+fn write_chunk(
+    c: &mut Context<'_>,
+    this: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    callback: RootId,
+    from_end: bool,
+) -> Result<bool, RootedError> {
+    let callback = if c.is_callable_rooted(callback)? {
+        callback
+    } else {
+        crate::modules::stream_shared_vm::intrinsic(c, |i| i.nop)?
+    };
     if is_null(c, chunk) {
         return Err(crate::modules::stream_shared_vm::errors::throw(
             c,
@@ -1084,14 +1307,16 @@ fn write_chunk(c: &mut Context<'_>, this: RootId, chunk: RootId, encoding: RootI
         ));
     }
     if !is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)? {
-        return Err(match crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            chunk,
-            "chunk",
-            "of type string or an instance of Buffer or Uint8Array",
-        ) {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                chunk,
+                "chunk",
+                "of type string or an instance of Buffer or Uint8Array",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     let failure = if truthy_member(c, this, "finished")? {
         Some(crate::modules::stream_shared_vm::errors::StreamError::WriteAfterEnd)
@@ -1148,7 +1373,10 @@ fn write_chunk(c: &mut Context<'_>, this: RootId, chunk: RootId, encoding: RootI
     }
     let undefined = c.undefined();
     if truthy_member(c, this, "chunkedEncoding")? && data_length(c, chunk)? != 0.0 {
-        let size = c.string_rooted(&format!("{}{CRLF}", to_radix(length as u64, CHUNK_SIZE_RADIX)));
+        let size = c.string_rooted(&format!(
+            "{}{CRLF}",
+            to_radix(length as u64, CHUNK_SIZE_RADIX)
+        ));
         let latin1 = c.string_rooted("latin1");
         send(c, this, size, latin1, undefined)?;
         send(c, this, chunk, encoding, undefined)?;
@@ -1172,7 +1400,8 @@ fn to_radix(mut value: u64, radix: u32) -> String {
 }
 
 fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (mut chunk, mut encoding, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut chunk, mut encoding, mut callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     if c.is_callable_rooted(chunk)? {
         callback = chunk;
         chunk = c.null();
@@ -1189,7 +1418,11 @@ fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
                 c,
                 crate::modules::stream_shared_vm::errors::StreamError::WriteAfterEnd,
             )?;
-            let callback = if c.is_callable_rooted(callback)? { callback } else { crate::modules::stream_shared_vm::intrinsic(c, |i| i.nop)? };
+            let callback = if c.is_callable_rooted(callback)? {
+                callback
+            } else {
+                crate::modules::stream_shared_vm::intrinsic(c, |i| i.nop)?
+            };
             on_error(c, this, error, callback)?;
             return Ok(this);
         }
@@ -1238,7 +1471,10 @@ fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
         let trailer = c.to_string(trailer)?;
         let last = c.string_rooted(&format!("0{CRLF}{trailer}{CRLF}"));
         send(c, this, last, latin1, finish)?;
-    } else if !truthy_member(c, this, "_headerSent")? || number(c, this, "writableLength")? > 0.0 || has_chunk {
+    } else if !truthy_member(c, this, "_headerSent")?
+        || number(c, this, "writableLength")? > 0.0
+        || has_chunk
+    {
         let empty = c.string_rooted("");
         send(c, this, empty, latin1, finish)?;
     } else {

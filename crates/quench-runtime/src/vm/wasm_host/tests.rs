@@ -7,7 +7,6 @@ use wasmparser::Operator;
 mod emscripten_memcpy;
 mod js_imports;
 
-
 fn compiled_js_import_module(name: &str, signature: WasmSignature) -> crate::WasmModule {
     Engine::lower_wasm_module_with_imports(
         name,
@@ -153,7 +152,9 @@ struct EchoHost {
 }
 impl Host for EchoHost {
     // Its tests exercise no lane behaviour (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool { false }
+    fn runs_lane(&self) -> bool {
+        false
+    }
     fn write_line(&mut self, _: &str) {}
     fn clock_millis(&mut self) -> f64 {
         0.0

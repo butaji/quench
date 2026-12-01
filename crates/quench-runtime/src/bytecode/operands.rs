@@ -29,7 +29,8 @@ impl Operand {
     const TAG_SHIFT: u16 = 14;
     pub const PAYLOAD_MASK: u16 = (1 << Self::TAG_SHIFT) - 1;
 
-    #[inline] pub const fn kind(self) -> Option<OperandKind> {
+    #[inline]
+    pub const fn kind(self) -> Option<OperandKind> {
         match self.0 >> Self::TAG_SHIFT {
             tag if tag == OperandKind::Register as u16 => Some(OperandKind::Register),
             tag if tag == OperandKind::Constant as u16 => Some(OperandKind::Constant),
@@ -66,11 +67,13 @@ impl Operand {
         self.0 >> Self::TAG_SHIFT
     }
 
-    #[inline] pub fn payload(self) -> u16 {
+    #[inline]
+    pub fn payload(self) -> u16 {
         self.0 & Self::PAYLOAD_MASK
     }
 
-    #[inline(always)] pub fn register_index(self) -> Option<Register> {
+    #[inline(always)]
+    pub fn register_index(self) -> Option<Register> {
         (self.kind() == Some(OperandKind::Register)).then_some(self.payload())
     }
 }
@@ -90,7 +93,8 @@ impl FieldBase {
         Self(value)
     }
 
-    #[inline(always)] pub fn register_index(self) -> Option<Register> {
+    #[inline(always)]
+    pub fn register_index(self) -> Option<Register> {
         (self.0 <= REGISTER_MASK).then_some(self.0)
     }
 
@@ -99,9 +103,9 @@ impl FieldBase {
         (value <= REGISTER_MASK).then_some(Self(Self::LOCAL_FLAG | value))
     }
 
-    #[inline(always)] pub fn local_index(self) -> Option<u16> {
-        (self.0 & Self::LOCAL_FLAG != 0
-            && self.0 & !(Self::LOCAL_FLAG | REGISTER_MASK) == 0)
+    #[inline(always)]
+    pub fn local_index(self) -> Option<u16> {
+        (self.0 & Self::LOCAL_FLAG != 0 && self.0 & !(Self::LOCAL_FLAG | REGISTER_MASK) == 0)
             .then_some(self.0 & REGISTER_MASK)
     }
 }

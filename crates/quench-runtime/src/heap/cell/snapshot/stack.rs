@@ -1,9 +1,20 @@
 use super::*;
 
 pub(super) fn write_call_site(writer: &mut Writer, record: &CallSiteRecord) {
-    let CallSiteRecord { location, name, this_value, hide_identity, is_constructor, eval_origin } = record;
+    let CallSiteRecord {
+        location,
+        name,
+        this_value,
+        hide_identity,
+        is_constructor,
+        eval_origin,
+    } = record;
     match location {
-        CallSiteLocation::Source { file_name, line, column } => {
+        CallSiteLocation::Source {
+            file_name,
+            line,
+            column,
+        } => {
             writer.u8(0);
             writer.str(file_name);
             writer.u32(*line);

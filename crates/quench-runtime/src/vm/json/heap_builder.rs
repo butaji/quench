@@ -72,7 +72,8 @@ fn ascii_run_hash(bytes: &[u8]) -> u64 {
     let ends = if bytes.len() < WORD_BYTES {
         short_run_ends(bytes)
     } else {
-        let word = |at: usize| u64::from_le_bytes(bytes[at..at + WORD_BYTES].try_into().expect("a word"));
+        let word =
+            |at: usize| u64::from_le_bytes(bytes[at..at + WORD_BYTES].try_into().expect("a word"));
         (word(0), word(bytes.len() - WORD_BYTES))
     };
     rustc_hash::FxBuildHasher.hash_one((bytes.len(), ends))
@@ -85,7 +86,11 @@ fn ascii_run_hash(bytes: &[u8]) -> u64 {
 pub(super) fn short_run_ends(bytes: &[u8]) -> (u64, u64) {
     const HALF_WORD: usize = WORD_BYTES / 2;
     let length = bytes.len();
-    let half = |at: usize| u64::from(u32::from_le_bytes(bytes[at..at + HALF_WORD].try_into().expect("half a word")));
+    let half = |at: usize| {
+        u64::from(u32::from_le_bytes(
+            bytes[at..at + HALF_WORD].try_into().expect("half a word"),
+        ))
+    };
     if length >= HALF_WORD {
         (half(0), half(length - HALF_WORD))
     } else if length > 0 {
@@ -113,7 +118,10 @@ impl<'v> JsonHeapBuilder<'v> {
         }
     }
 
-    pub(super) fn finish(mut self, parsed: Result<Value, JsonParseError>) -> Result<Value, JsonBuildError> {
+    pub(super) fn finish(
+        mut self,
+        parsed: Result<Value, JsonParseError>,
+    ) -> Result<Value, JsonBuildError> {
         let value = parsed.map_err(JsonBuildError::Parse)?;
         match self.error.take() {
             Some(error) => Err(JsonBuildError::Runtime(error)),
@@ -165,7 +173,11 @@ impl<'v> JsonHeapBuilder<'v> {
             return self.take(object, edge);
         }
         let shape = self.cache.layouts[layout as usize].shape;
-        if self.vm.property_shape_slot(shape, PropertyKey::string(atom)).is_some() {
+        if self
+            .vm
+            .property_shape_slot(shape, PropertyKey::string(atom))
+            .is_some()
+        {
             object.layout = JSON_UNPLANNED;
             return;
         }
@@ -173,13 +185,19 @@ impl<'v> JsonHeapBuilder<'v> {
         let to = if self.vm.shape_is_dictionary(next) {
             JSON_UNPLANNED
         } else {
-            self.cache.layouts.push(JsonLayout { shape: next, expected: JSON_UNPLANNED });
+            self.cache.layouts.push(JsonLayout {
+                shape: next,
+                expected: JSON_UNPLANNED,
+            });
             (self.cache.layouts.len() - 1) as u32
         };
         // A key that is not plain ASCII has no source text to match: its range is out of
         // bounds.
         let text = self.vm.atom_name(atom);
-        let key = if text.bytes().all(|byte| byte.is_ascii() && !STRING_RUN_ENDS[usize::from(byte)]) {
+        let key = if text
+            .bytes()
+            .all(|byte| byte.is_ascii() && !STRING_RUN_ENDS[usize::from(byte)])
+        {
             let start = self.cache.key_bytes.len() as u32;
             self.cache.key_bytes.extend_from_slice(text.as_bytes());
             start..self.cache.key_bytes.len() as u32
@@ -196,7 +214,11 @@ impl<'v> JsonHeapBuilder<'v> {
     /// An object of keys one repeats: each key stored in turn, as CreateDataProperty does,
     /// so a repeated key keeps its first position and takes its last value.
     #[cold]
-    fn unplanned_object(&mut self, keys: std::vec::Drain<'_, Atom>, values: std::vec::Drain<'_, Value>) -> Value {
+    fn unplanned_object(
+        &mut self,
+        keys: std::vec::Drain<'_, Atom>,
+        values: std::vec::Drain<'_, Value>,
+    ) -> Value {
         let object = self
             .vm
             .heap
@@ -204,9 +226,9 @@ impl<'v> JsonHeapBuilder<'v> {
         for (atom, value) in keys.zip(values) {
             let key = PropertyKey::string(atom);
             let stored = match self.vm.object_data(object).map(|data| data.shape()) {
-                Some(shape) if self.vm.property_shape_slot(shape, key).is_none() => {
-                    self.vm.create_shape_data_property(object, key, value, DEFAULT_DATA_ATTRIBUTES)
-                }
+                Some(shape) if self.vm.property_shape_slot(shape, key).is_none() => self
+                    .vm
+                    .create_shape_data_property(object, key, value, DEFAULT_DATA_ATTRIBUTES),
                 _ => self.vm.set_property(object, atom, value),
             };
             if let Err(error) = stored {
@@ -221,8 +243,12 @@ impl<'v> JsonHeapBuilder<'v> {
         let hash = ascii_run_hash(bytes);
         // The cache's fields borrow apart through one reference to it.
         let cache = &mut **self.cache;
-        let text = |range: &Range<u32>| &cache.string_bytes[range.start as usize..range.end as usize];
-        if let Some((_, value)) = cache.strings.find(hash, |(range, _)| same_ascii(text(range), bytes)) {
+        let text =
+            |range: &Range<u32>| &cache.string_bytes[range.start as usize..range.end as usize];
+        if let Some((_, value)) = cache
+            .strings
+            .find(hash, |(range, _)| same_ascii(text(range), bytes))
+        {
             return *value;
         }
         let value = self.vm.heap.alloc_ascii_run(bytes);
@@ -230,9 +256,11 @@ impl<'v> JsonHeapBuilder<'v> {
         cache.string_bytes.extend_from_slice(bytes);
         let range = start..cache.string_bytes.len() as u32;
         let string_bytes = &cache.string_bytes;
-        cache.strings.insert_unique(hash, (range, value), |(range, _)| {
-            ascii_run_hash(&string_bytes[range.start as usize..range.end as usize])
-        });
+        cache
+            .strings
+            .insert_unique(hash, (range, value), |(range, _)| {
+                ascii_run_hash(&string_bytes[range.start as usize..range.end as usize])
+            });
         value
     }
 }
@@ -271,7 +299,10 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
     fn string(&mut self, units: JsonStringUnits<'_>) -> Value {
         match units {
             JsonStringUnits::Run(Units::Ascii(bytes)) => self.ascii_string(bytes),
-            units => self.vm.heap.alloc_string(JsString::from_unit_run(units.units())),
+            units => self
+                .vm
+                .heap
+                .alloc_string(JsString::from_unit_run(units.units())),
         }
     }
     fn layout(&mut self, parent: Option<&JsonObjectLayout>) -> JsonObjectLayout {
@@ -286,13 +317,20 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         }
     }
     #[inline(always)]
-    fn expected_key(&mut self, object: &mut JsonObjectLayout, matches: impl Fn(&[u8]) -> bool) -> Option<(Atom, usize)> {
+    fn expected_key(
+        &mut self,
+        object: &mut JsonObjectLayout,
+        matches: impl Fn(&[u8]) -> bool,
+    ) -> Option<(Atom, usize)> {
         if object.layout == JSON_UNPLANNED {
             return None;
         }
         let edge = self.expected_edge(object);
         let entry = self.cache.edges.get(edge as usize)?;
-        let key = self.cache.key_bytes.get(entry.key.start as usize..entry.key.end as usize)?;
+        let key = self
+            .cache
+            .key_bytes
+            .get(entry.key.start as usize..entry.key.end as usize)?;
         if !matches(key) {
             return None;
         }
@@ -381,7 +419,10 @@ impl<'v> JsonRevivalBuilder<'v> {
             self.release_roots();
             return Err(JsonBuildError::Runtime(error));
         }
-        let root = self.pending.pop().expect("a parse that completes leaves its root pending");
+        let root = self
+            .pending
+            .pop()
+            .expect("a parse that completes leaves its root pending");
         let snapshot = JsonSnapshot {
             text,
             nodes: std::mem::take(&mut self.nodes),
@@ -427,7 +468,11 @@ impl JsonBuilder for JsonRevivalBuilder<'_> {
     fn layout(&mut self, parent: Option<&JsonObjectLayout>) -> JsonObjectLayout {
         self.heap.layout(parent)
     }
-    fn expected_key(&mut self, layout: &mut JsonObjectLayout, matches: impl Fn(&[u8]) -> bool) -> Option<(Atom, usize)> {
+    fn expected_key(
+        &mut self,
+        layout: &mut JsonObjectLayout,
+        matches: impl Fn(&[u8]) -> bool,
+    ) -> Option<(Atom, usize)> {
         self.heap.expected_key(layout, matches)
     }
     fn key(&mut self, layout: &mut JsonObjectLayout, units: Units<'_>) -> Atom {
@@ -443,11 +488,20 @@ impl JsonBuilder for JsonRevivalBuilder<'_> {
         value
     }
     /// An object of `layout`, whose `keys` pair with the top pending nodes in source order.
-    fn object(&mut self, layout: JsonObjectLayout, keys: std::vec::Drain<'_, Atom>, values: std::vec::Drain<'_, Value>) -> Value {
+    fn object(
+        &mut self,
+        layout: JsonObjectLayout,
+        keys: std::vec::Drain<'_, Atom>,
+        values: std::vec::Drain<'_, Value>,
+    ) -> Value {
         let first = self.pending.len() - keys.len();
         let start = self.members.len();
-        self.members
-            .extend(keys.as_slice().iter().copied().zip(self.pending[first..].iter().copied()));
+        self.members.extend(
+            keys.as_slice()
+                .iter()
+                .copied()
+                .zip(self.pending[first..].iter().copied()),
+        );
         let value = self.heap.object(layout, keys, values);
         self.pending.truncate(first);
         self.push_node(JsonNode::Object(start..self.members.len()));

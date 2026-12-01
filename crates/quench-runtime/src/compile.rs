@@ -1,14 +1,14 @@
 use crate::bytecode::{
-    Atom, Constant, DispatchClass, FieldBase, FieldSite, Function as BcFunction, FunctionSlot, Instr,
-    LexicalBindingKind, MethodSite, ModuleImportBinding, ModuleImportName, ModuleLinkPlan,
+    Atom, Constant, DispatchClass, FieldBase, FieldSite, Function as BcFunction, FunctionSlot,
+    Instr, LexicalBindingKind, MethodSite, ModuleImportBinding, ModuleImportName, ModuleLinkPlan,
     ModuleRequest, ModuleRequestPhase, ObjectSite, Op, Operand, REGISTER_MOVE, RETURN_OP, Register,
     ResidualProgram, SET_THIS_REGISTER, Superinstruction, Traits, WideInstruction, the_op,
 };
 use oxc_allocator::Allocator;
-use replay::SiteTable;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
+use replay::SiteTable;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 use std::{fmt, ops::Range};
@@ -25,8 +25,11 @@ impl HostScriptOptions {
     /// and the specialization mode remain separate components.
     pub fn cache_goal(self) -> String {
         let (line, column) = self.origin.unwrap_or_default();
-        format!("specialized-script:{line}:{column}:{}{}", self.keep_records,
-            if self.typescript { ":typescript" } else { "" })
+        format!(
+            "specialized-script:{line}:{column}:{}{}",
+            self.keep_records,
+            if self.typescript { ":typescript" } else { "" }
+        )
     }
 }
 
@@ -51,13 +54,15 @@ fn plain_local_form(op: Op) -> Option<Op> {
         None
     }
 }
-pub mod aot_facts;
 mod annex_b_targets;
+pub mod aot_facts;
 mod arrow;
 mod ast;
 mod atoms;
 mod native_sources;
-pub use native_sources::{NativeJsCompiler, NativeSourceKey, NativeSourceCompilation, SourceDemands};
+pub use native_sources::{
+    NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, SourceDemands,
+};
 /// The parse goal shared by module compile-cache and linked native source keys.
 pub const STATIC_MODULE_GOAL: &str = "static-module";
 pub const STATIC_TYPESCRIPT_MODULE_GOAL: &str = "static-module:typescript";
@@ -65,56 +70,64 @@ pub const STATIC_TYPESCRIPT_MODULE_GOAL: &str = "static-module:typescript";
 pub const GLOBAL_SCRIPT_GOAL: &str = "global-script";
 pub const GLOBAL_SCRIPT_SOURCE_NAME: &str = "<global-script>";
 mod binding_time;
-pub(crate) mod data_literal;
+mod call_only;
 mod capture_layout;
 #[cfg(feature = "profile-memory")]
 mod capture_profile;
-mod call_only;
 mod capture_scope;
-mod class; mod class_private;
+mod class;
+mod class_private;
+pub(crate) mod data_literal;
 mod early;
 mod frame_registers;
 pub(crate) mod lazy_bodies;
 mod literal_singletons;
 mod semantic_stats;
 pub(crate) use lazy_bodies::{expire_warm_arena, release_warm_arena};
+pub(crate) mod first_call;
 #[cfg(feature = "verify-replay")]
 mod free_names;
-mod syntax_message;
-pub(crate) mod source_syntax;
 pub mod liveness;
 mod locals;
 mod numeric;
-pub(crate) mod first_call;
 mod program_shape;
+pub(crate) mod source_syntax;
+mod syntax_message;
 pub(crate) use program_shape::EvalContext;
 use program_shape::ParsedProgramShape;
+mod deferred_rewrite;
+mod function_table;
 mod object_registers;
-mod rest_reads;
-pub(crate) mod regexp; mod regexp_memo; mod source_text;
 pub(crate) mod program_profile;
+pub(crate) mod regexp;
+mod regexp_memo;
 #[cfg(feature = "profile-memory")]
 mod register_profile;
 pub(crate) mod replay;
-pub mod source_routes;
+mod rest_reads;
 mod settled;
-mod deferred_rewrite; mod function_table; pub(crate) use deferred_rewrite::{FIELD_SITE_WINDOW, SUPERINSTRUCTION_WINDOW, settle_deferred_rewrite};
-mod rewrite; mod rest_alias;
+pub mod source_routes;
+mod source_text;
+pub(crate) use deferred_rewrite::{
+    FIELD_SITE_WINDOW, SUPERINSTRUCTION_WINDOW, settle_deferred_rewrite,
+};
+mod rest_alias;
+mod rewrite;
 mod scratch;
 pub(crate) use scratch::{CompileScratch, code_capacity_hint, trim_slack};
-mod sequence;
-mod static_module_analysis;
-mod diagnostics;
-pub(crate) mod stack;
 mod checks;
+mod diagnostics;
+mod sequence;
+pub(crate) mod stack;
 pub(crate) mod statement_stream;
+mod static_module_analysis;
 mod string;
 mod template;
 mod typescript;
-pub use typescript::{CheckedParameters, ParameterSite};
 use ast::{FunctionCompiler, StatementCompletion};
 use atoms::CompilerAtoms;
 pub(crate) use atoms::{AtomPrefix, NoAtomPrefix};
+pub use typescript::{CheckedParameters, ParameterSite};
 
 /// The synthetic method supplies parsing context only; execution uses its body.
 fn eval_method_body<'a, 'b>(
@@ -144,11 +157,14 @@ fn eval_method_body<'a, 'b>(
         _ => return None,
     };
     let body = function.body.as_deref_mut()?;
-    if !ordinary_function { return Some(body); }
+    if !ordinary_function {
+        return Some(body);
+    }
     let [Statement::ExpressionStatement(statement)] = body.statements.as_mut_slice() else {
         return None;
     };
-    let Expression::FunctionExpression(function) = statement.expression.without_parentheses_mut() else {
+    let Expression::FunctionExpression(function) = statement.expression.without_parentheses_mut()
+    else {
         return None;
     };
     function.body.as_deref_mut()
@@ -199,7 +215,8 @@ thread_local! {
     pub(crate) static REPARSED_BODIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 /// The rejection for a lazily parsed function body that fails when compiled alone.
-const LAZY_FUNCTION_BODY_NOT_ALONE: &str = "SyntaxError: a lazily parsed function body does not compile alone";
+const LAZY_FUNCTION_BODY_NOT_ALONE: &str =
+    "SyntaxError: a lazily parsed function body does not compile alone";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DynamicFunctionKind {
@@ -236,7 +253,10 @@ impl DynamicFunctionSource {
         const PARAMETER_LIST_END: &str = "\n)";
         let function_prefix = format!("{} {DYNAMIC_FUNCTION_PUBLIC_NAME}(", kind.source_prefix());
         Self {
-            text: format!("{EXPRESSION_OPEN}{}{EXPRESSION_CLOSE}", kind.source(&parameters, &body)),
+            text: format!(
+                "{EXPRESSION_OPEN}{}{EXPRESSION_CLOSE}",
+                kind.source(&parameters, &body)
+            ),
             parameter_list_end: EXPRESSION_OPEN.len()
                 + function_prefix.len()
                 + parameters.len()
@@ -246,15 +266,33 @@ impl DynamicFunctionSource {
 }
 
 impl DynamicFunctionKind {
-    const ALL: [Self; 4] = [Self::Ordinary, Self::Async, Self::Generator, Self::AsyncGenerator];
+    const ALL: [Self; 4] = [
+        Self::Ordinary,
+        Self::Async,
+        Self::Generator,
+        Self::AsyncGenerator,
+    ];
 
     pub(crate) fn from_source_prefix(prefix: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.source_prefix() == prefix)
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.source_prefix() == prefix)
     }
 
     #[cfg(feature = "native-execution")]
-    pub(crate) fn native_parts<'a>(self, mode: &'a str, parameters: &'a str, body: &'a str) -> [&'a str; 5] {
-        [mode, DYNAMIC_FUNCTION_GOAL, self.source_prefix(), parameters, body]
+    pub(crate) fn native_parts<'a>(
+        self,
+        mode: &'a str,
+        parameters: &'a str,
+        body: &'a str,
+    ) -> [&'a str; 5] {
+        [
+            mode,
+            DYNAMIC_FUNCTION_GOAL,
+            self.source_prefix(),
+            parameters,
+            body,
+        ]
     }
 
     fn source_prefix(self) -> &'static str {
@@ -267,7 +305,10 @@ impl DynamicFunctionKind {
     }
 
     pub(crate) fn source(self, parameters: &str, body: &str) -> String {
-        format!("{} {DYNAMIC_FUNCTION_PUBLIC_NAME}({parameters}\n) {{\n{body}\n}}", self.source_prefix())
+        format!(
+            "{} {DYNAMIC_FUNCTION_PUBLIC_NAME}({parameters}\n) {{\n{body}\n}}",
+            self.source_prefix()
+        )
     }
 }
 
@@ -297,17 +338,26 @@ const SOURCE_BYTES_PER_ATOM_HINT: usize = 32;
 fn may_begin_single_regexp_literal(source: &str) -> bool {
     let mut rest = source;
     loop {
-        rest = rest.trim_start_matches(|character: char| character.is_whitespace() || character == '\u{FEFF}');
+        rest = rest.trim_start_matches(|character: char| {
+            character.is_whitespace() || character == '\u{FEFF}'
+        });
         if let Some(after) = rest.strip_prefix("/*") {
-            let Some(end) = after.find("*/") else { return true };
+            let Some(end) = after.find("*/") else {
+                return true;
+            };
             rest = &after[end + "*/".len()..];
         } else if let Some(after) = rest.strip_prefix("//") {
-            let Some(end) = after.find(['\n', '\r', '\u{2028}', '\u{2029}']) else { return true };
+            let Some(end) = after.find(['\n', '\r', '\u{2028}', '\u{2029}']) else {
+                return true;
+            };
             rest = &after[end..];
         } else if let Some(after) = rest.strip_prefix('(') {
             rest = after;
         } else {
-            return rest.bytes().next().is_some_and(|first| SINGLE_REGEXP_LITERAL_STARTS.contains(&first));
+            return rest
+                .bytes()
+                .next()
+                .is_some_and(|first| SINGLE_REGEXP_LITERAL_STARTS.contains(&first));
         }
     }
 }
@@ -355,7 +405,12 @@ impl StaticModuleTextKey {
         use std::hash::{Hash, Hasher};
         let mut hasher = rustc_hash::FxHasher::default();
         source.hash(&mut hasher);
-        Self { length: source.len(), hash: hasher.finish(), name: module_name.into(), typescript }
+        Self {
+            length: source.len(),
+            hash: hasher.finish(),
+            name: module_name.into(),
+            typescript,
+        }
     }
 }
 impl Engine {
@@ -363,28 +418,50 @@ impl Engine {
     /// which records the room its first-call chunks append in, so a classic script's
     /// functions may compile on first call (`ParsedProgramShape::FirstCallScript`).
     pub(crate) fn specialize_host_script(
-        source: &str, name: &str, prefix: &dyn AtomPrefix,
-        options: HostScriptOptions, released: ReleasedRecords, first_call: bool,
+        source: &str,
+        name: &str,
+        prefix: &dyn AtomPrefix,
+        options: HostScriptOptions,
+        released: ReleasedRecords,
+        first_call: bool,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Self::specialize_host_script_provided(source, name, prefix, options, released, first_call, None)
+        Self::specialize_host_script_provided(
+            source, name, prefix, options, released, first_call, None,
+        )
     }
 
     /// `specialize_host_script` for a host text the caller holds in shared storage: `provided`
     /// is that storage, which the program keeps in place of a copy of `source` (`kept_or_provided`).
     pub(crate) fn specialize_host_script_provided(
-        source: &str, name: &str, prefix: &dyn AtomPrefix,
-        options: HostScriptOptions, released: ReleasedRecords, first_call: bool,
+        source: &str,
+        name: &str,
+        prefix: &dyn AtomPrefix,
+        options: HostScriptOptions,
+        released: ReleasedRecords,
+        first_call: bool,
         provided: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         // The routes of the Script, typescript and first-call forms; each one's shape and
         // released records are those its own helper gave.
         let (shape, released, source_type) = if options.typescript {
-            let shape = if options.keep_records { ParsedProgramShape::KeptRecords } else { ParsedProgramShape::Any };
+            let shape = if options.keep_records {
+                ParsedProgramShape::KeptRecords
+            } else {
+                ParsedProgramShape::Any
+            };
             (shape, released, SourceType::script().with_typescript(true))
         } else if options.keep_records {
-            (ParsedProgramShape::KeptRecords, ReleasedRecords::Dropped, SourceType::script())
+            (
+                ParsedProgramShape::KeptRecords,
+                ReleasedRecords::Dropped,
+                SourceType::script(),
+            )
         } else if first_call {
-            (ParsedProgramShape::FirstCallScript, released, SourceType::script())
+            (
+                ParsedProgramShape::FirstCallScript,
+                released,
+                SourceType::script(),
+            )
         } else {
             (ParsedProgramShape::Any, released, SourceType::script())
         };
@@ -411,7 +488,15 @@ impl Engine {
         atom_prefix: &dyn AtomPrefix,
         released: ReleasedRecords,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Self::specialize_script_shaped(source, name, atom_prefix, ParsedProgramShape::Any, released, SourceType::script(), None)
+        Self::specialize_script_shaped(
+            source,
+            name,
+            atom_prefix,
+            ParsedProgramShape::Any,
+            released,
+            SourceType::script(),
+            None,
+        )
     }
 
     fn specialize_script_shaped(
@@ -469,10 +554,16 @@ impl Engine {
         let source = normalized.as_ref();
         let method_source;
         let raw_source_len = source.len();
-        let ordinary_private_context = context.home_atom.is_none()
-            && context.in_function && !private_names.is_empty();
+        let ordinary_private_context =
+            context.home_atom.is_none() && context.in_function && !private_names.is_empty();
         let (source, source_type) = if context.home_atom.is_some() || ordinary_private_context {
-            method_source = eval_method_source(source, inherited_strict, private_names, context.super_calls, ordinary_private_context);
+            method_source = eval_method_source(
+                source,
+                inherited_strict,
+                private_names,
+                context.super_calls,
+                ordinary_private_context,
+            );
             (method_source.as_str(), SourceType::script())
         } else {
             (
@@ -485,12 +576,21 @@ impl Engine {
             )
         };
         let body_span = if context.home_atom.is_some() || ordinary_private_context {
-            let suffix = if ordinary_private_context { "\n});\n}\n})" }
-                else if private_names.is_empty() && !context.super_calls { "\n}})" }
-                else { "\n}\n})" };
+            let suffix = if ordinary_private_context {
+                "\n});\n}\n})"
+            } else if private_names.is_empty() && !context.super_calls {
+                "\n}})"
+            } else {
+                "\n}\n})"
+            };
             let body_start = source.len() - suffix.len() - raw_source_len - "{\n".len();
-            Some(Span::new(body_start as u32, (body_start + "{\n".len() + raw_source_len + "\n}".len()) as u32))
-        } else { None };
+            Some(Span::new(
+                body_start as u32,
+                (body_start + "{\n".len() + raw_source_len + "\n}".len()) as u32,
+            ))
+        } else {
+            None
+        };
         Self::specialize_with_mode_and_private_names(
             source,
             name,
@@ -541,9 +641,18 @@ impl Engine {
         )
     }
     /// Compile a TypeScript module: the typed tree is the program, as for `.ts`/`.mts` files.
-    pub fn specialize_typescript_module(source: &str, name: &str) -> Result<ResidualProgram, Vec<Diagnostic>> {
+    pub fn specialize_typescript_module(
+        source: &str,
+        name: &str,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         source_routes::enable();
-        Self::specialize_module_with_atom_prefix(source, name, true, &NoAtomPrefix, ReleasedRecords::Dropped)
+        Self::specialize_module_with_atom_prefix(
+            source,
+            name,
+            true,
+            &NoAtomPrefix,
+            ReleasedRecords::Dropped,
+        )
     }
     pub fn specialize_module(source: &str, name: &str) -> Result<ResidualProgram, Vec<Diagnostic>> {
         source_routes::enable();
@@ -657,9 +766,25 @@ impl Engine {
         provided_text: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         match source_routes::routes() {
-            Some(routes) => (routes.specialize)(source, name, mode, atom_prefix, source_type, module_goal, capture_script_completion,
-                inherited_strict, private_name_overrides, annex_b_forbidden_names, expected_shape, released, provided_text),
-            None => Err(vec![Diagnostic::unsupported(name, "native guest code required: source compilation is unavailable")]),
+            Some(routes) => (routes.specialize)(
+                source,
+                name,
+                mode,
+                atom_prefix,
+                source_type,
+                module_goal,
+                capture_script_completion,
+                inherited_strict,
+                private_name_overrides,
+                annex_b_forbidden_names,
+                expected_shape,
+                released,
+                provided_text,
+            ),
+            None => Err(vec![Diagnostic::unsupported(
+                name,
+                "native guest code required: source compilation is unavailable",
+            )]),
         }
     }
 
@@ -681,9 +806,24 @@ impl Engine {
         // Without the front end (a static image's support) no source compiles: nothing links the parser.
         #[cfg(not(feature = "source"))]
         {
-            let _ = (source, mode, atom_prefix, source_type, module_goal, capture_script_completion, inherited_strict,
-                private_name_overrides, annex_b_forbidden_names, expected_shape, released, provided_text);
-            return Err(vec![Diagnostic::unsupported(name, "native guest code required: source compilation is unavailable")]);
+            let _ = (
+                source,
+                mode,
+                atom_prefix,
+                source_type,
+                module_goal,
+                capture_script_completion,
+                inherited_strict,
+                private_name_overrides,
+                annex_b_forbidden_names,
+                expected_shape,
+                released,
+                provided_text,
+            );
+            return Err(vec![Diagnostic::unsupported(
+                name,
+                "native guest code required: source compilation is unavailable",
+            )]);
         }
         #[cfg(feature = "source")]
         let compile = |lazy| {
@@ -716,7 +856,10 @@ impl Engine {
         #[cfg(feature = "source")]
         {
             let first_run = matches!(expected_shape, ParsedProgramShape::FirstCallChunk(window) if window.first_run());
-            if (expected_shape.lazy_functions(expected_shape.replayable(private_name_overrides, annex_b_forbidden_names), source.len()) || first_run)
+            if (expected_shape.lazy_functions(
+                expected_shape.replayable(private_name_overrides, annex_b_forbidden_names),
+                source.len(),
+            ) || first_run)
                 && let Ok(program) = compile(true)
             {
                 return Ok(program);
@@ -753,9 +896,15 @@ impl Engine {
             && !cfg!(feature = "verify-replay"))
         .then(|| data_literal::locate(&normalized))
         .flatten();
-        let parsed_text = located.as_ref().map_or(&*normalized, |literal| literal.substituted.as_str());
+        let parsed_text = located
+            .as_ref()
+            .map_or(&*normalized, |literal| literal.substituted.as_str());
         let allocator = lazy_bodies::sized_arena(parsed_text);
-        let stubbing = expected_shape.stubbing(expected_shape.replayable(private_name_overrides, annex_b_forbidden_names), source.len(), source_type.is_module());
+        let stubbing = expected_shape.stubbing(
+            expected_shape.replayable(private_name_overrides, annex_b_forbidden_names),
+            source.len(),
+            source_type.is_module(),
+        );
         // A recognized body's check needs its call-only facts deferred, or none to find
         // (`BodyFacts::check`): only bodies with no function inside are recognized then.
         // A module checks every body alone (`BodyFacts::checks_every_body`), so a body is never
@@ -767,15 +916,33 @@ impl Engine {
         } else {
             annex_b_targets::Recognize::Flat
         };
-        let facts = std::cell::RefCell::new(lazy_bodies::BodyFacts::deferring(stubbing, module_goal));
-        { facts.borrow_mut().native_source_requests = atom_prefix.native_source_requests().map(|_| (atom_prefix.specialized(), Vec::new())); }
+        let facts =
+            std::cell::RefCell::new(lazy_bodies::BodyFacts::deferring(stubbing, module_goal));
+        {
+            facts.borrow_mut().native_source_requests = atom_prefix
+                .native_source_requests()
+                .map(|_| (atom_prefix.specialized(), Vec::new()));
+        }
         // A first-call chunk's annotations resolve against its program's top-level names.
         let saved_names = match expected_shape {
             ParsedProgramShape::FirstCallChunk(window) => window.saved_names(),
             _ => None,
         };
-        let mut declared_types = crate::bytecode::DeclaredTypes { type_names: saved_names, ..Default::default() };
-        let mut parsed = lazy_bodies::parse_collecting(&allocator, parsed_text, source_type, &mut declared_types, lazy.then(|| expected_shape.lazy_from()), &facts, inherited_strict, recognize, atom_prefix.native_global_script_calls());
+        let mut declared_types = crate::bytecode::DeclaredTypes {
+            type_names: saved_names,
+            ..Default::default()
+        };
+        let mut parsed = lazy_bodies::parse_collecting(
+            &allocator,
+            parsed_text,
+            source_type,
+            &mut declared_types,
+            lazy.then(|| expected_shape.lazy_from()),
+            &facts,
+            inherited_strict,
+            recognize,
+            atom_prefix.native_global_script_calls(),
+        );
         lazy_bodies::release_parsed_free_pages(&allocator);
         let mut facts = facts.into_inner();
         // A first-call chunk's declarations are its program's, for its function (`ChunkWindow::declared`),
@@ -791,8 +958,12 @@ impl Engine {
             declared_types = declared;
         }
         let data_literal = match &located {
-            Some(literal) if parsed.diagnostics.is_empty()
-                && data_literal::is_top_level_value(&parsed.program, literal.start) => Some(literal.start),
+            Some(literal)
+                if parsed.diagnostics.is_empty()
+                    && data_literal::is_top_level_value(&parsed.program, literal.start) =>
+            {
+                Some(literal.start)
+            }
             Some(_) => {
                 drop(parsed);
                 return Self::specialize_parsing(
@@ -819,7 +990,9 @@ impl Engine {
         if !lazy {
             lazy_bodies::verify(name, &normalized, &parsed.program);
         }
-        if parsed.stack_exhausted { return Err(vec![Diagnostic::stack_exhausted(name)]); }
+        if parsed.stack_exhausted {
+            return Err(vec![Diagnostic::stack_exhausted(name)]);
+        }
         if !parsed.diagnostics.is_empty() {
             return Err(parsed
                 .diagnostics
@@ -828,13 +1001,18 @@ impl Engine {
                 .collect());
         }
         // One walk serves the checks below; each is read in the order the compiler reports them.
-        let findings = checks::walk(&parsed.program, checks::Passes {
-            depth: true,
-            decorators: source_type.is_typescript(),
-            eval_return: capture_script_completion && source_type.is_commonjs(),
-            targets: parsed.has_call_assignment_targets,
-        });
-        if findings.stack_exhausted { return Err(vec![Diagnostic::stack_exhausted(name)]); }
+        let findings = checks::walk(
+            &parsed.program,
+            checks::Passes {
+                depth: true,
+                decorators: source_type.is_typescript(),
+                eval_return: capture_script_completion && source_type.is_commonjs(),
+                targets: parsed.has_call_assignment_targets,
+            },
+        );
+        if findings.stack_exhausted {
+            return Err(vec![Diagnostic::stack_exhausted(name)]);
+        }
         if let Some((span, message)) = findings.decorator {
             let mut diagnostic = Diagnostic::unsupported(name, message);
             diagnostic.span = span;
@@ -862,7 +1040,8 @@ impl Engine {
         if capture_script_completion {
             // CommonJS provides OXC's inherited new.target parsing context;
             // eval still has Script semantics for declarations and scopes.
-            parsed.program.source_type = SourceType::script().with_typescript(source_type.is_typescript());
+            parsed.program.source_type =
+                SourceType::script().with_typescript(source_type.is_typescript());
         }
         if let Some(span) = findings.invalid_target {
             return Err(vec![Diagnostic {
@@ -875,8 +1054,14 @@ impl Engine {
         let ordinary_private_context = matches!(expected_shape, ParsedProgramShape::Eval(context, _)
             if context.home_atom.is_none() && context.in_function && !private_name_overrides.is_empty());
         let wrapped_eval = matches!(expected_shape, ParsedProgramShape::Eval(context, _)
-            if context.home_atom.is_some()) || ordinary_private_context;
-        let dynamic_function_shape = dynamic_function_source_shape(&mut parsed.program, expected_shape, wrapped_eval, ordinary_private_context);
+            if context.home_atom.is_some())
+            || ordinary_private_context;
+        let dynamic_function_shape = dynamic_function_source_shape(
+            &mut parsed.program,
+            expected_shape,
+            wrapped_eval,
+            ordinary_private_context,
+        );
         if !dynamic_function_shape {
             return Err(vec![Diagnostic {
                 kind: DiagnosticKind::Syntax,
@@ -888,14 +1073,21 @@ impl Engine {
         // Parsing is done; the semantic analysis starts here.
         compile_phase_boundary(CompilePhase::Analysis);
         let inherited_directive = add_use_strict(&mut parsed.program, &allocator, inherited_strict);
-        let semantic = semantic_stats::checked_semantic(&parsed.program, name, expected_shape.checked_at_load())?;
+        let semantic = semantic_stats::checked_semantic(
+            &parsed.program,
+            name,
+            expected_shape.checked_at_load(),
+        )?;
         let mut private_name_ids = private_name_ids(&semantic.semantic);
         let mut private_name_labels = private_name_labels(&semantic.semantic);
-        let mut prototype_unobservable = call_only::prototype_unobservable_functions(&semantic.semantic, &parsed.program, &Default::default());
+        let mut prototype_unobservable = call_only::prototype_unobservable_functions(
+            &semantic.semantic,
+            &parsed.program,
+            &Default::default(),
+        );
         #[cfg(feature = "verify-replay")]
         let free_names = free_names::free_names(&semantic.semantic, &parsed.program);
-        let inherited_private_ids = if wrapped_eval
-        {
+        let inherited_private_ids = if wrapped_eval {
             let mut ids = FxHashSet::default();
             if let [Statement::ExpressionStatement(statement)] = parsed.program.body.as_slice()
                 && let Expression::ClassExpression(class) =
@@ -933,31 +1125,76 @@ impl Engine {
         // Validate in method grammar, then remove the context wrapper. Original
         // spans still address `normalized`, retaining exact nested function source.
         let native_requests = atom_prefix.native_source_requests().map(|pending| {
-            (pending, Self::native_source_requests(&parsed.program, semantic.semantic.scoping(), atom_prefix.specialized(), atom_prefix.native_global_script_calls()))
+            (
+                pending,
+                Self::native_source_requests(
+                    &parsed.program,
+                    semantic.semantic.scoping(),
+                    atom_prefix.specialized(),
+                    atom_prefix.native_global_script_calls(),
+                ),
+            )
         });
-        let type_only_imports = if module_goal { typescript::type_only_imports(&parsed.program, semantic.semantic.scoping()) } else { Vec::new() };
+        let type_only_imports = if module_goal {
+            typescript::type_only_imports(&parsed.program, semantic.semantic.scoping())
+        } else {
+            Vec::new()
+        };
         drop(semantic);
-        parsed.program.directives.drain(..usize::from(inherited_directive));
-        typescript::elide_type_only_imports(&mut parsed.program, &type_only_imports, &mut declared_types);
+        parsed
+            .program
+            .directives
+            .drain(..usize::from(inherited_directive));
+        typescript::elide_type_only_imports(
+            &mut parsed.program,
+            &type_only_imports,
+            &mut declared_types,
+        );
         let mut native_requests = native_requests;
         if lazy {
             // The lazily parsed bodies, checked and analyzed one at a time as the parser
             // released them (`lazy_bodies::BodyFacts::check`).
             if facts.failed || parsed.lazy_methods_kept {
-                return Err(vec![Diagnostic::unsupported(name, "SyntaxError: a lazily parsed function body does not check alone")]);
+                return Err(vec![Diagnostic::unsupported(
+                    name,
+                    "SyntaxError: a lazily parsed function body does not check alone",
+                )]);
             }
             let first_private_id = private_name_ids.values().max().map_or(0, |id| id + 1);
             if let Some((_, requests)) = facts.native_source_requests
-                && let Some((_, pending)) = &mut native_requests { pending.extend(requests); }
-            private_name_ids.extend(facts.private_name_ids.into_iter().map(|(span, id)| (span, first_private_id + id)));
+                && let Some((_, pending)) = &mut native_requests
+            {
+                pending.extend(requests);
+            }
+            private_name_ids.extend(
+                facts
+                    .private_name_ids
+                    .into_iter()
+                    .map(|(span, id)| (span, first_private_id + id)),
+            );
             private_name_labels.extend(facts.private_name_labels);
             prototype_unobservable.extend(facts.prototype_unobservable);
         }
         // Parsing and analysis are done; the code generator's work starts here.
         compile_phase_boundary(CompilePhase::CodeGeneration);
-        let eval_context = eval_context_of(&mut parsed.program, &allocator, name, expected_shape, wrapped_eval, ordinary_private_context)?;
+        let eval_context = eval_context_of(
+            &mut parsed.program,
+            &allocator,
+            name,
+            expected_shape,
+            wrapped_eval,
+            ordinary_private_context,
+        )?;
         let mut compiler = match expected_shape {
-            ParsedProgramShape::FirstCallChunk(window) => window.compiler(name, mode, atom_prefix, &mut parsed.program, private_name_ids, &mut private_name_labels, &mut prototype_unobservable),
+            ParsedProgramShape::FirstCallChunk(window) => window.compiler(
+                name,
+                mode,
+                atom_prefix,
+                &mut parsed.program,
+                private_name_ids,
+                &mut private_name_labels,
+                &mut prototype_unobservable,
+            ),
             _ => Compiler::new(name, &normalized, mode, atom_prefix, private_name_ids),
         };
         compiler.data_literal = data_literal;
@@ -973,21 +1210,45 @@ impl Engine {
         // Eval code in its caller's context and dynamic functions compile from a wrapper, or a
         // tree changed after parsing, that their text alone does not give back. A released
         // function compiles again from its replay on first call (`ResidualProgram::function`).
-        compiler.replayable_source = expected_shape.replayable(private_name_overrides, annex_b_forbidden_names);
-        compiler.first_call.plan(expected_shape, compiler.replayable_source, &parsed.program, inherited_strict, (std::mem::take(&mut facts.free_names), std::mem::take(&mut facts.call_only_found)));
+        compiler.replayable_source =
+            expected_shape.replayable(private_name_overrides, annex_b_forbidden_names);
+        compiler.first_call.plan(
+            expected_shape,
+            compiler.replayable_source,
+            &parsed.program,
+            inherited_strict,
+            (
+                std::mem::take(&mut facts.free_names),
+                std::mem::take(&mut facts.call_only_found),
+            ),
+        );
         compiler.streamed = std::mem::take(&mut facts.streamed);
         compiler.stream_candidates = std::mem::take(&mut facts.stream_candidates);
         compiler.checked_bodies = std::mem::take(&mut facts.checked);
         if let ParsedProgramShape::FirstCallChunk(window) = expected_shape {
             // The chunk's text parsed alone; its functions now lie at their place.
             let delta = window.start();
-            compiler.streamed = compiler.streamed.iter().map(|start| start + delta).collect();
-            compiler.stream_candidates = compiler.stream_candidates.iter().map(|start| start + delta).collect();
-            compiler.first_call.free_names = std::mem::take(&mut compiler.first_call.free_names).shifted(delta);
-            compiler.first_call.call_only_found.iter_mut().for_each(|(start, end)| (*start, *end) = (*start + delta, *end + delta));
+            compiler.streamed = compiler
+                .streamed
+                .iter()
+                .map(|start| start + delta)
+                .collect();
+            compiler.stream_candidates = compiler
+                .stream_candidates
+                .iter()
+                .map(|start| start + delta)
+                .collect();
+            compiler.first_call.free_names =
+                std::mem::take(&mut compiler.first_call.free_names).shifted(delta);
+            compiler
+                .first_call
+                .call_only_found
+                .iter_mut()
+                .for_each(|(start, end)| (*start, *end) = (*start + delta, *end + delta));
         }
-        compiler.load_encoding =
-            (compiler.replayable_source && released == ReleasedRecords::Encoded).then(Default::default);
+        compiler.load_encoding = (compiler.replayable_source
+            && released == ReleasedRecords::Encoded)
+            .then(Default::default);
         compiler.private_name_labels = private_name_labels;
         compiler.private_name_overrides = private_aliases;
         compiler.capture_script_completion = capture_script_completion;
@@ -1016,7 +1277,9 @@ impl Engine {
         if !crate::DYNAMIC_EXECUTION_ENABLED {
             crate::vm::freeze_call_sites(&program);
         }
-        if let Some((pending, requests)) = native_requests { pending.borrow_mut().extend(requests); }
+        if let Some((pending, requests)) = native_requests {
+            pending.borrow_mut().extend(requests);
+        }
         #[cfg(feature = "verify-replay")]
         replay::verify(&program);
         Ok(program)
@@ -1030,7 +1293,10 @@ impl Engine {
 fn add_use_strict<'a>(program: &mut Program<'a>, allocator: &'a Allocator, inherits: bool) -> bool {
     let added = inherits && !program.has_use_strict_directive();
     if added {
-        program.directives.insert(0, oxc_ast::ast::Directive::new_use_strict(&oxc_ast::builder::AstBuilder::new(allocator)));
+        program.directives.insert(
+            0,
+            oxc_ast::ast::Directive::new_use_strict(&oxc_ast::builder::AstBuilder::new(allocator)),
+        );
     }
     added
 }
@@ -1448,7 +1714,10 @@ enum NamedAccess {
 /// The name-shared cache sites (`NAME_SHARED_CACHE_SITES`) by access and atom: given out
 /// at load, with the next one to give, and read in a replay, which keeps the load's.
 enum NameSharedSites<'a> {
-    Load { sites: NameSharedSiteMap, next: u16 },
+    Load {
+        sites: NameSharedSiteMap,
+        next: u16,
+    },
     Replay(&'a NameSharedSiteMap),
     /// A first-call chunk's: the load's sites, then those its program's chunks gave out.
     Chunk(&'a NameSharedSiteMap, &'a replay::ChunkNameSites),
@@ -1832,9 +2101,22 @@ pub(crate) fn lower_settled<'a>(
     atom_name: impl Fn(usize) -> Option<&'a str>,
     scratch: &mut CompileScratch,
 ) -> Option<Vec<liveness::RegisterSet>> {
-    let LoweringTables { methods, field_sites, superinstructions, specialized, undefined_constant, object_sites } = *tables;
+    let LoweringTables {
+        methods,
+        field_sites,
+        superinstructions,
+        specialized,
+        undefined_constant,
+        object_sites,
+    } = *tables;
     if function.dispatch == DispatchClass::Numeric {
-        let live = liveness::buffers::analyze_with(function, methods, field_sites, superinstructions, scratch);
+        let live = liveness::buffers::analyze_with(
+            function,
+            methods,
+            field_sites,
+            superinstructions,
+            scratch,
+        );
         numeric::apply(function, live.as_deref());
     }
     // Renaming a plain slot's operations keeps it plain (validation re-derives the same
@@ -1843,16 +2125,40 @@ pub(crate) fn lower_settled<'a>(
     // Specialization renames operations without moving control, so the TDZ analyses of both
     // passes read one set of blocks.
     let flow = crate::bytecode::initialization::FlowCell::new();
-    let plain_slots = Compiler::specialize_plain_local_operations(function, superinstructions, &flow);
-    frame_registers::promote(function, plain_slots.clone(), superinstructions, undefined_constant, &atom_name, &flow, scratch);
+    let plain_slots =
+        Compiler::specialize_plain_local_operations(function, superinstructions, &flow);
+    frame_registers::promote(
+        function,
+        plain_slots.clone(),
+        superinstructions,
+        undefined_constant,
+        &atom_name,
+        &flow,
+        scratch,
+    );
     if specialized {
         if coalescing_repays(function) {
-            rewrite::coalesce_promoted_moves(function, methods, field_sites, superinstructions, scratch);
+            rewrite::coalesce_promoted_moves(
+                function,
+                methods,
+                field_sites,
+                superinstructions,
+                scratch,
+            );
         }
-        object_registers::promote(function, methods, field_sites, superinstructions, object_sites, scratch);
+        object_registers::promote(
+            function,
+            methods,
+            field_sites,
+            superinstructions,
+            object_sites,
+            scratch,
+        );
         rewrite::hoist_loop_constants(function, methods, field_sites, superinstructions, scratch);
     }
-    rest_reads::rewrite(function, methods, field_sites, superinstructions, &|atom| atom_name(atom as usize) == Some("length"));
+    rest_reads::rewrite(function, methods, field_sites, superinstructions, &|atom| {
+        atom_name(atom as usize) == Some("length")
+    });
     let mut solved = None;
     if function
         .code
@@ -1863,7 +2169,13 @@ pub(crate) fn lower_settled<'a>(
         // reads (`drop_unread_self_binding`, the promotions, `hoist_loop_constants`, `rest_reads`),
         // and none of them reports whether it changed anything, so the first solve's sets are
         // not known to match it.
-        let live = liveness::buffers::analyze_with(function, methods, field_sites, superinstructions, scratch);
+        let live = liveness::buffers::analyze_with(
+            function,
+            methods,
+            field_sites,
+            superinstructions,
+            scratch,
+        );
         if !numeric::apply_plain_local_stores(function, live.as_deref()) {
             solved = live;
         }
@@ -1942,12 +2254,17 @@ fn arguments_binding_slot(
 
 /// Starts a script's completion value: a register holding the completion its directive
 /// expressions contribute, or `undefined`, which the body's statements then update.
-fn track_script_completion(function: &mut FunctionCompiler<'_, '_>, directive: Option<&StringLiteral<'_>>) {
+fn track_script_completion(
+    function: &mut FunctionCompiler<'_, '_>,
+    directive: Option<&StringLiteral<'_>>,
+) {
     let completion = function.reg();
     // Directive expressions precede the body and contribute its initial completion.
     let initial = if let Some(directive) = directive {
         function.string_literal(directive)
-    } else { function.literal(Constant::Undefined) };
+    } else {
+        function.literal(Constant::Undefined)
+    };
     function.emit(REGISTER_MOVE, completion, initial, 0, 0);
     function.statement_completion = StatementCompletion::Track(completion);
 }
@@ -1978,7 +2295,8 @@ impl<'a> Compiler<'a> {
                 .filter(|atom| captured.as_ref().is_some_and(|names| names.contains(*atom)))
                 .collect();
             hidden.sort_unstable();
-            function.name_bindings = crate::bytecode::NameBindings::new(deferred.direct, hidden, captured);
+            function.name_bindings =
+                crate::bytecode::NameBindings::new(deferred.direct, hidden, captured);
         }
     }
 
@@ -2073,7 +2391,11 @@ impl<'a> Compiler<'a> {
     }
 
     /// A captured lexical binding declared by a catch parameter when its catch marker is in scope.
-    fn lexical_declaration(&self, scope: &capture_scope::CaptureScope, catch_marker: &str) -> crate::bytecode::EvalBindingDeclaration {
+    fn lexical_declaration(
+        &self,
+        scope: &capture_scope::CaptureScope,
+        catch_marker: &str,
+    ) -> crate::bytecode::EvalBindingDeclaration {
         if self
             .atoms
             .find(catch_marker)
@@ -2131,7 +2453,9 @@ impl<'a> Compiler<'a> {
             private_name_overrides: FxHashMap::default(),
             constants: SiteTable::default(),
             constant_index: replay::ConstantIndex::default(),
-            functions: replay::FunctionTable::default(), deferred_rewrite_code: 0, kept_rewrites: Vec::new(),
+            functions: replay::FunctionTable::default(),
+            deferred_rewrite_code: 0,
+            kept_rewrites: Vec::new(),
             errors: vec![],
             cache_sites: 0,
             name_shared_sites: NameSharedSites::default(),
@@ -2185,8 +2509,10 @@ impl<'a> Compiler<'a> {
         self.method_sites.skip_to(cursors.method_sites as usize);
         self.field_sites.skip_to(cursors.field_sites as usize);
         self.object_sites.skip_to(cursors.object_sites as usize);
-        self.regexp_literal_sites.skip_to(cursors.regexp_literal_sites as usize);
-        self.literal_templates.skip_to(cursors.literal_templates as usize);
+        self.regexp_literal_sites
+            .skip_to(cursors.regexp_literal_sites as usize);
+        self.literal_templates
+            .skip_to(cursors.literal_templates as usize);
     }
 
     /// In a replay, the id of a function nested in the replayed one, past whose compilation
@@ -2256,14 +2582,14 @@ impl<'a> Compiler<'a> {
             .is_some_and(|span| self.invoked_functions.remove(&span.start));
         if self.replay_target.is_none()
             && self.replayable_source
-            && !invoked && !self.encloses_nested_stub(id, self.function_exits.at(id).functions)
+            && !invoked
+            && !self.encloses_nested_stub(id, self.function_exits.at(id).functions)
             && private_names == (self.private_name_references, self.private_name_ids.len())
         {
             self.replay_calls.insert(id, (entry, call));
             self.finish_early(id);
         }
     }
-
 
     /// Finishes replayable function `id` as soon as it is compiled and releases its record,
     /// so a program's records never all exist beside its tree. Only a function that, with
@@ -2291,7 +2617,9 @@ impl<'a> Compiler<'a> {
             return;
         }
         let exit = self.function_exits.at(id).functions as usize;
-        if self.function_facts.range(id, exit as u32)
+        if self
+            .function_facts
+            .range(id, exit as u32)
             .iter()
             .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
         {
@@ -2348,7 +2676,9 @@ impl<'a> Compiler<'a> {
         function: &oxc_ast::ast::Function<'_>,
         mut context: replay::PlainFunctionContext,
     ) -> u32 {
-        self.take_outer(function.span.start, |scopes, strict| (context.scopes, context.inherited_strict, context.with_depth) = (scopes, strict, 0));
+        self.take_outer(function.span.start, |scopes, strict| {
+            (context.scopes, context.inherited_strict, context.with_depth) = (scopes, strict, 0)
+        });
         // A released body holds its stand-in wherever the function is compiled, and a node
         // may be compiled more than once (the right operand of `??`); the function parsed
         // again holds its own statements.
@@ -2363,7 +2693,10 @@ impl<'a> Compiler<'a> {
         let entry = self.cursors();
         let private_names = (self.private_name_references, self.private_name_ids.len());
         let params = FunctionCompiler::params_from_formals(&function.params, self);
-        let body = function.body.as_ref().map_or(&[][..], |body| body.statements.as_slice());
+        let body = function
+            .body
+            .as_ref()
+            .map_or(&[][..], |body| body.statements.as_slice());
         let name = function
             .id
             .as_ref()
@@ -2376,7 +2709,9 @@ impl<'a> Compiler<'a> {
             function
                 .id
                 .as_ref()
-                .filter(|id| early::function_may_reference(&function.params, body, id.name.as_str()))
+                .filter(|id| {
+                    early::function_may_reference(&function.params, body, id.name.as_str())
+                })
                 .map(|id| self.atom(id.name.as_str()))
         } else {
             None
@@ -2421,7 +2756,9 @@ impl<'a> Compiler<'a> {
         context: replay::PlainFunctionContext,
     ) -> u32 {
         if self.replay_target.is_none()
-            && (self.streamed.contains(&function.span.start) || self.stream_candidates.contains(&function.span.start) && self.body_streams(function, &context))
+            && (self.streamed.contains(&function.span.start)
+                || self.stream_candidates.contains(&function.span.start)
+                    && self.body_streams(function, &context))
             && let Some(id) = self.compile_streamed_function(function, &context)
         {
             return id;
@@ -2433,7 +2770,10 @@ impl<'a> Compiler<'a> {
             context.inherited_strict,
             self.source_type,
         );
-        let mut allocator = self.lazy_arenas.pop().unwrap_or_else(|| lazy_bodies::arena(&text));
+        let mut allocator = self
+            .lazy_arenas
+            .pop()
+            .unwrap_or_else(|| lazy_bodies::arena(&text));
         let id = self.compile_parsed_again(&allocator, &text, offset, function, context);
         lazy_bodies::release_after(&mut allocator);
         self.lazy_arenas.push(allocator);
@@ -2446,12 +2786,21 @@ impl<'a> Compiler<'a> {
     /// Whether the body of `function`, a stream candidate checked without its tree, streams.
     /// The run a chunk compiles of a streamed function after its first: the function at
     /// `span`, compiled with its header alone, takes its body from where the run starts.
-    fn later_run(&self, parent: Option<u32>, span: Option<crate::bytecode::SourceSpan>) -> Option<statement_stream::StreamedBody> {
+    fn later_run(
+        &self,
+        parent: Option<u32>,
+        span: Option<crate::bytecode::SourceSpan>,
+    ) -> Option<statement_stream::StreamedBody> {
         let run = self.stream_run?;
         let (from, body) = run.from?;
         (parent.is_some() && span?.start == run.start).then(|| {
             run.found.set(Some((body, None)));
-            statement_stream::StreamedBody { start: from, end: body.close, strict: body.strict, one_run: true }
+            statement_stream::StreamedBody {
+                start: from,
+                end: body.close,
+                strict: body.strict,
+                one_run: true,
+            }
         })
     }
 
@@ -2464,16 +2813,43 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn body_streams(&self, function: &oxc_ast::ast::Function<'_>, context: &replay::PlainFunctionContext) -> bool {
-        let Some(body) = function.body.as_ref().map(|body| body.span) else { return false };
-        statement_stream::body_streams(self.text, self.source_type, statement_stream::StreamedBody { start: body.start + 1, end: body.end - 1, strict: context.inherited_strict, one_run: false })
+    fn body_streams(
+        &self,
+        function: &oxc_ast::ast::Function<'_>,
+        context: &replay::PlainFunctionContext,
+    ) -> bool {
+        let Some(body) = function.body.as_ref().map(|body| body.span) else {
+            return false;
+        };
+        statement_stream::body_streams(
+            self.text,
+            self.source_type,
+            statement_stream::StreamedBody {
+                start: body.start + 1,
+                end: body.end - 1,
+                strict: context.inherited_strict,
+                one_run: false,
+            },
+        )
     }
 
-    fn compile_streamed_function(&mut self, function: &oxc_ast::ast::Function<'_>, context: &replay::PlainFunctionContext) -> Option<u32> {
+    fn compile_streamed_function(
+        &mut self,
+        function: &oxc_ast::ast::Function<'_>,
+        context: &replay::PlainFunctionContext,
+    ) -> Option<u32> {
         let body = function.body.as_ref()?.span;
         let strict = context.inherited_strict;
-        let header = format!("{}{{}}", &self.text[function.span.start as usize..body.start as usize]);
-        let (text, offset) = lazy_bodies::text_alone((self.leading_doc(function.span.start), &header), replay::plain_function_wrapper(context), strict, self.source_type);
+        let header = format!(
+            "{}{{}}",
+            &self.text[function.span.start as usize..body.start as usize]
+        );
+        let (text, offset) = lazy_bodies::text_alone(
+            (self.leading_doc(function.span.start), &header),
+            replay::plain_function_wrapper(context),
+            strict,
+            self.source_type,
+        );
         let allocator = Allocator::default();
         let mut reparsed = lazy_bodies::reparse(
             &allocator,
@@ -2485,14 +2861,30 @@ impl<'a> Compiler<'a> {
             self.body_type_names(),
         )
         .ok()?;
-        let again = reparsed.function_mut().filter(|again| again.span.start == function.span.start)?;
+        let again = reparsed
+            .function_mut()
+            .filter(|again| again.span.start == function.span.start)?;
         again.span.end = function.span.end;
         again.body.as_mut()?.span = body;
-        let one_run = self.stream_run.is_some_and(|run| run.start == function.span.start && run.from.is_none());
+        let one_run = self
+            .stream_run
+            .is_some_and(|run| run.start == function.span.start && run.from.is_none());
         if one_run && let Some(run) = self.stream_run {
-            run.found.set(Some((statement_stream::StreamedRun { open: body.start, close: body.end - 1, strict }, None)));
+            run.found.set(Some((
+                statement_stream::StreamedRun {
+                    open: body.start,
+                    close: body.end - 1,
+                    strict,
+                },
+                None,
+            )));
         }
-        self.body_stream = Some(statement_stream::StreamedBody { start: body.start + 1, end: body.end - 1, strict, one_run });
+        self.body_stream = Some(statement_stream::StreamedBody {
+            start: body.start + 1,
+            end: body.end - 1,
+            strict,
+            one_run,
+        });
         let again = reparsed.function().expect("checked above");
         Some(self.compile_plain_function(again, context.clone()))
     }
@@ -2530,14 +2922,19 @@ impl<'a> Compiler<'a> {
             }
             Err(lazy_bodies::ReparseFailure::Diagnostics) => None,
         };
-        let Some(mut reparsed) = reparsed.filter(|reparsed| reparsed.function().is_some_and(|again| again.span == function.span)) else {
+        let Some(mut reparsed) = reparsed.filter(|reparsed| {
+            reparsed
+                .function()
+                .is_some_and(|again| again.span == function.span)
+        }) else {
             self.reject(function.span, LAZY_FUNCTION_BODY_NOT_ALONE);
             return self.compile_plain_function(function, context);
         };
         // The body's declarations, admitted with the program's names, join the program's declared
         // environment at its positions; its annotations resolve against the names they were admitted with.
         let names = reparsed.declared.type_names.clone();
-        self.declared_types.append(std::mem::take(&mut reparsed.declared));
+        self.declared_types
+            .append(std::mem::take(&mut reparsed.declared));
         #[cfg(test)]
         REPARSED_BODIES.with(|count| count.set(count.get() + 1));
         let again = reparsed.function().expect("checked above");
@@ -2547,7 +2944,11 @@ impl<'a> Compiler<'a> {
     /// Runs `compile` with `names` as the type names its annotations resolve against (`type_names`):
     /// a lazily parsed body's or a first-call chunk's, whose program's names are in view only through
     /// the names saved with it.
-    pub(super) fn with_type_names<T>(&mut self, names: Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>, compile: impl FnOnce(&mut Self) -> T) -> T {
+    pub(super) fn with_type_names<T>(
+        &mut self,
+        names: Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+        compile: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let outer = std::mem::replace(&mut self.type_names, names);
         let result = compile(self);
         self.type_names = outer;
@@ -2557,18 +2958,25 @@ impl<'a> Compiler<'a> {
     /// The type names a body parsed again here resolves against: the names in effect where it lies, else
     /// the program's saved ones.
     pub(super) fn body_type_names(&self) -> Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>> {
-        self.type_names.clone().or_else(|| self.declared_types.type_names.clone())
+        self.type_names
+            .clone()
+            .or_else(|| self.declared_types.type_names.clone())
     }
 
     /// The JSDoc comment that types the function starting at `start` from outside its text
     /// (`DeclaredTypes::leading_doc`), or nothing.
     pub(super) fn leading_doc(&self, start: u32) -> &str {
-        self.declared_types.leading_doc(start).and_then(|(from, to)| self.text.get(from as usize..to as usize)).unwrap_or("")
+        self.declared_types
+            .leading_doc(start)
+            .and_then(|(from, to)| self.text.get(from as usize..to as usize))
+            .unwrap_or("")
     }
 
     /// The names a function's formal annotations resolve against (`typescript::declared_parameters`).
     pub(super) fn formal_type_names(&self) -> Option<typescript::TypeNames<'static>> {
-        self.type_names.as_ref().map(|saved| typescript::TypeNames::from_saved(Some(saved.clone())))
+        self.type_names
+            .as_ref()
+            .map(|saved| typescript::TypeNames::from_saved(Some(saved.clone())))
     }
 
     /// Checks, under `QUENCH_TRACE=lazy-facts`, that the free names of function `id` (starting
@@ -2578,7 +2986,10 @@ impl<'a> Compiler<'a> {
     #[cfg(feature = "verify-replay")]
     fn verify_predicted_captures(&self, id: u32, start: u32, scopes: &capture_scope::ScopeChain) {
         // Only a replayable source's functions can compile lazily.
-        if !crate::trace::Channel::LazyFacts.on() || self.replay_target.is_some() || !self.replayable_source {
+        if !crate::trace::Channel::LazyFacts.on()
+            || self.replay_target.is_some()
+            || !self.replayable_source
+        {
             return;
         }
         let Some(names) = self.free_names.get(&start) else {
@@ -2599,7 +3010,11 @@ impl<'a> Compiler<'a> {
         let depth_below = |mut function: usize| {
             let mut depth = 0u32;
             while function != id {
-                function = self.function_facts.at(function as u32).parent.expect("a descendant has a parent") as usize;
+                function = self
+                    .function_facts
+                    .at(function as u32)
+                    .parent
+                    .expect("a descendant has a parent") as usize;
                 depth += 1;
             }
             depth
@@ -2607,7 +3022,8 @@ impl<'a> Compiler<'a> {
         let mut actual: Vec<(u32, u16)> = (id..exit)
             .flat_map(|function| {
                 let depth = depth_below(function);
-                self.function_facts.at(function as u32)
+                self.function_facts
+                    .at(function as u32)
                     .captures
                     .iter()
                     .filter(move |(distance, _)| *distance > depth)
@@ -2631,7 +3047,12 @@ impl<'a> Compiler<'a> {
                 chain
                     .levels()
                     .get(distance as usize - 1)
-                    .and_then(|level| level.iter().find(|(_, s)| **s == slot).map(|(atom, _)| self.atoms[*atom as usize].to_string()))
+                    .and_then(|level| {
+                        level
+                            .iter()
+                            .find(|(_, s)| **s == slot)
+                            .map(|(atom, _)| self.atoms[*atom as usize].to_string())
+                    })
                     .unwrap_or_else(|| format!("?{distance}:{slot}"))
             })
             .collect();
@@ -2650,7 +3071,11 @@ impl<'a> Compiler<'a> {
             .map(|atom| self.atoms[source_of(atom) as usize].to_string())
             .filter(|name| !names.iter().any(|free| **free == **name))
             .collect();
-        let verdict = if unasked.is_empty() { verdict } else { "unasked" };
+        let verdict = if unasked.is_empty() {
+            verdict
+        } else {
+            "unasked"
+        };
         eprintln!(
             "lazy-facts {verdict} source={} start={start} functions={} unpredicted={unpredicted:?} unasked={unasked:?} predicted={predicted:?} actual={actual:?}",
             self.source,
@@ -2697,7 +3122,12 @@ impl<'a> Compiler<'a> {
             },
         );
         context.scopes = context.scopes.into_memo();
-        self.record_replay_call(id, entry, private_names, replay::ReplayCall::ObjectMethod(context));
+        self.record_replay_call(
+            id,
+            entry,
+            private_names,
+            replay::ReplayCall::ObjectMethod(context),
+        );
         id
     }
 
@@ -2737,7 +3167,12 @@ impl<'a> Compiler<'a> {
         // A decorator's expression is part of the class element's text and belongs to the
         // code around the class, so the method alone does not parse from it.
         if method.decorators.is_empty() {
-            self.record_replay_call(id, entry, private_names, replay::ReplayCall::ClassMethod(context));
+            self.record_replay_call(
+                id,
+                entry,
+                private_names,
+                replay::ReplayCall::ClassMethod(context),
+            );
         }
         id
     }
@@ -2748,13 +3183,19 @@ impl<'a> Compiler<'a> {
         arrow: &oxc_ast::ast::ArrowFunctionExpression<'_>,
         mut context: replay::ArrowContext,
     ) -> u32 {
-        self.take_outer(arrow.span.start, |scopes, strict| (context.scopes, context.inherited_strict, context.with_depth) = (scopes, strict, 0));
+        self.take_outer(arrow.span.start, |scopes, strict| {
+            (context.scopes, context.inherited_strict, context.with_depth) = (scopes, strict, 0)
+        });
         if self.replayable_source {
             context.scopes = context.scopes.recording();
         }
         let entry = self.cursors();
         let private_names = (self.private_name_references, self.private_name_ids.len());
-        let id = if lazy_bodies::is_released_arrow(arrow) { self.compile_released_arrow(arrow, &context) } else { self.compile_arrow_function(arrow, &context) };
+        let id = if lazy_bodies::is_released_arrow(arrow) {
+            self.compile_released_arrow(arrow, &context)
+        } else {
+            self.compile_arrow_function(arrow, &context)
+        };
         context.scopes = context.scopes.into_memo();
         self.record_replay_call(id, entry, private_names, replay::ReplayCall::Arrow(context));
         id
@@ -2780,14 +3221,24 @@ impl<'a> Compiler<'a> {
         let mut global_lexical_names = Vec::new();
         let mut global_immutable_names = Vec::new();
         for statement in body {
-            Self::collect_global_statement_names(statement, &mut global_lexical_names, &mut global_immutable_names);
+            Self::collect_global_statement_names(
+                statement,
+                &mut global_lexical_names,
+                &mut global_immutable_names,
+            );
         }
         (global_lexical_names, global_immutable_names)
     }
 
-    fn collect_global_statement_names(statement: &Statement<'_>, lexical: &mut Vec<String>, immutable: &mut Vec<String>) {
+    fn collect_global_statement_names(
+        statement: &Statement<'_>,
+        lexical: &mut Vec<String>,
+        immutable: &mut Vec<String>,
+    ) {
         match statement {
-            Statement::VariableDeclaration(declaration) if is_lexical_binding_declaration(declaration.kind) => {
+            Statement::VariableDeclaration(declaration)
+                if is_lexical_binding_declaration(declaration.kind) =>
+            {
                 Self::collect_variable_names(declaration, lexical, immutable);
             }
             Statement::ClassDeclaration(declaration) => {
@@ -2801,7 +3252,9 @@ impl<'a> Compiler<'a> {
                     immutable.push(binding.local);
                 }
             }
-            Statement::ExportDeclaration(export) => Self::collect_export_names(&export.declaration, lexical, immutable),
+            Statement::ExportDeclaration(export) => {
+                Self::collect_export_names(&export.declaration, lexical, immutable)
+            }
             Statement::ExportDefaultDeclaration(export) => {
                 if let oxc_ast::ast::ExportDefaultDeclarationKind::ClassDeclaration(class) =
                     &export.declaration
@@ -2814,9 +3267,15 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn collect_export_names(declaration: &Declaration<'_>, lexical: &mut Vec<String>, immutable: &mut Vec<String>) {
+    fn collect_export_names(
+        declaration: &Declaration<'_>,
+        lexical: &mut Vec<String>,
+        immutable: &mut Vec<String>,
+    ) {
         match declaration {
-            Declaration::VariableDeclaration(declaration) if is_lexical_binding_declaration(declaration.kind) => {
+            Declaration::VariableDeclaration(declaration)
+                if is_lexical_binding_declaration(declaration.kind) =>
+            {
                 Self::collect_variable_names(declaration, lexical, immutable);
             }
             Declaration::ClassDeclaration(declaration) => {
@@ -2828,7 +3287,11 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn collect_variable_names(declaration: &VariableDeclaration<'_>, lexical: &mut Vec<String>, immutable: &mut Vec<String>) {
+    fn collect_variable_names(
+        declaration: &VariableDeclaration<'_>,
+        lexical: &mut Vec<String>,
+        immutable: &mut Vec<String>,
+    ) {
         for declarator in &declaration.declarations {
             early::collect_pattern_names(&declarator.id, lexical);
             if is_immutable_binding_declaration(declaration.kind) {
@@ -2843,7 +3306,11 @@ impl<'a> Compiler<'a> {
         module_goal: bool,
         inherited_strict: bool,
     ) -> Result<(Self, ModuleParts), Vec<Diagnostic>> {
-        self.source_comments = program.comments.iter().map(|comment| comment.span).collect();
+        self.source_comments = program
+            .comments
+            .iter()
+            .map(|comment| comment.span)
+            .collect();
         self.module_goal = module_goal;
         let module_requests = if module_goal {
             module_requests(&program.body)
@@ -2872,7 +3339,8 @@ impl<'a> Compiler<'a> {
         for error in errors {
             self.reject(Span::default(), error);
         }
-        let (global_lexical_names, global_immutable_names) = Self::global_declaration_names(&program.body);
+        let (global_lexical_names, global_immutable_names) =
+            Self::global_declaration_names(&program.body);
         let global_lexical_atoms: Vec<_> = global_lexical_names
             .iter()
             .map(|name| self.atom(name))
@@ -2896,7 +3364,10 @@ impl<'a> Compiler<'a> {
             None,
             FunctionOptions {
                 defaults: None,
-                directive_completion: program.directives.last().map(|directive| &directive.expression),
+                directive_completion: program
+                    .directives
+                    .last()
+                    .map(|directive| &directive.expression),
                 source_span: None,
                 name_binding: None,
                 async_function: async_module,
@@ -3046,7 +3517,8 @@ impl<'a> Compiler<'a> {
                 self.early_replays.len(),
                 self.early_replays.capacity(),
                 self.function_exits.capacity() * std::mem::size_of::<replay::TableCursors>(),
-                self.function_facts.capacity() * std::mem::size_of::<capture_layout::FunctionFacts>(),
+                self.function_facts.capacity()
+                    * std::mem::size_of::<capture_layout::FunctionFacts>(),
                 self.atoms.len(),
                 self.atoms.index_len(),
                 self.atoms.index_capacity(),
@@ -3073,7 +3545,10 @@ impl<'a> Compiler<'a> {
         // A function finished during the load has only its header left; the passes below
         // finish the others.
         let mut released = FxHashMap::default();
-        let mut functions: Vec<Option<BcFunction>> = std::mem::take(&mut self.functions).into_entries().into_iter().enumerate()
+        let mut functions: Vec<Option<BcFunction>> = std::mem::take(&mut self.functions)
+            .into_entries()
+            .into_iter()
+            .enumerate()
             .map(|(id, entry)| match entry {
                 replay::FunctionEntry::Compiled(function) => Some(*function),
                 replay::FunctionEntry::Released(function) => {
@@ -3093,20 +3568,33 @@ impl<'a> Compiler<'a> {
         // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
         // any private member reads each closure's whole chain.
         let names_private_members = self.private_name_references != 0;
-        let closure_reads = closure_reads_of(&facts, &functions, &released, &reachable, names_private_members);
+        let closure_reads = closure_reads_of(
+            &facts,
+            &functions,
+            &released,
+            &reachable,
+            names_private_members,
+        );
         self.resolve_name_bindings(&mut functions, &reachable);
         let mut layout_inputs = capture_layout::inputs(&facts, &dynamic, |id| {
-            functions[id].as_ref().and_then(capture_layout::mapped_arguments)
+            functions[id]
+                .as_ref()
+                .and_then(capture_layout::mapped_arguments)
         });
         // A module body splits around the bindings its link plan addresses; one without a
         // plan keeps every binding in its environment.
         if self.module_goal
-            && let (Some(plan), Some(inputs), Some(Some(root))) =
-                (&module_link_plan, layout_inputs.first_mut(), functions.first())
+            && let (Some(plan), Some(inputs), Some(Some(root))) = (
+                &module_link_plan,
+                layout_inputs.first_mut(),
+                functions.first(),
+            )
         {
             inputs.split_root = true;
             inputs.captured.extend(
-                root.module_environment_slots(plan, &module_imports, |atom| self.atoms.get(atom as usize)),
+                root.module_environment_slots(plan, &module_imports, |atom| {
+                    self.atoms.get(atom as usize)
+                }),
             );
             inputs.captured.sort_unstable();
             inputs.captured.dedup();
@@ -3119,21 +3607,31 @@ impl<'a> Compiler<'a> {
             // A Script's or eval's root splits around its global declarations; without
             // dynamic name resolution nothing else names its block bindings.
             inputs.split_root = true;
-            inputs.captured.extend(root.global_declaration_slots(self.eval_context.is_some()));
+            inputs
+                .captured
+                .extend(root.global_declaration_slots(self.eval_context.is_some()));
             inputs.captured.sort_unstable();
             inputs.captured.dedup();
         }
         // A replayable function resolves every name statically and no dynamic lookup reaches
         // its bindings, so nothing outside its own compilation and layout decides its code.
         let early_replays = std::mem::take(&mut self.early_replays);
-        let mut replays = self.add_replayable_calls(early_replays, &dynamic, &reachable, &functions, &layout_inputs);
+        let mut replays = self.add_replayable_calls(
+            early_replays,
+            &dynamic,
+            &reachable,
+            &functions,
+            &layout_inputs,
+        );
         for (id, function) in functions.iter_mut().enumerate() {
             if let Some(function) = function {
                 capture_layout::apply_function(function, id, &layout_inputs[id], &self.atoms);
             }
         }
         for (id, slot) in functions.iter_mut().enumerate() {
-            let replay = replays.get_mut(&(id as u32)).filter(|_| !released.contains_key(&id));
+            let replay = replays
+                .get_mut(&(id as u32))
+                .filter(|_| !released.contains_key(&id));
             if let Some(function) = self.rewrite_replayable(id, slot, replay) {
                 released.insert(id, function);
             }
@@ -3190,9 +3688,12 @@ impl<'a> Compiler<'a> {
         let code = self.deferred_rewrite_code + room.code();
         let cache_capacity = room.cache_capacity(self.cache_sites);
         // `AppendVec::with_headroom` takes each table's exact length, so these need no shrinking first.
-        let (method_sites, method_arguments) = Self::flatten_method_sites(self.method_sites.into_vec());
+        let (method_sites, method_arguments) =
+            Self::flatten_method_sites(self.method_sites.into_vec());
         let atoms = self.atoms.table();
-        let replay_atoms = self.first_call.keep_replay(replays.is_empty())
+        let replay_atoms = self
+            .first_call
+            .keep_replay(replays.is_empty())
             .then(|| replay::ProgramAtomIndex::new(self.atoms.interned(), &atoms));
         let constants = self.constants.into_vec();
         let field_sites = self.field_sites.into_vec();
@@ -3220,39 +3721,75 @@ impl<'a> Compiler<'a> {
             module_link_plan,
             declared_types: (!declared_types.is_empty()).then(|| Box::new(declared_types)),
             source_name: self.source.to_owned(),
-            source: Some(self.first_call.kept_source.cloned().unwrap_or_else(|| crate::bytecode::ProgramSource {
-                text: source_text::kept_or_provided(self.text, self.eval_context.is_some(), self.provided_text.take()),
-                typescript: self.source_type.is_typescript(),
-                base: 0,
-                line_offset: 0,
-                column_offset: 0,
-                call_sites: Default::default(),
-                layout: Default::default(),
+            source: Some(self.first_call.kept_source.cloned().unwrap_or_else(|| {
+                crate::bytecode::ProgramSource {
+                    text: source_text::kept_or_provided(
+                        self.text,
+                        self.eval_context.is_some(),
+                        self.provided_text.take(),
+                    ),
+                    typescript: self.source_type.is_typescript(),
+                    base: 0,
+                    line_offset: 0,
+                    column_offset: 0,
+                    call_sites: Default::default(),
+                    layout: Default::default(),
+                }
             })),
             atoms,
-            constants: crate::bytecode::append_vec::AppendVec::with_headroom(constants, room.constants()),
+            constants: crate::bytecode::append_vec::AppendVec::with_headroom(
+                constants,
+                room.constants(),
+            ),
             // Collected into a table of its own size: an in-place collect would keep the
             // records' larger allocation.
             functions: {
                 let mut slots = Vec::with_capacity(functions.len());
-                slots.extend(functions.into_iter().enumerate().map(|(id, function)| {
-                    match function {
+                slots.extend(functions.into_iter().enumerate().map(
+                    |(id, function)| match function {
                         Some(function) if lowered_here(id) => FunctionSlot::compiled(function),
                         Some(function) => self.first_call.templates.unlowered(id, function),
                         None => FunctionSlot::released(released[&id].header),
-                    }
-                }));
+                    },
+                ));
                 crate::bytecode::append_vec::AppendVec::with_headroom(slots, room.functions())
             },
-            cache_sites: crate::bytecode::SiteCount::with_capacity(self.cache_sites, cache_capacity),
-            method_sites: crate::bytecode::append_vec::AppendVec::with_headroom(method_sites, room.method_sites()),
-            method_arguments: crate::bytecode::append_vec::AppendVec::with_headroom(method_arguments, room.method_arguments()),
-            field_sites: crate::bytecode::append_vec::AppendVec::with_headroom(field_sites, code / FIELD_SITE_WINDOW + room.field_sites() + 1),
-            object_sites: crate::bytecode::append_vec::AppendVec::with_headroom(self.object_sites.into_vec(), room.object_sites()),
-            regexp_literal_sites: crate::bytecode::append_vec::AppendVec::with_headroom(self.regexp_literal_sites.into_vec(), room.regexp_literal_sites()),
-            literal_templates: crate::bytecode::append_vec::AppendVec::with_headroom(self.literal_templates.into_vec(), room.literal_templates()),
-            superinstructions: crate::bytecode::append_vec::AppendVec::with_headroom(self.superinstructions.into_vec(), code / SUPERINSTRUCTION_WINDOW + 1),
-            rewrite_ranges: replay::RewriteRanges::new(rewrites_pend, std::mem::take(&mut self.kept_rewrites)),
+            cache_sites: crate::bytecode::SiteCount::with_capacity(
+                self.cache_sites,
+                cache_capacity,
+            ),
+            method_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
+                method_sites,
+                room.method_sites(),
+            ),
+            method_arguments: crate::bytecode::append_vec::AppendVec::with_headroom(
+                method_arguments,
+                room.method_arguments(),
+            ),
+            field_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
+                field_sites,
+                code / FIELD_SITE_WINDOW + room.field_sites() + 1,
+            ),
+            object_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
+                self.object_sites.into_vec(),
+                room.object_sites(),
+            ),
+            regexp_literal_sites: crate::bytecode::append_vec::AppendVec::with_headroom(
+                self.regexp_literal_sites.into_vec(),
+                room.regexp_literal_sites(),
+            ),
+            literal_templates: crate::bytecode::append_vec::AppendVec::with_headroom(
+                self.literal_templates.into_vec(),
+                room.literal_templates(),
+            ),
+            superinstructions: crate::bytecode::append_vec::AppendVec::with_headroom(
+                self.superinstructions.into_vec(),
+                code / SUPERINSTRUCTION_WINDOW + 1,
+            ),
+            rewrite_ranges: replay::RewriteRanges::new(
+                rewrites_pend,
+                std::mem::take(&mut self.kept_rewrites),
+            ),
             replay: replay_atoms.map(|atoms| {
                 std::rc::Rc::new(replay::ProgramReplay {
                     source_type: self.source_type,
@@ -3263,7 +3800,9 @@ impl<'a> Compiler<'a> {
                     specialized: self.mode == SpecializationMode::Enabled,
                     template_sites: self.template_sites,
                     atoms,
-                    exits: std::mem::take(&mut self.function_exits).into_vec().into_boxed_slice(),
+                    exits: std::mem::take(&mut self.function_exits)
+                        .into_vec()
+                        .into_boxed_slice(),
                     direct_stubs: self.first_call.direct,
                     chunk_name_sites: replay::ChunkNameSites::new(match &self.name_shared_sites {
                         NameSharedSites::Load { next, .. } => *next,
@@ -3271,7 +3810,9 @@ impl<'a> Compiler<'a> {
                     }),
                     name_shared_sites: match &mut self.name_shared_sites {
                         NameSharedSites::Load { sites, .. } => std::mem::take(sites),
-                        NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => (*sites).clone(),
+                        NameSharedSites::Replay(sites) | NameSharedSites::Chunk(sites, _) => {
+                            (*sites).clone()
+                        }
                     },
                     functions: replays,
                     #[cfg(feature = "verify-replay")]
@@ -3282,7 +3823,10 @@ impl<'a> Compiler<'a> {
                     views: replay::ReplayViews::default(),
                 })
             }),
-            first_call_scopes: crate::bytecode::append_vec::AppendVec::with_headroom(std::mem::take(&mut self.first_call.nested), room.nested_stubs()),
+            first_call_scopes: crate::bytecode::append_vec::AppendVec::with_headroom(
+                std::mem::take(&mut self.first_call.nested),
+                room.nested_stubs(),
+            ),
             encoded_records: None,
             validated: Default::default(),
             undefined_constant: Default::default(),
@@ -3300,7 +3844,12 @@ impl<'a> Compiler<'a> {
     }
 
     /// Lowers the functions `lowered_here` selects and settles the dispatch of the rest.
-    fn lower_program_functions(&mut self, functions: &mut [Option<BcFunction>], undefined_constant: u32, lowered_here: &impl Fn(usize) -> bool) {
+    fn lower_program_functions(
+        &mut self,
+        functions: &mut [Option<BcFunction>],
+        undefined_constant: u32,
+        lowered_here: &impl Fn(usize) -> bool,
+    ) {
         for (id, function) in functions.iter_mut().enumerate() {
             let Some(function) = function else { continue };
             if lowered_here(id) {
@@ -3320,7 +3869,14 @@ impl<'a> Compiler<'a> {
     }
 
     /// Adds the replayable functions' calls to `replays`, which holds the early ones.
-    fn add_replayable_calls(&mut self, mut replays: FxHashMap<u32, replay::FunctionReplay>, dynamic: &[bool], reachable: &[bool], functions: &[Option<BcFunction>], layout_inputs: &[capture_layout::LayoutInputs]) -> FxHashMap<u32, replay::FunctionReplay> {
+    fn add_replayable_calls(
+        &mut self,
+        mut replays: FxHashMap<u32, replay::FunctionReplay>,
+        dynamic: &[bool],
+        reachable: &[bool],
+        functions: &[Option<BcFunction>],
+        layout_inputs: &[capture_layout::LayoutInputs],
+    ) -> FxHashMap<u32, replay::FunctionReplay> {
         if self.replayable_source {
             for (id, (entry, call)) in std::mem::take(&mut self.replay_calls) {
                 if dynamic[id as usize] || reachable[id as usize] {
@@ -3336,7 +3892,10 @@ impl<'a> Compiler<'a> {
                         call,
                         layout: layout_inputs[id as usize].clone(),
                         arguments_slot: function.arguments_slot,
-                        rewrite: replay::Rewrite::Loaded(replay::RewriteStart { field_sites: 0, superinstructions: 0 }),
+                        rewrite: replay::Rewrite::Loaded(replay::RewriteStart {
+                            field_sites: 0,
+                            superinstructions: 0,
+                        }),
                     },
                 );
             }
@@ -3440,7 +3999,10 @@ impl<'a> Compiler<'a> {
     }
 
     fn constant(&mut self, value: Constant) -> u32 {
-        if let Some(index) = self.constant_index.get(ConstantKey::from(&value), &self.constants) {
+        if let Some(index) = self
+            .constant_index
+            .get(ConstantKey::from(&value), &self.constants)
+        {
             // A replay finds every constant; one at its cursor was added here at load.
             if index as usize == self.constants.len() {
                 self.constants.push(value);
@@ -3453,7 +4015,12 @@ impl<'a> Compiler<'a> {
         index
     }
 
-    fn regexp_literal_site(&mut self, pattern_constant: u32, flags_constant: u32, receiver: bool) -> u32 {
+    fn regexp_literal_site(
+        &mut self,
+        pattern_constant: u32,
+        flags_constant: u32,
+        receiver: bool,
+    ) -> u32 {
         let index = self.regexp_literal_sites.len() as u32;
         self.regexp_literal_sites
             .push(crate::bytecode::RegExpLiteralSite {
@@ -3469,7 +4036,11 @@ impl<'a> Compiler<'a> {
         for value in values {
             let index = self.constants.len() as u32;
             // A replay's index already holds every constant, so it is only read.
-            if self.constant_index.get(ConstantKey::from(&value), &self.constants).is_none() {
+            if self
+                .constant_index
+                .get(ConstantKey::from(&value), &self.constants)
+                .is_none()
+            {
                 self.constant_index.insert(ConstantKey::from(&value), index);
             }
             self.constants.push(value);
@@ -3496,7 +4067,10 @@ impl<'a> Compiler<'a> {
         const SHARED: u16 = crate::bytecode::SHARED_UNCACHED_SITE;
         match &mut self.name_shared_sites {
             NameSharedSites::Replay(sites) => sites.get(&(access, atom)).copied().unwrap_or(SHARED),
-            NameSharedSites::Chunk(load, chunks) => load.get(&(access, atom)).copied().unwrap_or_else(|| chunks.site(access, atom)),
+            NameSharedSites::Chunk(load, chunks) => load
+                .get(&(access, atom))
+                .copied()
+                .unwrap_or_else(|| chunks.site(access, atom)),
             NameSharedSites::Load { sites, next } => {
                 if let Some(&site) = sites.get(&(access, atom)) {
                     return site;
@@ -3518,13 +4092,17 @@ impl<'a> Compiler<'a> {
         if site != crate::bytecode::SHARED_UNCACHED_SITE {
             return site;
         }
-        let access = if op.traits().has(Traits::FIELD_LEAF) && base != crate::bytecode::FieldBase::NESTED {
-            NamedAccess::Load
-        } else if op.traits().has(Traits::SLOPPY_STORE.union(Traits::STRICT_STORE)) {
-            NamedAccess::Store
-        } else {
-            return site;
-        };
+        let access =
+            if op.traits().has(Traits::FIELD_LEAF) && base != crate::bytecode::FieldBase::NESTED {
+                NamedAccess::Load
+            } else if op
+                .traits()
+                .has(Traits::SLOPPY_STORE.union(Traits::STRICT_STORE))
+            {
+                NamedAccess::Store
+            } else {
+                return site;
+            };
         self.name_shared_cache_site(access, imm)
     }
 
@@ -3637,11 +4215,18 @@ impl<'a> Compiler<'a> {
     #[allow(clippy::too_many_arguments)]
     /// Whether a sloppy `arguments` object over `own_arguments` never aliases the parameters in
     /// a way the body can see: a strict one is a copy, and so is one the body cannot observe.
-    fn arguments_unaliased(&self, eligible: bool, own_arguments: Option<(bool, &[Atom])>, register_local_facts: &early::FixedRegisterLocalFacts<'_>) -> bool {
+    fn arguments_unaliased(
+        &self,
+        eligible: bool,
+        own_arguments: Option<(bool, &[Atom])>,
+        register_local_facts: &early::FixedRegisterLocalFacts<'_>,
+    ) -> bool {
         let rebinds_parameter = |parameters: &[Atom]| {
-            parameters
-                .iter()
-                .any(|atom| register_local_facts.bound_names.contains(&self.atoms[*atom as usize]))
+            parameters.iter().any(|atom| {
+                register_local_facts
+                    .bound_names
+                    .contains(&self.atoms[*atom as usize])
+            })
         };
         // A strict `arguments` object is a copy of the values passed, which no parameter
         // write reaches; a sloppy one aliases the parameters (`Function::arguments_alias_parameters`)
@@ -3659,7 +4244,11 @@ impl<'a> Compiler<'a> {
 
     /// Whether the body's `arguments` use lets its locals promote: a body that never reads
     /// `arguments` always lets them, and one that does only with a strict or unaliased object.
-    fn arguments_allow_promotion(arguments: early::ArgumentsUse, own_arguments: Option<(bool, &[Atom])>, unaliased_arguments: bool) -> bool {
+    fn arguments_allow_promotion(
+        arguments: early::ArgumentsUse,
+        own_arguments: Option<(bool, &[Atom])>,
+        unaliased_arguments: bool,
+    ) -> bool {
         match (arguments, own_arguments) {
             (early::ArgumentsUse::None, _) => true,
             (_, None) => false,
@@ -3668,7 +4257,12 @@ impl<'a> Compiler<'a> {
     }
 
     /// The promoted locals whose names a nested function writes, which such a function may clobber.
-    fn clobbered_local_slots(&self, promoted_local_slots: &[u16], locals: &[Atom], register_local_facts: &early::FixedRegisterLocalFacts<'_>) -> Vec<u16> {
+    fn clobbered_local_slots(
+        &self,
+        promoted_local_slots: &[u16],
+        locals: &[Atom],
+        register_local_facts: &early::FixedRegisterLocalFacts<'_>,
+    ) -> Vec<u16> {
         promoted_local_slots
             .iter()
             .copied()
@@ -3694,8 +4288,13 @@ impl<'a> Compiler<'a> {
         self_binding_slot: Option<u16>,
     ) -> PromotedLocalPlan {
         let register_local_facts = early::fixed_register_local_facts(body, expression_body);
-        let unaliased_arguments = self.arguments_unaliased(eligible, own_arguments, &register_local_facts);
-        let arguments_allow_promotion = Self::arguments_allow_promotion(register_local_facts.arguments, own_arguments, unaliased_arguments);
+        let unaliased_arguments =
+            self.arguments_unaliased(eligible, own_arguments, &register_local_facts);
+        let arguments_allow_promotion = Self::arguments_allow_promotion(
+            register_local_facts.arguments,
+            own_arguments,
+            unaliased_arguments,
+        );
         // A suspension saves the frame's registers with its locals, so an async or generator
         // body's locals promote as any other body's do.
         // A body that makes functions keeps its locals for the capture layout to split
@@ -3704,11 +4303,20 @@ impl<'a> Compiler<'a> {
         // later passes, which leave parameters in their slots, would keep it in the frame.
         // An async or generator body keeps its whole frame for its closures (`capture_layout`
         // splits none).
-        let parameters_only = !async_body && register_local_facts.makes_closures_only()
-            && own_arguments.is_some_and(|(_, parameters)| register_local_facts.closures_spare(
-                parameters.iter().map(|atom| &self.atoms[*atom as usize])));
-        if !eligible || !(register_local_facts.safe || parameters_only) || !arguments_allow_promotion {
-            return PromotedLocalPlan { unaliased_arguments, ..Default::default() };
+        let parameters_only = !async_body
+            && register_local_facts.makes_closures_only()
+            && own_arguments.is_some_and(|(_, parameters)| {
+                register_local_facts
+                    .closures_spare(parameters.iter().map(|atom| &self.atoms[*atom as usize]))
+            });
+        if !eligible
+            || !(register_local_facts.safe || parameters_only)
+            || !arguments_allow_promotion
+        {
+            return PromotedLocalPlan {
+                unaliased_arguments,
+                ..Default::default()
+            };
         }
         let parameter_count = own_arguments.map_or(0, |(_, parameters)| parameters.len());
         let arguments_atom = self.atom("arguments");
@@ -3745,12 +4353,23 @@ impl<'a> Compiler<'a> {
             promoted_local_slots.clear();
         }
         promoted_local_slots.sort_unstable();
-        let clobbered_local_slots = self.clobbered_local_slots(&promoted_local_slots, locals, &register_local_facts);
-        PromotedLocalPlan { promoted_local_slots, clobbered_local_slots, unaliased_arguments }
+        let clobbered_local_slots =
+            self.clobbered_local_slots(&promoted_local_slots, locals, &register_local_facts);
+        PromotedLocalPlan {
+            promoted_local_slots,
+            clobbered_local_slots,
+            unaliased_arguments,
+        }
     }
 
     /// The binding of a named expression's own name, unless a function-scope binding shadows it.
-    fn self_name_binding(&mut self, name_binding: Option<Atom>, function_scope: &FxHashSet<Atom>, locals: &mut Vec<Atom>, id: u32) -> Option<(Atom, Atom)> {
+    fn self_name_binding(
+        &mut self,
+        name_binding: Option<Atom>,
+        function_scope: &FxHashSet<Atom>,
+        locals: &mut Vec<Atom>,
+        id: u32,
+    ) -> Option<(Atom, Atom)> {
         name_binding.and_then(|source_name| {
             if function_scope.contains(&source_name) {
                 None
@@ -3779,15 +4398,31 @@ impl<'a> Compiler<'a> {
             FunctionBody::Statements(body) => (body, None),
             FunctionBody::Expression(expression) => (&[][..], Some(expression)),
         };
-        let streamed = self.body_stream.take().or_else(|| self.later_run(parent, options.source_span));
+        let streamed = self
+            .body_stream
+            .take()
+            .or_else(|| self.later_run(parent, options.source_span));
         if let Some(id) = self.skip_replayed_child() {
             return id;
         }
         let id = self.functions.reserve();
         let body_lexicals = self.collect_body_lexical_bindings(body);
         let lexical_atoms: Vec<_> = body_lexicals.iter().map(|(atom, _)| *atom).collect();
-        let rest_alias = rest_alias::rest_alias(&options, (parent.is_none(), streamed.is_some(), expression_body.is_some()), body);
-        let params: Vec<Atom> = params[..params.len().saturating_sub(usize::from(rest_alias.is_some()))].iter().map(|name| self.atom(name)).collect();
+        let rest_alias = rest_alias::rest_alias(
+            &options,
+            (
+                parent.is_none(),
+                streamed.is_some(),
+                expression_body.is_some(),
+            ),
+            body,
+        );
+        let params: Vec<Atom> = params[..params
+            .len()
+            .saturating_sub(usize::from(rest_alias.is_some()))]
+            .iter()
+            .map(|name| self.atom(name))
+            .collect();
         let mut locals = params.clone();
         if let Some(formal) = options.defaults {
             for name in FunctionCompiler::parameter_bound_names(formal) {
@@ -3800,8 +4435,13 @@ impl<'a> Compiler<'a> {
         let parameter_local_count = locals.len();
         let root_strict = self.root_strict || options.strict;
         let annex_b_collisions = self.annex_b_collisions(body);
-        let mut function_scope =
-            self.collect_locals(body, &mut locals, root_strict, parent.is_some(), &annex_b_collisions);
+        let mut function_scope = self.collect_locals(
+            body,
+            &mut locals,
+            root_strict,
+            parent.is_some(),
+            &annex_b_collisions,
+        );
         // A script's own top-level lexicals are the realm's global lexical bindings, which the root
         // and its nested functions reach by declaration index (`LoadGlobalLexical`,
         // `StoreGlobalLexical`). The root keeps no local slot or environment slot for them, so no
@@ -3812,14 +4452,19 @@ impl<'a> Compiler<'a> {
         }
         // Only a function-scope binding (a parameter, `var`, top-level declaration) shadows
         // the expression's own name; a block's or a catch clause's binding does not.
-        let name_binding = self.self_name_binding(options.name_binding, &function_scope, &mut locals, id);
+        let name_binding =
+            self.self_name_binding(options.name_binding, &function_scope, &mut locals, id);
         let self_binding_slot = name_binding.as_ref().and_then(|(_, binding)| {
             locals
                 .iter()
                 .position(|atom| atom == binding)
                 .and_then(|slot| u16::try_from(slot).ok())
         });
-        let declared_functions = if parent.is_some() { self.declared_function_slots(body, &locals, params.len()) } else { Vec::new() };
+        let declared_functions = if parent.is_some() {
+            self.declared_function_slots(body, &locals, params.len())
+        } else {
+            Vec::new()
+        };
         let arguments = self.atom("arguments");
         let parameter_shadows_arguments = locals[..parameter_local_count].contains(&arguments);
         let has_arguments_binding = locals.contains(&arguments);
@@ -3862,15 +4507,29 @@ impl<'a> Compiler<'a> {
                 .defaults
                 .is_none_or(|formal| !FunctionCompiler::has_non_simple_parameters(formal));
         let direct_parameters = !options.rest_override
-            && options.defaults.is_none_or(FunctionCompiler::binds_parameters_directly);
+            && options
+                .defaults
+                .is_none_or(FunctionCompiler::binds_parameters_directly);
         // A list binding its names apart through patterns or defaults that reach no parameter
         // scope promotes just its hidden argument slots; its bindings, which open dead zones,
         // stay plain locals for the later promotion that tracks them (`frame_registers`).
         let hidden_parameters = !direct_parameters
             && !options.rest_override
-            && options.defaults.is_some_and(FunctionCompiler::arguments_promotable_apart);
-        let promote_plain_locals = promotes_plain_locals(parent, &options, direct_parameters, hidden_parameters, dynamic_eval);
-        let PromotedLocalPlan { promoted_local_slots, clobbered_local_slots, unaliased_arguments } = self.promoted_local_plan(
+            && options
+                .defaults
+                .is_some_and(FunctionCompiler::arguments_promotable_apart);
+        let promote_plain_locals = promotes_plain_locals(
+            parent,
+            &options,
+            direct_parameters,
+            hidden_parameters,
+            dynamic_eval,
+        );
+        let PromotedLocalPlan {
+            promoted_local_slots,
+            clobbered_local_slots,
+            unaliased_arguments,
+        } = self.promoted_local_plan(
             promote_plain_locals,
             options.async_function || options.generator,
             hidden_parameters.then_some(params.len()),
@@ -3885,8 +4544,13 @@ impl<'a> Compiler<'a> {
         let binds_dynamically = direct_eval.binds_dynamically();
         self.dynamic_binding_scopes += u32::from(binds_dynamically);
         let names = self.formal_type_names();
-        let declared_parameters = options.defaults
-            .map_or_else(Vec::new, |formals| typescript::declared_parameters(formals, self.checked_parameters.as_deref(), names.as_ref()));
+        let declared_parameters = options.defaults.map_or_else(Vec::new, |formals| {
+            typescript::declared_parameters(
+                formals,
+                self.checked_parameters.as_deref(),
+                names.as_ref(),
+            )
+        });
         let mut function = FunctionCompiler::new(
             self,
             locals,
@@ -3903,12 +4567,18 @@ impl<'a> Compiler<'a> {
             &promoted_local_slots,
             &clobbered_local_slots,
         );
-        function.code.reserve(code_capacity_hint(options.source_span));
+        function
+            .code
+            .reserve(code_capacity_hint(options.source_span));
         if let Some((name, binding)) = name_binding {
             function.push_function_name_binding(name, binding);
         }
         function.super_home_atom = options.super_home_atom;
-        function.declared_key = if parent.is_none() { Some(u32::MAX) } else { options.source_span.map(|span| span.start) };
+        function.declared_key = if parent.is_none() {
+            Some(u32::MAX)
+        } else {
+            options.source_span.map(|span| span.start)
+        };
         function.super_call_binds_this = options.derived_constructor
             || (parent.is_none()
                 && function
@@ -3921,9 +4591,16 @@ impl<'a> Compiler<'a> {
             track_script_completion(&mut function, options.directive_completion);
         }
         function.dynamic_eval = dynamic_eval;
-        function.literal_singletons = literal_singletons::Owner { parent, binds_dynamically, options: &options }.declarations(&function.owner.atoms, &params, body);
+        function.literal_singletons = literal_singletons::Owner {
+            parent,
+            binds_dynamically,
+            options: &options,
+        }
+        .declarations(&function.owner.atoms, &params, body);
         if arguments_slot.is_some() && parameter_arguments_slot.is_none() {
-            function.arguments_alias = rest_alias.clone().or_else(|| early::arguments_alias(options.defaults, body));
+            function.arguments_alias = rest_alias
+                .clone()
+                .or_else(|| early::arguments_alias(options.defaults, body));
         }
         let mut lexical_slots: Vec<_> = lexical_atoms
             .iter()
@@ -3972,7 +4649,10 @@ impl<'a> Compiler<'a> {
         match streamed {
             Some(streamed) => {
                 if !function.streamed_body(streamed) {
-                    function.owner.reject(Span::new(streamed.start, streamed.end), "SyntaxError: a streamed function body does not parse as checked");
+                    function.owner.reject(
+                        Span::new(streamed.start, streamed.end),
+                        "SyntaxError: a streamed function body does not parse as checked",
+                    );
                 }
             }
             None => function.function_body_statements(body),
@@ -3989,7 +4669,9 @@ impl<'a> Compiler<'a> {
         // Block scopes add locals after the function's own were counted (`FunctionCompiler::new`):
         // a frame's local count is 16-bit, so one more would wrap it to an empty frame.
         if function.locals.len() > usize::from(u16::MAX) {
-            function.owner.reject(Span::default(), "function exceeds the local-slot limit");
+            function
+                .owner
+                .reject(Span::default(), "function exceeds the local-slot limit");
         }
         let captures_locals = function
             .code
@@ -4004,10 +4686,12 @@ impl<'a> Compiler<'a> {
             (captures_locals && function.owner.arrows_reach_arguments(id, *slot))
                 || function.dynamic_eval
                 || function.code.iter().any(|instruction| {
-                    reads_binding(instruction.op()) && instruction.local_slot() == usize::from(*slot)
+                    reads_binding(instruction.op())
+                        && instruction.local_slot() == usize::from(*slot)
                 })
                 || function.wide.iter().any(|instruction| {
-                    reads_binding(instruction.op()) && instruction.local_slot() == usize::from(*slot)
+                    reads_binding(instruction.op())
+                        && instruction.local_slot() == usize::from(*slot)
                 })
         });
         let parameter_atoms = options.defaults.map_or_else(Vec::new, |formal| {
@@ -4031,7 +4715,11 @@ impl<'a> Compiler<'a> {
             source_span: options.source_span,
             params: params.len() as u16,
             length: options.defaults.map_or_else(
-                || params.len().saturating_sub(usize::from(options.rest_override)),
+                || {
+                    params
+                        .len()
+                        .saturating_sub(usize::from(options.rest_override))
+                },
                 Self::formal_length,
             ) as u16,
             parameter_end_pc: if options.generator {
@@ -4047,7 +4735,8 @@ impl<'a> Compiler<'a> {
             .boxed(),
             // A rest alias's list is no rest list of the function's own (`rest_alias`).
             rest: options.rest_override
-                || options.defaults.is_some_and(|value| value.rest.is_some()) != rest_alias.is_some(),
+                || options.defaults.is_some_and(|value| value.rest.is_some())
+                    != rest_alias.is_some(),
             is_async: options.async_function,
             is_generator: options.generator,
             is_class_constructor: options.class_constructor,
@@ -4065,7 +4754,8 @@ impl<'a> Compiler<'a> {
             prototype_unobservable: options.prototype_unobservable,
             class_initializer: options.class_initializer,
             parameter_eval_arguments_error: function.parameter_eval_arguments_error,
-            unaliased_arguments, rest_alias: rest_alias.as_ref().and(arguments_slot).is_some(),
+            unaliased_arguments,
+            rest_alias: rest_alias.as_ref().and(arguments_slot).is_some(),
             arguments_slot,
             simple_parameters,
             strict: root_strict,
@@ -4087,7 +4777,8 @@ impl<'a> Compiler<'a> {
             registers: function.max_reg,
             dispatch: DispatchClass::General,
             decoded: Default::default(),
-            plain_locals: Default::default(), caches: Default::default(),
+            plain_locals: Default::default(),
+            caches: Default::default(),
             lazy_flags: Default::default(),
             call_plan: Default::default(),
             handlers: function.handlers.into(),
@@ -4188,7 +4879,6 @@ impl<'a> Compiler<'a> {
         }
     }
 
-
     /// The specializing rewrites of one function, the only finishing pass that adds sites.
     fn rewrite_function(&mut self, function: &mut BcFunction) {
         if self.mode == SpecializationMode::Enabled {
@@ -4208,7 +4898,11 @@ impl<'a> Compiler<'a> {
 
     /// The finishing passes of one function after every function's rewrites: its dispatch
     /// class (`settle_dispatch`), then the passes the class leaves (`lower_settled`).
-    fn lower_function(&mut self, function: &mut BcFunction, undefined_constant: u32) -> Option<Vec<liveness::RegisterSet>> {
+    fn lower_function(
+        &mut self,
+        function: &mut BcFunction,
+        undefined_constant: u32,
+    ) -> Option<Vec<liveness::RegisterSet>> {
         self.settle_dispatch(function);
         // Field borrows, not `method_arguments()`, so the scratch borrows alongside the tables.
         let methods: &dyn liveness::MethodArguments = match self.replay_program {
@@ -4317,38 +5011,65 @@ fn closure_reads_of(
             .iter()
             .enumerate()
             .map(|(id, function)| match function {
-                Some(function) => capture_layout::InstanceInitializer::Known(function.instance_initializer()),
-                None if released.get(&id).is_some_and(|released| released.header.is_class_constructor) => {
+                Some(function) => {
+                    capture_layout::InstanceInitializer::Known(function.instance_initializer())
+                }
+                None if released
+                    .get(&id)
+                    .is_some_and(|released| released.header.is_class_constructor) =>
+                {
                     capture_layout::InstanceInitializer::Unknown
                 }
                 None => capture_layout::InstanceInitializer::Known(None),
             })
             .collect();
-        let dynamic_scopes = if names_private_members { vec![true; facts.len()] } else { reachable.to_vec() };
-        std::rc::Rc::new(capture_layout::closure_reads(facts, &dynamic_scopes, &initializers))
+        let dynamic_scopes = if names_private_members {
+            vec![true; facts.len()]
+        } else {
+            reachable.to_vec()
+        };
+        std::rc::Rc::new(capture_layout::closure_reads(
+            facts,
+            &dynamic_scopes,
+            &initializers,
+        ))
     })
 }
 
 /// Whether a dynamic function's or an eval's parsed tree has the shape its `expected_shape` requires.
-fn dynamic_function_source_shape(program: &mut Program<'_>, expected_shape: ParsedProgramShape<'_>, wrapped_eval: bool, ordinary_private_context: bool) -> bool {
+fn dynamic_function_source_shape(
+    program: &mut Program<'_>,
+    expected_shape: ParsedProgramShape<'_>,
+    wrapped_eval: bool,
+    ordinary_private_context: bool,
+) -> bool {
     match expected_shape {
-        ParsedProgramShape::Any | ParsedProgramShape::FirstCallScript | ParsedProgramShape::KeptRecords | ParsedProgramShape::FirstCallChunk(_) => true,
+        ParsedProgramShape::Any
+        | ParsedProgramShape::FirstCallScript
+        | ParsedProgramShape::KeptRecords
+        | ParsedProgramShape::FirstCallChunk(_) => true,
         ParsedProgramShape::Eval(_, expected_span) => {
-            !wrapped_eval || eval_method_body(program, ordinary_private_context)
-                .is_some_and(|body| Some(body.span) == expected_span)
+            !wrapped_eval
+                || eval_method_body(program, ordinary_private_context)
+                    .is_some_and(|body| Some(body.span) == expected_span)
         }
-        ParsedProgramShape::DynamicFunction { parameter_list_end, .. } => {
+        ParsedProgramShape::DynamicFunction {
+            parameter_list_end, ..
+        } => {
             match program.body.as_mut_slice() {
                 [Statement::ExpressionStatement(statement)] => match &mut statement.expression {
                     Expression::ParenthesizedExpression(expression) => {
                         match &mut expression.expression {
                             Expression::FunctionExpression(function) => {
-                                let valid = function.id.as_ref().is_some_and(|identifier| identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME)
-                                    && function.body.is_some()
+                                let valid = function.id.as_ref().is_some_and(|identifier| {
+                                    identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME
+                                }) && function.body.is_some()
                                     && function.params.span.end as usize == parameter_list_end;
                                 // The generated public source name is not a dynamic
                                 // Function self binding. OXC still owns the grammar.
-                                if valid { function.id = None; }
+                                if valid {
+                                    function.id = None;
+                                }
                                 valid
                             }
                             _ => false,
@@ -4363,7 +5084,14 @@ fn dynamic_function_source_shape(program: &mut Program<'_>, expected_shape: Pars
 }
 
 /// The eval context of an eval's tree, whose wrapper (if any) is removed from `program`.
-fn eval_context_of<'a>(program: &mut Program<'a>, allocator: &'a Allocator, name: &str, expected_shape: ParsedProgramShape<'_>, wrapped_eval: bool, ordinary_private_context: bool) -> Result<Option<EvalContext>, Vec<Diagnostic>> {
+fn eval_context_of<'a>(
+    program: &mut Program<'a>,
+    allocator: &'a Allocator,
+    name: &str,
+    expected_shape: ParsedProgramShape<'_>,
+    wrapped_eval: bool,
+    ordinary_private_context: bool,
+) -> Result<Option<EvalContext>, Vec<Diagnostic>> {
     let eval_context = if let ParsedProgramShape::Eval(context, _) = expected_shape {
         if wrapped_eval {
             let body = eval_method_body(program, ordinary_private_context)
@@ -4378,7 +5106,15 @@ fn eval_context_of<'a>(program: &mut Program<'a>, allocator: &'a Allocator, name
             );
             program.body = statements;
             program.directives = directives;
-            if let Some(span) = checks::walk(&program, checks::Passes { eval_return: true, ..Default::default() }).eval_return {
+            if let Some(span) = checks::walk(
+                &program,
+                checks::Passes {
+                    eval_return: true,
+                    ..Default::default()
+                },
+            )
+            .eval_return
+            {
                 return Err(vec![Diagnostic {
                     kind: DiagnosticKind::Syntax,
                     source: name.into(),
@@ -4395,7 +5131,13 @@ fn eval_context_of<'a>(program: &mut Program<'a>, allocator: &'a Allocator, name
 }
 
 /// The source of an eval whose body is wrapped in a method or function for its context.
-fn eval_method_source(source: &str, inherited_strict: bool, private_names: &[(String, String)], super_calls: bool, ordinary_private_context: bool) -> String {
+fn eval_method_source(
+    source: &str,
+    inherited_strict: bool,
+    private_names: &[(String, String)],
+    super_calls: bool,
+    ordinary_private_context: bool,
+) -> String {
     if private_names.is_empty() && !super_calls {
         let directive = if inherited_strict {
             "'use strict';\n"
@@ -4408,7 +5150,9 @@ fn eval_method_source(source: &str, inherited_strict: bool, private_names: &[(St
         let source = if ordinary_private_context {
             ordinary_source = format!("(function() {{\n{source}\n}});");
             ordinary_source.as_str()
-        } else { source };
+        } else {
+            source
+        };
         eval_context_source(source, private_names, super_calls)
     }
 }

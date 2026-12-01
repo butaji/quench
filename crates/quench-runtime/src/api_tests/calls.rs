@@ -63,8 +63,8 @@ shadow(47);
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "function-arguments.js").unwrap();
-        let path = std::env::temp_dir()
-            .join(format!("quench-function-arguments-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("quench-function-arguments-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -76,11 +76,10 @@ shadow(47);
             assert_eq!(
                 output.lines().as_slice(),
                 &[
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true", "true", "true", "true", "true", "true", "true", "true",
-                    "true", "true"
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+                    "true", "true", "true", "true", "true", "true", "true", "true"
                 ]
             );
         }
@@ -121,8 +120,8 @@ function throwsThenCalls() { try {[0].map(function(){throw 7;});}catch(e){} retu
 print(throwsThenCalls() === throwsThenCalls);
 "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true",
         ],
     );
 }
@@ -169,9 +168,9 @@ fn regression_activation_retains_exact_callable_identity() {
             })();
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true",
         ],
     );
 }
@@ -245,8 +244,8 @@ fn regression_parameter_arguments_bindings_survive_body_shadowing() {
             mutate();
             "#,
         &[
-            "0", "0", "false", "true", "false", "0", "41", "41", "43", "43", "43", "true",
-            "44", "0", "0", "0", "45", "0",
+            "0", "0", "false", "true", "false", "0", "41", "41", "43", "43", "43", "true", "44",
+            "0", "0", "0", "45", "0",
         ],
     );
 }

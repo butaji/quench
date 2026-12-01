@@ -1,6 +1,6 @@
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// A register's webs: its definitions joined whenever one value of it is live where several
 /// reach, so each web holds one value lifetime and can take its own representation and home.
@@ -40,7 +40,9 @@ impl Bits {
     }
 
     pub(crate) fn contains(&self, member: usize) -> bool {
-        self.0.get(member / WORD).is_some_and(|word| word >> (member % WORD) & 1 != 0)
+        self.0
+            .get(member / WORD)
+            .is_some_and(|word| word >> (member % WORD) & 1 != 0)
     }
 
     pub(crate) fn count(&self) -> usize {
@@ -58,22 +60,54 @@ pub(crate) enum Next {
 
 /// The row of the span at `pc`, if it is inside.
 fn row_at(span: &Span, pc: Pc) -> Option<usize> {
-    (span.header..=span.backedge).contains(&pc).then(|| (pc - span.header) as usize)
+    (span.header..=span.backedge)
+        .contains(&pc)
+        .then(|| (pc - span.header) as usize)
 }
 
 impl Decoded {
     /// The registers the row reads.
     fn reads(&self) -> impl Iterator<Item = Register> {
-        [self.a.and_then(register_of), self.b.and_then(register_of), self.base].into_iter().flatten()
+        [
+            self.a.and_then(register_of),
+            self.b.and_then(register_of),
+            self.base,
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// Where control goes after row `k` of `count`.
-    pub(crate) fn successors(&self, k: usize, count: usize, span: &Span) -> impl Iterator<Item = Next> {
-        let fall = (self.kind != Kind::Jump && !self.completes && self.step.is_none_or(Step::falls)).then(|| if k + 1 < count { Next::Row(k + 1) } else { Next::Leave(span.backedge + 1) });
-        let branch = self.target.map(|target| row_at(span, target).map_or(Next::Leave(target), Next::Row));
+    pub(crate) fn successors(
+        &self,
+        k: usize,
+        count: usize,
+        span: &Span,
+    ) -> impl Iterator<Item = Next> {
+        let fall = (self.kind != Kind::Jump
+            && !self.completes
+            && self.step.is_none_or(Step::falls))
+        .then(|| {
+            if k + 1 < count {
+                Next::Row(k + 1)
+            } else {
+                Next::Leave(span.backedge + 1)
+            }
+        });
+        let branch = self
+            .target
+            .map(|target| row_at(span, target).map_or(Next::Leave(target), Next::Row));
         // A switch's entries are the `Jump`s after it: slots `0..=hole`, the last the no-match entry.
         let table: Vec<Next> = if matches!(self.step, Some(Step::Switch)) {
-            (k + 1..=k + 1 + self.hole as usize).map(|at| if at < count { Next::Row(at) } else { Next::Leave(span.backedge + 1) }).collect()
+            (k + 1..=k + 1 + self.hole as usize)
+                .map(|at| {
+                    if at < count {
+                        Next::Row(at)
+                    } else {
+                        Next::Leave(span.backedge + 1)
+                    }
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -102,7 +136,12 @@ struct Defs {
 
 /// The running totals of `sizes`, from 0.
 fn prefix(sizes: impl Iterator<Item = usize>) -> Vec<usize> {
-    std::iter::once(0).chain(sizes.scan(0, |total, size| { *total += size; Some(*total) })).collect()
+    std::iter::once(0)
+        .chain(sizes.scan(0, |total, size| {
+            *total += size;
+            Some(*total)
+        }))
+        .collect()
 }
 
 impl Defs {
@@ -118,13 +157,24 @@ impl Defs {
                     dst.map(|dst| {
                         let column = named.binary_search(&dst).expect("a named register");
                         counts[column] += 1;
-                        Def { column, local: counts[column] - 1 }
+                        Def {
+                            column,
+                            local: counts[column] - 1,
+                        }
                     })
                 })
             })
             .collect();
-        let (nodes, words) = (prefix(counts.iter().copied()), prefix(counts.iter().map(|count| count.div_ceil(WORD))));
-        Self { named, written, nodes, words }
+        let (nodes, words) = (
+            prefix(counts.iter().copied()),
+            prefix(counts.iter().map(|count| count.div_ceil(WORD))),
+        );
+        Self {
+            named,
+            written,
+            nodes,
+            words,
+        }
     }
 
     fn columns(&self) -> usize {
@@ -142,7 +192,9 @@ impl Defs {
     }
 
     fn column_of(&self, register: Register) -> usize {
-        self.named.binary_search(&register).expect("a named register")
+        self.named
+            .binary_search(&register)
+            .expect("a named register")
     }
 
     fn node(&self, def: Def) -> usize {
@@ -152,7 +204,9 @@ impl Defs {
     /// The definitions of `column` that `state` holds, in order.
     fn held<'a>(&'a self, state: &'a [u64], column: usize) -> impl Iterator<Item = Def> + 'a {
         let words = &state[self.words[column]..self.words[column + 1]];
-        words.iter().enumerate().flat_map(move |(at, word)| quench_runtime::bitset::word_members(at, *word).map(move |local| Def { column, local }))
+        words.iter().enumerate().flat_map(move |(at, word)| {
+            quench_runtime::bitset::word_members(at, *word).map(move |local| Def { column, local })
+        })
     }
 }
 
@@ -167,14 +221,28 @@ fn flow(span: &Span, decoded: &[Decoded], defs: &Defs) -> Flow {
     for column in 0..defs.columns() {
         seed[defs.words[column]] |= 1;
     }
-    let transfer = |k: usize, out: &mut [u64]| for def in defs.written[k].into_iter().flatten() {
-        out[defs.words[def.column]..defs.words[def.column + 1]].fill(0);
-        out[defs.words[def.column] + def.local / WORD] |= 1 << (def.local % WORD);
+    let transfer = |k: usize, out: &mut [u64]| {
+        for def in defs.written[k].into_iter().flatten() {
+            out[defs.words[def.column]..defs.words[def.column + 1]].fill(0);
+            out[defs.words[def.column] + def.local / WORD] |= 1 << (def.local % WORD);
+        }
     };
-    let successors = |k: usize, next: &mut dyn FnMut(quench_runtime::webs::Next)| for step in decoded[k].successors(k, count, span) {
-        next(match step { Next::Row(row) => quench_runtime::webs::Next::Row(row), Next::Leave(pc) => quench_runtime::webs::Next::Leave(pc) });
+    let successors = |k: usize, next: &mut dyn FnMut(quench_runtime::webs::Next)| {
+        for step in decoded[k].successors(k, count, span) {
+            next(match step {
+                Next::Row(row) => quench_runtime::webs::Next::Row(row),
+                Next::Leave(pc) => quench_runtime::webs::Next::Leave(pc),
+            });
+        }
     };
-    quench_runtime::webs::solve(count, width * WORD, &seed, &transfer, &successors, width > 0)
+    quench_runtime::webs::solve(
+        count,
+        width * WORD,
+        &seed,
+        &transfer,
+        &successors,
+        width > 0,
+    )
 }
 
 type Flow = quench_runtime::webs::Reaching;
@@ -195,7 +263,10 @@ fn joined(span: &Span, decoded: &[Decoded], merged: &Bits, defs: &Defs, flow: &F
     for (k, row) in decoded.iter().enumerate() {
         let pc = span.header + k as Pc;
         for (column, register) in defs.named.iter().enumerate() {
-            if span.is_live(pc, *register) || row.reads().any(|read| read == *register) || whole(*register) {
+            if span.is_live(pc, *register)
+                || row.reads().any(|read| read == *register)
+                || whole(*register)
+            {
                 join_held(&mut sets, defs, flow.row(k), column);
             }
         }
@@ -210,7 +281,13 @@ fn joined(span: &Span, decoded: &[Decoded], merged: &Bits, defs: &Defs, flow: &F
 }
 
 /// Joins each leaf's definitions with the registers live at the leaf or left whole.
-fn join_leaves(sets: &mut Sets, span: &Span, defs: &Defs, flow: &Flow, whole: &impl Fn(Register) -> bool) {
+fn join_leaves(
+    sets: &mut Sets,
+    span: &Span,
+    defs: &Defs,
+    flow: &Flow,
+    whole: &impl Fn(Register) -> bool,
+) {
     for (leaf, pc) in flow.leaf_pcs.iter().enumerate() {
         for (column, register) in defs.named.iter().enumerate() {
             if span.is_live(*pc, *register) || whole(*register) {
@@ -243,12 +320,21 @@ impl Renamer<'_> {
     /// The web of each column's first definition in `state` (`NO_WEB` where it holds none).
     fn table(&mut self, state: &[u64]) -> Vec<WebId> {
         let defs = self.defs;
-        (0..defs.columns()).map(|column| defs.held(state, column).next().map_or(NO_WEB, |def| self.web(def))).collect()
+        (0..defs.columns())
+            .map(|column| {
+                defs.held(state, column)
+                    .next()
+                    .map_or(NO_WEB, |def| self.web(def))
+            })
+            .collect()
     }
 
     fn rename(mut self, decoded: &[Decoded]) -> (Webs, Vec<Decoded>) {
         let (defs, flow) = (self.defs, self.flow);
-        let (mut at, mut renamed) = (Vec::with_capacity(decoded.len() * defs.columns()), Vec::with_capacity(decoded.len()));
+        let (mut at, mut renamed) = (
+            Vec::with_capacity(decoded.len() * defs.columns()),
+            Vec::with_capacity(decoded.len()),
+        );
         for (k, row) in decoded.iter().enumerate() {
             let here = self.table(flow.row(k));
             let read = |register: Register| {
@@ -260,15 +346,37 @@ impl Renamer<'_> {
                 Some(Source::Register(register)) => Some(Source::Register(read(register))),
                 other => other,
             };
-            let (a, b, base) = (source(row.a), source(row.b), row.base.map(|register| read(register)));
+            let (a, b, base) = (
+                source(row.a),
+                source(row.b),
+                row.base.map(|register| read(register)),
+            );
             let [dst, also] = defs.written[k].map(|def| def.map(|def| self.web(def)));
             // The packed instruction names the activation's registers, as the general step's record does: a helper row
             // writes every live web back to its register first (`Layout::spills`), so both read the same words.
-            renamed.push(Decoded { dst, also, a, b, base, ..*row });
+            renamed.push(Decoded {
+                dst,
+                also,
+                a,
+                b,
+                base,
+                ..*row
+            });
             at.extend(here);
         }
-        let leaf_at = (0..flow.leaf_pcs.len()).flat_map(|leaf| self.table(flow.leaves.row(leaf))).collect();
-        (Webs { orig: self.orig, named: defs.named.clone(), at, leaf_pcs: flow.leaf_pcs.clone(), leaf_at }, renamed)
+        let leaf_at = (0..flow.leaf_pcs.len())
+            .flat_map(|leaf| self.table(flow.leaves.row(leaf)))
+            .collect();
+        (
+            Webs {
+                orig: self.orig,
+                named: defs.named.clone(),
+                at,
+                leaf_pcs: flow.leaf_pcs.clone(),
+                leaf_at,
+            },
+            renamed,
+        )
     }
 }
 
@@ -278,7 +386,14 @@ impl Webs {
         let defs = Defs::of(decoded);
         let flow = flow(span, decoded, &defs);
         let sets = joined(span, decoded, merged, &defs, &flow);
-        Renamer { defs: &defs, flow: &flow, number: vec![NO_WEB; defs.total()], sets, orig: Vec::new() }.rename(decoded)
+        Renamer {
+            defs: &defs,
+            flow: &flow,
+            number: vec![NO_WEB; defs.total()],
+            sets,
+            orig: Vec::new(),
+        }
+        .rename(decoded)
     }
 
     /// The webs of `register`.
@@ -292,10 +407,18 @@ impl Webs {
         let columns = self.named.len();
         let table = match row_at(span, pc) {
             Some(k) => self.at.get(k * columns..(k + 1) * columns),
-            None => self.leaf_pcs.binary_search(&pc).ok().and_then(|leaf| self.leaf_at.get(leaf * columns..(leaf + 1) * columns)),
+            None => self
+                .leaf_pcs
+                .binary_search(&pc)
+                .ok()
+                .and_then(|leaf| self.leaf_at.get(leaf * columns..(leaf + 1) * columns)),
         };
         table.map_or_else(Vec::new, |webs| {
-            let reaching = self.named.iter().zip(webs).filter(|(register, web)| **web != NO_WEB && span.is_live(pc, **register));
+            let reaching = self
+                .named
+                .iter()
+                .zip(webs)
+                .filter(|(register, web)| **web != NO_WEB && span.is_live(pc, **register));
             reaching.map(|(_, web)| usize::from(*web)).collect()
         })
     }
@@ -311,15 +434,23 @@ impl Webs {
             let mut held = self.live_at(span, span.header + k as Pc);
             held.extend([row.dst, row.also].into_iter().flatten().map(usize::from));
             let mut set = vec![0u64; words];
-            for &web in &held { set[web / WORD] |= 1 << (web % WORD); }
             for &web in &held {
-                for (word, add) in bits[web * words..(web + 1) * words].iter_mut().zip(&set) { *word |= add; }
+                set[web / WORD] |= 1 << (web % WORD);
+            }
+            for &web in &held {
+                for (word, add) in bits[web * words..(web + 1) * words].iter_mut().zip(&set) {
+                    *word |= add;
+                }
             }
         }
-        (0..webs).map(|web| {
-            let row = &bits[web * words..(web + 1) * words];
-            (0..webs).filter(|&other| other != web && row[other / WORD] >> (other % WORD) & 1 != 0).collect()
-        }).collect()
+        (0..webs)
+            .map(|web| {
+                let row = &bits[web * words..(web + 1) * words];
+                (0..webs)
+                    .filter(|&other| other != web && row[other / WORD] >> (other % WORD) & 1 != 0)
+                    .collect()
+            })
+            .collect()
     }
 
     /// The webs the region is entered with: those live at the header that reach its first row.

@@ -1,7 +1,7 @@
 //! Signals: `process.kill` and listening for process signals.
 
-use crate::{modules::node_errors_shared_vm::throw_with_code, modules::js::node_state};
 use super::*;
+use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 pub(crate) fn kill_native(
     context: &mut NativeContext<'_>,
@@ -157,7 +157,11 @@ pub(crate) fn kill(
                 context.to_string(signal)?
             };
             let error = context.type_error_rooted(&format!("Unknown signal: {message}"))?;
-            return Err(throw_with_code(context, error, crate::modules::codes::UNKNOWN_SIGNAL));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::UNKNOWN_SIGNAL,
+            ));
         }
         KillSignal::Name(signal)
     };

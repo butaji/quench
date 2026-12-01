@@ -52,50 +52,56 @@ impl Vm {
             let result = self.heap.root(result);
             result_root = Some(result);
             let callee = self.heap.root_value(callback).unwrap();
-            self.with_prepared_callback(callee, Value::UNDEFINED, |vm, prepared| -> Result<Value, JsError> {
-                let mut index = 0u64;
-                loop {
-                    if index >= MAX_SAFE_INTEGER as u64 {
-                        let error = vm
-                            .type_error(p, "groupBy iteration exceeds the safe integer limit".into());
-                        let receiver = vm.heap.root_value(iterator).unwrap();
-                        return Err(vm.iterator_abrupt(p, receiver, error));
-                    }
-                    let Some(value) = vm.rooted_iterator_step_value(p, iterator, next)? else {
-                        return Ok(vm.heap.root_value(result).unwrap());
-                    };
-                    let value = vm.heap.root(value);
-                    let mut key_root = None;
-                    let entry = (|| {
-                        let element = vm.heap.root_value(value).unwrap();
-                        let key = vm.call_prepared(
-                            p,
-                            prepared,
-                            &[element, Value::number(index as f64)],
-                        )?;
-                        let root = vm.heap.root(key);
-                        key_root = Some(root);
-                        let key = match kind {
-                            GroupByKind::Object => vm.to_property_key(p, key)?,
-                            GroupByKind::Map => canonicalize_keyed_collection_key(key),
+            self.with_prepared_callback(
+                callee,
+                Value::UNDEFINED,
+                |vm, prepared| -> Result<Value, JsError> {
+                    let mut index = 0u64;
+                    loop {
+                        if index >= MAX_SAFE_INTEGER as u64 {
+                            let error = vm.type_error(
+                                p,
+                                "groupBy iteration exceeds the safe integer limit".into(),
+                            );
+                            let receiver = vm.heap.root_value(iterator).unwrap();
+                            return Err(vm.iterator_abrupt(p, receiver, error));
+                        }
+                        let Some(value) = vm.rooted_iterator_step_value(p, iterator, next)? else {
+                            return Ok(vm.heap.root_value(result).unwrap());
                         };
-                        vm.heap.update_root(root, key);
-                        let output = vm.heap.root_value(result).unwrap();
-                        let key = vm.heap.root_value(root).unwrap();
-                        let element = vm.heap.root_value(value).unwrap();
-                        vm.add_value_to_group(p, kind, output, key, element)
-                    })();
-                    let entry = entry.map_err(|error| {
-                        let receiver = vm.heap.root_value(iterator).unwrap();
-                        vm.iterator_abrupt(p, receiver, error)
-                    });
-                    for root in [Some(value), key_root].into_iter().flatten() {
-                        vm.heap.release_root(root);
+                        let value = vm.heap.root(value);
+                        let mut key_root = None;
+                        let entry = (|| {
+                            let element = vm.heap.root_value(value).unwrap();
+                            let key = vm.call_prepared(
+                                p,
+                                prepared,
+                                &[element, Value::number(index as f64)],
+                            )?;
+                            let root = vm.heap.root(key);
+                            key_root = Some(root);
+                            let key = match kind {
+                                GroupByKind::Object => vm.to_property_key(p, key)?,
+                                GroupByKind::Map => canonicalize_keyed_collection_key(key),
+                            };
+                            vm.heap.update_root(root, key);
+                            let output = vm.heap.root_value(result).unwrap();
+                            let key = vm.heap.root_value(root).unwrap();
+                            let element = vm.heap.root_value(value).unwrap();
+                            vm.add_value_to_group(p, kind, output, key, element)
+                        })();
+                        let entry = entry.map_err(|error| {
+                            let receiver = vm.heap.root_value(iterator).unwrap();
+                            vm.iterator_abrupt(p, receiver, error)
+                        });
+                        for root in [Some(value), key_root].into_iter().flatten() {
+                            vm.heap.release_root(root);
+                        }
+                        entry?;
+                        index += 1;
                     }
-                    entry?;
-                    index += 1;
-                }
-            })
+                },
+            )
         })();
         for root in [
             Some(source),
@@ -122,9 +128,10 @@ impl Vm {
     ) -> Result<(), JsError> {
         // An Object result's string key, interned once for both the lookup and the new group.
         let key_atom = match kind {
-            GroupByKind::Object if !self.heap.is_symbol(key) => {
-                Some(self.string_key_atom(key).expect("ToPropertyKey returns a string or symbol"))
-            }
+            GroupByKind::Object if !self.heap.is_symbol(key) => Some(
+                self.string_key_atom(key)
+                    .expect("ToPropertyKey returns a string or symbol"),
+            ),
             _ => None,
         };
         let group = match kind {
@@ -140,14 +147,18 @@ impl Vm {
             }),
         };
         if let Some(group) = group {
-            if self.heap.grow_array_elements(group, |elements| elements.push(value)).is_none() {
+            if self
+                .heap
+                .grow_array_elements(group, |elements| elements.push(value))
+                .is_none()
+            {
                 unreachable!("groupBy owns array groups")
             }
         } else {
             let group = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-                    vec![value],
-                ));
+                Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
+                vec![value],
+            ));
             match kind {
                 GroupByKind::Object => match key_atom {
                     Some(atom) => {

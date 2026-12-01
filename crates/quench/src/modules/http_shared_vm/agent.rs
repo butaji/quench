@@ -2,39 +2,49 @@
 //! reuse, and requests waiting for one — and the socket lifecycle listeners that move
 //! sockets between them.
 
-use super::{captured, class, current, function, get_slot, put_slot, throw_coded, Class, ErrorClass, Slot};
-use crate::modules::js::{arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, number, on, once, put_bool, put_number, remove_listener, truthy_member};
+use super::{
+    Class, ErrorClass, Slot, captured, class, current, function, get_slot, put_slot, throw_coded,
+};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
+};
+use crate::modules::stream_shared_vm::{
+    emit, number, on, once, put_bool, put_number, remove_listener, truthy_member,
+};
 use quench_runtime::{RootId, RootedError};
 
-crate::modules::host_members::members!(Member, "httpAgent", [
-    Construct,
-    GetName,
-    AddRequest,
-    CreateSocket,
-    RemoveSocket,
-    KeepSocketAlive,
-    ReuseSocket,
-    Destroy,
-    /// The agent's own `free` listener.
-    OnFree,
-    /// `freeSocketErrorListener`, on an idle socket.
-    FreeSocketError,
-    /// `createSocket`'s `oncreate`, called at most once.
-    SocketCreated,
-    /// `addRequest`'s and `removeSocket`'s callbacks of `createSocket`.
-    AssignCreated,
-    FreeCreated,
-    /// The socket listeners `installListeners` adds.
-    SocketFree,
-    SocketClose,
-    SocketTimeout,
-    SocketRemove,
-    /// `maybeEnableKeylog`, the agent's `newListener` listener, which acts on the first
-    /// `keylog` listener, and the `onkeylog` forwarder it then gives each socket.
-    MaybeEnableKeylog,
-    OnKeylog,
-]);
+crate::modules::host_members::members!(
+    Member,
+    "httpAgent",
+    [
+        Construct,
+        GetName,
+        AddRequest,
+        CreateSocket,
+        RemoveSocket,
+        KeepSocketAlive,
+        ReuseSocket,
+        Destroy,
+        /// The agent's own `free` listener.
+        OnFree,
+        /// `freeSocketErrorListener`, on an idle socket.
+        FreeSocketError,
+        /// `createSocket`'s `oncreate`, called at most once.
+        SocketCreated,
+        /// `addRequest`'s and `removeSocket`'s callbacks of `createSocket`.
+        AssignCreated,
+        FreeCreated,
+        /// The socket listeners `installListeners` adds.
+        SocketFree,
+        SocketClose,
+        SocketTimeout,
+        SocketRemove,
+        /// `maybeEnableKeylog`, the agent's `newListener` listener, which acts on the first
+        /// `keylog` listener, and the `onkeylog` forwarder it then gives each socket.
+        MaybeEnableKeylog,
+        OnKeylog,
+    ]
+);
 
 /// Node's `Agent` option defaults.
 pub(crate) const DEFAULT_PORT: f64 = 80.0;
@@ -47,7 +57,9 @@ const SCHEDULINGS: [&str; 2] = ["fifo", "lifo"];
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
 
 pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
-    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(crate::modules::stream_shared_vm::Class::Emitter))?;
+    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| {
+        i.class(crate::modules::stream_shared_vm::Class::Emitter)
+    })?;
     let class = super::constructor(c, Member::Construct, "Agent")?;
     crate::modules::stream_shared_vm::inherit(c, class, emitter)?;
     put_number(c, class, "defaultMaxSockets", f64::INFINITY)?;
@@ -56,15 +68,19 @@ pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let create_connection = get(c, net, "createConnection")?;
     let key = c.string_rooted("createConnection");
     c.define_data_property_rooted(prototype, key, create_connection, true, true, true)?;
-    super::methods(c, prototype, &[
-        ("getName", Member::GetName),
-        ("addRequest", Member::AddRequest),
-        ("createSocket", Member::CreateSocket),
-        ("removeSocket", Member::RemoveSocket),
-        ("keepSocketAlive", Member::KeepSocketAlive),
-        ("reuseSocket", Member::ReuseSocket),
-        ("destroy", Member::Destroy),
-    ])?;
+    super::methods(
+        c,
+        prototype,
+        &[
+            ("getName", Member::GetName),
+            ("addRequest", Member::AddRequest),
+            ("createSocket", Member::CreateSocket),
+            ("removeSocket", Member::RemoveSocket),
+            ("keepSocketAlive", Member::KeepSocketAlive),
+            ("reuseSocket", Member::ReuseSocket),
+            ("destroy", Member::Destroy),
+        ],
+    )?;
     let listener = function(c, Member::FreeSocketError, "freeSocketErrorListener", &[])?;
     super::set_class(c, Class::FreeSocketError, listener)?;
     Ok(class)
@@ -233,10 +249,14 @@ const AGENT_EVENTS: [&str; 4] = ["free", "close", "timeout", "agentRemove"];
 /// `new Agent(options)`.
 fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
     let agent_class = class(c, Class::Agent)?;
-    if c.new_target_rooted().is_none() && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, agent_class)?) {
+    if c.new_target_rooted().is_none()
+        && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, agent_class)?)
+    {
         return c.construct_rooted(agent_class, agent_class, &[options]);
     }
-    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(crate::modules::stream_shared_vm::Class::Emitter))?;
+    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| {
+        i.class(crate::modules::stream_shared_vm::Class::Emitter)
+    })?;
     c.call_rooted(emitter, this, &[])?;
     let own = c.null_object_rooted()?;
     if c.is_object_rooted(options)? {
@@ -261,7 +281,11 @@ fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
     }
     let or_default = |c: &mut Context<'_>, name: &str, default: RootId| -> Outcome {
         let value = get(c, own, name)?;
-        Ok(if c.truthy_rooted(value)? { value } else { default })
+        Ok(if c.truthy_rooted(value)? {
+            value
+        } else {
+            default
+        })
     };
     let keep_alive_msecs = c.number(DEFAULT_KEEP_ALIVE_MSECS);
     let value = or_default(c, "keepAliveMsecs", keep_alive_msecs)?;
@@ -290,7 +314,10 @@ fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
     };
     put_number(c, this, "agentKeepAliveTimeoutBuffer", buffer)?;
     let scheduling_text = c.string_text(scheduling)?;
-    if !scheduling_text.as_deref().is_some_and(|text| SCHEDULINGS.contains(&text)) {
+    if !scheduling_text
+        .as_deref()
+        .is_some_and(|text| SCHEDULINGS.contains(&text))
+    {
         let shown = super::inspect(c, scheduling)?;
         return Err(throw_coded(
             c,
@@ -302,10 +329,20 @@ fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
     if is_undefined(c, max_total) {
         put_number(c, this, "maxTotalSockets", f64::INFINITY)?;
     } else {
-        let Some(total) = c.rooted_value(max_total).and_then(|value| value.as_number()) else {
-            return Err(match crate::modules::util_shared_vm::argument_type_error(c, max_total, "maxTotalSockets", "number") {
-                Ok(error) | Err(error) => error,
-            });
+        let Some(total) = c
+            .rooted_value(max_total)
+            .and_then(|value| value.as_number())
+        else {
+            return Err(
+                match crate::modules::util_shared_vm::argument_type_error(
+                    c,
+                    max_total,
+                    "maxTotalSockets",
+                    "number",
+                ) {
+                    Ok(error) | Err(error) => error,
+                },
+            );
         };
         if total.is_nan() || total < 1.0 {
             let received = crate::modules::util_shared_vm::range_error_received(c, max_total)?;
@@ -313,7 +350,9 @@ fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
                 c,
                 ErrorClass::RangeError,
                 crate::modules::codes::OUT_OF_RANGE,
-                &format!("The value of \"maxTotalSockets\" is out of range. It must be >= 1. Received {received}"),
+                &format!(
+                    "The value of \"maxTotalSockets\" is out of range. It must be >= 1. Received {received}"
+                ),
             ));
         }
     }
@@ -328,7 +367,11 @@ fn name_of(c: &mut Context<'_>, options: RootId) -> Result<String, RootedError> 
         return Ok("localhost::".to_owned());
     }
     let host = get(c, options, "host")?;
-    let mut name = if c.truthy_rooted(host)? { c.to_string(host)? } else { "localhost".to_owned() };
+    let mut name = if c.truthy_rooted(host)? {
+        c.to_string(host)?
+    } else {
+        "localhost".to_owned()
+    };
     name.push(':');
     let port = get(c, options, "port")?;
     if c.truthy_rooted(port)? {
@@ -383,7 +426,12 @@ fn delete(c: &mut Context<'_>, pools: RootId, name: &str) -> Result<(), RootedEr
 
 /// `{ __proto__: null, ...options, ...this.options }`, with `path` from `socketPath` and the
 /// server name a request implies.
-fn connection_options(c: &mut Context<'_>, agent: RootId, request: RootId, options: RootId) -> Outcome {
+fn connection_options(
+    c: &mut Context<'_>,
+    agent: RootId,
+    request: RootId,
+    options: RootId,
+) -> Outcome {
     let merged = c.null_object_rooted()?;
     let own = get(c, agent, "options")?;
     for source in [options, own] {
@@ -400,7 +448,9 @@ fn connection_options(c: &mut Context<'_>, agent: RootId, request: RootId, optio
         put(c, merged, "path", socket_path)?;
     }
     let servername = get(c, merged, "servername")?;
-    let empty = c.string_text(servername)?.is_some_and(|text| text.is_empty());
+    let empty = c
+        .string_text(servername)?
+        .is_some_and(|text| text.is_empty());
     if !c.truthy_rooted(servername)? && !empty {
         let name = server_name(c, merged, request)?;
         put(c, merged, "servername", name)?;
@@ -414,9 +464,16 @@ fn server_name(c: &mut Context<'_>, options: RootId, request: RootId) -> Outcome
     let host_header = call_method(c, request, "getHeader", &[host_name])?;
     let name = if c.truthy_rooted(host_header)? {
         if !is_string(c, host_header) {
-            return Err(match crate::modules::util_shared_vm::argument_type_error(c, host_header, "options.headers.host", "string") {
-                Ok(error) | Err(error) => error,
-            });
+            return Err(
+                match crate::modules::util_shared_vm::argument_type_error(
+                    c,
+                    host_header,
+                    "options.headers.host",
+                    "string",
+                ) {
+                    Ok(error) | Err(error) => error,
+                },
+            );
         }
         let header = c.to_string(host_header)?;
         let name = match header.strip_prefix('[') {
@@ -475,13 +532,19 @@ fn add_request(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(),
             delete(c, free_pools, &name)?;
         }
     }
-    let free_length = if c.truthy_rooted(free)? { number(c, free, "length")? } else { 0.0 };
+    let free_length = if c.truthy_rooted(free)? {
+        number(c, free, "length")?
+    } else {
+        0.0
+    };
     let count = free_length + number(c, in_use, "length")?;
     if let Some(socket) = socket {
         call_method(c, this, "reuseSocket", &[socket, request])?;
         set_request_socket(c, this, request, socket)?;
         call_method(c, in_use, "push", &[socket])?;
-    } else if count < number(c, this, "maxSockets")? && number(c, this, "totalSocketCount")? < number(c, this, "maxTotalSockets")? {
+    } else if count < number(c, this, "maxSockets")?
+        && number(c, this, "totalSocketCount")? < number(c, this, "maxTotalSockets")?
+    {
         let callback = function(c, Member::AssignCreated, "", &[this, request])?;
         call_method(c, this, "createSocket", &[request, options, callback])?;
     } else {
@@ -493,7 +556,13 @@ fn add_request(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(),
     Ok(())
 }
 
-fn create_socket(c: &mut Context<'_>, this: RootId, request: RootId, options: RootId, callback: RootId) -> Result<(), RootedError> {
+fn create_socket(
+    c: &mut Context<'_>,
+    this: RootId,
+    request: RootId,
+    options: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let options = connection_options(c, this, request, options)?;
     let name = agent_name(c, this, options)?;
     let name_value = c.string_rooted(&name);
@@ -501,7 +570,12 @@ fn create_socket(c: &mut Context<'_>, this: RootId, request: RootId, options: Ro
     let null = c.null();
     put(c, options, "encoding", null)?;
     let called = c.array_rooted(&[])?;
-    let created = function(c, Member::SocketCreated, "oncreate", &[this, name_value, options, callback, called])?;
+    let created = function(
+        c,
+        Member::SocketCreated,
+        "oncreate",
+        &[this, name_value, options, callback, called],
+    )?;
     if truthy_member(c, this, "keepAlive")? {
         let keep_alive = get(c, this, "keepAlive")?;
         put(c, options, "keepAlive", keep_alive)?;
@@ -517,10 +591,20 @@ fn create_socket(c: &mut Context<'_>, this: RootId, request: RootId, options: Ro
     Ok(())
 }
 
-fn install_listeners(c: &mut Context<'_>, agent: RootId, socket: RootId, options: RootId) -> Result<(), RootedError> {
+fn install_listeners(
+    c: &mut Context<'_>,
+    agent: RootId,
+    socket: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let captures = [agent, socket, options];
     let mut listeners = Vec::with_capacity(AGENT_EVENTS.len());
-    for (event, member) in AGENT_EVENTS.into_iter().zip([Member::SocketFree, Member::SocketClose, Member::SocketTimeout, Member::SocketRemove]) {
+    for (event, member) in AGENT_EVENTS.into_iter().zip([
+        Member::SocketFree,
+        Member::SocketClose,
+        Member::SocketTimeout,
+        Member::SocketRemove,
+    ]) {
         let listener = function(c, member, "", &captures)?;
         on(c, socket, event, listener)?;
         listeners.push(listener);
@@ -536,7 +620,11 @@ fn install_listeners(c: &mut Context<'_>, agent: RootId, socket: RootId, options
 
 /// `maybeEnableKeylog(eventName)`: from the first `keylog` listener on, every socket of
 /// the agent forwards its key log lines as `agent.emit('keylog', line, socket)`.
-fn maybe_enable_keylog(c: &mut Context<'_>, agent: RootId, event: RootId) -> Result<(), RootedError> {
+fn maybe_enable_keylog(
+    c: &mut Context<'_>,
+    agent: RootId,
+    event: RootId,
+) -> Result<(), RootedError> {
     let enabled = get_slot(c, agent, Slot::OnKeylog)?;
     if c.string_text(event)?.as_deref() != Some("keylog") || c.truthy_rooted(enabled)? {
         return Ok(());
@@ -553,7 +641,12 @@ fn maybe_enable_keylog(c: &mut Context<'_>, agent: RootId, event: RootId) -> Res
     Ok(())
 }
 
-fn remove_from(c: &mut Context<'_>, pools: RootId, name: &str, socket: RootId) -> Result<(), RootedError> {
+fn remove_from(
+    c: &mut Context<'_>,
+    pools: RootId,
+    name: &str,
+    socket: RootId,
+) -> Result<(), RootedError> {
     let list = get(c, pools, name)?;
     if !c.truthy_rooted(list)? {
         return Ok(());
@@ -571,7 +664,12 @@ fn remove_from(c: &mut Context<'_>, pools: RootId, name: &str, socket: RootId) -
     Ok(())
 }
 
-fn remove_socket(c: &mut Context<'_>, this: RootId, socket: RootId, options: RootId) -> Result<(), RootedError> {
+fn remove_socket(
+    c: &mut Context<'_>,
+    this: RootId,
+    socket: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let name = agent_name(c, this, options)?;
     let sockets = get(c, this, "sockets")?;
     remove_from(c, sockets, &name, socket)?;
@@ -612,7 +710,12 @@ fn remove_socket(c: &mut Context<'_>, this: RootId, socket: RootId, options: Roo
 
 /// The agent's `free` listener: a waiting request takes the socket, or it idles in the
 /// free pool, or it is destroyed.
-fn on_free(c: &mut Context<'_>, this: RootId, socket: RootId, options: RootId) -> Result<(), RootedError> {
+fn on_free(
+    c: &mut Context<'_>,
+    this: RootId,
+    socket: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let name = agent_name(c, this, options)?;
     if !truthy_member(c, socket, "writable")? {
         call_method(c, socket, "destroy", &[])?;
@@ -629,23 +732,37 @@ fn on_free(c: &mut Context<'_>, this: RootId, socket: RootId, options: RootId) -
         return Ok(());
     }
     let request = get(c, socket, "_httpMessage")?;
-    if !c.truthy_rooted(request)? || !truthy_member(c, request, "shouldKeepAlive")? || !truthy_member(c, this, "keepAlive")? {
+    if !c.truthy_rooted(request)?
+        || !truthy_member(c, request, "shouldKeepAlive")?
+        || !truthy_member(c, this, "keepAlive")?
+    {
         call_method(c, socket, "destroy", &[])?;
         return Ok(());
     }
     let free_pools = get(c, this, "freeSockets")?;
     let existing = get(c, free_pools, &name)?;
-    let free_length = if c.truthy_rooted(existing)? { number(c, existing, "length")? } else { 0.0 };
+    let free_length = if c.truthy_rooted(existing)? {
+        number(c, existing, "length")?
+    } else {
+        0.0
+    };
     let sockets = get(c, this, "sockets")?;
     let in_use = get(c, sockets, &name)?;
-    let count = free_length + if c.truthy_rooted(in_use)? { number(c, in_use, "length")? } else { 0.0 };
+    let count = free_length
+        + if c.truthy_rooted(in_use)? {
+            number(c, in_use, "length")?
+        } else {
+            0.0
+        };
     let over = number(c, this, "totalSocketCount")? > number(c, this, "maxTotalSockets")?
         || count > number(c, this, "maxSockets")?
         || free_length >= number(c, this, "maxFreeSockets")?;
-    if over || !{
-        let alive = call_method(c, this, "keepSocketAlive", &[socket])?;
-        c.truthy_rooted(alive)?
-    } {
+    if over
+        || !{
+            let alive = call_method(c, this, "keepSocketAlive", &[socket])?;
+            c.truthy_rooted(alive)?
+        }
+    {
         call_method(c, socket, "destroy", &[])?;
         return Ok(());
     }
@@ -658,16 +775,25 @@ fn on_free(c: &mut Context<'_>, this: RootId, socket: RootId, options: RootId) -
     call_method(c, free, "push", &[socket]).map(drop)
 }
 
-fn keep_socket_alive(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<bool, RootedError> {
+fn keep_socket_alive(
+    c: &mut Context<'_>,
+    this: RootId,
+    socket: RootId,
+) -> Result<bool, RootedError> {
     let yes = c.boolean(true);
     let delay = get(c, this, "keepAliveMsecs")?;
     call_method(c, socket, "setKeepAlive", &[yes, delay])?;
     call_method(c, socket, "unref", &[])?;
     let options = get(c, this, "options")?;
-    let mut timeout = number(c, options, "timeout").map(|value| if value.is_nan() { 0.0 } else { value })?;
+    let mut timeout =
+        number(c, options, "timeout").map(|value| if value.is_nan() { 0.0 } else { value })?;
     let mut alive = true;
     let request = get(c, socket, "_httpMessage")?;
-    let response = if c.truthy_rooted(request)? { get(c, request, "res")? } else { c.undefined() };
+    let response = if c.truthy_rooted(request)? {
+        get(c, request, "res")?
+    } else {
+        c.undefined()
+    };
     if c.truthy_rooted(response)? {
         let headers = get(c, response, "headers")?;
         let hint = get(c, headers, "keep-alive")?;
@@ -675,7 +801,11 @@ fn keep_socket_alive(c: &mut Context<'_>, this: RootId, socket: RootId) -> Resul
             let hint = c.to_string(hint)?;
             let seconds = hint
                 .strip_prefix("timeout=")
-                .map(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>())
+                .map(|rest| {
+                    rest.chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                })
                 .filter(|digits| !digits.is_empty())
                 .and_then(|digits| digits.parse::<f64>().ok());
             if let Some(seconds) = seconds {
@@ -699,13 +829,23 @@ fn keep_socket_alive(c: &mut Context<'_>, this: RootId, socket: RootId) -> Resul
 }
 
 /// `setRequestSocket(agent, req, socket)`.
-fn set_request_socket(c: &mut Context<'_>, agent: RootId, request: RootId, socket: RootId) -> Result<(), RootedError> {
+fn set_request_socket(
+    c: &mut Context<'_>,
+    agent: RootId,
+    request: RootId,
+    socket: RootId,
+) -> Result<(), RootedError> {
     call_method(c, request, "onSocket", &[socket])?;
     let options = get(c, agent, "options")?;
     let agent_timeout = get(c, options, "timeout")?;
-    let agent_timeout = c.rooted_value(agent_timeout).and_then(|value| value.as_number()).unwrap_or(0.0);
+    let agent_timeout = c
+        .rooted_value(agent_timeout)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0);
     let timeout = get(c, request, "timeout")?;
-    if is_undefined(c, timeout) || c.rooted_value(timeout).and_then(|value| value.as_number()) == Some(agent_timeout) {
+    if is_undefined(c, timeout)
+        || c.rooted_value(timeout).and_then(|value| value.as_number()) == Some(agent_timeout)
+    {
         return Ok(());
     }
     call_method(c, socket, "setTimeout", &[timeout]).map(drop)

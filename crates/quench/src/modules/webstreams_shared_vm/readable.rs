@@ -3,71 +3,75 @@
 //! (`lib/internal/webstreams/readablestream.js`).
 
 use super::{
-    key, algorithm, arg, attach, callback, class, custom_inspect, deferred, dictionary, done_result, flag, get,
-    install, install_symbol_getter, instance, intrinsic, is_nullish,
-    is_undefined, list, literal, mark_handled, num, optional, put, put_flag, put_num, read_result,
-    record, rejected, rejected_with, released_error, resolved, resolved_undefined, run_algorithm, settle,
-    settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon, Brand,
-    ClassMember, Context, Dictionary, Done, Outcome, WebError,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
+    callback, class, custom_inspect, deferred, dictionary, done_result, flag, get, install,
+    install_symbol_getter, instance, intrinsic, is_nullish, is_undefined, key, list, literal,
+    mark_handled, num, optional, put, put_flag, put_num, read_result, record, rejected,
+    rejected_with, released_error, resolved, resolved_undefined, run_algorithm, settle,
+    settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "webReadable", [
-    Construct,
-    Locked,
-    Cancel,
-    GetReader,
-    PipeThrough,
-    PipeTo,
-    Tee,
-    Values,
-    From,
-    Inspect,
-    IsDisturbed,
-    IsErrored,
-    IsReadable,
-    ReaderConstruct,
-    ReaderRead,
-    ReaderReleaseLock,
-    ReaderClosed,
-    ReaderCancel,
-    ReaderInspect,
-    ControllerConstruct,
-    ControllerDesiredSize,
-    ControllerClose,
-    ControllerEnqueue,
-    ControllerError,
-    ControllerInspect,
-    /// The stream's `[kControllerErrorFunction]`: its controller's `error`, bound.
-    ErrorFunction,
-    /// The no-op `[kControllerErrorFunction]` a constructed stream starts with.
-    Nop,
-    StartFulfilled,
-    StartRejected,
-    PullFulfilled,
-    PullRejected,
-    /// A cancel's result, fulfilled with `undefined`.
-    Ignore,
-    IteratorNext,
-    IteratorReturn,
-    IteratorSelf,
-    IteratorNextSteps,
-    IteratorReturnSteps,
-    IteratorReturnFulfilled,
-    IteratorReturnRejected,
-    TeePull,
-    TeeCancel1,
-    TeeCancel2,
-    TeeChunk,
-    TeeClose,
-    TeeReaderError,
-    FromPull,
-    FromPulled,
-    FromCancel,
-    FromCanceled,
-    FromSyncNext,
-]);
+members!(
+    Member,
+    "webReadable",
+    [
+        Construct,
+        Locked,
+        Cancel,
+        GetReader,
+        PipeThrough,
+        PipeTo,
+        Tee,
+        Values,
+        From,
+        Inspect,
+        IsDisturbed,
+        IsErrored,
+        IsReadable,
+        ReaderConstruct,
+        ReaderRead,
+        ReaderReleaseLock,
+        ReaderClosed,
+        ReaderCancel,
+        ReaderInspect,
+        ControllerConstruct,
+        ControllerDesiredSize,
+        ControllerClose,
+        ControllerEnqueue,
+        ControllerError,
+        ControllerInspect,
+        /// The stream's `[kControllerErrorFunction]`: its controller's `error`, bound.
+        ErrorFunction,
+        /// The no-op `[kControllerErrorFunction]` a constructed stream starts with.
+        Nop,
+        StartFulfilled,
+        StartRejected,
+        PullFulfilled,
+        PullRejected,
+        /// A cancel's result, fulfilled with `undefined`.
+        Ignore,
+        IteratorNext,
+        IteratorReturn,
+        IteratorSelf,
+        IteratorNextSteps,
+        IteratorReturnSteps,
+        IteratorReturnFulfilled,
+        IteratorReturnRejected,
+        TeePull,
+        TeeCancel1,
+        TeeCancel2,
+        TeeChunk,
+        TeeClose,
+        TeeReaderError,
+        FromPull,
+        FromPulled,
+        FromCancel,
+        FromCanceled,
+        FromSyncNext,
+    ]
+);
 
 pub(crate) use super::states::ReadableState as State;
 
@@ -92,9 +96,9 @@ pub(crate) mod field {
     pub(crate) const PULL_AGAIN: &str = "pullAgain";
     pub(crate) const PULL: &str = "pull";
     pub(crate) use crate::modules::keys::CANCEL;
-    pub(crate) use crate::modules::keys::SIZE;
     pub(crate) use crate::modules::keys::KIND;
     pub(crate) use crate::modules::keys::PROMISE;
+    pub(crate) use crate::modules::keys::SIZE;
     pub(crate) use crate::modules::keys::VALUE;
 }
 use field::*;
@@ -122,8 +126,16 @@ pub(crate) enum ReadSteps {
 }
 
 impl ReadSteps {
-    const ALL: [Self; 8] =
-        [Self::Default, Self::Into, Self::Iterator, Self::Pipe, Self::Tee, Self::ByteTee, Self::ByteTeeInto, Self::Hook];
+    const ALL: [Self; 8] = [
+        Self::Default,
+        Self::Into,
+        Self::Iterator,
+        Self::Pipe,
+        Self::Tee,
+        Self::ByteTee,
+        Self::ByteTeeInto,
+        Self::Hook,
+    ];
 }
 
 /// The fields of a read request beyond its kind.
@@ -139,9 +151,18 @@ pub(crate) mod request {
     pub(crate) use crate::modules::keys::ERROR;
 }
 
-pub(crate) fn new_request(c: &mut Context<'_>, steps: ReadSteps, names: &'static [&'static str], values: &[RootId]) -> Outcome {
+pub(crate) fn new_request(
+    c: &mut Context<'_>,
+    steps: ReadSteps,
+    names: &'static [&'static str],
+    values: &[RootId],
+) -> Outcome {
     let kind = c.number(steps as usize as f64);
-    record(c, names, &values.iter().copied().chain([kind]).collect::<Vec<_>>())
+    record(
+        c,
+        names,
+        &values.iter().copied().chain([kind]).collect::<Vec<_>>(),
+    )
 }
 
 pub(crate) fn steps_kind(c: &mut Context<'_>, request: RootId) -> Result<ReadSteps, RootedError> {
@@ -267,7 +288,6 @@ fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
     Ok(state)
 }
 
-
 fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let key = intrinsic(c, key::ERROR_FUNCTION)?;
     c.define_data_property_rooted(object, key, function, true, true, true)?;
@@ -280,7 +300,11 @@ pub(crate) fn is_locked(c: &mut Context<'_>, stream: RootId) -> Result<bool, Roo
 }
 
 /// The reader's internal slots when the stream has a reader of `brand`.
-fn reader_of(c: &mut Context<'_>, stream: RootId, brand: Brand) -> Result<Option<RootId>, RootedError> {
+fn reader_of(
+    c: &mut Context<'_>,
+    stream: RootId,
+    brand: Brand,
+) -> Result<Option<RootId>, RootedError> {
     let reader = get(c, stream, READER)?;
     if is_undefined(c, reader) {
         return Ok(None);
@@ -315,7 +339,12 @@ pub(crate) fn add_request(c: &mut Context<'_>, stream: RootId, request: RootId) 
 }
 
 /// `readableStreamFulfillReadRequest` and `readableStreamFulfillReadIntoRequest`.
-pub(crate) fn fulfill_request(c: &mut Context<'_>, stream: RootId, chunk: RootId, done: bool) -> Done {
+pub(crate) fn fulfill_request(
+    c: &mut Context<'_>,
+    stream: RootId,
+    chunk: RootId,
+    done: bool,
+) -> Done {
     let reader = get(c, stream, READER)?;
     let reader = slots(c, reader)?;
     let requests = get(c, reader, REQUESTS)?;
@@ -403,7 +432,12 @@ pub(crate) fn error(c: &mut Context<'_>, stream: RootId, error: RootId) -> Done 
 
 /// `readableStreamReaderGenericInitialize(reader, stream)` for a new reader of `brand`,
 /// after the lock check.
-fn initialize_reader(c: &mut Context<'_>, object: RootId, brand: Brand, stream_object: RootId) -> Outcome {
+fn initialize_reader(
+    c: &mut Context<'_>,
+    object: RootId,
+    brand: Brand,
+    stream_object: RootId,
+) -> Outcome {
     let stream = this_or_argument(c, stream_object)?;
     if is_locked(c, stream)? {
         return Err(throw(c, WebError::InvalidState("ReadableStream is locked")));
@@ -411,7 +445,10 @@ fn initialize_reader(c: &mut Context<'_>, object: RootId, brand: Brand, stream_o
     if brand == Brand::ByobReader {
         let controller = get(c, stream, CONTROLLER)?;
         if !flag(c, controller, super::byte::field::BYTE)? {
-            return Err(throw(c, WebError::ArgValueBecause("stream", stream_object, "must be a byte stream")));
+            return Err(throw(
+                c,
+                WebError::ArgValueBecause("stream", stream_object, "must be a byte stream"),
+            ));
         }
     }
     let requests = list::new(c)?;
@@ -425,7 +462,11 @@ fn initialize_reader(c: &mut Context<'_>, object: RootId, brand: Brand, stream_o
             promise
         }
     };
-    let state = record(c, &[SELF, STREAM, CLOSED, REQUESTS], &[object, stream, closed, requests])?;
+    let state = record(
+        c,
+        &[SELF, STREAM, CLOSED, REQUESTS],
+        &[object, stream, closed, requests],
+    )?;
     attach(c, object, brand, state)?;
     put(c, stream, READER, object)?;
     Ok(state)
@@ -434,7 +475,10 @@ fn initialize_reader(c: &mut Context<'_>, object: RootId, brand: Brand, stream_o
 fn this_or_argument(c: &mut Context<'_>, stream: RootId) -> Outcome {
     match state_of(c, stream, Brand::ReadableStream)? {
         Some(state) => Ok(state),
-        None => Err(throw(c, WebError::ArgType("stream", "ReadableStream", stream))),
+        None => Err(throw(
+            c,
+            WebError::ArgType("stream", "ReadableStream", stream),
+        )),
     }
 }
 
@@ -488,7 +532,6 @@ pub(crate) fn generic_release(c: &mut Context<'_>, reader: RootId) -> Done {
     put(c, reader, STREAM, undefined)
 }
 
-
 /// `readableStreamDefaultReaderRelease` and `readableStreamBYOBReaderRelease`: release,
 /// then fail the queued requests.
 pub(crate) fn reader_release(c: &mut Context<'_>, reader: RootId) -> Done {
@@ -527,8 +570,19 @@ pub(crate) fn default_reader_read(c: &mut Context<'_>, reader: RootId, request: 
 
 /// A host consumer's read on `reader` (a default reader's internal slots): `chunk`,
 /// `close` and `error` are called with the outcome.
-pub(crate) fn read_with(c: &mut Context<'_>, reader: RootId, chunk: RootId, close: RootId, error: RootId) -> Done {
-    let request = new_request(c, ReadSteps::Hook, &[request::CHUNK, request::CLOSE, request::ERROR, KIND], &[chunk, close, error])?;
+pub(crate) fn read_with(
+    c: &mut Context<'_>,
+    reader: RootId,
+    chunk: RootId,
+    close: RootId,
+    error: RootId,
+) -> Done {
+    let request = new_request(
+        c,
+        ReadSteps::Hook,
+        &[request::CHUNK, request::CLOSE, request::ERROR, KIND],
+        &[chunk, close, error],
+    )?;
     default_reader_read(c, reader, request)
 }
 
@@ -565,7 +619,13 @@ fn setup_default_controller(
     let start_result = start(c, object)?;
     let start_promise = deferred(c)?;
     c.resolve_promise_rooted(start_promise, start_result)?;
-    upon(c, start_promise, Some(Member::StartFulfilled), Some(Member::StartRejected), &[controller])?;
+    upon(
+        c,
+        start_promise,
+        Some(Member::StartFulfilled),
+        Some(Member::StartRejected),
+        &[controller],
+    )?;
     Ok(controller)
 }
 
@@ -581,7 +641,15 @@ pub(crate) fn create_readable(
     size: RootId,
 ) -> Outcome {
     let stream = create_readable_shell(c)?;
-    setup_default_controller(c, stream, &[(PULL, pull), (CANCEL, cancel)], true, high_water_mark, size, |_, _| Ok(start))?;
+    setup_default_controller(
+        c,
+        stream,
+        &[(PULL, pull), (CANCEL, cancel)],
+        true,
+        high_water_mark,
+        size,
+        |_, _| Ok(start),
+    )?;
     Ok(stream)
 }
 
@@ -595,7 +663,10 @@ pub(crate) fn create_readable_shell(c: &mut Context<'_>) -> Outcome {
     initialize_stream(c, object)
 }
 
-pub(crate) fn can_close_or_enqueue(c: &mut Context<'_>, controller: RootId) -> Result<bool, RootedError> {
+pub(crate) fn can_close_or_enqueue(
+    c: &mut Context<'_>,
+    controller: RootId,
+) -> Result<bool, RootedError> {
     if flag(c, controller, CLOSE_REQUESTED)? {
         return Ok(false);
     }
@@ -604,12 +675,17 @@ pub(crate) fn can_close_or_enqueue(c: &mut Context<'_>, controller: RootId) -> R
 }
 
 /// The desired size of a default or byte controller: `None` when errored.
-pub(crate) fn desired_size(c: &mut Context<'_>, controller: RootId) -> Result<Option<f64>, RootedError> {
+pub(crate) fn desired_size(
+    c: &mut Context<'_>,
+    controller: RootId,
+) -> Result<Option<f64>, RootedError> {
     let stream = get(c, controller, STREAM)?;
     Ok(match state(c, stream)? {
         State::Errored => None,
         State::Closed => Some(0.0),
-        State::Readable => Some(num(c, controller, HIGH_WATER_MARK)? - num(c, controller, QUEUE_SIZE)?),
+        State::Readable => {
+            Some(num(c, controller, HIGH_WATER_MARK)? - num(c, controller, QUEUE_SIZE)?)
+        }
     })
 }
 
@@ -636,7 +712,12 @@ pub(crate) fn reset_queue(c: &mut Context<'_>, controller: RootId) -> Done {
 }
 
 /// `enqueueValueWithSize(controller, value, size)`.
-pub(crate) fn enqueue_with_size(c: &mut Context<'_>, controller: RootId, value: RootId, size: RootId) -> Done {
+pub(crate) fn enqueue_with_size(
+    c: &mut Context<'_>,
+    controller: RootId,
+    value: RootId,
+    size: RootId,
+) -> Done {
     let number = c.to_number(size)?;
     if number.is_nan() || number < 0.0 || number == f64::INFINITY {
         let size = c.number(number);
@@ -686,7 +767,11 @@ pub(crate) fn default_controller_close(c: &mut Context<'_>, controller: RootId) 
 }
 
 /// `readableStreamDefaultControllerEnqueue(controller, chunk)`.
-pub(crate) fn default_controller_enqueue(c: &mut Context<'_>, controller: RootId, chunk: RootId) -> Done {
+pub(crate) fn default_controller_enqueue(
+    c: &mut Context<'_>,
+    controller: RootId,
+    chunk: RootId,
+) -> Done {
     if !can_close_or_enqueue(c, controller)? {
         return Ok(());
     }
@@ -714,7 +799,11 @@ pub(crate) fn default_controller_enqueue(c: &mut Context<'_>, controller: RootId
 }
 
 /// `readableStreamDefaultControllerError(controller, error)`.
-pub(crate) fn default_controller_error(c: &mut Context<'_>, controller: RootId, failure: RootId) -> Done {
+pub(crate) fn default_controller_error(
+    c: &mut Context<'_>,
+    controller: RootId,
+    failure: RootId,
+) -> Done {
     let stream = get(c, controller, STREAM)?;
     if state(c, stream)? == State::Readable {
         reset_queue(c, controller)?;
@@ -724,7 +813,10 @@ pub(crate) fn default_controller_error(c: &mut Context<'_>, controller: RootId, 
     Ok(())
 }
 
-pub(crate) fn has_backpressure(c: &mut Context<'_>, controller: RootId) -> Result<bool, RootedError> {
+pub(crate) fn has_backpressure(
+    c: &mut Context<'_>,
+    controller: RootId,
+) -> Result<bool, RootedError> {
     Ok(!should_call_pull(c, controller)?)
 }
 
@@ -749,7 +841,14 @@ fn call_pull_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {
     put_flag(c, controller, PULLING, true)?;
     let object = get(c, controller, SELF)?;
     let pulled = run_algorithm(c, controller, PULL, &[object])?;
-    upon(c, pulled, Some(Member::PullFulfilled), Some(Member::PullRejected), &[controller]).map(drop)
+    upon(
+        c,
+        pulled,
+        Some(Member::PullFulfilled),
+        Some(Member::PullRejected),
+        &[controller],
+    )
+    .map(drop)
 }
 
 fn default_cancel_steps(c: &mut Context<'_>, controller: RootId, reason: RootId) -> Outcome {
@@ -800,16 +899,32 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
         let high_water_mark = super::high_water_mark(c, high_water_mark, 1.0)?;
         let size = size_algorithm(c, size)?;
         let start = optional(c, source, "start")?;
-        let pull = if is_nullish(c, source) { c.undefined() } else { callback(c, source, PULL, "source.pull")? };
-        let cancel = if is_nullish(c, source) { c.undefined() } else { callback(c, source, CANCEL, "source.cancel")? };
+        let pull = if is_nullish(c, source) {
+            c.undefined()
+        } else {
+            callback(c, source, PULL, "source.pull")?
+        };
+        let cancel = if is_nullish(c, source) {
+            c.undefined()
+        } else {
+            callback(c, source, CANCEL, "source.cancel")?
+        };
         let algorithms = [(PULL, pull), (CANCEL, cancel), (algorithm::SOURCE, source)];
-        setup_default_controller(c, stream, &algorithms, false, high_water_mark, size, |c, controller| {
-            if c.truthy_rooted(start)? {
-                c.call_rooted(start, source, &[controller])
-            } else {
-                Ok(c.undefined())
-            }
-        })?;
+        setup_default_controller(
+            c,
+            stream,
+            &algorithms,
+            false,
+            high_water_mark,
+            size,
+            |c, controller| {
+                if c.truthy_rooted(start)? {
+                    c.call_rooted(start, source, &[controller])
+                } else {
+                    Ok(c.undefined())
+                }
+            },
+        )?;
     }
     Ok(c.undefined())
 }
@@ -840,7 +955,11 @@ fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let controller = get(c, stream, CONTROLLER)?;
     let byob = !is_undefined(c, controller) && flag(c, controller, super::byte::field::BYTE)?;
     let byob = c.boolean(byob);
-    let data = literal(c, &["locked", "state", "supportsBYOB"], &[locked, state, byob])?;
+    let data = literal(
+        c,
+        &["locked", "state", "supportsBYOB"],
+        &[locked, state, byob],
+    )?;
     custom_inspect(c, this, Brand::ReadableStream.name(), data, args)
 }
 
@@ -850,9 +969,9 @@ fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
 mod iteration {
     pub(crate) use crate::modules::keys::DONE;
     pub(super) const CURRENT: &str = "current";
-    pub(crate) use crate::modules::keys::STARTED;
-    pub(crate) use crate::modules::keys::READER;
     pub(crate) use crate::modules::keys::PREVENT_CANCEL;
+    pub(crate) use crate::modules::keys::READER;
+    pub(crate) use crate::modules::keys::STARTED;
 }
 
 fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -867,7 +986,10 @@ fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     put_flag(c, state, iteration::STARTED, false)?;
     put_flag(c, state, iteration::PREVENT_CANCEL, prevent_cancel)?;
     let iterator = c.object_rooted()?;
-    for (name, member, length) in [("next", Member::IteratorNext, 0), ("return", Member::IteratorReturn, 1)] {
+    for (name, member, length) in [
+        ("next", Member::IteratorNext, 0),
+        ("return", Member::IteratorReturn, 1),
+    ] {
         let method = function(c, member, name, &[state])?;
         super::set_length(c, method, length)?;
         let key = c.string_rooted(name);
@@ -909,10 +1031,18 @@ fn next_steps(c: &mut Context<'_>, state: RootId) -> Outcome {
     let reader = get(c, state, iteration::READER)?;
     let stream = get(c, reader, STREAM)?;
     if is_undefined(c, stream) {
-        return rejected_with(c, WebError::InvalidState("The reader is not bound to a ReadableStream"));
+        return rejected_with(
+            c,
+            WebError::InvalidState("The reader is not bound to a ReadableStream"),
+        );
     }
     let promise = deferred(c)?;
-    let request = new_request(c, ReadSteps::Iterator, &[PROMISE, request::READER, request::ITERATION, KIND], &[promise, reader, state])?;
+    let request = new_request(
+        c,
+        ReadSteps::Iterator,
+        &[PROMISE, request::READER, request::ITERATION, KIND],
+        &[promise, reader, state],
+    )?;
     default_reader_read(c, reader, request)?;
     Ok(promise)
 }
@@ -929,7 +1059,10 @@ fn return_steps(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
     let reader = get(c, state, iteration::READER)?;
     let stream = get(c, reader, STREAM)?;
     if is_undefined(c, stream) {
-        let error = super::create_error(c, WebError::InvalidState("The reader is not bound to a ReadableStream"))?;
+        let error = super::create_error(
+            c,
+            WebError::InvalidState("The reader is not bound to a ReadableStream"),
+        )?;
         c.reject_promise_rooted(promise, error)?;
         return Ok(promise);
     }
@@ -938,7 +1071,13 @@ fn return_steps(c: &mut Context<'_>, state: RootId, value: RootId) -> Outcome {
         generic_release(c, reader)?;
         // `await result; return { done: true, value }`.
         let awaited = resolved(c, result)?;
-        upon(c, awaited, Some(Member::IteratorReturnFulfilled), Some(Member::IteratorReturnRejected), &[promise, finished])?;
+        upon(
+            c,
+            awaited,
+            Some(Member::IteratorReturnFulfilled),
+            Some(Member::IteratorReturnRejected),
+            &[promise, finished],
+        )?;
         return Ok(promise);
     }
     generic_release(c, reader)?;
@@ -960,8 +1099,8 @@ fn finish_iteration(c: &mut Context<'_>, request: RootId) -> Done {
 
 /// A default tee's shared state (`readableStreamDefaultTee`'s variables).
 pub(crate) mod tee {
-    pub(crate) use crate::modules::keys::STREAM;
     pub(crate) use crate::modules::keys::READER;
+    pub(crate) use crate::modules::keys::STREAM;
     pub(crate) const READING: &str = "reading";
     pub(crate) const CANCELED1: &str = "canceled1";
     pub(crate) const CANCELED2: &str = "canceled2";
@@ -1011,13 +1150,28 @@ fn default_tee(c: &mut Context<'_>, stream: RootId) -> Outcome {
     let reader = default_reader(c, stream)?;
     let reader = slots(c, reader)?;
     let cancel_promise = deferred(c)?;
-    let tee = record(c, &[tee::STREAM, tee::READER, tee::CANCEL_PROMISE], &[stream, reader, cancel_promise])?;
-    for name in [tee::READING, tee::CANCELED1, tee::CANCELED2, tee::CANCEL_RESOLVED] {
+    let tee = record(
+        c,
+        &[tee::STREAM, tee::READER, tee::CANCEL_PROMISE],
+        &[stream, reader, cancel_promise],
+    )?;
+    for name in [
+        tee::READING,
+        tee::CANCELED1,
+        tee::CANCELED2,
+        tee::CANCEL_RESOLVED,
+    ] {
         put_flag(c, tee, name, false)?;
     }
     let undefined = c.undefined();
     let mut branches = [undefined; 2];
-    for (index, (name, cancel)) in [(tee::BRANCH1, Member::TeeCancel1), (tee::BRANCH2, Member::TeeCancel2)].into_iter().enumerate() {
+    for (index, (name, cancel)) in [
+        (tee::BRANCH1, Member::TeeCancel1),
+        (tee::BRANCH2, Member::TeeCancel2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let pull = function(c, Member::TeePull, "", &[tee])?;
         let cancel = function(c, cancel, "", &[tee])?;
         let branch = create_readable(c, undefined, pull, cancel, 1.0, undefined)?;
@@ -1041,8 +1195,11 @@ fn tee_pull(c: &mut Context<'_>, tee: RootId) -> Outcome {
 }
 
 fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, first: bool) -> Outcome {
-    let (canceled, reason_field, other) =
-        if first { (tee::CANCELED1, tee::REASON1, tee::CANCELED2) } else { (tee::CANCELED2, tee::REASON2, tee::CANCELED1) };
+    let (canceled, reason_field, other) = if first {
+        (tee::CANCELED1, tee::REASON1, tee::CANCELED2)
+    } else {
+        (tee::CANCELED2, tee::REASON2, tee::CANCELED1)
+    };
     put_flag(c, tee, canceled, true)?;
     put(c, tee, reason_field, reason)?;
     if flag(c, tee, other)? {
@@ -1058,7 +1215,10 @@ fn tee_cancel(c: &mut Context<'_>, tee: RootId, reason: RootId, first: bool) -> 
 
 fn tee_chunk(c: &mut Context<'_>, tee: RootId, chunk: RootId) -> Done {
     put_flag(c, tee, tee::READING, false)?;
-    for (canceled, branch) in [(tee::CANCELED1, tee::BRANCH1), (tee::CANCELED2, tee::BRANCH2)] {
+    for (canceled, branch) in [
+        (tee::CANCELED1, tee::BRANCH1),
+        (tee::CANCELED2, tee::BRANCH2),
+    ] {
         if !flag(c, tee, canceled)? {
             let controller = branch_controller(c, tee, branch)?;
             default_controller_enqueue(c, controller, chunk)?;
@@ -1139,11 +1299,22 @@ fn get_async_iterator(c: &mut Context<'_>, iterable: RootId) -> Outcome {
     };
     let iterator = c.call_rooted(method, iterable, &[])?;
     if !c.is_object_rooted(iterator)? || is_nullish(c, iterator) {
-        return Err(throw(c, WebError::InvalidState("The iterator method must return an object")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The iterator method must return an object"),
+        ));
     }
     let next = get(c, iterator, iterator_record::NEXT)?;
     let sync = c.boolean(sync);
-    record(c, &[iterator_record::ITERATOR, iterator_record::NEXT, iterator_record::SYNC], &[iterator, next, sync])
+    record(
+        c,
+        &[
+            iterator_record::ITERATOR,
+            iterator_record::NEXT,
+            iterator_record::SYNC,
+        ],
+        &[iterator, next, sync],
+    )
 }
 
 /// `iteratorNext(record)`: the next result, or for a sync iterator the promise of it with
@@ -1153,7 +1324,10 @@ fn iterator_next(c: &mut Context<'_>, iterator: RootId) -> Outcome {
     let next = get(c, iterator, iterator_record::NEXT)?;
     let result = c.call_rooted(next, target, &[])?;
     if !c.is_object_rooted(result)? || is_nullish(c, result) {
-        return Err(throw(c, WebError::InvalidState("The iterator.next() method must return an object")));
+        return Err(throw(
+            c,
+            WebError::InvalidState("The iterator.next() method must return an object"),
+        ));
     }
     if !flag(c, iterator, iterator_record::SYNC)? {
         return Ok(result);
@@ -1179,7 +1353,12 @@ fn from_pull(c: &mut Context<'_>, iterator: RootId, stream_cell: RootId) -> Outc
 
 fn from_pulled(c: &mut Context<'_>, stream_cell: RootId, result: RootId) -> Outcome {
     if !c.is_object_rooted(result)? || is_nullish(c, result) {
-        return Err(throw(c, WebError::InvalidState("The promise returned by the iterator.next() method must fulfill with an object")));
+        return Err(throw(
+            c,
+            WebError::InvalidState(
+                "The promise returned by the iterator.next() method must fulfill with an object",
+            ),
+        ));
     }
     let stream = get(c, stream_cell, STREAM)?;
     let controller = get(c, stream, CONTROLLER)?;
@@ -1239,16 +1418,34 @@ const CONTROLLER_MEMBERS: [ClassMember<Member>; 4] = [
 ];
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
-    let stream = class(c, Brand::ReadableStream, Member::Construct, 0, Member::Inspect)?;
+    let stream = class(
+        c,
+        Brand::ReadableStream,
+        Member::Construct,
+        0,
+        Member::Inspect,
+    )?;
     let prototype = get(c, stream, "prototype")?;
     install(c, prototype, &STREAM_MEMBERS)?;
     let values = get(c, prototype, "values")?;
     let key = intrinsic(c, key::ASYNC_ITERATOR_KEY)?;
     c.define_data_property_rooted(prototype, key, values, true, false, true)?;
     for (symbol, member, name) in [
-        (key::IS_DISTURBED, Member::IsDisturbed, "get [nodejs.stream.disturbed]"),
-        (key::IS_ERRORED, Member::IsErrored, "get [nodejs.stream.errored]"),
-        (key::IS_READABLE, Member::IsReadable, "get [nodejs.stream.readable]"),
+        (
+            key::IS_DISTURBED,
+            Member::IsDisturbed,
+            "get [nodejs.stream.disturbed]",
+        ),
+        (
+            key::IS_ERRORED,
+            Member::IsErrored,
+            "get [nodejs.stream.errored]",
+        ),
+        (
+            key::IS_READABLE,
+            Member::IsReadable,
+            "get [nodejs.stream.readable]",
+        ),
     ] {
         install_symbol_getter(c, prototype, symbol, member, name)?;
     }
@@ -1257,12 +1454,24 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     c.define_data_property_rooted(stream, key, from, true, true, true)?;
     put(c, table, Brand::ReadableStream.name(), stream)?;
 
-    let reader = class(c, Brand::DefaultReader, Member::ReaderConstruct, 1, Member::ReaderInspect)?;
+    let reader = class(
+        c,
+        Brand::DefaultReader,
+        Member::ReaderConstruct,
+        1,
+        Member::ReaderInspect,
+    )?;
     let prototype = get(c, reader, "prototype")?;
     install(c, prototype, &READER_MEMBERS)?;
     put(c, table, Brand::DefaultReader.name(), reader)?;
 
-    let controller = class(c, Brand::DefaultController, Member::ControllerConstruct, 0, Member::ControllerInspect)?;
+    let controller = class(
+        c,
+        Brand::DefaultController,
+        Member::ControllerConstruct,
+        0,
+        Member::ControllerInspect,
+    )?;
     let prototype = get(c, controller, "prototype")?;
     install(c, prototype, &CONTROLLER_MEMBERS)?;
     put(c, table, Brand::DefaultController.name(), controller)?;
@@ -1277,13 +1486,21 @@ pub(crate) fn reader_closed(c: &mut Context<'_>, this: RootId, brand: Brand) -> 
     }
 }
 
-pub(crate) fn reader_cancel(c: &mut Context<'_>, this: RootId, brand: Brand, reason: RootId) -> Outcome {
+pub(crate) fn reader_cancel(
+    c: &mut Context<'_>,
+    this: RootId,
+    brand: Brand,
+    reason: RootId,
+) -> Outcome {
     let Some(reader) = state_of(c, this, brand)? else {
         return rejected_with(c, WebError::InvalidThis(brand.name()));
     };
     let stream = get(c, reader, STREAM)?;
     if is_undefined(c, stream) {
-        return rejected_with(c, WebError::InvalidState("The reader is not attached to a stream"));
+        return rejected_with(
+            c,
+            WebError::InvalidState("The reader is not attached to a stream"),
+        );
     }
     cancel(c, stream, reason)
 }
@@ -1297,10 +1514,20 @@ pub(crate) fn reader_release_lock(c: &mut Context<'_>, this: RootId, brand: Bran
     Ok(c.undefined())
 }
 
-pub(crate) fn reader_inspect(c: &mut Context<'_>, this: RootId, brand: Brand, names: &'static [&'static str], args: &[RootId]) -> Outcome {
+pub(crate) fn reader_inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    brand: Brand,
+    names: &'static [&'static str],
+    args: &[RootId],
+) -> Outcome {
     let reader = this_state(c, this, brand)?;
     let stream = get(c, reader, STREAM)?;
-    let stream = if is_undefined(c, stream) { stream } else { get(c, stream, SELF)? };
+    let stream = if is_undefined(c, stream) {
+        stream
+    } else {
+        get(c, stream, SELF)?
+    };
     let requests = get(c, reader, REQUESTS)?;
     let count = list::len(c, requests)?;
     let count = c.number(count as f64);
@@ -1365,7 +1592,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             };
             let stream = get(c, reader, STREAM)?;
             if is_undefined(c, stream) {
-                return rejected_with(c, WebError::InvalidState("The reader is not attached to a stream"));
+                return rejected_with(
+                    c,
+                    WebError::InvalidState("The reader is not attached to a stream"),
+                );
             }
             let promise = deferred(c)?;
             let request = new_request(c, ReadSteps::Default, &[PROMISE, KIND], &[promise])?;
@@ -1378,7 +1608,13 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let reason = arg(c, args, 0);
             reader_cancel(c, this, Brand::DefaultReader, reason)
         }
-        Member::ReaderInspect => reader_inspect(c, this, Brand::DefaultReader, &["stream", "readRequests", "close"], args),
+        Member::ReaderInspect => reader_inspect(
+            c,
+            this,
+            Brand::DefaultReader,
+            &["stream", "readRequests", "close"],
+            args,
+        ),
         Member::ControllerConstruct => {
             super::require_new(c, Brand::DefaultController.name())?;
             Err(throw(c, WebError::IllegalConstructor))
@@ -1390,7 +1626,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::ControllerClose => {
             let controller = this_state(c, this, Brand::DefaultController)?;
             if !can_close_or_enqueue(c, controller)? {
-                return Err(throw(c, WebError::InvalidState("Controller is already closed")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Controller is already closed"),
+                ));
             }
             default_controller_close(c, controller)?;
             Ok(c.undefined())
@@ -1398,7 +1637,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::ControllerEnqueue => {
             let controller = this_state(c, this, Brand::DefaultController)?;
             if !can_close_or_enqueue(c, controller)? {
-                return Err(throw(c, WebError::InvalidState("Controller is already closed")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Controller is already closed"),
+                ));
             }
             let chunk = arg(c, args, 0);
             default_controller_enqueue(c, controller, chunk)?;
@@ -1521,7 +1763,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::FromCanceled => {
             let result = arg(c, args, 0);
             if !c.is_object_rooted(result)? || is_nullish(c, result) {
-                return Err(throw(c, WebError::InvalidState("The promise returned by the iterator.return() method must fulfill with an object")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState(
+                        "The promise returned by the iterator.return() method must fulfill with an object",
+                    ),
+                ));
             }
             Ok(c.undefined())
         }

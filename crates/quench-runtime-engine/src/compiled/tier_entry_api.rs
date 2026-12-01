@@ -8,14 +8,31 @@ pub(super) const VOID_RESULT_CONSTANT: usize = 1;
 /// Whether a lane body for `body` could amortize an entry (`lane_facts::amortizes_entry`): a
 /// loop, a call (which a plan inlines or binds), or length. A short call-free function never
 /// gets a body of its own, so claiming it for the tier would only cost it its leaf calls.
-pub(crate) fn body_may_amortize_in_lane(tiers: &Tiers, body: &quench_runtime::bytecode::Function) -> bool {
+pub(crate) fn body_may_amortize_in_lane(
+    tiers: &Tiers,
+    body: &quench_runtime::bytecode::Function,
+) -> bool {
     body_may_amortize(tiers, body, tier_policy::body_tier_in_lane())
 }
 
 /// `body_may_amortize_in_lane` for the body of `tier`, whose length that tier must reach.
-pub(crate) fn body_may_amortize(tiers: &Tiers, body: &quench_runtime::bytecode::Function, tier: crate::compiled::admission::Tier) -> bool {
-    let calls = body.code.iter().any(|packed| quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed)));
-    crate::compiled::lane_facts::entry_repays(tiers, tier, crate::compiled::lane_facts::EntryShape { loops: body.loops(), calls, length: body.code.len() })
+pub(crate) fn body_may_amortize(
+    tiers: &Tiers,
+    body: &quench_runtime::bytecode::Function,
+    tier: crate::compiled::admission::Tier,
+) -> bool {
+    let calls = body.code.iter().any(|packed| {
+        quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed))
+    });
+    crate::compiled::lane_facts::entry_repays(
+        tiers,
+        tier,
+        crate::compiled::lane_facts::EntryShape {
+            loops: body.loops(),
+            calls,
+            length: body.code.len(),
+        },
+    )
 }
 
 /// Whether native entries of `body` can pay: a loop-free body shorter than an entry's

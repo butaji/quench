@@ -1,4 +1,5 @@
 //! Rust ownership of the Zstd streaming ABI already linked by the Node host.
+use super::brotli::PARAM_UNSET;
 use super::{Failure, Step};
 use crate::modules::zlib_constants::Mode;
 use std::{
@@ -6,7 +7,6 @@ use std::{
     ptr::NonNull,
 };
 use zstd::zstd_safe::{self, zstd_sys as sys};
-use super::brotli::PARAM_UNSET;
 const END: c_int = 2;
 const SKIPPABLE_TAG_MASK: u8 = 0xf0;
 extern "C" {
@@ -321,14 +321,23 @@ impl Codec {
                             message: "Cannot reset a zstd stream with an incomplete frame; end the frame or discard the output produced so far".into(),
                         });
                     }
-                    let result = sys::ZSTD_CCtx_reset(p.as_ptr(), sys::ZSTD_ResetDirective::ZSTD_reset_session_only);
+                    let result = sys::ZSTD_CCtx_reset(
+                        p.as_ptr(),
+                        sys::ZSTD_ResetDirective::ZSTD_reset_session_only,
+                    );
                     if error(result).is_some() {
                         result
                     } else {
-                        sys::ZSTD_CCtx_setPledgedSrcSize(p.as_ptr(), self.pledged.unwrap_or(u64::MAX))
+                        sys::ZSTD_CCtx_setPledgedSrcSize(
+                            p.as_ptr(),
+                            self.pledged.unwrap_or(u64::MAX),
+                        )
                     }
                 }
-                State::Decompress(p) => sys::ZSTD_DCtx_reset(p.as_ptr(), sys::ZSTD_ResetDirective::ZSTD_reset_session_only),
+                State::Decompress(p) => sys::ZSTD_DCtx_reset(
+                    p.as_ptr(),
+                    sys::ZSTD_ResetDirective::ZSTD_reset_session_only,
+                ),
             }
         };
         if let Some(e) = error(result) {

@@ -288,10 +288,7 @@ fn for_in_roots_release_after_prototype_and_key_callbacks() {
                 assert_eq!(vm.active_call_roots.len(), calls);
                 let result_handle = match result {
                     Ok(result) if query => {
-                        assert_eq!(
-                            result,
-                            Vm::integrity_bool(phase == "success")
-                        );
+                        assert_eq!(result, Vm::integrity_bool(phase == "success"));
                         None
                     }
                     Ok(result) => {

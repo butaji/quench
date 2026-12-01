@@ -21,13 +21,22 @@ impl LiteralRun {
                 _ => false,
             }
         }
-        let whole = !required.is_empty() && required.iter().all(|unit| *unit <= u32::from(ASCII_MAX)) && literals(program);
-        Self { whole, finder: OnceCell::new() }
+        let whole = !required.is_empty()
+            && required.iter().all(|unit| *unit <= u32::from(ASCII_MAX))
+            && literals(program);
+        Self {
+            whole,
+            finder: OnceCell::new(),
+        }
     }
 
     /// The finder of the run `required`, for a pattern that is that run.
     pub(crate) fn finder(&self, required: &[u32]) -> Option<&LiteralFinder> {
-        self.whole.then(|| self.finder.get_or_init(|| literal_finder(&required.iter().map(|unit| *unit as u8).collect::<Vec<_>>())))
+        self.whole.then(|| {
+            self.finder.get_or_init(|| {
+                literal_finder(&required.iter().map(|unit| *unit as u8).collect::<Vec<_>>())
+            })
+        })
     }
 }
 
@@ -36,12 +45,20 @@ impl Regex {
     /// the backend chosen once for every search of a loop over the subject's matches.
     pub fn range_searcher<'a>(&'a self, subject: &'a Subject) -> RangeSearcher<'a> {
         let complete = self.complete();
-        let backend = match (subject.ascii(), complete.literal_run.finder(&complete.required_literal), Some(&complete.backtracking)) {
+        let backend = match (
+            subject.ascii(),
+            complete.literal_run.finder(&complete.required_literal),
+            Some(&complete.backtracking),
+        ) {
             (Some(bytes), Some(finder), _) => RangeBackend::Literal { finder, bytes },
             (Some(bytes), None, Some(program)) => RangeBackend::Backtracking { program, bytes },
             _ => RangeBackend::General,
         };
-        RangeSearcher { regex: self, subject, backend }
+        RangeSearcher {
+            regex: self,
+            subject,
+            backend,
+        }
     }
 }
 
@@ -64,9 +81,15 @@ pub struct RangeSearcher<'a> {
 /// `find_range_in_subject` takes for every search, decided once.
 enum RangeBackend<'a> {
     /// One search for the literal a pattern is (`LiteralRun`).
-    Literal { finder: &'a LiteralFinder, bytes: &'a [u8] },
+    Literal {
+        finder: &'a LiteralFinder,
+        bytes: &'a [u8],
+    },
     /// The backtracking program over the subject's bytes.
-    Backtracking { program: &'a backtrack::Program, bytes: &'a [u8] },
+    Backtracking {
+        program: &'a backtrack::Program,
+        bytes: &'a [u8],
+    },
     General,
 }
 
@@ -79,10 +102,19 @@ impl RangeSearcher<'_> {
             return None;
         };
         let (count, last) = match *finder.needle() {
-            [byte] => (memchr::memchr_iter(byte, bytes).count(), memchr::memrchr(byte, bytes)),
-            _ => finder.find_iter(bytes).fold((0, None), |(count, _), start| (count + 1, Some(start))),
+            [byte] => (
+                memchr::memchr_iter(byte, bytes).count(),
+                memchr::memrchr(byte, bytes),
+            ),
+            _ => finder
+                .find_iter(bytes)
+                .fold((0, None), |(count, _), start| (count + 1, Some(start))),
         };
-        Some(LiteralMatches { length: finder.needle().len(), count, last })
+        Some(LiteralMatches {
+            length: finder.needle().len(),
+            count,
+            last,
+        })
     }
 
     /// `Regex::find_range_in_subject(subject, start)`.
@@ -92,9 +124,9 @@ impl RangeSearcher<'_> {
             return None;
         }
         match self.backend {
-            RangeBackend::Literal { finder, bytes } => {
-                finder.find(&bytes[start..]).map(|at| start + at..start + at + finder.needle().len())
-            }
+            RangeBackend::Literal { finder, bytes } => finder
+                .find(&bytes[start..])
+                .map(|at| start + at..start + at + finder.needle().len()),
             RangeBackend::Backtracking { program, bytes } => {
                 let complete = regex.complete();
                 if bytes.len().saturating_sub(start) < complete.min_length {

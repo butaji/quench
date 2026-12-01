@@ -11,7 +11,10 @@ impl Vm {
         if let Some(source) = self.own_property(function, source_atom) {
             return Some(source);
         }
-        if let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) = self.heap.function(function)
+        if let Some(FunctionRecord {
+            kind: FunctionKind::Native(native),
+            ..
+        }) = self.heap.function(function)
             && *native != Native::FunctionBoundCall
             && let Some(name) = self.original_function_name(function)
         {
@@ -59,7 +62,10 @@ impl Vm {
     /// `function_caller`, handed out: a caller whose `prototype` was deferred
     /// (`Function::prototype_unobservable`) gets it first, as its creation would have made
     /// it, so the value is the ordinary function it stands for.
-    pub(in crate::vm) fn function_caller_value(&mut self, function: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn function_caller_value(
+        &mut self,
+        function: Value,
+    ) -> Result<Value, JsError> {
         // Legacy reflection reads the frame stack (`Vm::materialize_deferred_lane`).
         self.materialize_deferred_lane();
         let mut caller = self.function_caller(function);
@@ -73,10 +79,11 @@ impl Vm {
             return Ok(caller);
         };
         let realm = self.record_realm(record);
-        let deferred = self
-            .programs
-            .get(program)
-            .is_some_and(|code| code.functions.get(id as usize).is_some_and(|slot| slot.header().prototype_unobservable && !slot.header().is_arrow));
+        let deferred = self.programs.get(program).is_some_and(|code| {
+            code.functions
+                .get(id as usize)
+                .is_some_and(|slot| slot.header().prototype_unobservable && !slot.header().is_arrow)
+        });
         let atom = self.intern_atom("prototype");
         if deferred && self.own_property(caller, atom).is_none() {
             let parent = self.realm_object_prototype(realm);
@@ -98,11 +105,19 @@ impl Vm {
         let Some(code) = self.programs.get(program) else {
             return Ok(Value::NULL);
         };
-        if !self.frames.iter().any(|frame| frame.context.callable() == Some(known) && frame.program == program) {
+        if !self
+            .frames
+            .iter()
+            .any(|frame| frame.context.callable() == Some(known) && frame.program == program)
+        {
             return Ok(Value::NULL);
         }
         let function = self.closure(&code, id, env)?;
-        for frame in self.frames.iter_mut().filter(|frame| frame.context.callable() == Some(known)) {
+        for frame in self
+            .frames
+            .iter_mut()
+            .filter(|frame| frame.context.callable() == Some(known))
+        {
             frame.context = CallContext::Function(function);
         }
         Ok(function)
@@ -131,9 +146,14 @@ impl Vm {
                     // A call-only closure's function is a plain sloppy one of its frame's program
                     // (`Function::prototype_unobservable`).
                     if let Some((id, _)) = caller.as_known_closure() {
-                        let visible = self.programs.get(self.frames[index].program).is_some_and(|program| {
-                            program.function_get(id as usize).is_some_and(|metadata| !metadata.strict)
-                        });
+                        let visible =
+                            self.programs
+                                .get(self.frames[index].program)
+                                .is_some_and(|program| {
+                                    program
+                                        .function_get(id as usize)
+                                        .is_some_and(|metadata| !metadata.strict)
+                                });
                         return if visible { caller } else { Value::NULL };
                     }
                     return self.visible_user_caller(caller);
@@ -189,9 +209,9 @@ impl Vm {
             .chain(frame.original_arguments.iter().copied())
             .collect::<Vec<_>>();
         let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.realm_object_prototype(self.realm.globals)),
-                crate::heap::ArrayElements::from_slice(&values),
-            ));
+            Self::empty_object(self.realm_object_prototype(self.realm.globals)),
+            crate::heap::ArrayElements::from_slice(&values),
+        ));
         self.with_call_roots([arguments], |vm| {
             vm.initialize_arguments_object(arguments, Some(function), &values, expose_callee)?;
             Ok(arguments)

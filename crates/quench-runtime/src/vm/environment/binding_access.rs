@@ -55,20 +55,30 @@ impl Vm {
             .iter()
             .rposition(|(candidate, _)| *candidate == atom)
         {
-            self.owner_bindings_mut(VarOwner::Frame(frame))?.remove(index);
+            self.owner_bindings_mut(VarOwner::Frame(frame))?
+                .remove(index);
             return Some(true);
         }
-        if self.name_binding(caller, atom).is_some() && self.dynamic_binding(caller, atom).is_none() {
+        if self.name_binding(caller, atom).is_some() && self.dynamic_binding(caller, atom).is_none()
+        {
             return Some(false);
         }
         let env = self.frames[frame].env;
-        let static_owner = self.outer_environment_binding(env, atom).map(|(env, _)| env);
+        let static_owner = self
+            .outer_environment_binding(env, atom)
+            .map(|(env, _)| env);
         self.delete_chain_dynamic_binding(env, atom, static_owner)
     }
 
     /// Whether frame function `function`'s metadata declares `atom` as a local slot, which a deletion
     /// fails on.
-    fn declares_local_binding(&self, p: &ResidualProgram, function: u32, metadata: &crate::bytecode::Function, atom: Atom) -> bool {
+    fn declares_local_binding(
+        &self,
+        p: &ResidualProgram,
+        function: u32,
+        metadata: &crate::bytecode::Function,
+        atom: Atom,
+    ) -> bool {
         (metadata.declares_environment_atom(atom)
             || metadata.declares_global_lexical(atom)
             || self.root_local_var_binding(p, function, atom))
@@ -77,7 +87,12 @@ impl Vm {
 
     /// Deletes `atom` from the dynamic bindings of the environment chain from `env`, stopping at the
     /// static owner (which a deletion fails on): `Some(true)` when deleted, `None` for an unknown record.
-    fn delete_chain_dynamic_binding(&mut self, mut env: Value, atom: Atom, static_owner: Option<Value>) -> Option<bool> {
+    fn delete_chain_dynamic_binding(
+        &mut self,
+        mut env: Value,
+        atom: Atom,
+        static_owner: Option<Value>,
+    ) -> Option<bool> {
         while let Some(crate::heap::EnvironmentRecord { parent, .. }) = self.heap.environment(env) {
             let dynamic_bindings = self.heap.environment_bindings(env)?;
             if static_owner == Some(env) {
@@ -104,12 +119,15 @@ impl Vm {
     /// lexical binding (`root_global_lexical_value`). `None` for any other projection or
     /// read.
     pub fn plain_projected_root_binding(&self, env: Value, slot: u16) -> Option<Value> {
-        let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(env)?;
+        let crate::heap::EnvironmentRecord {
+            function, scope, ..
+        } = self.heap.environment(env)?;
         let owner_id = scope
             .program()
             .map_or(self.active_program, super::super::ProgramId::from_raw);
         let owner = self.programs.residual(owner_id)?;
-        if let Some(atom) = self.root_global_var_atom(owner, owner_id, *function, usize::from(slot)) {
+        if let Some(atom) = self.root_global_var_atom(owner, owner_id, *function, usize::from(slot))
+        {
             return self.plain_named_get(self.realm.globals, atom);
         }
         self.root_global_lexical_value(owner, *function, usize::from(slot))
@@ -202,6 +220,7 @@ impl Vm {
         else {
             return false;
         };
-        direct_store_owner(p, program, *function, scope).is_some_and(owner_admits_every_direct_store)
+        direct_store_owner(p, program, *function, scope)
+            .is_some_and(owner_admits_every_direct_store)
     }
 }

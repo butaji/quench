@@ -10,7 +10,8 @@ impl Vm {
         attributes: PropertyAttributes,
     ) {
         if let Some((shape, slot)) = self.object_property_slot(object, key) {
-            let current = self.slot_attributes(self.object_data(object).expect("shaped object"), slot);
+            let current =
+                self.slot_attributes(self.object_data(object).expect("shaped object"), slot);
             if current == Some(attributes) {
                 return;
             }
@@ -34,7 +35,12 @@ impl Vm {
 
     /// The own attributes each key of `update_property_attributes` holds on `object` (of the shape
     /// `original`), with the slot that holds it, if any.
-    pub(super) fn current_key_attributes(&self, object: Value, original: u32, keys: &[PropertyKey]) -> Vec<(PropertyKey, Option<usize>, PropertyAttributes)> {
+    pub(super) fn current_key_attributes(
+        &self,
+        object: Value,
+        original: u32,
+        keys: &[PropertyKey],
+    ) -> Vec<(PropertyKey, Option<usize>, PropertyAttributes)> {
         keys.iter()
             .map(|&key| {
                 let slot = self.property_shape_slot(original, key);
@@ -49,7 +55,15 @@ impl Vm {
 
     /// The shape `update_property_attributes` moves `object` to, from `shape`, when the own slot
     /// `slot` of `key` changes its attributes from `current` to `attributes`.
-    pub(super) fn redescribe_slot(&mut self, object: Value, shape: u32, key: PropertyKey, slot: usize, current: PropertyAttributes, attributes: PropertyAttributes) -> u32 {
+    pub(super) fn redescribe_slot(
+        &mut self,
+        object: Value,
+        shape: u32,
+        key: PropertyKey,
+        slot: usize,
+        current: PropertyAttributes,
+        attributes: PropertyAttributes,
+    ) -> u32 {
         let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
         let next = self.append_cached_shape_transition(
             shape,
@@ -105,8 +119,15 @@ impl Vm {
 
     pub(in crate::vm) fn remove_property_attributes(&mut self, object: Value, key: PropertyKey) {
         if let Some((shape, slot)) = self.object_property_slot(object, key) {
-            let current = self.slot_attributes(self.object_data(object).expect("shaped object"), slot);
-            self.store_accessor_slot(object, slot, current, DEFAULT_PROPERTY_ATTRIBUTES, DEFAULT_SHAPE_ATTRIBUTES);
+            let current =
+                self.slot_attributes(self.object_data(object).expect("shaped object"), slot);
+            self.store_accessor_slot(
+                object,
+                slot,
+                current,
+                DEFAULT_PROPERTY_ATTRIBUTES,
+                DEFAULT_SHAPE_ATTRIBUTES,
+            );
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
@@ -136,7 +157,10 @@ impl Vm {
         attributes: PropertyAttributes,
         recorded: ShapeAttributes,
     ) {
-        let value = if recorded.slot_accessors() || attributes.accessor || current.is_some_and(|current| current.accessor) {
+        let value = if recorded.slot_accessors()
+            || attributes.accessor
+            || current.is_some_and(|current| current.accessor)
+        {
             self.slot_accessor_value(attributes, recorded)
         } else {
             return;

@@ -9,7 +9,9 @@ use std::{
 // Always acquire this before a backing lock; ordinary byte accesses only need the latter.
 static MEMORY_ORDER: Mutex<()> = Mutex::new(());
 pub(crate) fn memory_order() -> std::sync::MutexGuard<'static, ()> {
-    MEMORY_ORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    MEMORY_ORDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +54,14 @@ enum WaitState {
 impl WaitState {
     /// Notification takes only a waiting waiter, cancellation any live one; whether it took.
     fn settle(&mut self, to: Self) -> bool {
-        let moved = if to == Self::Notified { *self == Self::Waiting } else { *self != to };
-        if moved { *self = to; }
+        let moved = if to == Self::Notified {
+            *self == Self::Waiting
+        } else {
+            *self != to
+        };
+        if moved {
+            *self = to;
+        }
         moved
     }
 
@@ -74,7 +82,11 @@ struct Waiter {
 }
 impl Waiter {
     fn new(deadline: Option<Instant>) -> Arc<Self> {
-        Arc::new(Self { notified: Mutex::default(), wake: Condvar::new(), deadline })
+        Arc::new(Self {
+            notified: Mutex::default(),
+            wake: Condvar::new(),
+            deadline,
+        })
     }
 }
 #[derive(Debug)]
@@ -99,13 +111,17 @@ enum BackingExtent {
 impl State {
     fn enroll(&mut self, offset: usize, waiter: Arc<Waiter>) -> Result<(), AccessError> {
         if let Some(queue) = self.waiters.get_mut(&offset) {
-            if queue.len() >= MAX_ADDRESS_WAITERS { return Err(AccessError::Waiters); }
+            if queue.len() >= MAX_ADDRESS_WAITERS {
+                return Err(AccessError::Waiters);
+            }
             queue.try_reserve(1).map_err(|_| AccessError::Waiters)?;
             queue.push_back(waiter);
         } else {
             let mut queue = VecDeque::new();
             queue.try_reserve(1).map_err(|_| AccessError::Waiters)?;
-            self.waiters.try_reserve(1).map_err(|_| AccessError::Waiters)?;
+            self.waiters
+                .try_reserve(1)
+                .map_err(|_| AccessError::Waiters)?;
             queue.push_back(waiter);
             self.waiters.insert(offset, queue);
         }
@@ -122,7 +138,9 @@ impl State {
         if self.waiters.get(&offset).is_some_and(VecDeque::is_empty) {
             self.waiters.remove(&offset);
         }
-        if self.waiters.is_empty() { self.waiters = HashMap::new(); }
+        if self.waiters.is_empty() {
+            self.waiters = HashMap::new();
+        }
     }
 }
 
@@ -141,13 +159,20 @@ impl SharedBacking {
                 bytes: crate::wasm::memory::LinearBytes::heap(bytes),
                 waiters: HashMap::new(),
             })),
-            extent: if growable { BackingExtent::Growable { maximum } } else { BackingExtent::Fixed(length) },
+            extent: if growable {
+                BackingExtent::Growable { maximum }
+            } else {
+                BackingExtent::Fixed(length)
+            },
         }))
     }
     /// One storage and waiter authority for Wasm and JavaScript agents.
     pub(crate) fn from_wasm(bytes: crate::wasm::memory::LinearBytes) -> Self {
         Self {
-            state: Arc::new(Mutex::new(State { bytes, waiters: HashMap::new() })),
+            state: Arc::new(Mutex::new(State {
+                bytes,
+                waiters: HashMap::new(),
+            })),
             extent: BackingExtent::WasmMemory,
         }
     }
@@ -155,15 +180,25 @@ impl SharedBacking {
     pub(crate) fn fixed_view(&self) -> Arc<Self> {
         let length = self.lock().bytes.len();
         Arc::new(Self {
-            state: self.state.clone(), extent: BackingExtent::WasmBuffer(length),
+            state: self.state.clone(),
+            extent: BackingExtent::WasmBuffer(length),
         })
     }
     /// The Wasm shared-buffer clone protocol exposes the data block's current
     /// length, even when the source wrapper predates memory growth.
     pub(crate) fn clone_for_agent(self: &Arc<Self>) -> Arc<Self> {
-        if matches!(self.extent, BackingExtent::WasmBuffer(_)) { self.fixed_view() } else { self.clone() }
+        if matches!(self.extent, BackingExtent::WasmBuffer(_)) {
+            self.fixed_view()
+        } else {
+            self.clone()
+        }
     }
-    pub(crate) fn copy_from(&self, source: &Self, input: std::ops::Range<usize>, output: std::ops::Range<usize>) {
+    pub(crate) fn copy_from(
+        &self,
+        source: &Self,
+        input: std::ops::Range<usize>,
+        output: std::ops::Range<usize>,
+    ) {
         if self.shares_data_block(source) {
             self.lock().bytes.copy_within(input, output.start);
         } else if Arc::as_ptr(&self.state) < Arc::as_ptr(&source.state) {
@@ -180,7 +215,10 @@ impl SharedBacking {
         Arc::ptr_eq(&self.state, &other.state)
     }
     pub(crate) fn len_for_view(&self) -> Option<usize> {
-        match self.extent { BackingExtent::Fixed(length) | BackingExtent::WasmBuffer(length) => Some(length), _ => None }
+        match self.extent {
+            BackingExtent::Fixed(length) | BackingExtent::WasmBuffer(length) => Some(length),
+            _ => None,
+        }
     }
     pub(crate) fn visible_len(&self, state: &State) -> usize {
         self.len_for_view().unwrap_or(state.bytes.len())
@@ -208,7 +246,9 @@ impl SharedBacking {
         if !self.growable() || length < s.bytes.len() || length > self.maximum() {
             return Err(AccessError::Maximum);
         }
-        if !s.bytes.grow_to(length) { return Err(AccessError::Maximum); }
+        if !s.bytes.grow_to(length) {
+            return Err(AccessError::Maximum);
+        }
         Ok(())
     }
     fn range(
@@ -415,7 +455,9 @@ impl SharedBacking {
                     break;
                 };
                 let mut state = waiter.notified.lock().map_err(|_| AccessError::Poisoned)?;
-                if waiter.deadline.is_some_and(|d| Instant::now() >= d) || !state.settle(WaitState::Notified) {
+                if waiter.deadline.is_some_and(|d| Instant::now() >= d)
+                    || !state.settle(WaitState::Notified)
+                {
                     continue;
                 }
                 waiter.wake.notify_one();
@@ -447,7 +489,10 @@ impl AsyncWait {
             .notified
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let timed_out = self.deadline.is_some_and(|d| Instant::now() >= d).then_some(WaitResult::TimedOut);
+        let timed_out = self
+            .deadline
+            .is_some_and(|d| Instant::now() >= d)
+            .then_some(WaitResult::TimedOut);
         let result = state.finished().or(timed_out);
         if result.is_some() {
             storage.withdraw(self.offset, &self.waiter);

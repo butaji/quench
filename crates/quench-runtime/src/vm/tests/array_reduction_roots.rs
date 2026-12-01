@@ -189,10 +189,11 @@ fn reduction_roots_release_on_success_and_abrupt_completion() {
                     assert_eq!(outcome.is_err(), fails);
                     assert_eq!(vm.heap.root_count_for_test(), roots_before);
                     if let Ok(result) = outcome
-                        && let Some(handle) = vm.heap.weak_handle(result) {
-                            vm.collect_now(&program);
-                            assert!(vm.heap.weak_value(handle).is_none());
-                        }
+                        && let Some(handle) = vm.heap.weak_handle(result)
+                    {
+                        vm.collect_now(&program);
+                        assert!(vm.heap.weak_value(handle).is_none());
+                    }
                 }
             }
         }

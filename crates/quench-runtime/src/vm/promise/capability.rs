@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_promise(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_promise(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let prototype = self.object();
         let native_promise = self.native_value(Native::Promise);
         self.install_promise_for_realm(program, native_promise, prototype, None)
@@ -42,10 +45,22 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(prototype, "constructor", promise)?;
-        self.install_rows_in_realm(program, prototype, super::native_rows::Holder::PromisePrototype, method_realm)?;
+        self.install_rows_in_realm(
+            program,
+            prototype,
+            super::native_rows::Holder::PromisePrototype,
+            method_realm,
+        )?;
         self.install_builtin_to_string_tag(prototype, "Promise")?;
-        self.install_rows_in_realm(program, promise, super::native_rows::Holder::PromiseConstructor, method_realm)?;
-        self.install_species(promise, |vm| vm.realm_native_value(Native::PromiseSpeciesGetter, global, method_realm.is_none()))?;
+        self.install_rows_in_realm(
+            program,
+            promise,
+            super::native_rows::Holder::PromiseConstructor,
+            method_realm,
+        )?;
+        self.install_species(promise, |vm| {
+            vm.realm_native_value(Native::PromiseSpeciesGetter, global, method_realm.is_none())
+        })?;
         self.set_builtin_value_named(global, "Promise", promise)
     }
 

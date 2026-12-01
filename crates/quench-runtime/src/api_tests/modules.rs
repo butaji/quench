@@ -53,14 +53,20 @@ checkSources().then(()=>print('done'),e=>{print('unexpected');print(e);});
         ),
     ];
     let modules = |host: TestHost| {
-        host
-            .with_modules(|specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-            let file = specifier.rsplit('/').next().unwrap();
-            Ok(MODULES
-                .iter()
-                .find(|(name, _)| *name == file)
-                .map(|(_, source)| crate::host::ModuleSource::text(format!("task20-module-source-fixtures/{file}"), *source)))
-        })
+        host.with_modules(
+            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+                let file = specifier.rsplit('/').next().unwrap();
+                Ok(MODULES
+                    .iter()
+                    .find(|(name, _)| *name == file)
+                    .map(|(_, source)| {
+                        crate::host::ModuleSource::text(
+                            format!("task20-module-source-fixtures/{file}"),
+                            *source,
+                        )
+                    }))
+            },
+        )
     };
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
@@ -90,8 +96,8 @@ checkSources().then(()=>print('done'),e=>{print('unexpected');print(e);});
             "import source x from './task20-module-source-fixtures/leaf.mjs';print('unexpected root execution');",
             "module-source-root.mjs",
         ).unwrap();
-        let path = std::env::temp_dir()
-            .join(format!("quench-module-source-root-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("quench-module-source-root-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -182,18 +188,44 @@ fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() 
         ),
     ];
     let modules = |host: TestHost| {
-        host.without_globals()
-            .with_modules(|specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-            let name = specifier.rsplit('/').next().unwrap();
-            Ok(MODULES.iter().find(|(candidate, _)| *candidate == name).map(|(_, source)| crate::ModuleSource::text(format!("cyclic-module-graph/{name}"), *source)))
-        })
+        host.without_globals().with_modules(
+            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+                let name = specifier.rsplit('/').next().unwrap();
+                Ok(MODULES
+                    .iter()
+                    .find(|(candidate, _)| *candidate == name)
+                    .map(|(_, source)| {
+                        crate::ModuleSource::text(format!("cyclic-module-graph/{name}"), *source)
+                    }))
+            },
+        )
     };
-    for compile in [Engine::specialize_module as fn(&str, &str) -> _, Engine::specialize_module_unspecialized] {
+    for compile in [
+        Engine::specialize_module as fn(&str, &str) -> _,
+        Engine::specialize_module_unspecialized,
+    ] {
         let view = TestHost::default().with_test262();
         let mut runtime = Runtime::new(modules(view.clone()));
         let program = compile(SOURCE, "cyclic-module-graph/entry.mjs").unwrap();
         runtime.execute(&program).unwrap();
-        assert_eq!(view.lines().as_slice(), &["true", "[\"b\",\"a\"]", "1", "true", "true", "true", "2:2:2", "2", "true", "true", "true", "true", "true"]);
+        assert_eq!(
+            view.lines().as_slice(),
+            &[
+                "true",
+                "[\"b\",\"a\"]",
+                "1",
+                "true",
+                "true",
+                "true",
+                "2:2:2",
+                "2",
+                "true",
+                "true",
+                "true",
+                "true",
+                "true"
+            ]
+        );
     }
 }
 
@@ -215,14 +247,23 @@ fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
         "#;
     const MODULES: &[(&str, &str)] = &[
         ("top-level.mjs", "let value = 1; let value = 2;"),
-        ("function-body.mjs", "export function read() { let value = 1; let value = 2; return value; }"),
+        (
+            "function-body.mjs",
+            "export function read() { let value = 1; let value = 2; return value; }",
+        ),
     ];
     let modules = |host: TestHost| {
-        host.without_globals()
-            .with_modules(|specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+        host.without_globals().with_modules(
+            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
                 let name = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES.iter().find(|(candidate, _)| *candidate == name).map(|(_, source)| crate::ModuleSource::text(format!("early-error-modules/{name}"), *source)))
-            })
+                Ok(MODULES
+                    .iter()
+                    .find(|(candidate, _)| *candidate == name)
+                    .map(|(_, source)| {
+                        crate::ModuleSource::text(format!("early-error-modules/{name}"), *source)
+                    }))
+            },
+        )
     };
     let view = TestHost::default().with_test262();
     let mut runtime = Runtime::new(modules(view.clone()));
@@ -278,24 +319,42 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
         ),
     ];
     let modules = |host: TestHost| {
-        host
-            .with_modules(|specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-            if specifier == "<source>" {
-                return Ok(Some(crate::ModuleSource::text(specifier, "")));
-            }
-            let name = specifier.rsplit('/').next().unwrap();
-            Ok(MODULES.iter().find(|(candidate, _)| *candidate == name).map(|(_, source)| crate::ModuleSource::text(format!("deferred-module-graph/{name}"), *source)))
-        })
-            .with_module_sources(|module: &crate::ModuleSource| { module.name == "<source>" })
+        host.with_modules(
+            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+                if specifier == "<source>" {
+                    return Ok(Some(crate::ModuleSource::text(specifier, "")));
+                }
+                let name = specifier.rsplit('/').next().unwrap();
+                Ok(MODULES
+                    .iter()
+                    .find(|(candidate, _)| *candidate == name)
+                    .map(|(_, source)| {
+                        crate::ModuleSource::text(format!("deferred-module-graph/{name}"), *source)
+                    }))
+            },
+        )
+        .with_module_sources(|module: &crate::ModuleSource| module.name == "<source>")
     };
-    for compile in [Engine::specialize_module as fn(&str, &str) -> _, Engine::specialize_module_unspecialized] {
+    for compile in [
+        Engine::specialize_module as fn(&str, &str) -> _,
+        Engine::specialize_module_unspecialized,
+    ] {
         let view = TestHost::default().with_test262();
         let mut runtime = Runtime::new(modules(view.clone()));
         let program = compile(SOURCE, "deferred-module-graph/entry.mjs").unwrap();
         runtime
             .execute_after_scripts(&[("function harnessGlobal() {}", "harness.js")], &program)
             .unwrap();
-        assert_eq!(view.lines().as_slice(), &["3", "async start,async end,entry,deferred", "true", "true", "function"]);
+        assert_eq!(
+            view.lines().as_slice(),
+            &[
+                "3",
+                "async start,async end,entry,deferred",
+                "true",
+                "true",
+                "function"
+            ]
+        );
     }
 }
 
@@ -330,11 +389,15 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
             print(Object.getOwnPropertyDescriptor(ns, Symbol.toStringTag).writable);
         "#;
     let modules = |host: TestHost| {
-        host.without_globals()
-            .with_modules(|specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-            assert_eq!(specifier, "./integrity-dependency.mjs");
-            Ok(Some(crate::host::ModuleSource::text("integrity-dependency.mjs", DEPENDENCY)))
-        })
+        host.without_globals().with_modules(
+            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+                assert_eq!(specifier, "./integrity-dependency.mjs");
+                Ok(Some(crate::host::ModuleSource::text(
+                    "integrity-dependency.mjs",
+                    DEPENDENCY,
+                )))
+            },
+        )
     };
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
@@ -366,11 +429,15 @@ fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
             print(JSON.stringify(Object.keys({'2':1,z:1,'10':1,a:1})));
         "#;
     let modules = |host: TestHost| {
-        host.without_globals()
-            .with_modules(|specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-            assert_eq!(specifier, "./ordered-namespace.mjs");
-            Ok(Some(crate::host::ModuleSource::text("ordered-namespace.mjs", DEPENDENCY)))
-        })
+        host.without_globals().with_modules(
+            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+                assert_eq!(specifier, "./ordered-namespace.mjs");
+                Ok(Some(crate::host::ModuleSource::text(
+                    "ordered-namespace.mjs",
+                    DEPENDENCY,
+                )))
+            },
+        )
     };
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
@@ -396,8 +463,7 @@ fn regression_namespace_keys_sort_utf16_names_without_array_index_priority() {
 #[test]
 fn module_evaluation_query_follows_execution_gc_and_reinitialization() {
     let mut runtime = Runtime::new(TestHost::default().with_test262());
-    let pending =
-        Engine::specialize_module("await new Promise(() => {});", "pending.mjs").unwrap();
+    let pending = Engine::specialize_module("await new Promise(() => {});", "pending.mjs").unwrap();
     assert!(runtime.module_evaluation_pending(&pending).is_err());
     runtime.execute(&pending).unwrap();
     assert!(runtime.module_evaluation_pending(&pending).unwrap());

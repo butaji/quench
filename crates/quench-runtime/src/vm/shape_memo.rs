@@ -6,9 +6,9 @@
 //! reassigned (shape compaction, VM reset).
 
 use std::cell::{Cell, OnceCell};
+use std::hash::{Hash, Hasher};
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use std::hash::{Hash, Hasher};
 
 /// Direct-mapped entries: a power of two. Memory-first (TOD-123): 1024 entries, a quarter
 /// of the 4096 sized for the Node HTTP stack's working set.
@@ -67,7 +67,9 @@ unsafe impl<T: Copy + Send> Send for ZeroedEntries<T> {}
 
 impl<T: Copy, const ENTRIES: usize> Default for DirectMappedTable<T, ENTRIES> {
     fn default() -> Self {
-        Self { entries: OnceCell::new() }
+        Self {
+            entries: OnceCell::new(),
+        }
     }
 }
 
@@ -79,7 +81,10 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     pub(super) fn get(&self, index: usize) -> Option<T> {
         let entry = &self.entries.get()?.entries()[index];
         // SAFETY: a full entry holds the value `set` wrote.
-        entry.full.get().then(|| unsafe { entry.value.get().assume_init() })
+        entry
+            .full
+            .get()
+            .then(|| unsafe { entry.value.get().assume_init() })
     }
 
     /// Records `value` at `index`, replacing what the entry held.
@@ -110,7 +115,12 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
 
     /// Keeps the recorded entries `keep` accepts and empties the rest.
     pub(super) fn retain(&self, keep: impl Fn(&T) -> bool) {
-        for entry in self.entries.get().into_iter().flat_map(ZeroedEntries::entries) {
+        for entry in self
+            .entries
+            .get()
+            .into_iter()
+            .flat_map(ZeroedEntries::entries)
+        {
             // SAFETY: a full entry holds the value `set` wrote.
             if entry.full.get() && !keep(&unsafe { entry.value.get().assume_init() }) {
                 entry.full.set(false);
@@ -159,7 +169,9 @@ pub(super) type AdoptedShapeMemo = ShapeMemo<u32, u32>;
 
 impl<K: Copy + Eq + Hash, V: Copy> Default for ShapeMemo<K, V> {
     fn default() -> Self {
-        Self { entries: DirectMappedTable::default() }
+        Self {
+            entries: DirectMappedTable::default(),
+        }
     }
 }
 
@@ -206,7 +218,8 @@ impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
     }
 
     pub(super) fn record(&self, shape: u32, key: K, value: V) {
-        self.entries.set(Self::index(shape, key), (shape, key, value));
+        self.entries
+            .set(Self::index(shape, key), (shape, key, value));
     }
 
     pub(super) fn clear(&self) {
@@ -219,6 +232,8 @@ impl super::Vm {
     /// an index key (`shape_has_index_key`) is asked for the index's canonical atom.
     pub(super) fn shape_names_index(&self, shape: u32, index: usize) -> bool {
         self.shape_has_index_key(shape)
-            && self.lookup_array_index_atom(index).is_some_and(|atom| self.shape_slot(shape, atom).is_some())
+            && self
+                .lookup_array_index_atom(index)
+                .is_some_and(|atom| self.shape_slot(shape, atom).is_some())
     }
 }

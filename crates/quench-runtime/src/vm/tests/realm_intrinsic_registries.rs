@@ -5,8 +5,10 @@ use super::*;
 #[test]
 fn in_loop_callee_bindings_retire_only_when_the_realm_changes() {
     let program = Engine::specialize(
-        "globalThis.kept = function value() { return 7; };", "callee-proof-realm.js",
-    ).unwrap();
+        "globalThis.kept = function value() { return 7; };",
+        "callee-proof-realm.js",
+    )
+    .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let original = vm.realm.globals;
@@ -17,11 +19,26 @@ fn in_loop_callee_bindings_retire_only_when_the_realm_changes() {
     assert!(vm.call_targets.iter().any(|entry| entry.callee == callee));
     let foreign = vm.create_realm_global(&program).unwrap();
     vm.switch_realm_global(foreign);
-    assert!(vm.call_targets.iter().all(|entry| entry.callee.is_undefined()));
+    assert!(
+        vm.call_targets
+            .iter()
+            .all(|entry| entry.callee.is_undefined())
+    );
     assert!(vm.in_loop_call_target(&program, callee).is_none());
-    assert_eq!(vm.call_value(&program, callee, Value::UNDEFINED, &[]).unwrap(), Value::number(7.0));
-    assert_eq!(vm.realm.globals, foreign, "cross-realm return restores its caller");
-    assert!(vm.call_targets.iter().all(|entry| entry.callee.is_undefined()));
+    assert_eq!(
+        vm.call_value(&program, callee, Value::UNDEFINED, &[])
+            .unwrap(),
+        Value::number(7.0)
+    );
+    assert_eq!(
+        vm.realm.globals, foreign,
+        "cross-realm return restores its caller"
+    );
+    assert!(
+        vm.call_targets
+            .iter()
+            .all(|entry| entry.callee.is_undefined())
+    );
     vm.switch_realm_global(original);
     assert!(vm.in_loop_call_target(&program, callee).is_some());
 }
@@ -238,14 +255,29 @@ fn primitive_intrinsic_prototypes_survive_global_replacement_realms_and_collecti
       }
       if((19n).toString()!=='19'||(17).toString()!=='17'||true.toString()!=='true')throw Error('primitive formatting changed');
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest{source:setup,name:"primitive-intrinsics.js",kind:crate::SourceKind::Script}).unwrap(),Engine::specialize(setup,"primitive-intrinsics.js").unwrap()] {
-        let mut vm=Vm::new(TestHost::default());vm.execute(&program).unwrap();
-        let original=vm.realm.globals;
-        let other=vm.create_realm_global(&program).unwrap();vm.switch_realm_global(other);
-        vm.eval_global_script_named(&program,setup,false,"foreign-primitive-intrinsics.js").unwrap();
-        vm.collect_now(&program);vm.eval_global_script_named(&program,check,false,"foreign-primitive-check.js").unwrap();
-        vm.switch_realm_global(original);vm.collect_now(&program);
-        vm.eval_global_script_named(&program,check,false,"original-primitive-check.js").unwrap();
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source: setup,
+            name: "primitive-intrinsics.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(setup, "primitive-intrinsics.js").unwrap(),
+    ] {
+        let mut vm = Vm::new(TestHost::default());
+        vm.execute(&program).unwrap();
+        let original = vm.realm.globals;
+        let other = vm.create_realm_global(&program).unwrap();
+        vm.switch_realm_global(other);
+        vm.eval_global_script_named(&program, setup, false, "foreign-primitive-intrinsics.js")
+            .unwrap();
+        vm.collect_now(&program);
+        vm.eval_global_script_named(&program, check, false, "foreign-primitive-check.js")
+            .unwrap();
+        vm.switch_realm_global(original);
+        vm.collect_now(&program);
+        vm.eval_global_script_named(&program, check, false, "original-primitive-check.js")
+            .unwrap();
     }
 }
 
@@ -263,7 +295,15 @@ for(const [kind,read] of Object.entries(changes)) {
 const fn=Function('return new Error().stack[0]');delete fn.length;Object.setPrototypeOf({},fn);void fn.name;
 if(fn().getFunctionName()!=='anonymous')throw Error('deleted length layout');
 "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "function-info-lookup.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "function-info-lookup.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "function-info-lookup.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "function-info-lookup.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -275,7 +315,8 @@ fn synthesized_throws_class_setup_and_using_use_the_realm_intrinsics() {
     // is in scope (`INTRINSIC_TYPE_ERROR_BINDING` and its siblings). Expected output is Node's
     // (v26.12).
     for (source, expected) in [
-        (r#"const out = [];
+        (
+            r#"const out = [];
 {
   class TypeError { constructor(m) { this.fake = m; } }
   const c = 1;
@@ -284,8 +325,11 @@ fn synthesized_throws_class_setup_and_using_use_the_realm_intrinsics() {
   try { (function () { const [x] = undefined; })(); } catch (e) { out.push(e instanceof globalThis.TypeError, e.fake === undefined); }
 }
 print(JSON.stringify(out));
-"#, r#"[true,true,"TypeError",true,true,true,true]"#),
-        (r#"const out = [];
+"#,
+            r#"[true,true,"TypeError",true,true,true,true]"#,
+        ),
+        (
+            r#"const out = [];
 {
   const Object = { setPrototypeOf() { out.push("fake setPrototypeOf"); } };
   class B { static s() { return 1; } }
@@ -306,8 +350,11 @@ Object.setPrototypeOf = realSet;
   } catch (e) { out.push("E:" + e.constructor.name); }
 }
 print(JSON.stringify(out));
-"#, r#"[1,true,true,true,"in","disposed"]"#),
-        (r#"const out = [];
+"#,
+            r#"[1,true,true,true,"in","disposed"]"#,
+        ),
+        (
+            r#"const out = [];
 {
   const ReferenceError = function () { this.fake = 1; };
   try { (function () { super_delete: { } })(); } catch (e) {}
@@ -316,11 +363,14 @@ print(JSON.stringify(out));
   new P().m();
 }
 print(JSON.stringify(out));
-"#, r#"[true,true,true,true]"#),
+"#,
+            r#"[true,true,true,true]"#,
+        ),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "intrinsic-names.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(source, "intrinsic-names.js").unwrap())
+            .unwrap();
         assert_eq!(output.borrow().as_slice(), [expected]);
     }
 }

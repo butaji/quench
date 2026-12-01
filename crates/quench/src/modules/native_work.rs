@@ -1,7 +1,7 @@
 //! Real host work shared by VM isolates; callbacks and guest roots stay on the VM thread.
 use std::{
     ffi::CString,
-    sync::{mpsc, Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, mpsc},
 };
 type Job = Box<dyn FnOnce() + Send + 'static>;
 struct Pool {
@@ -51,7 +51,9 @@ pub(crate) fn submit(job: impl FnOnce() + Send + 'static) -> Result<(), String> 
             job();
             // The completion sender published before this point; wake its event loop
             // instead of leaving it to the poll interval.
-            if let Some(wake) = &wake { crate::modules::napi::notify_wake(wake); }
+            if let Some(wake) = &wake {
+                crate::modules::napi::notify_wake(wake);
+            }
         }))
         .map_err(|e| e.to_string())
 }

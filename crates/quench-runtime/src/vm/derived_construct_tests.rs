@@ -76,7 +76,10 @@ print([JSON.stringify(d), d instanceof DPO].join(" "));
 "#;
     assert_eq!(
         printed(source, "derived-construct-returns.js"),
-        [r#"{"odd":1999} true 2 TypeError ReferenceError {"o":1}"#, r#"{"po":1,"d":2} false"#]
+        [
+            r#"{"odd":1999} true 2 TypeError ReferenceError {"o":1}"#,
+            r#"{"po":1,"d":2} false"#
+        ]
     );
 }
 
@@ -132,7 +135,10 @@ class DY extends PX { constructor(x) { try { super(x); } catch (e) { super(0); t
 const dx = rep((i) => { try { return new DX(i % 4).s; } catch (e) { return e.message; } });
 print([dx, rep(() => new DX(1).s), JSON.stringify(rep((i) => new DY(i % 4)))].join(" "));
 "#;
-    assert_eq!(printed(source, "derived-construct-throws.js"), [r#"p3 ok {"x":0,"e":"p3"}"#]);
+    assert_eq!(
+        printed(source, "derived-construct-throws.js"),
+        [r#"p3 ok {"x":0,"e":"p3"}"#]
+    );
 }
 
 /// The steps of `super(...)` the lane makes in the frame it runs (`dispatch_fast::derived_frames`):

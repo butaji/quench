@@ -120,7 +120,9 @@ impl Vm {
     fn loose_equal_of_non_nullish(&self, left: Value, right: Value) -> Option<bool> {
         match (self.heap.get(left), self.heap.get(right)) {
             // Operands of one type compare as `===` does.
-            _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => Some(l == r),
+            _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => {
+                Some(l == r)
+            }
             (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => Some(left == right),
             _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => Some(false),
             // Two distinct Symbols, as a kind tag (`x.kind == Kind.A`) compares.
@@ -128,7 +130,6 @@ impl Vm {
             _ => None,
         }
     }
-
 
     pub(in crate::vm) fn numeric(
         &mut self,

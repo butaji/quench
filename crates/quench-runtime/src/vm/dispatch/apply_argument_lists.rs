@@ -55,7 +55,11 @@ impl Vm {
             elements.len()
         };
         let values = elements.range(0..length.min(elements.len()));
-        (length <= elements.len() && !elements.range(0..length.min(elements.len())).any(|value| value.is_deleted())).then(|| values.collect())
+        (length <= elements.len()
+            && !elements
+                .range(0..length.min(elements.len()))
+                .any(|value| value.is_deleted()))
+        .then(|| values.collect())
     }
 
     /// The length of `list` where CreateListFromArrayLike reads its first elements as they
@@ -77,6 +81,7 @@ impl Vm {
         } else {
             elements.len()
         };
-        (length <= elements.len() && !elements.range(0..length).any(|value| value.is_deleted())).then_some(length)
+        (length <= elements.len() && !elements.range(0..length).any(|value| value.is_deleted()))
+            .then_some(length)
     }
 }

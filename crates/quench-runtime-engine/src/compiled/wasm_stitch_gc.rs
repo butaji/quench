@@ -17,19 +17,19 @@
 //!
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s helpers through `super`.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
+use super::{Planned, World, leak, slot};
 use crate::compiled::CONTEXT_MEMORY_LENGTH;
 use crate::compiled::wasm_gc_allocate::{allocating_reads, allocating_result, pack};
 use crate::compiled::wasm_gc_callout::GcCall;
 use crate::compiled::wasm_gc_stage::{field_registers, structure_access};
-use super::{Planned, World, leak, slot};
+use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_bjit::padded_holes;
+use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_gc::{GcOp, GcStep};
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
-use quench_bjit::padded_holes;
-use quench_bjit::wasm as codes;
-use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT};
 /// The largest operand count a gc allocation's descriptor takes: its count is a byte.
 const MAX_GC_OPERANDS: u64 = 0xff;
 /// The bit at which a descriptor entry stores its kind.
@@ -58,7 +58,14 @@ fn operand(register: Option<u16>) -> Option<u32> {
 /// The row of one callout of the GC operation `call`: its result (`flags`' `CALLOUT_RESULT`) to
 /// `destination`, its operands `a`, `b` and `c` (`operands`, the `CALLOUT` row's layout), and the
 /// instruction's immediate in the request.
-fn callout(call: GcCall, flags: u32, destination: u16, operands: [Option<u16>; 3], imm: u32, world: &World<'_>) -> Option<Vec<Planned>> {
+fn callout(
+    call: GcCall,
+    flags: u32,
+    destination: u16,
+    operands: [Option<u16>; 3],
+    imm: u32,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let destination = offset(destination)?;
     let [first, second, third] = operands;
     let (first, second, third) = (operand(first)?, operand(second)?, operand(third)?);
@@ -66,9 +73,24 @@ fn callout(call: GcCall, flags: u32, destination: u16, operands: [Option<u16>; 3
     // Holes: the callout; `HOLE_A` (destination, a); `HOLE_B` (b, c); `HOLE_FOURTH` (absent value,
     // memory length offset); the request (tag, immediate).
     let request = call.tag() | u64::from(imm) << REQUEST_IMM_SHIFT;
-    let holes = [world.gc_callout, pair(destination, first), pair(second, third), pair(codes::CALLOUT_ABSENT, length), request];
-    let name = leak(codes::wasm_name((codes::CALLOUT, flags, codes::W64, codes::REGISTER)));
-    Some(vec![Planned { stencil: name, holes: padded_holes(holes), taken: None }])
+    let holes = [
+        world.gc_callout,
+        pair(destination, first),
+        pair(second, third),
+        pair(codes::CALLOUT_ABSENT, length),
+        request,
+    ];
+    let name = leak(codes::wasm_name((
+        codes::CALLOUT,
+        flags,
+        codes::W64,
+        codes::REGISTER,
+    )));
+    Some(vec![Planned {
+        stencil: name,
+        holes: padded_holes(holes),
+        taken: None,
+    }])
 }
 
 /// The rows of the field access `instruction` (`struct.get`, `array.set`, ...): the reference, the
@@ -113,24 +135,54 @@ fn field(instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>
 fn allocating(pc: usize, instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>> {
     let reads = allocating_reads(instruction)?;
     let kinds = (world.gc_reads)(pc);
-    if kinds.len() != reads.len() || kinds.iter().zip(&reads).any(|((register, _), read)| register != read) {
+    if kinds.len() != reads.len()
+        || kinds
+            .iter()
+            .zip(&reads)
+            .any(|((register, _), read)| register != read)
+    {
         return None;
     }
-    let count = u64::try_from(reads.len()).ok().filter(|count| *count <= MAX_GC_OPERANDS)?;
-    let descriptor: Vec<u64> = kinds.iter().map(|(register, kind)| u64::from(*register) | *kind << DESCRIPTOR_KIND_SHIFT).collect();
+    let count = u64::try_from(reads.len())
+        .ok()
+        .filter(|count| *count <= MAX_GC_OPERANDS)?;
+    let descriptor: Vec<u64> = kinds
+        .iter()
+        .map(|(register, kind)| u64::from(*register) | *kind << DESCRIPTOR_KIND_SHIFT)
+        .collect();
     let descriptor: &'static [u64] = Box::leak(descriptor.into_boxed_slice());
     let result = u64::from(allocating_result(instruction).is_some());
     // Holes: the callout; the packed instruction; the immediate and count, the result flag at bit 40;
     // the descriptor's address; unused.
     let meta = u64::from(instruction.imm()) | count << HIGH_HALF_SHIFT | result << RESULT_SHIFT;
-    let holes = [world.allocate_callout, pack(instruction) as u64, meta, descriptor.as_ptr() as usize as u64, 0];
-    let name = leak(codes::wasm_name((codes::GC_ALLOCATE, 0, codes::W64, codes::REGISTER)));
-    Some(vec![Planned { stencil: name, holes: padded_holes(holes), taken: None }])
+    let holes = [
+        world.allocate_callout,
+        pack(instruction) as u64,
+        meta,
+        descriptor.as_ptr() as usize as u64,
+        0,
+    ];
+    let name = leak(codes::wasm_name((
+        codes::GC_ALLOCATE,
+        0,
+        codes::W64,
+        codes::REGISTER,
+    )));
+    Some(vec![Planned {
+        stencil: name,
+        holes: padded_holes(holes),
+        taken: None,
+    }])
 }
 
 /// The rows of the GC operation `op` of `instruction` at `pc`, or `None` where it has none (a
 /// binding or operand a 32-bit hole cannot hold, a vector field, or the callouts' memory gate).
-pub(crate) fn gc(pc: usize, instruction: WideInstruction, op: GcOp, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn gc(
+    pc: usize,
+    instruction: WideInstruction,
+    op: GcOp,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     // The callouts run no Wasm code, but a row that calls a VM callout shares the memory gate of
     // the others: the memory base must not move during one.
     if !world.memory_stable {
@@ -141,12 +193,66 @@ pub(crate) fn gc(pc: usize, instruction: WideInstruction, op: GcOp, world: &Worl
     // A reference result is written whole (no wrap); an i32 result is wrapped by the row.
     let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
     match (op, GcStep::of(instruction.op())) {
-        (GcOp::ArrayLength, Some(GcStep::ArrayLen)) => callout(GcCall::ArrayLength, wrapped, a, [Some(b), None, None], imm, world),
-        (GcOp::Null, Some(GcStep::IsNull)) => callout(GcCall::IsNull, wrapped, a, [Some(b), None, None], imm, world),
-        (GcOp::Null, Some(GcStep::AsNonNull)) => callout(GcCall::AsNonNull, codes::CALLOUT_RESULT, a, [Some(b), None, None], imm, world),
-        (GcOp::Equal, Some(GcStep::Equal)) => callout(GcCall::RefEq, wrapped, a, [Some(b), Some(c), None], imm, world),
-        (GcOp::Test, Some(GcStep::Test { cast: false, descriptor: false })) => callout(GcCall::RefTest, wrapped, a, [Some(b), None, None], imm, world),
-        (GcOp::Test, Some(GcStep::Test { cast: true, descriptor: false })) => callout(GcCall::RefCast, codes::CALLOUT_RESULT, a, [Some(b), None, None], imm, world),
+        (GcOp::ArrayLength, Some(GcStep::ArrayLen)) => callout(
+            GcCall::ArrayLength,
+            wrapped,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
+        (GcOp::Null, Some(GcStep::IsNull)) => callout(
+            GcCall::IsNull,
+            wrapped,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
+        (GcOp::Null, Some(GcStep::AsNonNull)) => callout(
+            GcCall::AsNonNull,
+            codes::CALLOUT_RESULT,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
+        (GcOp::Equal, Some(GcStep::Equal)) => callout(
+            GcCall::RefEq,
+            wrapped,
+            a,
+            [Some(b), Some(c), None],
+            imm,
+            world,
+        ),
+        (
+            GcOp::Test,
+            Some(GcStep::Test {
+                cast: false,
+                descriptor: false,
+            }),
+        ) => callout(
+            GcCall::RefTest,
+            wrapped,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
+        (
+            GcOp::Test,
+            Some(GcStep::Test {
+                cast: true,
+                descriptor: false,
+            }),
+        ) => callout(
+            GcCall::RefCast,
+            codes::CALLOUT_RESULT,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
         (GcOp::Field, _) => field(instruction, world),
         (GcOp::Allocating, _) => allocating(pc, instruction, world),
         _ => None,

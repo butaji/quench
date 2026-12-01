@@ -1,8 +1,8 @@
 //! Flat rendering of the events Node's reporters print one at a time: `node:test/reporters`
 //! and the dot and junit styles. A test prints when it completes, after its children; a
 //! diagnostic or plan prints at its own position in the stream. Child module of `report`.
-use super::{palette, spec_line, tap_escape, tap_result, number, Reporter, Style, TestReport};
 use super::{INFO_SYMBOL, SPEC_INDENT, TAP_INDENT};
+use super::{Reporter, Style, TestReport, number, palette, spec_line, tap_escape, tap_result};
 
 /// Node's dot reporter starts a new line after this many results (its non-terminal width).
 const DOT_LINE_LENGTH: usize = 20;
@@ -21,7 +21,13 @@ impl Reporter {
         match self.style {
             Style::Tap => tap_result(report, &mut out),
             Style::Spec { colors } => {
-                out.push_str(&spec_line(report, colors, &SPEC_INDENT.repeat(report.nesting), false, false));
+                out.push_str(&spec_line(
+                    report,
+                    colors,
+                    &SPEC_INDENT.repeat(report.nesting),
+                    false,
+                    false,
+                ));
                 out.push('\n');
             }
             Style::Dot => self.dot_mark(report.passed, &mut out),
@@ -49,7 +55,11 @@ impl Reporter {
     /// `test:start`: TAP's subtest header.
     pub(crate) fn subtest(&mut self, nesting: usize, name: &str) -> String {
         match self.style {
-            Style::Tap => format!("{}# Subtest: {}\n", TAP_INDENT.repeat(nesting), tap_escape(name)),
+            Style::Tap => format!(
+                "{}# Subtest: {}\n",
+                TAP_INDENT.repeat(nesting),
+                tap_escape(name)
+            ),
             Style::Junit => {
                 self.junit.open(name, nesting);
                 String::new()
@@ -73,7 +83,10 @@ impl Reporter {
             Style::Spec { colors } => {
                 let palette = palette(colors);
                 let indent = SPEC_INDENT.repeat(nesting);
-                format!("{}{indent}{INFO_SYMBOL}{message}{}\n", palette.blue, palette.white)
+                format!(
+                    "{}{indent}{INFO_SYMBOL}{message}{}\n",
+                    palette.blue, palette.white
+                )
             }
             Style::Junit => {
                 self.junit.comment(nesting, message);
@@ -109,11 +122,13 @@ impl Reporter {
             return out;
         }
         let palette = palette(false);
-        out.push_str(&format!("\n{}Failed tests:{}\n\n", palette.red, palette.white));
+        out.push_str(&format!(
+            "\n{}Failed tests:{}\n\n",
+            palette.red, palette.white
+        ));
         for test in std::mem::take(&mut self.failing) {
             out.push_str(&spec_line(&test, false, "", false, true));
         }
         out
     }
 }
-

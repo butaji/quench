@@ -47,11 +47,21 @@ impl ExecSplit<'_> {
 
     /// The step of a successful exec `result` at position `q`: the next position to try, and
     /// whether the limit was reached.
-    fn match_step(&mut self, vm: &mut Vm, result: Value, q: usize) -> Result<(usize, bool), JsError> {
+    fn match_step(
+        &mut self,
+        vm: &mut Vm,
+        result: Value,
+        q: usize,
+    ) -> Result<(usize, bool), JsError> {
         let value = vm.get_property(self.p, self.splitter, self.last_index_atom)?;
-        let end = vm.regexp_to_length_value(self.p, value)?.min(self.input.units().len());
+        let end = vm
+            .regexp_to_length_value(self.p, value)?
+            .min(self.input.units().len());
         if end == self.p_index {
-            return Ok((advance_string_index_units(self.input.units(), q, self.unicode), false));
+            return Ok((
+                advance_string_index_units(self.input.units(), q, self.unicode),
+                false,
+            ));
         }
         let piece = vm.heap.alloc_string(JsString::from_unit_run(
             self.input.units().slice(self.p_index..q),
@@ -119,7 +129,14 @@ impl Vm {
                         return Ok(array);
                     }
                     return vm.with_call_roots([array], |vm| {
-                        vm.regexp_split_builtin(receiver, &matcher, &input, array, limit, flags.unicode_mode())
+                        vm.regexp_split_builtin(
+                            receiver,
+                            &matcher,
+                            &input,
+                            array,
+                            limit,
+                            flags.unicode_mode(),
+                        )
                     });
                 }
                 vm.regexp_split_constructed(p, receiver, args, input)
@@ -192,8 +209,7 @@ impl Vm {
     ) -> Result<(bool, Value), JsError> {
         self.with_call_roots([constructor], |vm| {
             let mut flags = vm.regexp_flags_text(p, receiver)?;
-            let unicode =
-                flags.host_string().contains('u') || flags.host_string().contains('v');
+            let unicode = flags.host_string().contains('u') || flags.host_string().contains('v');
             if !flags.host_string().contains('y') {
                 flags.push_js_string(&JsString::from_str("y"));
             }
@@ -218,7 +234,11 @@ impl Vm {
         limit: usize,
         unicode: bool,
     ) -> Result<Value, JsError> {
-        let mut walk = SplitWalk { subject: None, last_match: None, p_index: 0 };
+        let mut walk = SplitWalk {
+            subject: None,
+            last_match: None,
+            p_index: 0,
+        };
         if !self.walk_split_builtin(matcher, input, array, limit, unicode, &mut walk) {
             self.append_split_tail(input, walk.p_index, array);
         }
@@ -268,8 +288,16 @@ impl Vm {
 
     /// Appends the input's `range` to the array as a piece of a split, and whether the array
     /// then holds `limit` elements.
-    fn append_split_piece(&mut self, input: &JsString, array: Value, limit: usize, range: Range<usize>) -> bool {
-        let piece = self.heap.alloc_string(JsString::from_unit_run(input.units().slice(range)));
+    fn append_split_piece(
+        &mut self,
+        input: &JsString,
+        array: Value,
+        limit: usize,
+        range: Range<usize>,
+    ) -> bool {
+        let piece = self
+            .heap
+            .alloc_string(JsString::from_unit_run(input.units().slice(range)));
         self.append_fresh_array_element(array, piece) >= limit
     }
 
@@ -292,9 +320,8 @@ impl Vm {
     ) -> bool {
         for capture in captures {
             let value = capture.map_or(Value::UNDEFINED, |range| {
-                self.heap.alloc_string(JsString::from_unit_run(
-                    input.units().slice(range),
-                ))
+                self.heap
+                    .alloc_string(JsString::from_unit_run(input.units().slice(range)))
             });
             if self.append_fresh_array_element(array, value) >= limit {
                 return true;
@@ -341,13 +368,15 @@ impl Vm {
             Some(Cell::RegExp { meta, .. }) => meta.legacy_constructor,
             _ => return None,
         };
-        if !matches!(owner, crate::heap::RegExpLegacyOwner::Enabled(constructor) if constructor == intrinsic) {
+        if !matches!(owner, crate::heap::RegExpLegacyOwner::Enabled(constructor) if constructor == intrinsic)
+        {
             return None;
         }
         let matched = self.regexp_builtin_receiver_matcher(receiver)?;
         let match_symbol = self.well_known_symbols.get(WellKnownSymbol::Match)?;
         self.regexp_proven_symbol_method(receiver, match_symbol)?;
-        let constructor_is_intrinsic = self.splitter_constructor_is_intrinsic(receiver, intrinsic)?;
+        let constructor_is_intrinsic =
+            self.splitter_constructor_is_intrinsic(receiver, intrinsic)?;
         let species = self.well_known_symbols.get(WellKnownSymbol::Species)?;
         let species_is_builtin = self
             .property_attributes(intrinsic, PropertyKey::symbol(species))
@@ -358,15 +387,22 @@ impl Vm {
 
     /// Whether `receiver` has no `constructor` of its own and its prototype's data `constructor`
     /// is `intrinsic`: the splitter a `@@split` would construct gets the intrinsic constructor.
-    fn splitter_constructor_is_intrinsic(&mut self, receiver: Value, intrinsic: Value) -> Option<bool> {
+    fn splitter_constructor_is_intrinsic(
+        &mut self,
+        receiver: Value,
+        intrinsic: Value,
+    ) -> Option<bool> {
         let constructor_atom = self.intern_atom("constructor");
         let constructor_key = PropertyKey::string(constructor_atom);
         let prototype = self.object_data(receiver)?.proto();
-        Some(self.property_attributes(receiver, constructor_key).is_none()
-            && self
-                .property_attributes(prototype, constructor_key)
-                .is_some_and(|attributes| !attributes.accessor)
-            && self.own_property(prototype, constructor_atom) == Some(intrinsic))
+        Some(
+            self.property_attributes(receiver, constructor_key)
+                .is_none()
+                && self
+                    .property_attributes(prototype, constructor_key)
+                    .is_some_and(|attributes| !attributes.accessor)
+                && self.own_property(prototype, constructor_atom) == Some(intrinsic),
+        )
     }
 
     pub(super) fn regexp_species_constructor(

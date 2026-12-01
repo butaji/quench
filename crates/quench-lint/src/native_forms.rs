@@ -23,7 +23,11 @@
 //! All join the shrink-only measures in `oversized.txt`; a lowering or a refusal that goes
 //! away shrinks them, one that appears fails.
 
-use std::{collections::{BTreeMap, BTreeSet}, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::Visit;
@@ -37,8 +41,14 @@ const TABLE: &str = "quench-runtime/src/bytecode.rs";
 const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/lane_region";
 /// Where a tier builds native code: the JIT's directory and the file beside it, and the residual
 /// (AOT) compiler's directory and its module root.
-const JIT_DIRECTORIES: &[&str] = &["quench-runtime-engine/src/compiled/", "quench/src/aot/residual/"];
-const JIT_ROOTS: &[&str] = &["quench-runtime-engine/src/compiled.rs", "quench/src/aot/residual.rs"];
+const JIT_DIRECTORIES: &[&str] = &[
+    "quench-runtime-engine/src/compiled/",
+    "quench/src/aot/residual/",
+];
+const JIT_ROOTS: &[&str] = &[
+    "quench-runtime-engine/src/compiled.rs",
+    "quench/src/aot/residual.rs",
+];
 /// The Machine primitive backend, the sanctioned home of the instruction builder.
 const MACHINE_HOME: &str = "quench-runtime-engine/src/compiled/emit_machine/";
 /// The decoder of the allocation rows the lane lowers (`lane_region/allocations.rs`).
@@ -53,7 +63,10 @@ const EXEMPT_PREFIX: &str = "Wasm";
 /// Whether the measures read `file`: the catalog's families and table, the lane lowerings and
 /// the refusal declarations.
 fn relevant(file: &str) -> bool {
-    [CATALOG, TABLE, REFUSALS, ALLOCATION].iter().any(|name| file.ends_with(*name)) || file.contains(LANE_LOWERING)
+    [CATALOG, TABLE, REFUSALS, ALLOCATION]
+        .iter()
+        .any(|name| file.ends_with(*name))
+        || file.contains(LANE_LOWERING)
 }
 
 /// Records the native-form measures of the files: `native_form <Class>`, `native_refusals`
@@ -63,14 +76,21 @@ pub fn scan(files: &[PathBuf], measures: &mut Measures) {
     for path in files {
         let file = path.display().to_string();
         hand_built(&file, path, measures);
-        let Some(source) = relevant(&file).then(|| fs::read_to_string(path).ok()).flatten() else { continue };
+        let Some(source) = relevant(&file)
+            .then(|| fs::read_to_string(path).ok())
+            .flatten()
+        else {
+            continue;
+        };
         if file.ends_with(REFUSALS) {
             measures.insert("native_refusals".to_string(), refusals(&source));
         } else if let Ok(syntax) = syn::parse_file(&source) {
             facts.read(&file, &syntax);
         }
     }
-    facts.unlowered().for_each(|family| { measures.insert(format!("native_form {family}"), 1); });
+    facts.unlowered().for_each(|family| {
+        measures.insert(format!("native_form {family}"), 1);
+    });
 }
 
 /// What the catalog and the lane lowerings say about the families.
@@ -101,18 +121,39 @@ impl Facts {
         } else if file.ends_with(TABLE) {
             self.named.extend(generic_steps(syntax));
             for row in catalog::table(syntax) {
-                let Some(class) = row.value(catalog::CLASS) else { continue };
+                let Some(class) = row.value(catalog::CLASS) else {
+                    continue;
+                };
                 self.classes.insert(row.name.clone(), class.to_owned());
-                if let Some(denotation) = row.value(catalog::JS) { self.denotations.entry(denotation.to_owned()).or_default().push(class.to_owned()); }
-                if row.value(catalog::STAGED).is_some_and(|decoder| catalog::LANE_DECODERS.contains(&decoder)) { self.decoded.insert(class.to_owned()); }
+                if let Some(denotation) = row.value(catalog::JS) {
+                    self.denotations
+                        .entry(denotation.to_owned())
+                        .or_default()
+                        .push(class.to_owned());
+                }
+                if row
+                    .value(catalog::STAGED)
+                    .is_some_and(|decoder| catalog::LANE_DECODERS.contains(&decoder))
+                {
+                    self.decoded.insert(class.to_owned());
+                }
             }
         } else if file.ends_with(ALLOCATION) {
-            self.ops.extend(path_names(syntax).into_iter().filter(|(owner, _)| owner == "Op").map(|(_, name)| name));
+            self.ops.extend(
+                path_names(syntax)
+                    .into_iter()
+                    .filter(|(owner, _)| owner == "Op")
+                    .map(|(_, name)| name),
+            );
         } else {
             for (owner, name) in path_names(syntax) {
                 match owner.as_str() {
-                    "Class" => { self.named.insert(name); }
-                    "JsDenotation" => { self.denotated.insert(name); }
+                    "Class" => {
+                        self.named.insert(name);
+                    }
+                    "JsDenotation" => {
+                        self.denotated.insert(name);
+                    }
                     _ => {}
                 }
             }
@@ -121,10 +162,19 @@ impl Facts {
 
     /// The families with no lowering: neither named, nor given by a denotation a lowering names.
     fn unlowered(&self) -> impl Iterator<Item = &String> {
-        let by_denotation: BTreeSet<&String> = self.denotated.iter().filter_map(|name| self.denotations.get(name)).flatten()
-            .chain(self.ops.iter().filter_map(|op| self.classes.get(op))).chain(&self.decoded).collect();
-        self.families.iter()
-            .filter(|family| !EXEMPT.contains(&family.as_str()) && !family.starts_with(EXEMPT_PREFIX))
+        let by_denotation: BTreeSet<&String> = self
+            .denotated
+            .iter()
+            .filter_map(|name| self.denotations.get(name))
+            .flatten()
+            .chain(self.ops.iter().filter_map(|op| self.classes.get(op)))
+            .chain(&self.decoded)
+            .collect();
+        self.families
+            .iter()
+            .filter(|family| {
+                !EXEMPT.contains(&family.as_str()) && !family.starts_with(EXEMPT_PREFIX)
+            })
             .filter(move |family| !self.named.contains(*family) && !by_denotation.contains(family))
     }
 }
@@ -132,12 +182,24 @@ impl Facts {
 /// The instructions a JIT file builds by hand (`native_ir <file>`), outside test modules and
 /// test paths.
 fn hand_built(file: &str, path: &PathBuf, measures: &mut Measures) {
-    let jit = JIT_DIRECTORIES.iter().any(|directory| file.contains(directory)) || JIT_ROOTS.iter().any(|root| file.ends_with(root));
-    if !jit || file.contains(MACHINE_HOME) || crate::in_test_path(file) { return; }
-    let Some(syntax) = fs::read_to_string(path).ok().and_then(|source| syn::parse_file(&source).ok()) else { return };
+    let jit = JIT_DIRECTORIES
+        .iter()
+        .any(|directory| file.contains(directory))
+        || JIT_ROOTS.iter().any(|root| file.ends_with(root));
+    if !jit || file.contains(MACHINE_HOME) || crate::in_test_path(file) {
+        return;
+    }
+    let Some(syntax) = fs::read_to_string(path)
+        .ok()
+        .and_then(|source| syn::parse_file(&source).ok())
+    else {
+        return;
+    };
     let mut built = Built(0);
     built.visit_file(&syntax);
-    if built.0 > 0 { measures.insert(format!("native_ir {file}"), built.0); }
+    if built.0 > 0 {
+        measures.insert(format!("native_ir {file}"), built.0);
+    }
 }
 
 /// Counts `.ins()` builder calls, in code and in macro bodies, outside test modules and tests.
@@ -154,36 +216,54 @@ impl<'ast> Visit<'ast> for Built {
     }
 
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
-        if !is_test(&module.attrs) { syn::visit::visit_item_mod(self, module); }
+        if !is_test(&module.attrs) {
+            syn::visit::visit_item_mod(self, module);
+        }
     }
 
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        if !is_test(&item.attrs) { syn::visit::visit_item_fn(self, item); }
+        if !is_test(&item.attrs) {
+            syn::visit::visit_item_fn(self, item);
+        }
     }
 }
 
 /// The `.ins()` calls among the tokens of a macro body.
 fn builder_calls(tokens: TokenStream) -> usize {
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
-    let dotted = |at: usize| at > 0 && matches!(&trees[at - 1], TokenTree::Punct(punct) if punct.as_char() == '.');
+    let dotted = |at: usize| {
+        at > 0 && matches!(&trees[at - 1], TokenTree::Punct(punct) if punct.as_char() == '.')
+    };
     let empty = |at: usize| matches!(trees.get(at + 1), Some(TokenTree::Group(group)) if group.stream().is_empty());
-    trees.iter().enumerate().map(|(at, tree)| match tree {
-        TokenTree::Group(group) => builder_calls(group.stream()),
-        TokenTree::Ident(name) => usize::from(name == INSTRUCTION_BUILDER && dotted(at) && empty(at)),
-        _ => 0,
-    }).sum()
+    trees
+        .iter()
+        .enumerate()
+        .map(|(at, tree)| match tree {
+            TokenTree::Group(group) => builder_calls(group.stream()),
+            TokenTree::Ident(name) => {
+                usize::from(name == INSTRUCTION_BUILDER && dotted(at) && empty(at))
+            }
+            _ => 0,
+        })
+        .sum()
 }
 
 /// The refusal sites `miss_reasons!` declares.
 fn refusals(source: &str) -> usize {
-    source.split("miss_reasons! {").nth(1).and_then(|rest| rest.split("\n}").next())
-        .map_or(0, |body| body.lines().filter(|line| line.contains("=>")).count())
+    source
+        .split("miss_reasons! {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .map_or(0, |body| {
+            body.lines().filter(|line| line.contains("=>")).count()
+        })
 }
 
 /// The families the catalog gives the generic native form of a value step (`step LaneResult`,
 /// `Vm::call_out`), each lowered by one helper of the interpreter's definition.
 fn generic_steps(syntax: &syn::File) -> Vec<String> {
-    catalog::table(syntax).iter()
+    catalog::table(syntax)
+        .iter()
         .filter(|row| row.value(catalog::STEP) == Some(catalog::RESULT_STEP))
         .filter_map(|row| row.value(catalog::CLASS).map(str::to_owned))
         .collect()
@@ -191,10 +271,20 @@ fn generic_steps(syntax: &syn::File) -> Vec<String> {
 
 /// The families of the catalog's `Class`.
 fn class_variants(syntax: &syn::File) -> Vec<String> {
-    syntax.items.iter().filter_map(|item| match item {
-        syn::Item::Enum(class) if class.ident == "Class" => Some(class.variants.iter().map(|variant| variant.ident.to_string())),
-        _ => None,
-    }).flatten().collect()
+    syntax
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Enum(class) if class.ident == "Class" => Some(
+                class
+                    .variants
+                    .iter()
+                    .map(|variant| variant.ident.to_string()),
+            ),
+            _ => None,
+        })
+        .flatten()
+        .collect()
 }
 
 /// The `Owner::Name` paths of a file, the owner being the path's second-last segment.
@@ -203,7 +293,8 @@ fn path_names(syntax: &syn::File) -> Vec<(String, String)> {
     impl<'ast> Visit<'ast> for Paths {
         fn visit_path(&mut self, path: &'ast syn::Path) {
             if let [.., owner, name] = path.segments.iter().collect::<Vec<_>>().as_slice() {
-                self.0.push((owner.ident.to_string(), name.ident.to_string()));
+                self.0
+                    .push((owner.ident.to_string(), name.ident.to_string()));
             }
             syn::visit::visit_path(self, path);
         }

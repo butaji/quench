@@ -43,67 +43,113 @@ const INT32_OVERFLOW_BOUND: u64 = 1 << 31;
 /// whitespace, the sign, the digits; a text that starts with a digit skips the first two. The one body of the interpreter's fast path and the b-jit's
 /// parse row.
 #[inline(always)]
-pub fn decimal_int32_row<S: Stage>(stage: &mut S, wide: bool, units: S::Word, length: S::Word) -> (S::Cond, S::Word) {
+pub fn decimal_int32_row<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    units: S::Word,
+    length: S::Word,
+) -> (S::Cond, S::Word) {
     // Text that starts with a digit (the common case) has no whitespace or sign to scan.
     let some = stage.ne_imm(length, 0u64);
     let zero = stage.constant(0);
-    let first = stage.choose(some, #[inline(always)] |stage| code_unit(stage, wide, units, zero), #[inline(always)] |stage| stage.constant(0));
+    let first = stage.choose(
+        some,
+        #[inline(always)]
+        |stage| code_unit(stage, wide, units, zero),
+        #[inline(always)]
+        |stage| stage.constant(0),
+    );
     let first_digit = stage.add_imm(first, ASCII_ZERO.wrapping_neg());
     let ten = stage.constant(DECIMAL_BASE);
     let leads = stage.ult(first_digit, ten);
     // Else the first unit past the leading whitespace (or the length), then one optional sign;
     // the sign is the start's top bit until it is split off.
-    let marked = stage.choose(leads, #[inline(always)] |stage| stage.constant(0), #[inline(always)] |stage| {
-        let index = stage.choose(some, #[inline(always)] |stage| {
-            let zero = stage.constant(0);
-            let [index] = stage.loop_words([zero], #[inline(always)] |stage, [index]| {
-                let unit = code_unit(stage, wide, units, index);
-                let control = stage.add_imm(unit, ASCII_TAB.wrapping_neg());
-                let five = stage.constant(ASCII_CONTROL_COUNT);
-                let is_control = stage.ult(control, five);
-                let is_space = stage.eq_imm(unit, ASCII_SPACE);
-                let blank = stage.any(is_control, is_space);
-                let next = stage.add_imm(index, 1u64);
-                let more = stage.ult(next, length);
-                (stage.all(blank, more), [stage.select(blank, next, index)])
-            });
-            index
-        }, #[inline(always)] |stage| stage.constant(0));
-        let inside = stage.ult(index, length);
-        let unit = stage.choose(inside, #[inline(always)] |stage| code_unit(stage, wide, units, index), #[inline(always)] |stage| stage.constant(0));
-        let minus = stage.eq_imm(unit, ASCII_MINUS);
-        let plus = stage.eq_imm(unit, ASCII_PLUS);
-        let signed = stage.any(minus, plus);
-        let after = stage.add_imm(index, 1u64);
-        let start = stage.select(signed, after, index);
-        let marked = stage.or_imm(start, SIGN_BIT);
-        stage.select(minus, marked, start)
-    });
+    let marked = stage.choose(
+        leads,
+        #[inline(always)]
+        |stage| stage.constant(0),
+        #[inline(always)]
+        |stage| {
+            let index = stage.choose(
+                some,
+                #[inline(always)]
+                |stage| {
+                    let zero = stage.constant(0);
+                    let [index] = stage.loop_words(
+                        [zero],
+                        #[inline(always)]
+                        |stage, [index]| {
+                            let unit = code_unit(stage, wide, units, index);
+                            let control = stage.add_imm(unit, ASCII_TAB.wrapping_neg());
+                            let five = stage.constant(ASCII_CONTROL_COUNT);
+                            let is_control = stage.ult(control, five);
+                            let is_space = stage.eq_imm(unit, ASCII_SPACE);
+                            let blank = stage.any(is_control, is_space);
+                            let next = stage.add_imm(index, 1u64);
+                            let more = stage.ult(next, length);
+                            (stage.all(blank, more), [stage.select(blank, next, index)])
+                        },
+                    );
+                    index
+                },
+                #[inline(always)]
+                |stage| stage.constant(0),
+            );
+            let inside = stage.ult(index, length);
+            let unit = stage.choose(
+                inside,
+                #[inline(always)]
+                |stage| code_unit(stage, wide, units, index),
+                #[inline(always)]
+                |stage| stage.constant(0),
+            );
+            let minus = stage.eq_imm(unit, ASCII_MINUS);
+            let plus = stage.eq_imm(unit, ASCII_PLUS);
+            let signed = stage.any(minus, plus);
+            let after = stage.add_imm(index, 1u64);
+            let start = stage.select(signed, after, index);
+            let marked = stage.or_imm(start, SIGN_BIT);
+            stage.select(minus, marked, start)
+        },
+    );
     let sign = stage.shr_imm(marked, SIGN_BIT_INDEX);
     let negative = stage.ne_imm(sign, 0u64);
     let start = stage.and_imm(marked, u64::MAX >> 1);
     // The digits to the end: their value, or all ones where a unit is no digit or the value
     // passes 2^31.
     let digits = stage.ult(start, length);
-    let value = stage.choose(digits, #[inline(always)] |stage| {
-        let zero = stage.constant(0);
-        let [_, value] = stage.loop_words([start, zero], #[inline(always)] |stage, [index, value]| {
-            let unit = code_unit(stage, wide, units, index);
-            let digit = stage.add_imm(unit, ASCII_ZERO.wrapping_neg());
-            let ten = stage.constant(DECIMAL_BASE);
-            let is_digit = stage.ult(digit, ten);
-            let tens = stage.mul_imm(value, DECIMAL_BASE);
-            let grown = stage.add(tens, digit);
-            let over = stage.ugt_imm(grown, INT32_OVERFLOW_BOUND);
-            let within = stage.not(over);
-            let good = stage.all(is_digit, within);
-            let next = stage.add_imm(index, 1u64);
-            let more = stage.ult(next, length);
-            let failed = stage.constant(u64::MAX);
-            (stage.all(good, more), [next, stage.select(good, grown, failed)])
-        });
-        value
-    }, #[inline(always)] |stage| stage.constant(u64::MAX));
+    let value = stage.choose(
+        digits,
+        #[inline(always)]
+        |stage| {
+            let zero = stage.constant(0);
+            let [_, value] = stage.loop_words(
+                [start, zero],
+                #[inline(always)]
+                |stage, [index, value]| {
+                    let unit = code_unit(stage, wide, units, index);
+                    let digit = stage.add_imm(unit, ASCII_ZERO.wrapping_neg());
+                    let ten = stage.constant(DECIMAL_BASE);
+                    let is_digit = stage.ult(digit, ten);
+                    let tens = stage.mul_imm(value, DECIMAL_BASE);
+                    let grown = stage.add(tens, digit);
+                    let over = stage.ugt_imm(grown, INT32_OVERFLOW_BOUND);
+                    let within = stage.not(over);
+                    let good = stage.all(is_digit, within);
+                    let next = stage.add_imm(index, 1u64);
+                    let more = stage.ult(next, length);
+                    let failed = stage.constant(u64::MAX);
+                    (
+                        stage.all(good, more),
+                        [next, stage.select(good, grown, failed)],
+                    )
+                },
+            );
+            value
+        },
+        #[inline(always)]
+        |stage| stage.constant(u64::MAX),
+    );
     // A positive value fits below 2^31; a negative one at 2^31 too, but it is never zero.
     let limit = stage.constant(INT32_OVERFLOW_BOUND);
     let below = stage.ult(value, limit);

@@ -74,7 +74,11 @@ impl SourcePositions {
 
     /// The table a residual stored (`encoded`); validation judges it against its function.
     pub(crate) fn from_encoded(bytes: Vec<u8>, last: Option<SourceOffset>) -> Self {
-        Self { bytes: bytes.into_boxed_slice(), last, checkpoints: std::cell::OnceCell::new() }
+        Self {
+            bytes: bytes.into_boxed_slice(),
+            last,
+            checkpoints: std::cell::OnceCell::new(),
+        }
     }
 
     pub(crate) fn iter(&self) -> SourcePositionIter<'_> {
@@ -85,7 +89,10 @@ impl SourcePositions {
     /// the last checkpoint at or before it.
     pub(crate) fn at(&self, pc: u32) -> Option<u32> {
         let index = self.checkpoints.get_or_init(|| {
-            Box::new(SourcePositionIndex { checkpoints: make_checkpoints(&self.bytes), recent: std::cell::Cell::new(None) })
+            Box::new(SourcePositionIndex {
+                checkpoints: make_checkpoints(&self.bytes),
+                recent: std::cell::Cell::new(None),
+            })
         });
         if let Some((recent, offset)) = index.recent.get()
             && recent == pc
@@ -95,10 +102,17 @@ impl SourcePositions {
         let checkpoints = &index.checkpoints;
         let start = checkpoints.partition_point(|checkpoint| checkpoint.pc <= pc);
         let iter = match start.checked_sub(1) {
-            Some(index) => decode_from(&self.bytes, checkpoints[index].at, checkpoints[index].previous),
+            Some(index) => decode_from(
+                &self.bytes,
+                checkpoints[index].at,
+                checkpoints[index].previous,
+            ),
             None => self.iter(),
         };
-        let found = iter.take_while(|entry| entry.pc <= pc).last().map(|entry| entry.offset);
+        let found = iter
+            .take_while(|entry| entry.pc <= pc)
+            .last()
+            .map(|entry| entry.offset);
         index.recent.set(Some((pc, found)));
         found
     }
@@ -128,7 +142,10 @@ impl SourcePositionsBuilder {
 
     /// An empty table with room for `bytes` coded bytes.
     pub(crate) fn with_capacity(bytes: usize) -> Self {
-        Self { bytes: Vec::with_capacity(bytes), last: None }
+        Self {
+            bytes: Vec::with_capacity(bytes),
+            last: None,
+        }
     }
 
     #[inline(always)]
@@ -151,13 +168,20 @@ impl SourcePositionsBuilder {
 
     /// The table of the entries pushed so far, its bytes boxed to their exact length.
     pub(crate) fn freeze(self) -> SourcePositions {
-        SourcePositions { bytes: self.bytes.into_boxed_slice(), last: self.last, checkpoints: std::cell::OnceCell::new() }
+        SourcePositions {
+            bytes: self.bytes.into_boxed_slice(),
+            last: self.last,
+            checkpoints: std::cell::OnceCell::new(),
+        }
     }
 }
 
 /// Decodes `bytes` from byte `at`, where the entry before the one decoded first is `previous`.
 fn decode_from(bytes: &[u8], at: usize, previous: SourceOffset) -> SourcePositionIter<'_> {
-    SourcePositionIter { bytes: &bytes[at..], previous }
+    SourcePositionIter {
+        bytes: &bytes[at..],
+        previous,
+    }
 }
 
 /// A checkpoint at every `SOURCE_POSITION_CHECKPOINT_INTERVAL`th entry after the first; none for
@@ -171,7 +195,11 @@ fn make_checkpoints(bytes: &[u8]) -> Box<[SourcePositionCheckpoint]> {
         let previous = iter.previous;
         let Some(decoded) = iter.next() else { break };
         if entry > 0 && entry % SOURCE_POSITION_CHECKPOINT_INTERVAL == 0 {
-            checkpoints.push(SourcePositionCheckpoint { at, previous, pc: decoded.pc });
+            checkpoints.push(SourcePositionCheckpoint {
+                at,
+                previous,
+                pc: decoded.pc,
+            });
         }
         entry += 1;
     }
@@ -190,7 +218,10 @@ impl FromIterator<SourceOffset> for SourcePositionsBuilder {
 
 impl FromIterator<SourceOffset> for SourcePositions {
     fn from_iter<I: IntoIterator<Item = SourceOffset>>(positions: I) -> Self {
-        positions.into_iter().collect::<SourcePositionsBuilder>().freeze()
+        positions
+            .into_iter()
+            .collect::<SourcePositionsBuilder>()
+            .freeze()
     }
 }
 
@@ -229,7 +260,9 @@ impl SourcePositionIter<'_> {
             self.bytes = rest;
             // A stored table is validated after decoding; an overlong varint decodes to junk
             // the validation rejects rather than shifting past the value's width.
-            value |= u64::from(byte & !LEB128_CONTINUATION).checked_shl(shift).unwrap_or(0);
+            value |= u64::from(byte & !LEB128_CONTINUATION)
+                .checked_shl(shift)
+                .unwrap_or(0);
             if byte & LEB128_CONTINUATION == 0 {
                 break;
             }

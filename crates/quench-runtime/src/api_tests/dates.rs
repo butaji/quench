@@ -85,8 +85,7 @@ var reason={};try{Date.parse({toString(){throw reason;}});print(false);}catch(e)
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "date-parse.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-date-parse-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("quench-date-parse-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();

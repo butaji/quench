@@ -15,25 +15,65 @@ static ARGUMENTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
 
 /// Sets the arguments the edge rows read; once, before the program runs.
 pub(super) fn set_arguments(arguments: &[String]) {
-    let _ = ARGUMENTS.set(arguments.iter().map(|argument| argument.as_bytes().to_vec()).collect());
+    let _ = ARGUMENTS.set(
+        arguments
+            .iter()
+            .map(|argument| argument.as_bytes().to_vec())
+            .collect(),
+    );
 }
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
     let rows: [(&str, usize); 11] = [
-        ("quench_ignore_sigpipe", quench_ignore_sigpipe as *const () as usize),
-        ("quench_argument_count", edges::quench_argument_count as *const () as usize),
-        ("quench_argument", edges::quench_argument as *const () as usize),
-        ("quench_string_number", edges::quench_string_number as *const () as usize),
-        ("quench_line_text", edges::quench_line_text as *const () as usize),
-        ("quench_line_integer", edges::quench_line_integer as *const () as usize),
-        ("quench_line_space", edges::quench_line_space as *const () as usize),
-        ("quench_line_end", edges::quench_line_end as *const () as usize),
-        ("quench_arena_allocate", arena::quench_arena_allocate as *const () as usize),
-        ("quench_arena_mark", arena::quench_arena_mark as *const () as usize),
-        ("quench_arena_release", arena::quench_arena_release as *const () as usize),
+        (
+            "quench_ignore_sigpipe",
+            quench_ignore_sigpipe as *const () as usize,
+        ),
+        (
+            "quench_argument_count",
+            edges::quench_argument_count as *const () as usize,
+        ),
+        (
+            "quench_argument",
+            edges::quench_argument as *const () as usize,
+        ),
+        (
+            "quench_string_number",
+            edges::quench_string_number as *const () as usize,
+        ),
+        (
+            "quench_line_text",
+            edges::quench_line_text as *const () as usize,
+        ),
+        (
+            "quench_line_integer",
+            edges::quench_line_integer as *const () as usize,
+        ),
+        (
+            "quench_line_space",
+            edges::quench_line_space as *const () as usize,
+        ),
+        (
+            "quench_line_end",
+            edges::quench_line_end as *const () as usize,
+        ),
+        (
+            "quench_arena_allocate",
+            arena::quench_arena_allocate as *const () as usize,
+        ),
+        (
+            "quench_arena_mark",
+            arena::quench_arena_mark as *const () as usize,
+        ),
+        (
+            "quench_arena_release",
+            arena::quench_arena_release as *const () as usize,
+        ),
     ];
-    rows.iter().find(|(row, _)| *row == name).map(|(_, address)| *address)
+    rows.iter()
+        .find(|(row, _)| *row == name)
+        .map(|(_, address)| *address)
 }
 
 /// Ignores `SIGPIPE`, as Node does.
@@ -75,7 +115,10 @@ mod null_check {
         let address = unsafe { (*info).si_addr() } as usize;
         if address < NULL_PAGE {
             // SAFETY: writing a static message to standard error, then ending the process.
-            unsafe { super::quench_put(libc::STDERR_FILENO, NULL_READ.as_ptr(), NULL_READ.len()); libc::_exit(UNCAUGHT_STATUS) }
+            unsafe {
+                super::quench_put(libc::STDERR_FILENO, NULL_READ.as_ptr(), NULL_READ.len());
+                libc::_exit(UNCAUGHT_STATUS)
+            }
         }
         // Any other fault: the previous disposition again, and the return re-runs the faulting access under it.
         if let Some(previous) = PREVIOUS.get() {
@@ -120,12 +163,17 @@ mod system {
 
     /// Argument `index`; 0 is the image's own path, which the edge rows read elsewhere.
     pub(super) fn argument(index: usize) -> Option<&'static [u8]> {
-        super::ARGUMENTS.get()?.get(index.checked_sub(1)?).map(Vec::as_slice)
+        super::ARGUMENTS
+            .get()?
+            .get(index.checked_sub(1)?)
+            .map(Vec::as_slice)
     }
 
     /// Writes this executable's path into `buffer`: its length.
     pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
-        let path = std::env::current_exe().map(|path| path.into_os_string().into_encoded_bytes()).unwrap_or_default();
+        let path = std::env::current_exe()
+            .map(|path| path.into_os_string().into_encoded_bytes())
+            .unwrap_or_default();
         let length = path.len().min(buffer.len());
         buffer[..length].copy_from_slice(&path[..length]);
         length
@@ -158,8 +206,14 @@ mod system {
         while size >= LEAST_RESERVED_BYTES {
             // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
             let base = unsafe {
-                libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0)
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    size,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                    -1,
+                    0,
+                )
             };
             if base != libc::MAP_FAILED {
                 RESERVED.store(size, Ordering::Relaxed);

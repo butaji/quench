@@ -3,7 +3,10 @@
 
 use super::{Edge, WasmTypes};
 use rustc_hash::FxHashSet;
-use wasmparser::{CompositeInnerType, FieldType, HeapType, PackedIndex, StorageType, SubType, UnpackedIndex, ValType};
+use wasmparser::{
+    CompositeInnerType, FieldType, HeapType, PackedIndex, StorageType, SubType, UnpackedIndex,
+    ValType,
+};
 
 /// Each reachable pair of preceding groups is visited once. Recursive edges
 /// stay local, so deep declaration chains never consume the native call stack.

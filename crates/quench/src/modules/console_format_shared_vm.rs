@@ -74,7 +74,11 @@ impl Options {
                 c.assign_named_property_rooted(options, "compact", no)?;
             }
         }
-        for (name, value) in [("customInspect", self.custom_inspect), ("showHidden", self.show_hidden), ("sorted", self.sorted)] {
+        for (name, value) in [
+            ("customInspect", self.custom_inspect),
+            ("showHidden", self.show_hidden),
+            ("sorted", self.sorted),
+        ] {
             let value = c.boolean(value);
             c.assign_named_property_rooted(options, name, value)?;
         }
@@ -83,26 +87,16 @@ impl Options {
 }
 
 /// `util.inspect(value, options)`, through the one inspector (`util_inspect_shared_vm`).
-pub(crate) fn inspect(c: &mut Context<'_>, value: RootId, options: Options) -> Result<String, RootedError> {
+pub(crate) fn inspect(
+    c: &mut Context<'_>,
+    value: RootId,
+    options: Options,
+) -> Result<String, RootedError> {
     let object = options.object(c)?;
     let missing = c.undefined();
     let text = super::util_inspect_shared_vm::inspect(c, missing, &[value, object])?;
     c.to_string(text)
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /// `util.format(...args)` with default inspection options, through the one formatter.
 pub(crate) fn format(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedError> {

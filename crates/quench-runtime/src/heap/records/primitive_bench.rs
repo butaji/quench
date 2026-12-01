@@ -3,7 +3,9 @@
 
 extern crate test;
 
-use super::{OBJECT_RECORD_CAPACITY, OCCUPANCY_WORD_BITS, PromotionAge, RecordSpace, TEST_RECORD_CAPACITY};
+use super::{
+    OBJECT_RECORD_CAPACITY, OCCUPANCY_WORD_BITS, PromotionAge, RecordSpace, TEST_RECORD_CAPACITY,
+};
 use crate::heap::{ArrayElements, ArrayObject, Heap, Object};
 use crate::value::Value;
 use std::hint::black_box;
@@ -84,7 +86,11 @@ fn recycle<T: std::fmt::Debug>(b: &mut Bencher, mut make: impl FnMut() -> T) {
     records.sweep(true, PromotionAge::First, false, |_| {});
     b.iter(|| {
         for _ in 0..BATCH_RECORDS {
-            black_box(black_box(&mut records).try_insert(black_box(make())).unwrap());
+            black_box(
+                black_box(&mut records)
+                    .try_insert(black_box(make()))
+                    .unwrap(),
+            );
         }
         black_box(black_box(&mut records).sweep(true, PromotionAge::First, false, |_| {}));
     });
@@ -110,7 +116,9 @@ fn primitive_record_array_owned_recycle_batch(b: &mut Bencher) {
     recycle(b, || {
         ArrayObject::new(
             empty_object(),
-            ArrayElements::from_fn(black_box(BATCH_RECORDS), |index| Value::integer(index as i32)),
+            ArrayElements::from_fn(black_box(BATCH_RECORDS), |index| {
+                Value::integer(index as i32)
+            }),
         )
     });
 }
@@ -118,7 +126,8 @@ fn primitive_record_array_owned_recycle_batch(b: &mut Bencher) {
 #[bench]
 fn primitive_record_object_mark_sweep_live_batch(b: &mut Bencher) {
     let mut records: RecordSpace<Object, OBJECT_RECORD_CAPACITY> = RecordSpace::default();
-    let ids: [_; BATCH_RECORDS] = std::array::from_fn(|_| records.try_insert(empty_object()).unwrap());
+    let ids: [_; BATCH_RECORDS] =
+        std::array::from_fn(|_| records.try_insert(empty_object()).unwrap());
     b.iter(|| {
         black_box(&mut records).clear_marks();
         for id in ids {

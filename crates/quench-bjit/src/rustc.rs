@@ -1,4 +1,4 @@
-use super::{class, trailing_jump, Imm32, Reloc, Stencil, NEXT};
+use super::{Imm32, NEXT, Reloc, Stencil, class, trailing_jump};
 
 /// One CPU variant's stencils, and what `build.rs` counted over them (`build/checks.rs`).
 #[doc(hidden)]
@@ -53,12 +53,18 @@ thread_local! {
 /// (`with_library`), else this CPU's, probed once at first use.
 pub(crate) fn uses_v3() -> bool {
     static HOST_V3: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    TARGET_V3.get().unwrap_or_else(|| *HOST_V3.get_or_init(super::runs_x86_64_v3))
+    TARGET_V3
+        .get()
+        .unwrap_or_else(|| *HOST_V3.get_or_init(super::runs_x86_64_v3))
 }
 
 /// The library stencils come from (`uses_v3`).
 fn library() -> &'static RawLibrary {
-    if uses_v3() { QUENCH_STENCILS_V3 } else { QUENCH_STENCILS_BASELINE }
+    if uses_v3() {
+        QUENCH_STENCILS_V3
+    } else {
+        QUENCH_STENCILS_BASELINE
+    }
 }
 
 /// Runs `f` with this thread's stencils from the x86-64-v3 library (`v3`) or the baseline one
@@ -84,19 +90,48 @@ pub fn stencils_not_ending_in_continuation() -> usize {
 /// The stencil of the row function `name`, if the object has it.
 pub fn stencil(name: &str) -> Option<Stencil> {
     let library = library();
-    let (entries, _) = library.index.as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>();
-    let field = |entry: &[u8; INDEX_FIELD_BYTES * ROW_FIELDS], k: usize| u32::from_le_bytes(entry[INDEX_FIELD_BYTES * k..][..INDEX_FIELD_BYTES].try_into().unwrap()) as usize;
-    let named = |entry: &[u8; INDEX_FIELD_BYTES * ROW_FIELDS]| &library.names[field(entry, NAME_START)..][..field(entry, NAME_LEN)];
-    let entry = &entries[entries.binary_search_by(|entry| named(entry).cmp(name.as_bytes())).ok()?];
+    let (entries, _) = library
+        .index
+        .as_chunks::<{ INDEX_FIELD_BYTES * ROW_FIELDS }>();
+    let field = |entry: &[u8; INDEX_FIELD_BYTES * ROW_FIELDS], k: usize| {
+        u32::from_le_bytes(
+            entry[INDEX_FIELD_BYTES * k..][..INDEX_FIELD_BYTES]
+                .try_into()
+                .unwrap(),
+        ) as usize
+    };
+    let named = |entry: &[u8; INDEX_FIELD_BYTES * ROW_FIELDS]| {
+        &library.names[field(entry, NAME_START)..][..field(entry, NAME_LEN)]
+    };
+    let entry = &entries[entries
+        .binary_search_by(|entry| named(entry).cmp(name.as_bytes()))
+        .ok()?];
     let code = &library.code[field(entry, CODE_START)..][..field(entry, CODE_LEN)];
     let hot_len = field(entry, HOT_LEN_FIELD);
     let (mut relocs, mut imm32) = (Vec::new(), Vec::new());
-    for raw in library.relocs[RELOC_BYTES * field(entry, RELOC_START)..][..RELOC_BYTES * field(entry, RELOC_COUNT)].chunks_exact(RELOC_BYTES) {
-        let (offset, kind, index) = (u32::from(u16::from_le_bytes([raw[0], raw[1]])), raw[RELOC_KIND], u32::from(raw[RELOC_INDEX]));
+    for raw in library.relocs[RELOC_BYTES * field(entry, RELOC_START)..]
+        [..RELOC_BYTES * field(entry, RELOC_COUNT)]
+        .chunks_exact(RELOC_BYTES)
+    {
+        let (offset, kind, index) = (
+            u32::from(u16::from_le_bytes([raw[0], raw[1]])),
+            raw[RELOC_KIND],
+            u32::from(raw[RELOC_INDEX]),
+        );
         let addend = i32::from_le_bytes(raw[RELOC_ADDEND..RELOC_BYTES].try_into().unwrap());
         match kind {
-            class::ABS32 => imm32.push(Imm32 { offset, index, negate: false, addend: addend as u32 }),
-            other => relocs.push(Reloc { offset, class: other, index, addend: i64::from(addend) }),
+            class::ABS32 => imm32.push(Imm32 {
+                offset,
+                index,
+                negate: false,
+                addend: addend as u32,
+            }),
+            other => relocs.push(Reloc {
+                offset,
+                class: other,
+                index,
+                addend: i64::from(addend),
+            }),
         }
     }
     let len = code.len();
@@ -104,18 +139,34 @@ pub fn stencil(name: &str) -> Option<Stencil> {
         Some((NEXT, tail)) => (Some(hot_len - tail), tail),
         _ => (None, 0),
     };
-    Some(Stencil { code: code.to_vec(), relocs, imm32, next_jump, tail_len, raw_len: len, hot_len })
+    Some(Stencil {
+        code: code.to_vec(),
+        relocs,
+        imm32,
+        next_jump,
+        tail_len,
+        raw_len: len,
+        hot_len,
+    })
 }
 
 /// Stencils memoized by library (`uses_v3`) and key (`memoized`): each is built once and leaked, so it
 /// lives for the life of the process.
-pub type Memo<K> = std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(bool, K), &'static Stencil>>>;
+pub type Memo<K> =
+    std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(bool, K), &'static Stencil>>>;
 
 /// The stencil memoized under `key` in `memo`, built by `build` on the key's first use; a build that
 /// fails is an error, and the next use builds again.
-pub fn memoized<K: std::hash::Hash + Eq + Copy>(memo: &'static Memo<K>, key: K, build: impl FnOnce() -> Result<Stencil, String>) -> Result<&'static Stencil, String> {
+pub fn memoized<K: std::hash::Hash + Eq + Copy>(
+    memo: &'static Memo<K>,
+    key: K,
+    build: impl FnOnce() -> Result<Stencil, String>,
+) -> Result<&'static Stencil, String> {
     let key = (uses_v3(), key);
-    let mut table = memo.get_or_init(Default::default).lock().map_err(|e| e.to_string())?;
+    let mut table = memo
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|e| e.to_string())?;
     if let Some(&found) = table.get(&key) {
         return Ok(found);
     }

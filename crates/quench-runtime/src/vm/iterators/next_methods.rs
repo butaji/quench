@@ -11,23 +11,66 @@ impl Vm {
         self.iterator_next_with_args(p, this, &[])
     }
 
-    pub(in crate::vm) fn regexp_string_iterator_next(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
-        self.branded_iterator_next(p, this, args, |kind| matches!(kind, IteratorKind::RegExpStringMatchAll), "RegExp string iterator")
+    pub(in crate::vm) fn regexp_string_iterator_next(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.branded_iterator_next(
+            p,
+            this,
+            args,
+            |kind| matches!(kind, IteratorKind::RegExpStringMatchAll),
+            "RegExp string iterator",
+        )
     }
 
-    pub(in crate::vm) fn string_iterator_next(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
-        self.branded_iterator_next(p, this, args, |kind| matches!(kind, IteratorKind::String), "String iterator")
+    pub(in crate::vm) fn string_iterator_next(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.branded_iterator_next(
+            p,
+            this,
+            args,
+            |kind| matches!(kind, IteratorKind::String),
+            "String iterator",
+        )
     }
 
-    pub(in crate::vm) fn array_iterator_next(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
-        self.branded_iterator_next(p, this, args, |kind| kind.is_array_iterator(), "Array Iterator")
+    pub(in crate::vm) fn array_iterator_next(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.branded_iterator_next(
+            p,
+            this,
+            args,
+            |kind| kind.is_array_iterator(),
+            "Array Iterator",
+        )
     }
 
     /// `%XIteratorPrototype%.next` of the iterators whose kind `brand` accepts: a TypeError
     /// naming `name` for any other receiver.
-    pub(super) fn branded_iterator_next(&mut self, p: &ResidualProgram, this: Value, args: &[Value], brand: impl FnOnce(&IteratorKind) -> bool,
-        name: &str) -> Result<Value, JsError> {
-        if !self.heap.iterator(this).is_some_and(|iterator| brand(&iterator.kind)) {
+    pub(super) fn branded_iterator_next(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+        brand: impl FnOnce(&IteratorKind) -> bool,
+        name: &str,
+    ) -> Result<Value, JsError> {
+        if !self
+            .heap
+            .iterator(this)
+            .is_some_and(|iterator| brand(&iterator.kind))
+        {
             return Err(self.type_error(p, format!("{name} next called on incompatible receiver")));
         }
         self.iterator_next_with_args(p, this, args)
@@ -135,7 +178,12 @@ impl Vm {
     }
 
     /// `next` of a protocol record: the method it recorded, called on its source.
-    fn protocol_next(&mut self, p: &ResidualProgram, this: Value, source: Value) -> Result<Value, JsError> {
+    fn protocol_next(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        source: Value,
+    ) -> Result<Value, JsError> {
         let next_method = match self.heap.iterator(this) {
             Some(IteratorRecord { ext, .. }) if let Some(next_method) = ext.next_method => {
                 next_method
@@ -162,10 +210,12 @@ impl Vm {
             kind if kind.is_array_iterator() => {
                 self.array_iterator_item(p, this, source, kind, index)?
             }
-            _ => self.collection_iterator_item(kind, source, index).map(|(item, after)| {
-                next_position = after;
-                item
-            }),
+            _ => self
+                .collection_iterator_item(kind, source, index)
+                .map(|(item, after)| {
+                    next_position = after;
+                    item
+                }),
         };
         let item = selected.map(|item| self.iterator_item_value(item));
         if let Some(value) = item {
@@ -247,7 +297,11 @@ impl Vm {
                 let last_index_atom = self.intern_atom("lastIndex");
                 let last_index = self.get_property(p, source, last_index_atom)?;
                 let index = self.regexp_to_length_value(p, last_index)?;
-                let units = self.heap.string(input).expect("the input is a string").units();
+                let units = self
+                    .heap
+                    .string(input)
+                    .expect("the input is a string")
+                    .units();
                 let next = super::super::regexp::advance_string_index_units(units, index, unicode);
                 self.set_property_with_program_mode(
                     p,
@@ -274,10 +328,13 @@ impl Vm {
             return None;
         }
         let (source, kind, position) = match self.heap.iterator(iterator)? {
-            IteratorRecord { done: true, .. } => return self.iterator_result(Value::UNDEFINED, true).ok(),
+            IteratorRecord { done: true, .. } => {
+                return self.iterator_result(Value::UNDEFINED, true).ok();
+            }
             IteratorRecord {
                 source,
-                kind: kind @ (IteratorKind::Array | IteratorKind::ArrayValues | IteratorKind::ArrayKeys),
+                kind:
+                    kind @ (IteratorKind::Array | IteratorKind::ArrayValues | IteratorKind::ArrayKeys),
                 index,
                 ext,
                 ..
@@ -298,7 +355,11 @@ impl Vm {
             return None;
         }
         self.heap.store_iterator_position(iterator, position + 1);
-        let value = if kind == IteratorKind::ArrayKeys { Value::number(position as f64) } else { element };
+        let value = if kind == IteratorKind::ArrayKeys {
+            Value::number(position as f64)
+        } else {
+            element
+        };
         self.iterator_result(value, false).ok()
     }
 

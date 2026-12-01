@@ -6,8 +6,8 @@
 use crate::bitset::BitSet;
 
 use super::{
-    ControlEdge, Function, ImmediateRole, InstructionField, Operand,
-    OperandKind, Superinstruction, Traits, WideInstruction,
+    ControlEdge, Function, ImmediateRole, InstructionField, Operand, OperandKind, Superinstruction,
+    Traits, WideInstruction,
 };
 
 /// How one instruction member touches a local slot.
@@ -33,8 +33,13 @@ pub(crate) type FlowCell = std::cell::OnceCell<BasicBlocks>;
 /// register that replaces a slot and starts with whatever its pooled frame held; after that
 /// only `InitializeTdz` makes a slot maybe-uninitialized.
 /// The blocks in `flow`, when set, are those of `function`'s current control flow.
-pub(crate) fn initialized_before_reads(function: &Function, superinstructions: &[Superinstruction],
-    candidates: &BitSet, uninitialized_at_entry: &BitSet, flow: &FlowCell) -> BitSet {
+pub(crate) fn initialized_before_reads(
+    function: &Function,
+    superinstructions: &[Superinstruction],
+    candidates: &BitSet,
+    uninitialized_at_entry: &BitSet,
+    flow: &FlowCell,
+) -> BitSet {
     let mut proven = candidates.clone();
     let dense = dense_indices(candidates);
     let count = dense.iter().flatten().count();
@@ -48,7 +53,10 @@ pub(crate) fn initialized_before_reads(function: &Function, superinstructions: &
     // code length times candidates (lucide-react's 1.2 MB bundle: tens of MiB, TOD-140).
     let mut maybe_uninitialized = crate::bitset::BitRows::new(blocks.count, count);
     let mut entry = vec![0; words];
-    let entering = dense.iter().enumerate().filter(|(slot, _)| uninitialized_at_entry.contains(*slot));
+    let entering = dense
+        .iter()
+        .enumerate()
+        .filter(|(slot, _)| uninitialized_at_entry.contains(*slot));
     for index in entering.filter_map(|(_, index)| *index) {
         entry[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
     }
@@ -62,21 +70,27 @@ pub(crate) fn initialized_before_reads(function: &Function, superinstructions: &
             state.copy_from_slice(maybe_uninitialized.row(block));
             let mut pc = start;
             while let Some(&instruction) = decoded.get(pc) {
-                if blocks.interruptible(pc) { abrupt.copy_from_slice(&state); }
-                let mut apply = |slot: usize, access: Access, state: &mut [u64], abrupt: &mut [u64]| {
-                    let Some(Some(index)) = dense.get(slot).copied() else {
-                        return;
+                if blocks.interruptible(pc) {
+                    abrupt.copy_from_slice(&state);
+                }
+                let mut apply =
+                    |slot: usize, access: Access, state: &mut [u64], abrupt: &mut [u64]| {
+                        let Some(Some(index)) = dense.get(slot).copied() else {
+                            return;
+                        };
+                        let (word, bit) = (
+                            index / u64::BITS as usize,
+                            1 << (index % u64::BITS as usize),
+                        );
+                        match access {
+                            Access::Uninitialize => state[word] |= bit,
+                            Access::Initialize => state[word] &= !bit,
+                            Access::Read if state[word] & bit != 0 => proven.remove(slot),
+                            Access::Read => {}
+                            Access::Opaque => proven.remove(slot),
+                        }
+                        abrupt[word] |= state[word];
                     };
-                    let (word, bit) = (index / u64::BITS as usize, 1 << (index % u64::BITS as usize));
-                    match access {
-                        Access::Uninitialize => state[word] |= bit,
-                        Access::Initialize => state[word] &= !bit,
-                        Access::Read if state[word] & bit != 0 => proven.remove(slot),
-                        Access::Read => {}
-                        Access::Opaque => proven.remove(slot),
-                    }
-                    abrupt[word] |= state[word];
-                };
                 match instruction.op().immediate_role() {
                     ImmediateRole::SuperinstructionIndex => {
                         for member in superinstructions[instruction.superinstruction_index()].wide {
@@ -100,7 +114,9 @@ pub(crate) fn initialized_before_reads(function: &Function, superinstructions: &
                         ControlEdge::Handler => &abrupt,
                     };
                     // A later block takes its gain in this sweep; only a loop asks for another.
-                    if let Some(target) = blocks.at(successor) { changed |= maybe_uninitialized.join(target, incoming) & (target <= block); }
+                    if let Some(target) = blocks.at(successor) {
+                        changed |= maybe_uninitialized.join(target, incoming) & (target <= block);
+                    }
                 });
                 if !falls_through {
                     break;
@@ -153,17 +169,28 @@ impl BasicBlocks {
         let count = starts.len();
         // The function's end is a join point no instruction follows.
         starts.retain(|&pc| pc < end);
-        Self { starts, block_at, count, successors }
+        Self {
+            starts,
+            block_at,
+            count,
+            successors,
+        }
     }
 
     fn at(&self, pc: usize) -> Option<usize> {
-        self.block_at.get(pc).copied().flatten().map(|block| block as usize)
+        self.block_at
+            .get(pc)
+            .copied()
+            .flatten()
+            .map(|block| block as usize)
     }
 
     /// Whether a handler can interrupt the instruction at `pc`: only then are the states it
     /// passes through (`abrupt`) read, so only then are they gathered.
     fn interruptible(&self, pc: usize) -> bool {
-        self.successors.at(pc).any(|(_, edge)| edge == ControlEdge::Handler)
+        self.successors
+            .at(pc)
+            .any(|(_, edge)| edge == ControlEdge::Handler)
     }
 
     /// Whether control from `pc` to `successor` stays inside `pc`'s block.
@@ -173,7 +200,11 @@ impl BasicBlocks {
 }
 
 /// The local slots `instruction` touches, in execution order.
-fn accesses(instruction: WideInstruction, uninitialized_at_entry: &BitSet, mut access: impl FnMut(usize, Access)) {
+fn accesses(
+    instruction: WideInstruction,
+    uninitialized_at_entry: &BitSet,
+    mut access: impl FnMut(usize, Access),
+) {
     for &field in InstructionField::ALL {
         if instruction.op().field_layout(field).holds_operand() {
             let operand = Operand(instruction.field_value(field));
@@ -195,7 +226,11 @@ fn accesses(instruction: WideInstruction, uninitialized_at_entry: &BitSet, mut a
 }
 
 /// The access an instruction makes to the local slot in its immediate.
-fn local_slot_access(instruction: WideInstruction, uninitialized_at_entry: &BitSet, access: &mut impl FnMut(usize, Access)) {
+fn local_slot_access(
+    instruction: WideInstruction,
+    uninitialized_at_entry: &BitSet,
+    access: &mut impl FnMut(usize, Access),
+) {
     let slot = instruction.local_slot();
     let op = instruction.op();
     if op.traits().has(Traits::TDZ_INITIALIZE) {

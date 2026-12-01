@@ -2,9 +2,9 @@
 //! finish and cold paths): each
 //! leaves for a due collection first, and the dispatch then reads the moved arena bases again.
 
+use super::{JsStepDispatch, ResidualProgram, Value, Vm};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{JsStepDispatch, ResidualProgram, Value, Vm};
 
 /// The most arguments a native call passes, after its receiver.
 const MAX_NATIVE_CALL_ARGUMENTS: u64 = 2;
@@ -14,8 +14,15 @@ const MAX_NATIVE_CALL_ARGUMENTS: u64 = 2;
 /// the property arena, whose base and length the dispatch reads again.
 pub(crate) unsafe extern "C" fn compiled_new_object(vm: u64, _residual: u64, payload: u64) -> u64 {
     // SAFETY: the body passes its own dispatch; nothing else borrows the VM while it runs.
-    let (vm, dispatch) = unsafe { (&mut *(vm as *mut Vm), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
+    let (vm, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
     let object = vm.object();
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
@@ -26,11 +33,25 @@ pub(crate) unsafe extern "C" fn compiled_new_object(vm: u64, _residual: u64, pay
 
 /// A two-property object literal of literal `site`'s shape holding `first` and `second`, as
 /// the lane makes it (`dispatch_fast::object_pair_in_lane`); `DELETED` where a collection is due.
-pub(crate) unsafe extern "C" fn new_object_pair_in_lane(vm: u64, residual: u64, payload: u64, site: u64,
-    first: Value, second: Value) -> u64 {
+pub(crate) unsafe extern "C" fn new_object_pair_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    site: u64,
+    first: Value,
+    second: Value,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
     let object = vm.object_pair(residual, site as usize, first, second);
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
@@ -40,11 +61,28 @@ pub(crate) unsafe extern "C" fn new_object_pair_in_lane(vm: u64, residual: u64, 
 /// A binary operator one operand of which is a string or BigInt, by the interpreter's own
 /// definition (`Vm::binary`); `DELETED` where an operand is an object (its coercion may run
 /// guest code), the operator throws, or a collection is due: the interpreter runs it then.
-pub(crate) unsafe extern "C" fn binary_in_lane(vm: u64, residual: u64, payload: u64, operator: u64, left: Value, right: Value) -> u64 {
+pub(crate) unsafe extern "C" fn binary_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    operator: u64,
+    left: Value,
+    right: Value,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() || vm.is_object_like(left) || vm.is_object_like(right) { return Value::DELETED.to_bits(); }
-    let Ok(value) = vm.binary(residual, operator as u32, left, right) else { return Value::DELETED.to_bits() };
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() || vm.is_object_like(left) || vm.is_object_like(right) {
+        return Value::DELETED.to_bits();
+    }
+    let Ok(value) = vm.binary(residual, operator as u32, left, right) else {
+        return Value::DELETED.to_bits();
+    };
     dispatch.refresh_object_bases(vm);
     value.to_bits()
 }
@@ -54,27 +92,62 @@ pub(crate) unsafe extern "C" fn binary_in_lane(vm: u64, residual: u64, payload: 
 /// `argc` (one or two) arguments `first` and `second`; `DELETED` where that case leaves (an object argument, an error, a due
 /// collection), which the call's own step takes. Nothing is changed before a value is answered: the native runs no guest
 /// code and changes no array.
-pub(crate) unsafe extern "C" fn scalar_native_in_lane(vm: u64, residual: u64, payload: u64, callee: Value, argc: u64,
-    receiver: Value, first: Value, second: Value) -> u64 {
+pub(crate) unsafe extern "C" fn scalar_native_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    callee: Value,
+    argc: u64,
+    receiver: Value,
+    first: Value,
+    second: Value,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    let Some(quench_runtime::tier_surface::FunctionRecord { kind: quench_runtime::tier_surface::FunctionKind::Native(native), .. }) = vm.function_record(callee) else {
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    let Some(quench_runtime::tier_surface::FunctionRecord {
+        kind: quench_runtime::tier_surface::FunctionKind::Native(native),
+        ..
+    }) = vm.function_record(callee)
+    else {
         return Value::DELETED.to_bits();
     };
     let native = *native;
     // A call an in-place native's loop makes (`native_calls::IN_PLACE_CALL`) passes its receiver and up to two arguments.
     let in_place = argc & super::lane_region::IN_PLACE_CALL != 0;
     let argc = argc & !super::lane_region::IN_PLACE_CALL;
-    let admitted = if in_place { crate::dispatch_fast::in_place_in_loop(native) && argc <= MAX_NATIVE_CALL_ARGUMENTS }
-        else { quench_runtime::vm::global_facts::scalar_native(native) && (1..=MAX_NATIVE_CALL_ARGUMENTS).contains(&argc) };
+    let admitted = if in_place {
+        crate::dispatch_fast::in_place_in_loop(native) && argc <= MAX_NATIVE_CALL_ARGUMENTS
+    } else {
+        quench_runtime::vm::global_facts::scalar_native(native)
+            && (1..=MAX_NATIVE_CALL_ARGUMENTS).contains(&argc)
+    };
     if !admitted || vm.collection_due() {
         return Value::DELETED.to_bits();
     }
     let arguments = [first, second];
     // A native that allocated nothing (a lookup: `Map.prototype.get`) moved no base the code holds.
-    let unchanged = |vm: &Vm| (vm.heap_reads().allocated_weight(), vm.heap_reads().native_layout_epoch(), vm.heap_reads().store_watch_word(), vm.method_cache_atoms.words().len());
+    let unchanged = |vm: &Vm| {
+        (
+            vm.heap_reads().allocated_weight(),
+            vm.heap_reads().native_layout_epoch(),
+            vm.heap_reads().store_watch_word(),
+            vm.method_cache_atoms.words().len(),
+        )
+    };
     let before = unchanged(vm);
-    let Some(value) = vm.in_place_native_value(residual, native, callee, receiver, &arguments[..argc as usize]) else {
+    let Some(value) = vm.in_place_native_value(
+        residual,
+        native,
+        callee,
+        receiver,
+        &arguments[..argc as usize],
+    ) else {
         return Value::DELETED.to_bits();
     };
     if unchanged(vm) != before {
@@ -87,24 +160,51 @@ pub(crate) unsafe extern "C" fn scalar_native_in_lane(vm: u64, residual: u64, pa
 /// A lane body's collection lookup (`native_calls::Inline::Lookup`): the lookup `callee` is (`native_calls::LOOKUPS`)
 /// of the collection `receiver` at `key` (`Vm::pure_collection_lookup`), which allocates nothing and moves no base;
 /// `DELETED` where the callee is no such native or `receiver` no collection of its kind.
-pub(crate) unsafe extern "C" fn collection_lookup_in_lane(vm: u64, _residual: u64, callee: Value, receiver: Value, key: Value) -> u64 {
+pub(crate) unsafe extern "C" fn collection_lookup_in_lane(
+    vm: u64,
+    _residual: u64,
+    callee: Value,
+    receiver: Value,
+    key: Value,
+) -> u64 {
     // SAFETY: as `scalar_native_in_lane`; the lookup only reads the heap.
     let vm = unsafe { &*(vm as *const Vm) };
     match vm.function_record(callee) {
-        Some(quench_runtime::tier_surface::FunctionRecord { kind: quench_runtime::tier_surface::FunctionKind::Native(native), .. })
-            if super::lane_region::LOOKUPS.contains(native) => vm.pure_collection_lookup(*native, receiver, key),
+        Some(quench_runtime::tier_surface::FunctionRecord {
+            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
+            ..
+        }) if super::lane_region::LOOKUPS.contains(native) => {
+            vm.pure_collection_lookup(*native, receiver, key)
+        }
         _ => None,
-    }.map_or(Value::DELETED.to_bits(), Value::to_bits)
+    }
+    .map_or(Value::DELETED.to_bits(), Value::to_bits)
 }
 
 /// A lane body's array literal of the `count` program constants from `constant`, as the lane's
 /// own (the `MakeConstArray` row, `Allocation::ConstArray`); `DELETED` where a collection is due or the
 /// range is outside the constants.
-pub(crate) unsafe extern "C" fn new_const_array_in_lane(vm: u64, _residual: u64, payload: u64, constant: u64, count: u64) -> u64 {
+pub(crate) unsafe extern "C" fn new_const_array_in_lane(
+    vm: u64,
+    _residual: u64,
+    payload: u64,
+    constant: u64,
+    count: u64,
+) -> u64 {
     // SAFETY: as `compiled_new_object`.
-    let (vm, dispatch) = unsafe { (&mut *(vm as *mut Vm), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
-    let Some(array) = vm.const_array_value(dispatch.program_id, constant as usize, count as usize) else { return Value::DELETED.to_bits() };
+    let (vm, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
+    let Some(array) = vm.const_array_value(dispatch.program_id, constant as usize, count as usize)
+    else {
+        return Value::DELETED.to_bits();
+    };
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
     array.to_bits()
@@ -113,15 +213,36 @@ pub(crate) unsafe extern "C" fn new_const_array_in_lane(vm: u64, _residual: u64,
 /// A lane body's array literal of `length` holes, or of the `elements` its definitions
 /// write, as the lane's own (the `MakeArray` row and its `DefineElement` rows);
 /// `DELETED` where a collection is due, as `compiled_new_object`.
-pub(crate) unsafe extern "C" fn new_array_in_lane(vm: u64, _residual: u64, payload: u64, length: u64, elements: u64) -> u64 {
+pub(crate) unsafe extern "C" fn new_array_in_lane(
+    vm: u64,
+    _residual: u64,
+    payload: u64,
+    length: u64,
+    elements: u64,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; nonzero `elements` addresses `length` values the code wrote.
-    let (vm, dispatch) = unsafe { (&mut *(vm as *mut Vm), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
-    let array = if elements == 0 { vm.hole_array(length as usize) } else { vm.literal_array(length as usize, |index| Value::from_bits(unsafe { *(elements as *const u64).add(index) })) };
+    let (vm, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
+    let array = if elements == 0 {
+        vm.hole_array(length as usize)
+    } else {
+        vm.literal_array(length as usize, |index| {
+            Value::from_bits(unsafe { *(elements as *const u64).add(index) })
+        })
+    };
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
     // The empty array (no elements, so `hole_array`'s static empty header) is the inline template's source.
-    if length == 0 && elements == 0 { dispatch.capture_empty_array(vm, array); }
+    if length == 0 && elements == 0 {
+        dispatch.capture_empty_array(vm, array);
+    }
     array.to_bits()
 }
 
@@ -132,15 +253,33 @@ pub(crate) unsafe extern "C" fn new_array_in_lane(vm: u64, _residual: u64, paylo
 /// has a key (`regexp_argument_key`) the site answers as the interpreter's does
 /// (`Vm::regexp_literal_argument_of`), its one shared object while the callee is the realm's
 /// String method and the object unobservable.
-pub(crate) unsafe extern "C" fn lane_new_regexp(vm: u64, residual: u64, payload: u64, site: u64, callee: Value) -> u64 {
+pub(crate) unsafe extern "C" fn lane_new_regexp(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    site: u64,
+    callee: Value,
+) -> u64 {
     // SAFETY: as `lane_new_object`; the residual is the running program.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
     let made = match regexp_argument_key(dispatch).filter(|_| !callee.is_deleted()) {
-        Some(key) => vm.regexp_literal_argument_of(residual, dispatch.program_id, key, site as usize, callee),
+        Some(key) => {
+            vm.regexp_literal_argument_of(residual, dispatch.program_id, key, site as usize, callee)
+        }
         None => vm.regexp_literal_of(residual, dispatch.program_id, site as usize),
     };
-    let Ok(object) = made else { return Value::DELETED.to_bits() };
+    let Ok(object) = made else {
+        return Value::DELETED.to_bits();
+    };
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
     object.to_bits()
@@ -167,12 +306,27 @@ fn regexp_argument_key(dispatch: &JsStepDispatch) -> Option<usize> {
 /// A lane body's object literal of literal `site`'s shape over the `count` values at `parts`,
 /// as the lane makes it (the `MakeObjectLiteral` row, `Allocation::ObjectLiteral`); `DELETED` where a
 /// collection is due.
-pub(crate) unsafe extern "C" fn new_object_literal_in_lane(vm: u64, residual: u64, payload: u64, site: u64, parts: u64, count: u64) -> u64 {
+pub(crate) unsafe extern "C" fn new_object_literal_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    site: u64,
+    parts: u64,
+    count: u64,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program, and `parts` addresses
     // `count` values the code wrote.
-    let (vm, residual, dispatch, properties) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram),
-        &mut *(payload as *mut JsStepDispatch), std::slice::from_raw_parts(parts as *const Value, count as usize)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
+    let (vm, residual, dispatch, properties) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+            std::slice::from_raw_parts(parts as *const Value, count as usize),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
     let shape = vm.object_site_shape(residual, site as usize);
     let object = vm.allocate_object_with_properties(vm.object_proto, shape, properties);
     super::dispatch_fast::note_allocation(vm);
@@ -186,17 +340,29 @@ pub(crate) unsafe extern "C" fn new_object_literal_in_lane(vm: u64, residual: u6
 /// inside a lane activation, or with a collection due, which the exact step makes.
 /// Promotion moves the frame's captured locals into its environment, so the dispatch takes its
 /// views again.
-pub(crate) unsafe extern "C" fn new_closure_in_lane(vm: u64, residual: u64, payload: u64, id: u64) -> u64 {
+pub(crate) unsafe extern "C" fn new_closure_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    id: u64,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program.
-    let (vm, program, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram),
-        &mut *(payload as *mut JsStepDispatch)) };
+    let (vm, program, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
     // A lane activation has no frame of the payload's to read.
     if dispatch.lane_context != 0 || vm.collection_due() {
         return Value::DELETED.to_bits();
     }
     let function = vm.frames[dispatch.frame].function;
     let shares_frame_environment = function != quench_runtime::vm::ROOT_FUNCTION_ID
-        && program.function_get(function as usize).is_some_and(|body| body.binding_sites.is_empty());
+        && program
+            .function_get(function as usize)
+            .is_some_and(|body| body.binding_sites.is_empty());
     if !shares_frame_environment {
         return Value::DELETED.to_bits();
     }
@@ -207,21 +373,42 @@ pub(crate) unsafe extern "C" fn new_closure_in_lane(vm: u64, residual: u64, payl
     } else {
         vm.promote_frame_environment(dispatch.frame)
     };
-    let closure = vm.closure(program, id as u32, env).unwrap_or(Value::DELETED);
+    let closure = vm
+        .closure(program, id as u32, env)
+        .unwrap_or(Value::DELETED);
     super::dispatch_fast::note_allocation(vm);
     // The allocation moves only the record bases; the frame's views change where this closure first captured it.
-    if captured { dispatch.refresh_object_bases(vm) } else { dispatch.refresh_heap_bases(vm, program) }
+    if captured {
+        dispatch.refresh_object_bases(vm)
+    } else {
+        dispatch.refresh_heap_bases(vm, program)
+    }
     closure.to_bits()
 }
 
 /// A lane body's literal template `template` in its frame, as the interpreter builds it
 /// (`Vm::literal_template`); `DELETED` inside a lane activation, whose frame is
 /// not the payload's, where the template fails, or where a collection is due.
-pub(crate) unsafe extern "C" fn new_template_in_lane(vm: u64, residual: u64, payload: u64, template: u64) -> u64 {
+pub(crate) unsafe extern "C" fn new_template_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    template: u64,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() || dispatch.lane_context != 0 { return Value::DELETED.to_bits(); }
-    let Ok(value) = vm.literal_template(residual, dispatch.frame, template as usize) else { return Value::DELETED.to_bits() };
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() || dispatch.lane_context != 0 {
+        return Value::DELETED.to_bits();
+    }
+    let Ok(value) = vm.literal_template(residual, dispatch.frame, template as usize) else {
+        return Value::DELETED.to_bits();
+    };
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
     value.to_bits()
@@ -230,14 +417,31 @@ pub(crate) unsafe extern "C" fn new_template_in_lane(vm: u64, residual: u64, pay
 /// A lane body's string concatenation of the `count` parts at `parts`, where each converts to a
 /// string without guest code (`Vm::pure_string_concat`, the lane's `StringConcat` row);
 /// `DELETED` for any other part, a result past the string limit, or a due collection.
-pub(crate) unsafe extern "C" fn new_concat_in_lane(vm: u64, residual: u64, payload: u64, parts: u64, count: u64) -> u64 {
+pub(crate) unsafe extern "C" fn new_concat_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    parts: u64,
+    count: u64,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program, and `parts` addresses
     // `count` values the code wrote.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
     // SAFETY: as above.
-    let part = |_: &Vm, index: usize| Value::from_bits(unsafe { *(parts as *const u64).add(index) });
-    let Some(value) = vm.pure_string_concat(residual, count as usize, part) else { return Value::DELETED.to_bits() };
+    let part =
+        |_: &Vm, index: usize| Value::from_bits(unsafe { *(parts as *const u64).add(index) });
+    let Some(value) = vm.pure_string_concat(residual, count as usize, part) else {
+        return Value::DELETED.to_bits();
+    };
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
     value.to_bits()
@@ -248,12 +452,30 @@ pub(crate) unsafe extern "C" fn new_concat_in_lane(vm: u64, residual: u64, paylo
 /// loop's entry proves. `DELETED` where the value is no string, its text has no record form a row
 /// reads (a wide rope's units are held beside its record), or a collection is due; nothing has
 /// changed then, so the loop's entry leaves.
-pub(crate) unsafe extern "C" fn flatten_string_in_lane(vm: u64, _residual: u64, payload: u64, string: Value) -> u64 {
+pub(crate) unsafe extern "C" fn flatten_string_in_lane(
+    vm: u64,
+    _residual: u64,
+    payload: u64,
+    string: Value,
+) -> u64 {
     // SAFETY: as `concat_pair_in_lane`; the flattening allocates a record and runs no guest code.
-    let (vm, dispatch) = unsafe { (&mut *(vm as *mut Vm), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
-    let Some(flat) = vm.heap_reads().string(string).map(|text| text.unkept_flat()).filter(|flat| flat.holds_record_form())
-        else { return Value::DELETED.to_bits() };
+    let (vm, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
+    let Some(flat) = vm
+        .heap_reads()
+        .string(string)
+        .map(|text| text.unkept_flat())
+        .filter(|flat| flat.holds_record_form())
+    else {
+        return Value::DELETED.to_bits();
+    };
     let value = vm.allocate_string(flat);
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
@@ -265,11 +487,27 @@ pub(crate) unsafe extern "C" fn flatten_string_in_lane(vm: u64, _residual: u64, 
 /// appends in place where the left operand is the accumulator its buffer ends at. `DELETED` where
 /// the pair is another, a result is past the string limit, or a collection is due; nothing has
 /// changed then, so the interpreter takes the operator.
-pub(crate) unsafe extern "C" fn concat_pair_in_lane(vm: u64, residual: u64, payload: u64, left: Value, right: Value) -> u64 {
+pub(crate) unsafe extern "C" fn concat_pair_in_lane(
+    vm: u64,
+    residual: u64,
+    payload: u64,
+    left: Value,
+    right: Value,
+) -> u64 {
     // SAFETY: as `compiled_new_object`; the residual is the running program.
-    let (vm, residual, dispatch) = unsafe { (&mut *(vm as *mut Vm), &*(residual as *const ResidualProgram), &mut *(payload as *mut JsStepDispatch)) };
-    if vm.collection_due() { return Value::DELETED.to_bits(); }
-    let Some(value) = vm.primitive_concatenation(residual, left, right) else { return Value::DELETED.to_bits() };
+    let (vm, residual, dispatch) = unsafe {
+        (
+            &mut *(vm as *mut Vm),
+            &*(residual as *const ResidualProgram),
+            &mut *(payload as *mut JsStepDispatch),
+        )
+    };
+    if vm.collection_due() {
+        return Value::DELETED.to_bits();
+    }
+    let Some(value) = vm.primitive_concatenation(residual, left, right) else {
+        return Value::DELETED.to_bits();
+    };
     super::dispatch_fast::note_allocation(vm);
     dispatch.refresh_object_bases(vm);
     value.to_bits()

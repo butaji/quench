@@ -3,8 +3,10 @@
 
 use super::errors::{self, StreamError};
 use super::state::{self, bits, change, raw_bits};
-use super::{attempt, emit, emit_key, get_slot, intrinsic, tick, utils, Slot, Tick};
-use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, put, set_capture, Context, Outcome};
+use super::{Slot, Tick, attempt, emit, emit_key, get_slot, intrinsic, tick, utils};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, captures, closure, get, is_nullish, put, set_capture,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream's `_readableState` and `_writableState`, each when present (truthy).
@@ -72,7 +74,12 @@ pub(crate) fn destroy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
     Ok(this)
 }
 
-pub(crate) fn destroy_with(c: &mut Context<'_>, stream: RootId, error: RootId, callback: RootId) -> Result<(), RootedError> {
+pub(crate) fn destroy_with(
+    c: &mut Context<'_>,
+    stream: RootId,
+    error: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let halves = Halves::of(c, stream)?;
     if halves.any(c, state::DESTROYED)? {
         if c.is_callable_rooted(callback)? {
@@ -90,14 +97,23 @@ pub(crate) fn destroy_with(c: &mut Context<'_>, stream: RootId, error: RootId, c
     if constructed {
         return run_destroy(c, stream, error, callback);
     }
-    let after = closure(c, crate::host::shared_vm::operation!("streamDestroyAfterConstruct"), "", &[error, callback])?;
+    let after = closure(
+        c,
+        crate::host::shared_vm::operation!("streamDestroyAfterConstruct"),
+        "",
+        &[error, callback],
+    )?;
     let key = intrinsic(c, |i| i.slot(Slot::Destroy))?;
     call_method(c, stream, "once", &[key, after])?;
     Ok(())
 }
 
 /// The `kDestroy` listener a stream destroyed while constructing waits with.
-pub(crate) fn destroy_after_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn destroy_after_construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let [error, callback] = captures(c)?;
     let construct_error = arg(c, args, 0);
     let error = errors::aggregate_two(c, construct_error, error)?;
@@ -106,10 +122,24 @@ pub(crate) fn destroy_after_construct(c: &mut Context<'_>, this: RootId, args: &
 }
 
 /// `_destroy(self, err, cb)`.
-fn run_destroy(c: &mut Context<'_>, stream: RootId, error: RootId, callback: RootId) -> Result<(), RootedError> {
+fn run_destroy(
+    c: &mut Context<'_>,
+    stream: RootId,
+    error: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let no = c.boolean(false);
-    let on_destroy = closure(c, crate::host::shared_vm::operation!("streamOnDestroy"), "onDestroy", &[stream, callback, no])?;
-    let error = if c.truthy_rooted(error)? { error } else { c.null() };
+    let on_destroy = closure(
+        c,
+        crate::host::shared_vm::operation!("streamOnDestroy"),
+        "onDestroy",
+        &[stream, callback, no],
+    )?;
+    let error = if c.truthy_rooted(error)? {
+        error
+    } else {
+        c.null()
+    };
     let result = call_method(c, stream, "_destroy", &[error, on_destroy]);
     if let Err(thrown) = attempt(result)? {
         let undefined = c.undefined();
@@ -190,19 +220,37 @@ pub(crate) fn undestroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
     if let Some(r) = halves.readable {
         let readable = get(c, r, "readable")?;
         let closed_half = c.strict_equal_rooted(readable, no)?;
-        change(c, r, state::CONSTRUCTED, state::CLOSED | state::CLOSE_EMITTED | state::DESTROYED | state::ERROR_EMITTED)?;
+        change(
+            c,
+            r,
+            state::CONSTRUCTED,
+            state::CLOSED | state::CLOSE_EMITTED | state::DESTROYED | state::ERROR_EMITTED,
+        )?;
         put(c, r, "errored", null)?;
         let ended = state::readable::ENDED | state::readable::END_EMITTED;
-        if closed_half { change(c, r, ended, state::readable::READING)? } else { change(c, r, 0, ended | state::readable::READING)? };
+        if closed_half {
+            change(c, r, ended, state::readable::READING)?
+        } else {
+            change(c, r, 0, ended | state::readable::READING)?
+        };
     }
     if let Some(w) = halves.writable {
         let writable = get(c, w, "writable")?;
         let closed_half = c.strict_equal_rooted(writable, no)?;
         let w_bits = state::writable::FINAL_CALLED | state::writable::PREFINISHED;
-        change(c, w, state::CONSTRUCTED, state::DESTROYED | state::CLOSED | state::CLOSE_EMITTED | state::ERROR_EMITTED | w_bits)?;
+        change(
+            c,
+            w,
+            state::CONSTRUCTED,
+            state::DESTROYED | state::CLOSED | state::CLOSE_EMITTED | state::ERROR_EMITTED | w_bits,
+        )?;
         put(c, w, "errored", null)?;
         let ended = state::writable::ENDED | state::writable::ENDING | state::writable::FINISHED;
-        if closed_half { change(c, w, ended, 0)? } else { change(c, w, 0, ended)? };
+        if closed_half {
+            change(c, w, ended, 0)?
+        } else {
+            change(c, w, 0, ended)?
+        };
     }
     Ok(c.undefined())
 }
@@ -219,7 +267,12 @@ fn half_destroyed(c: &mut Context<'_>, half: RootId) -> Result<bool, RootedError
 }
 
 /// `errorOrDestroy(stream, err, sync)`.
-pub(crate) fn error_or_destroy(c: &mut Context<'_>, stream: RootId, error: RootId, sync: bool) -> Result<(), RootedError> {
+pub(crate) fn error_or_destroy(
+    c: &mut Context<'_>,
+    stream: RootId,
+    error: RootId,
+    sync: bool,
+) -> Result<(), RootedError> {
     let halves = Halves::of(c, stream)?;
     for half in halves.each() {
         if half_destroyed(c, half)? {
@@ -256,7 +309,11 @@ pub(crate) fn error_or_destroy_export(c: &mut Context<'_>, _: RootId, args: &[Ro
 
 /// `construct(stream, cb)`: run `_construct` on the next tick, holding both halves
 /// unconstructed until it calls back.
-pub(crate) fn construct(c: &mut Context<'_>, stream: RootId, callback: RootId) -> Result<(), RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    stream: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let method = get(c, stream, "_construct")?;
     if !c.is_callable_rooted(method)? {
         return Ok(());
@@ -285,8 +342,18 @@ pub(crate) fn construct_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 pub(crate) fn construct_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let stream = arg(c, args, 0);
     let no = c.boolean(false);
-    let on_construct = closure(c, crate::host::shared_vm::operation!("streamOnConstruct"), "onConstruct", &[stream, no])?;
-    let done = closure(c, crate::host::shared_vm::operation!("streamConstructDone"), "", &[on_construct])?;
+    let on_construct = closure(
+        c,
+        crate::host::shared_vm::operation!("streamOnConstruct"),
+        "onConstruct",
+        &[stream, no],
+    )?;
+    let done = closure(
+        c,
+        crate::host::shared_vm::operation!("streamConstructDone"),
+        "",
+        &[on_construct],
+    )?;
     let result = call_method(c, stream, "_construct", &[done]);
     if let Err(thrown) = attempt(result)? {
         super::next_tick(c, on_construct, &[thrown])?;
@@ -307,7 +374,11 @@ pub(crate) fn on_construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
     let [stream, called] = captures(c)?;
     let error = arg(c, args, 0);
     if c.truthy_rooted(called)? {
-        let error = if is_nullish(c, error) { errors::create(c, StreamError::MultipleCallback)? } else { error };
+        let error = if is_nullish(c, error) {
+            errors::create(c, StreamError::MultipleCallback)?
+        } else {
+            error
+        };
         error_or_destroy(c, stream, error, false)?;
         return Ok(c.undefined());
     }
@@ -350,7 +421,12 @@ pub(crate) fn construct_if_defined(c: &mut Context<'_>, stream: RootId) -> Resul
     if is_nullish(c, method) {
         return Ok(());
     }
-    let callback = closure(c, crate::host::shared_vm::operation!("streamOnConstructed"), "", &[stream])?;
+    let callback = closure(
+        c,
+        crate::host::shared_vm::operation!("streamOnConstructed"),
+        "",
+        &[stream],
+    )?;
     construct(c, stream, callback)
 }
 
@@ -382,11 +458,19 @@ fn destruction(c: &mut Context<'_>, stream: RootId) -> Result<Destruction, Roote
         return Ok(Destruction::Destroy);
     }
     let close = get(c, stream, "close")?;
-    Ok(if c.is_callable_rooted(close)? { Destruction::Close } else { Destruction::Emit })
+    Ok(if c.is_callable_rooted(close)? {
+        Destruction::Close
+    } else {
+        Destruction::Emit
+    })
 }
 
 /// `destroyer(stream, err)`: destroy any stream-like value the way it supports.
-pub(crate) fn destroyer(c: &mut Context<'_>, stream: RootId, error: RootId) -> Result<(), RootedError> {
+pub(crate) fn destroyer(
+    c: &mut Context<'_>,
+    stream: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     if !c.truthy_rooted(stream)? || utils::is_destroyed(c, stream)? == Some(true) {
         return Ok(());
     }
@@ -409,7 +493,9 @@ pub(crate) fn destroyer(c: &mut Context<'_>, stream: RootId, error: RootId) -> R
         Destruction::Close => {
             call_method(c, stream, "close", &[])?;
         }
-        Destruction::Emit if c.truthy_rooted(error)? => tick(c, Tick::EmitErrorCloseLegacy, &[stream, error])?,
+        Destruction::Emit if c.truthy_rooted(error)? => {
+            tick(c, Tick::EmitErrorCloseLegacy, &[stream, error])?
+        }
         Destruction::Emit => tick(c, Tick::EmitCloseLegacy, &[stream])?,
     }
     let destroyed = get(c, stream, "destroyed")?;
@@ -434,7 +520,11 @@ pub(crate) fn emit_close_legacy_tick(c: &mut Context<'_>, _: RootId, args: &[Roo
     Ok(c.undefined())
 }
 
-pub(crate) fn emit_error_close_legacy_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn emit_error_close_legacy_tick(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let (stream, error) = (arg(c, args, 0), arg(c, args, 1));
     emit(c, stream, "error", &[error])?;
     tick(c, Tick::EmitCloseLegacy, &[stream])?;

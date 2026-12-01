@@ -29,7 +29,8 @@ impl Vm {
         // The arguments and the target stay reachable on the call roots while sources' getters
         // and the target's setters run.
         self.with_call_roots(args.iter().copied(), |vm| {
-            let target = vm.box_object_or_type_error(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+            let target =
+                vm.box_object_or_type_error(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
             vm.with_call_roots([target], |vm| {
                 for &source in args.iter().skip(1) {
                     vm.copy_enumerable_properties(p, target, source, &[], PropertyCopyKind::Set)?;
@@ -66,14 +67,19 @@ impl Vm {
                 let mut value_root = None;
                 let install = self
                     .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
-                    .map_err(|error| self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error));
+                    .map_err(|error| {
+                        self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
+                    });
                 for root in [Some(entry), key_root, value_root].into_iter().flatten() {
                     self.heap.release_root(root);
                 }
                 install?;
             }
         })();
-        for root in [Some(iterator), next_root, result_root].into_iter().flatten() {
+        for root in [Some(iterator), next_root, result_root]
+            .into_iter()
+            .flatten()
+        {
             self.heap.release_root(root);
         }
         outcome
@@ -105,9 +111,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let object = self.heap.root_value(entry).unwrap();
         if !self.is_object_like(object) {
-            return Err(
-                self.type_error(p, "Object.fromEntries entry is not an object".into())
-            );
+            return Err(self.type_error(p, "Object.fromEntries entry is not an object".into()));
         }
         let key = self.get_index(p, object, Value::number(0.0))?;
         let key = self.heap.root(key);

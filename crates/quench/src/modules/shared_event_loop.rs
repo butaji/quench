@@ -40,7 +40,11 @@ pub(crate) fn queue_next_tick(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<(), RootedError> {
-    let values = if args.is_empty() { context.undefined() } else { context.array_rooted(args)? };
+    let values = if args.is_empty() {
+        context.undefined()
+    } else {
+        context.array_rooted(args)?
+    };
     let resource = context.record_rooted(false, &TICK_OBJECT_FIELDS, &[callback, values])?;
     let id = super::async_hooks_shared_vm::create_context(&node_state(context));
     super::async_hooks_shared_vm::emit_init(context, resource, "TickObject", id)?;
@@ -53,13 +57,20 @@ pub(crate) fn queue_next_tick(
     // The job object owns the mutable callback/argument slots. The retained
     // callable is only an invocation view, as for Timeout handles; it is never exposed to
     // guest code, so every tick without a receiver shares one.
-    let receiverless = context.rooted_value(receiver).is_some_and(|value| value.is_undefined());
+    let receiverless = context
+        .rooted_value(receiver)
+        .is_some_and(|value| value.is_undefined());
     let shared = node_state(context);
-    let cached = receiverless.then(|| shared.borrow().tick_invocation).flatten();
+    let cached = receiverless
+        .then(|| shared.borrow().tick_invocation)
+        .flatten();
     let invocation = match cached {
         Some(invocation) => invocation,
         None => {
-            let invocation = context.host_function_with_data(crate::host::shared_vm::operation!("asyncTickInvoke"), receiver)?;
+            let invocation = context.host_function_with_data(
+                crate::host::shared_vm::operation!("asyncTickInvoke"),
+                receiver,
+            )?;
             if receiverless {
                 shared.borrow_mut().tick_invocation = Some(context.retain(invocation)?);
             }
@@ -84,11 +95,18 @@ pub(crate) fn queue_next_tick(
 /// Node's `processTicksAndRejections` step for one tick: read the TickObject's current
 /// `callback` and `args` slots, then call the callback with the arguments `args.length` and
 /// its elements give, as `callback(...args)` does for the array the tick queued.
-pub(crate) fn invoke_tick(context: &mut NativeContext<'_>, resource: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn invoke_tick(
+    context: &mut NativeContext<'_>,
+    resource: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let receiver = context.host_function_data()?;
     let callback = context.get_named_property_rooted(resource, "callback")?;
     let args = context.get_named_property_rooted(resource, "args")?;
-    if context.rooted_value(args).is_some_and(|value| value.is_undefined()) {
+    if context
+        .rooted_value(args)
+        .is_some_and(|value| value.is_undefined())
+    {
         return context.call_rooted(callback, receiver, &[]);
     }
     let values = context.array_like_values_rooted(args)?;

@@ -26,7 +26,10 @@ impl Op {
         } else {
             StoreReceiver::Register
         };
-        Some(FieldStore { receiver, strict: self.traits().has(Traits::FIELD_STORE_STRICT) })
+        Some(FieldStore {
+            receiver,
+            strict: self.traits().has(Traits::FIELD_STORE_STRICT),
+        })
     }
 
     /// Whether this is a strict named field store (`SetFieldStrict`, `SetThisFieldStrict`).
@@ -59,6 +62,8 @@ impl WideInstruction {
 
     /// Whether this is a named field store to the frame's `this`.
     pub fn stores_to_this(self) -> bool {
-        self.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::This)
+        self.op()
+            .field_store()
+            .is_some_and(|store| store.receiver == StoreReceiver::This)
     }
 }

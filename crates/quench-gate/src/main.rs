@@ -21,8 +21,6 @@ mod fallbacks;
 mod ir_budget;
 mod ir_floor;
 mod ir_predict;
-mod suite_budgets;
-mod suite_order;
 mod known_lists;
 mod link_order;
 mod lint;
@@ -36,6 +34,8 @@ mod ratchet;
 mod runtime_tests;
 mod startup;
 mod step;
+mod suite_budgets;
+mod suite_order;
 mod tier_order;
 mod tiers;
 
@@ -48,30 +48,123 @@ use step::{Outcome, Step};
 const USAGE_ERROR: u8 = 2;
 
 const STEPS: [Step; 18] = [
-    Step { name: "build", quick: false, blocking: true, run: build::run },
-    Step { name: "link-order", quick: true, blocking: false, run: link_order::run },
-    Step { name: "lint", quick: true, blocking: false, run: lint::run },
-    Step { name: "known-lists", quick: true, blocking: false, run: known_lists::run },
-    Step { name: "census", quick: true, blocking: false, run: census::run },
-    Step { name: "fallbacks", quick: false, blocking: false, run: fallbacks::run },
-    Step { name: "library", quick: false, blocking: false, run: oracle::run },
-    Step { name: "debug", quick: false, blocking: false, run: debug::run },
-    Step { name: "c-parity", quick: true, blocking: false, run: cparity::run },
-    Step { name: "tier-order", quick: false, blocking: false, run: tier_order::run },
-    Step { name: "no-jit-ir", quick: false, blocking: false, run: no_jit_ir::run },
-    Step { name: "ir-budget", quick: true, blocking: false, run: ir_budget::run },
-    Step { name: "ir-predict", quick: false, blocking: false, run: ir_predict::run },
-    Step { name: "js3-budgets", quick: false, blocking: false, run: suite_budgets::run_js3 },
-    Step { name: "ds-budgets", quick: false, blocking: false, run: suite_budgets::run_ds },
-    Step { name: "conformance", quick: false, blocking: false, run: conformance::run },
-    Step { name: "aot", quick: false, blocking: false, run: aot::run },
-    Step { name: "startup", quick: false, blocking: false, run: startup::run },
+    Step {
+        name: "build",
+        quick: false,
+        blocking: true,
+        run: build::run,
+    },
+    Step {
+        name: "link-order",
+        quick: true,
+        blocking: false,
+        run: link_order::run,
+    },
+    Step {
+        name: "lint",
+        quick: true,
+        blocking: false,
+        run: lint::run,
+    },
+    Step {
+        name: "known-lists",
+        quick: true,
+        blocking: false,
+        run: known_lists::run,
+    },
+    Step {
+        name: "census",
+        quick: true,
+        blocking: false,
+        run: census::run,
+    },
+    Step {
+        name: "fallbacks",
+        quick: false,
+        blocking: false,
+        run: fallbacks::run,
+    },
+    Step {
+        name: "library",
+        quick: false,
+        blocking: false,
+        run: oracle::run,
+    },
+    Step {
+        name: "debug",
+        quick: false,
+        blocking: false,
+        run: debug::run,
+    },
+    Step {
+        name: "c-parity",
+        quick: true,
+        blocking: false,
+        run: cparity::run,
+    },
+    Step {
+        name: "tier-order",
+        quick: false,
+        blocking: false,
+        run: tier_order::run,
+    },
+    Step {
+        name: "no-jit-ir",
+        quick: false,
+        blocking: false,
+        run: no_jit_ir::run,
+    },
+    Step {
+        name: "ir-budget",
+        quick: true,
+        blocking: false,
+        run: ir_budget::run,
+    },
+    Step {
+        name: "ir-predict",
+        quick: false,
+        blocking: false,
+        run: ir_predict::run,
+    },
+    Step {
+        name: "js3-budgets",
+        quick: false,
+        blocking: false,
+        run: suite_budgets::run_js3,
+    },
+    Step {
+        name: "ds-budgets",
+        quick: false,
+        blocking: false,
+        run: suite_budgets::run_ds,
+    },
+    Step {
+        name: "conformance",
+        quick: false,
+        blocking: false,
+        run: conformance::run,
+    },
+    Step {
+        name: "aot",
+        quick: false,
+        blocking: false,
+        run: aot::run,
+    },
+    Step {
+        name: "startup",
+        quick: false,
+        blocking: false,
+        run: startup::run,
+    },
 ];
 
 /// Runs the selected steps in order, stopping after a blocking step fails.
 fn run(config: &Config) -> Vec<Outcome> {
     let mut outcomes = Vec::new();
-    let selected = |step: &&Step| match &config.only { Some(only) => step.name == only, None => step.quick || !config.quick };
+    let selected = |step: &&Step| match &config.only {
+        Some(only) => step.name == only,
+        None => step.quick || !config.quick,
+    };
     for step in STEPS.iter().filter(selected) {
         let outcome = step.execute(config);
         let stop = step.blocking && !outcome.passed;
@@ -101,8 +194,15 @@ fn main() -> ExitCode {
     step::print(&outcomes);
     let all_passed = outcomes.iter().all(|outcome| outcome.passed);
     let recorded = passed::record(&config, &outcomes);
-    println!("\npass record: {}", recorded.unwrap_or_else(|reason| reason));
-    if all_passed { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    println!(
+        "\npass record: {}",
+        recorded.unwrap_or_else(|reason| reason)
+    );
+    if all_passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// Prints where the pass record is, or why there is none, and exits accordingly.

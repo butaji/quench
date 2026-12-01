@@ -53,20 +53,76 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let ap = super::native_async_wrap::prototype(c)?;
         c.set_prototype_rooted(hp, ap)?;
         for (p, n, op) in [
-            (tp, "connect", crate::host::shared_vm::marked_operation!("nativeStreamConnect")),
-            (tp, "connect6", crate::host::shared_vm::marked_operation!("nativeStreamConnect6")),
-            (lp, "shutdown", crate::host::shared_vm::marked_operation!("nativeStreamShutdown")),
-            (lp, "writeBuffer", crate::host::shared_vm::marked_operation!("nativeStreamWriteBuffer")),
-            (lp, "readStart", crate::host::shared_vm::marked_operation!("nativeStreamReadStart")),
-            (lp, "readStop", crate::host::shared_vm::marked_operation!("nativeStreamReadStop")),
-            (tp, "bind", crate::host::shared_vm::marked_operation!("nativeTcpBind")),
-            (tp, "bind6", crate::host::shared_vm::marked_operation!("nativeTcpBind6")),
-            (tp, "listen", crate::host::shared_vm::marked_operation!("nativeTcpListen")),
-            (tp, "getsockname", crate::host::shared_vm::marked_operation!("nativeTcpName")),
-            (hp, "close", crate::host::shared_vm::marked_operation!("nativeTcpClose")),
-            (hp, "ref", crate::host::shared_vm::marked_operation!("nativeTcpRef")),
-            (hp, "unref", crate::host::shared_vm::marked_operation!("nativeTcpUnref")),
-            (hp, "hasRef", crate::host::shared_vm::marked_operation!("nativeTcpHasRef")),
+            (
+                tp,
+                "connect",
+                crate::host::shared_vm::marked_operation!("nativeStreamConnect"),
+            ),
+            (
+                tp,
+                "connect6",
+                crate::host::shared_vm::marked_operation!("nativeStreamConnect6"),
+            ),
+            (
+                lp,
+                "shutdown",
+                crate::host::shared_vm::marked_operation!("nativeStreamShutdown"),
+            ),
+            (
+                lp,
+                "writeBuffer",
+                crate::host::shared_vm::marked_operation!("nativeStreamWriteBuffer"),
+            ),
+            (
+                lp,
+                "readStart",
+                crate::host::shared_vm::marked_operation!("nativeStreamReadStart"),
+            ),
+            (
+                lp,
+                "readStop",
+                crate::host::shared_vm::marked_operation!("nativeStreamReadStop"),
+            ),
+            (
+                tp,
+                "bind",
+                crate::host::shared_vm::marked_operation!("nativeTcpBind"),
+            ),
+            (
+                tp,
+                "bind6",
+                crate::host::shared_vm::marked_operation!("nativeTcpBind6"),
+            ),
+            (
+                tp,
+                "listen",
+                crate::host::shared_vm::marked_operation!("nativeTcpListen"),
+            ),
+            (
+                tp,
+                "getsockname",
+                crate::host::shared_vm::marked_operation!("nativeTcpName"),
+            ),
+            (
+                hp,
+                "close",
+                crate::host::shared_vm::marked_operation!("nativeTcpClose"),
+            ),
+            (
+                hp,
+                "ref",
+                crate::host::shared_vm::marked_operation!("nativeTcpRef"),
+            ),
+            (
+                hp,
+                "unref",
+                crate::host::shared_vm::marked_operation!("nativeTcpUnref"),
+            ),
+            (
+                hp,
+                "hasRef",
+                crate::host::shared_vm::marked_operation!("nativeTcpHasRef"),
+            ),
         ] {
             let f = c.host_function_named(op.id(), n)?;
             define(c, p, n, f)?;

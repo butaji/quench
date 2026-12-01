@@ -4,7 +4,9 @@
 //! rebuilt on first use, as for a program just inserted.
 
 use super::*;
-use crate::snapshot::{read_list, snapshot_enum, Reader, Snap, SnapshotError, SnapshotResult, Writer};
+use crate::snapshot::{
+    Reader, Snap, SnapshotError, SnapshotResult, Writer, read_list, snapshot_enum,
+};
 
 snapshot_enum!(program_scope: ProgramScope { Own, Global, GlobalVariables, Caller, Enclosed });
 
@@ -20,7 +22,9 @@ impl ProgramStore {
             ..
         } = self;
         if !owned_scripts.is_empty() {
-            return Err(SnapshotError::unsupported("scripts an embedder compiled and holds"));
+            return Err(SnapshotError::unsupported(
+                "scripts an embedder compiled and holds",
+            ));
         }
         writer.len(programs.len());
         for (index, entry) in programs.iter().enumerate() {
@@ -52,14 +56,24 @@ impl ProgramStore {
         let count = reader.len()?;
         let mut programs = Vec::with_capacity(count);
         for _ in 0..count {
-            programs.push(if reader.bool()? { Some(Box::new(ProgramEntry::read_snapshot(reader, bytes, atoms)?)) } else { None });
+            programs.push(if reader.bool()? {
+                Some(Box::new(ProgramEntry::read_snapshot(reader, bytes, atoms)?))
+            } else {
+                None
+            });
         }
         // `JsString` caches its flattened units in a `OnceCell`; `Hash` and `Eq` read only the
         // hash and the units. The hash is derived from the text, so the snapshot keeps the text.
         #[allow(clippy::mutable_key_type)]
         let global_eval_programs = read_list(reader, |reader| {
             let text = JsString::read_snapshot(reader)?;
-            Ok((crate::vm::eval::eval_source::EvalSource { hash: text.units().text_hash(), text }, ProgramId::from_raw(reader.u32()?)))
+            Ok((
+                crate::vm::eval::eval_source::EvalSource {
+                    hash: text.units().text_hash(),
+                    text,
+                },
+                ProgramId::from_raw(reader.u32()?),
+            ))
         })?
         .into_iter()
         .collect();
@@ -126,7 +140,10 @@ impl ProgramEntry {
             writer.len(*start as usize);
             writer.values(&array.values_cow());
         }
-        let mut sources: Vec<(u32, crate::value::Value)> = function_sources.iter().map(|(function, source)| (*function, *source)).collect();
+        let mut sources: Vec<(u32, crate::value::Value)> = function_sources
+            .iter()
+            .map(|(function, source)| (*function, *source))
+            .collect();
         sources.sort_unstable_by_key(|(function, _)| *function);
         writer.len(sources.len());
         for (function, source) in sources {
@@ -150,26 +167,47 @@ impl ProgramEntry {
         bytes: &crate::KeptBytes,
         atoms: &Rc<crate::bytecode::AtomSequence>,
     ) -> SnapshotResult<Self> {
-        let text = if reader.bool()? { Some(crate::bytecode::SourceText::read_snapshot(reader)?) } else { None };
+        let text = if reader.bool()? {
+            Some(crate::bytecode::SourceText::read_snapshot(reader)?)
+        } else {
+            None
+        };
         let regexp_literal_sites = reader.len()?;
         let functions = reader.len()?;
-        let sites = crate::bytecode::CacheSiteCounts { fields: reader.u16()?, methods: reader.len()?, objects: reader.len()? };
+        let sites = crate::bytecode::CacheSiteCounts {
+            fields: reader.u16()?,
+            methods: reader.len()?,
+            objects: reader.len()?,
+        };
         let encoded_len = reader.len()?;
         let encoded_start = reader.position();
         reader.skip(encoded_len)?;
         let window = crate::snapshot::Window::new(bytes.clone(), encoded_start, encoded_len)?;
         ResidualProgram::verify_snapshot(window.as_ref())
             .map_err(|error| SnapshotError(format!("snapshot program: {error}")))?;
-        let residual = Residual::encoded(sites, EncodedResidual { bytes: Rc::new(window), text, atoms: atoms.clone() });
+        let residual = Residual::encoded(
+            sites,
+            EncodedResidual {
+                bytes: Rc::new(window),
+                text,
+                atoms: atoms.clone(),
+            },
+        );
         let constants = reader.values()?;
         let const_arrays = read_list(reader, |reader| {
-            let start = u32::try_from(reader.len()?).map_err(|_| SnapshotError("snapshot constant array start".into()))?;
+            let start = u32::try_from(reader.len()?)
+                .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
             Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
-        })?.into_iter().collect();
+        })?
+        .into_iter()
+        .collect();
         let function_sources = read_list(reader, |reader| {
-            let function = u32::try_from(reader.len()?).map_err(|_| SnapshotError("snapshot function source".into()))?;
+            let function = u32::try_from(reader.len()?)
+                .map_err(|_| SnapshotError("snapshot function source".into()))?;
             Ok((function, reader.value()?))
-        })?.into_iter().collect();
+        })?
+        .into_iter()
+        .collect();
         let module_environment = Snap::unsnap(reader)?;
         let import_meta = Snap::unsnap(reader)?;
         let module_imports = read_module_imports(reader)?;
@@ -273,7 +311,11 @@ fn read_module_imports(reader: &mut Reader<'_>) -> SnapshotResult<Vec<(u16, Modu
         let slot = reader.u16()?;
         let import = match reader.u8()? {
             0 => ModuleImport::Value(reader.value()?),
-            1 => ModuleImport::Binding(ProgramId::from_raw(reader.u32()?), reader.u16()?, reader.value()?),
+            1 => ModuleImport::Binding(
+                ProgramId::from_raw(reader.u32()?),
+                reader.u16()?,
+                reader.value()?,
+            ),
             _ => return Err(SnapshotError("invalid snapshot module import".into())),
         };
         Ok((slot, import))
@@ -284,9 +326,19 @@ fn read_module_imports(reader: &mut Reader<'_>) -> SnapshotResult<Vec<(u16, Modu
 fn read_origin(reader: &mut Reader<'_>) -> SnapshotResult<CompilationOrigin> {
     Ok(match reader.u8()? {
         0 => CompilationOrigin::Source,
-        1 => CompilationOrigin::SharedScript { source: ProgramId::from_raw(reader.u32()?) },
-        2 => CompilationOrigin::Eval { caller: if reader.bool()? { Some(JsString::read_snapshot(reader)?) } else { None } },
-        3 => CompilationOrigin::FunctionConstructor { caller: JsString::read_snapshot(reader)? },
+        1 => CompilationOrigin::SharedScript {
+            source: ProgramId::from_raw(reader.u32()?),
+        },
+        2 => CompilationOrigin::Eval {
+            caller: if reader.bool()? {
+                Some(JsString::read_snapshot(reader)?)
+            } else {
+                None
+            },
+        },
+        3 => CompilationOrigin::FunctionConstructor {
+            caller: JsString::read_snapshot(reader)?,
+        },
         _ => return Err(SnapshotError("invalid snapshot program origin".into())),
     })
 }

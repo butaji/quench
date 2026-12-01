@@ -2,12 +2,11 @@ use super::object_descriptors::PropertyDescriptorRecord;
 use super::property_key::PropertyKey;
 use super::*;
 
+mod extensibility_integrity;
 mod property_deletion;
 mod prototype_chain;
-mod extensibility_integrity;
 mod write_validation;
 impl Vm {
-
     pub fn object_delete_property(
         &mut self,
         p: &ResidualProgram,
@@ -68,9 +67,7 @@ impl Vm {
             return self.object_get_prototype_of(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
-            return Err(
-                self.type_error(p, "proxy getPrototypeOf trap is not callable".into())
-            );
+            return Err(self.type_error(p, "proxy getPrototypeOf trap is not callable".into()));
         }
         let result = self.call_value(
             p,
@@ -86,8 +83,7 @@ impl Vm {
         }
         let result = self.heap.root(result);
         *result_root = Some(result);
-        let extensible =
-            self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if !self.truthy(extensible) {
             self.check_nonextensible_prototype(p, target, result)?;
         }
@@ -230,9 +226,7 @@ impl Vm {
             return self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()]);
         }
         if !self.is_function(trap) {
-            return Err(
-                self.type_error(p, "proxy isExtensible trap is not callable".into())
-            );
+            return Err(self.type_error(p, "proxy isExtensible trap is not callable".into()));
         }
         let result = self.call_value(
             p,
@@ -244,9 +238,7 @@ impl Vm {
         let target_result =
             self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if self.truthy(target_result) != result {
-            return Err(
-                self.type_error(p, "proxy isExtensible trap disagreed with target".into())
-            );
+            return Err(self.type_error(p, "proxy isExtensible trap disagreed with target".into()));
         }
         Ok(Self::integrity_bool(result))
     }
@@ -258,11 +250,13 @@ impl Vm {
         freeze: bool,
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if matches!(self.heap.get(source), Some(Cell::Proxy { .. } | Cell::TypedArray { .. }))
-            || self.heap.wasm_gc(source).is_some()
+        if matches!(
+            self.heap.get(source),
+            Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
+        ) || self.heap.wasm_gc(source).is_some()
             || self
-            .object_data(source)
-            .is_some_and(Object::is_module_namespace)
+                .object_data(source)
+                .is_some_and(Object::is_module_namespace)
             || self.has_lazy_data_properties(source)
         {
             return self.set_integrity_level(p, source, freeze);
@@ -319,8 +313,8 @@ impl Vm {
                 Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
             )
             || self
-            .object_data(source)
-            .is_some_and(Object::is_module_namespace)
+                .object_data(source)
+                .is_some_and(Object::is_module_namespace)
             || self.has_lazy_data_properties(source)
         {
             return self.test_integrity_level(p, source, freeze);
@@ -333,7 +327,9 @@ impl Vm {
             return Ok(Value::FALSE);
         }
         let shape = data.shape();
-        Ok(Self::integrity_bool(self.ordinary_integrity_level_holds(target, shape, freeze)))
+        Ok(Self::integrity_bool(
+            self.ordinary_integrity_level_holds(target, shape, freeze),
+        ))
     }
 
     /// Whether each own property of the non-extensible ordinary object `target`, of shape `shape`,
@@ -361,5 +357,4 @@ impl Vm {
             });
         named_ok && arrays_ok && symbols_ok
     }
-
 }

@@ -17,11 +17,14 @@ fn primitive_empty_transport_poll_batch(b: &mut Bencher) {
     let program = Engine::specialize("", "empty-transport-primitive").unwrap();
     b.iter(|| {
         for _ in 0..BATCH_POLLS {
-            black_box(super::transport_poll::poll(
-                black_box(&mut runtime),
-                black_box(&program),
-                black_box(&shared),
-            ).unwrap());
+            black_box(
+                super::transport_poll::poll(
+                    black_box(&mut runtime),
+                    black_box(&program),
+                    black_box(&shared),
+                )
+                .unwrap(),
+            );
         }
     });
 }

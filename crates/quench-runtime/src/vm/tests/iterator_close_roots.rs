@@ -172,9 +172,7 @@ fn iterator_close_retains_forwarded_wrappers_and_restores_scopes() {
                     "raw" => source,
                     "protocol" => vm.iterator_from(&program, &[source]).unwrap(),
                     _ => vm.heap.alloc_iterator(crate::heap::IteratorRecord {
-                        object: Vm::empty_object(
-                            vm.async_from_sync_iterator_proto,
-                        ),
+                        object: Vm::empty_object(vm.async_from_sync_iterator_proto),
                         source,
                         kind: super::super::IteratorKind::AsyncFromSync,
                         index: 0,
@@ -295,10 +293,13 @@ fn lane_in_place_steps_keep_iterator_closing_and_throws() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-iterators.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-iterators.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,0|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,2|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,4"]
+        [
+            "1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,0|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,2|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,4"
+        ]
     );
 }
 
@@ -307,7 +308,9 @@ fn lane_iterator_step_exits_run_the_move_their_jump_absorbs() {
     // Node oracle: "object". The body is long enough that the step's `done` test compiles as
     // a `JumpFalse` over the loop's exit `Jump`, which the lane fuses with the argument move at
     // its target (`JumpFusions::THROUGH`). A finished step must run that move, not jump past it.
-    let padding = (0..3000).map(|index| format!("total = total + {index};\n")).collect::<String>();
+    let padding = (0..3000)
+        .map(|index| format!("total = total + {index};\n"))
+        .collect::<String>();
     let source = format!(
         r#"(function () {{
       function exitCall(source) {{
@@ -329,12 +332,21 @@ fn lane_iterator_step_exits_run_the_move_their_jump_absorbs() {
     }})();"#
     );
     let program = Engine::specialize(&source, "lane-step-exit.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
-        if let Err(error) = vm.execute(&program) { panic!("{mode:?}: {error:?}"); }
+        if let Err(error) = vm.execute(&program) {
+            panic!("{mode:?}: {error:?}");
+        }
         let atom = vm.intern_atom("answer");
         let answer = vm.own_property(vm.realm.globals, atom).unwrap();
-        assert_eq!(vm.to_string(&program, answer).unwrap(), "object", "{mode:?}");
+        assert_eq!(
+            vm.to_string(&program, answer).unwrap(),
+            "object",
+            "{mode:?}"
+        );
     }
 }

@@ -8,7 +8,7 @@
 pub(crate) mod child;
 pub(crate) mod primary;
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, call_method, get, node_state, set};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -28,7 +28,11 @@ pub(crate) enum Pending {
     /// A worker's `exitedAfterDisconnect`: disconnect once acknowledged.
     Disconnect,
     /// A round-robin connection handed to a worker.
-    Handoff { key: String, worker: u32, socket: RootId },
+    Handoff {
+        key: String,
+        worker: u32,
+        socket: RootId,
+    },
 }
 
 /// A listening server the primary shares, by Node's handle key.
@@ -70,7 +74,12 @@ fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     f(&mut shared.cluster)
 }
 
-fn function(c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, name: &str, data: RootId) -> Result<RootId, RootedError> {
+fn function(
+    c: &mut Context<'_>,
+    operation: quench_runtime::HostFunctionId,
+    name: &str,
+    data: RootId,
+) -> Result<RootId, RootedError> {
     c.host_function_named_with_data(operation, name, data)
 }
 
@@ -85,7 +94,12 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .ok_or_else(|| RootedError::host("process module is not initialized"))
 }
 
-fn next_tick(c: &mut Context<'_>, callback: RootId, receiver: RootId, args: &[RootId]) -> Result<(), RootedError> {
+fn next_tick(
+    c: &mut Context<'_>,
+    callback: RootId,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     super::shared_event_loop::queue_next_tick(c, callback, receiver, args)
 }
 
@@ -137,13 +151,20 @@ const SHARED_METHODS: [(&str, MarkedOperation); 4] = [
 
 /// Node's `internal/cluster/worker`: an EventEmitter over its process.
 fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedError> {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("clusterWorker"), "Worker")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("clusterWorker"),
+        "Worker",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let emitter_prototype = get(c, events, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(constructor, events)?;
     let undefined = c.undefined();
-    let side: &[(&str, MarkedOperation)] = if is_worker() { &child::WORKER_METHODS } else { &primary::WORKER_METHODS };
+    let side: &[(&str, MarkedOperation)] = if is_worker() {
+        &child::WORKER_METHODS
+    } else {
+        &primary::WORKER_METHODS
+    };
     for (name, operation) in SHARED_METHODS.iter().chain(side) {
         let method = function(c, operation.id(), name, undefined)?;
         let key = c.string_rooted(name);
@@ -155,7 +176,11 @@ fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedErr
 }
 
 /// `new Worker({ id, process, state })`.
-pub(crate) fn worker_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let receiver = match c.new_target_rooted() {
         Some(_) => this,
         None => {
@@ -169,13 +194,20 @@ pub(crate) fn worker_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     let events = crate::host::shared_vm::commonjs::events_module(c)?;
     c.call_rooted(events, receiver, &[])?;
     let undefined = c.undefined();
-    let options = args.first().copied().filter(|options| c.is_object_rooted(*options).unwrap_or(false));
+    let options = args
+        .first()
+        .copied()
+        .filter(|options| c.is_object_rooted(*options).unwrap_or(false));
     set(c, receiver, "exitedAfterDisconnect", undefined)?;
     let state = match options {
         Some(options) => get(c, options, "state")?,
         None => undefined,
     };
-    let state = if c.truthy_rooted(state)? { state } else { c.string_rooted("none") };
+    let state = if c.truthy_rooted(state)? {
+        state
+    } else {
+        c.string_rooted("none")
+    };
     set(c, receiver, "state", state)?;
     let id = match options {
         Some(options) => get(c, options, "id")?,
@@ -190,7 +222,10 @@ pub(crate) fn worker_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     };
     if c.truthy_rooted(process)? {
         set(c, receiver, "process", process)?;
-        for (event, operation) in [("error", marked_operation!("clusterWorkerForwardError")), ("message", marked_operation!("clusterWorkerForwardMessage"))] {
+        for (event, operation) in [
+            ("error", marked_operation!("clusterWorkerForwardError")),
+            ("message", marked_operation!("clusterWorkerForwardMessage")),
+        ] {
             let forward = function(c, operation.id(), "", receiver)?;
             let event = c.string_rooted(event);
             call_method(c, process, "on", &[event, forward])?;
@@ -207,34 +242,60 @@ fn forward(c: &mut Context<'_>, event: &str, args: &[RootId]) -> Result<RootId, 
     call_method(c, worker, "emit", &arguments)
 }
 
-pub(crate) fn worker_forward_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_forward_error(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     forward(c, "error", args)
 }
 
-pub(crate) fn worker_forward_message(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_forward_message(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     forward(c, "message", args)
 }
 
-pub(crate) fn worker_kill(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_kill(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     call_method(c, this, "destroy", args)
 }
 
-pub(crate) fn worker_send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_send(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let process = get(c, this, "process")?;
     call_method(c, process, "send", args)
 }
 
-pub(crate) fn worker_is_dead(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_is_dead(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let process = get(c, this, "process")?;
     let mut dead = false;
     for name in ["exitCode", "signalCode"] {
         let value = get(c, process, name)?;
-        dead |= !c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined());
+        dead |= !c
+            .rooted_value(value)
+            .is_some_and(|value| value.is_null() || value.is_undefined());
     }
     Ok(c.boolean(dead))
 }
 
-pub(crate) fn worker_is_connected(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_is_connected(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let process = get(c, this, "process")?;
     get(c, process, "connected")
 }
@@ -291,8 +352,15 @@ fn assign(c: &mut Context<'_>, target: RootId, source: RootId) -> Result<(), Roo
 
 /// Node's `internal(worker, cb)`: a `NODE_CLUSTER` message, routed to the callback its
 /// `ack` names or to the side's handler.
-fn route(c: &mut Context<'_>, args: &[RootId]) -> Result<Option<(RootId, Option<RootId>, Option<Pending>)>, RootedError> {
-    let Some(message) = args.first().copied().filter(|message| c.is_object_rooted(*message).unwrap_or(false)) else {
+fn route(
+    c: &mut Context<'_>,
+    args: &[RootId],
+) -> Result<Option<(RootId, Option<RootId>, Option<Pending>)>, RootedError> {
+    let Some(message) = args
+        .first()
+        .copied()
+        .filter(|message| c.is_object_rooted(*message).unwrap_or(false))
+    else {
         return Ok(None);
     };
     let command = get(c, message, "cmd")?;

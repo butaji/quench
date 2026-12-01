@@ -6,22 +6,23 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStderr, Command, ExitCode, Stdio},
     sync::{
-        atomic::{AtomicUsize, Ordering},
         Mutex, RwLock,
+        atomic::{AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
 };
 
+use quench_runtime::ExecutionMode;
 use quench_test262::ratchet::{
-    relative_test_path as report_path, PassSet, DEFAULT_RATCHET, RATCHET_ENGINE,
-    RATCHET_SCHEMA_VERSION,
+    DEFAULT_RATCHET, PassSet, RATCHET_ENGINE, RATCHET_SCHEMA_VERSION,
+    relative_test_path as report_path,
 };
 use quench_test262::waivers::{Adjudication, Waivers};
-use quench_runtime::ExecutionMode;
 use quench_test262::{
-    discover_js_files, execution_mode_name, execution_mode_flag, required_timeout_ms, resolve_stages, take_execution_mode, take_dynamic_source, worker_jobs, HarnessCache,
-    ResolvedStage, StageReport, Test262Runner, Test262RuntimeHost, TestOutcome, NO_JIT_FLAG, AOT_FLAG,
+    AOT_FLAG, HarnessCache, NO_JIT_FLAG, ResolvedStage, StageReport, Test262Runner,
+    Test262RuntimeHost, TestOutcome, discover_js_files, execution_mode_flag, execution_mode_name,
+    required_timeout_ms, resolve_stages, take_dynamic_source, take_execution_mode, worker_jobs,
 };
 use wait_timeout::ChildExt;
 
@@ -70,11 +71,17 @@ fn run() -> ExitCode {
     }
     let dynamic_source = take_dynamic_source(&mut args);
     let mode = take_execution_mode(&mut args);
-    if dynamic_source && mode != ExecutionMode::NativeOnly { return fail("--dynamic-source requires --aot".into()); }
+    if dynamic_source && mode != ExecutionMode::NativeOnly {
+        return fail("--dynamic-source requires --aot".into());
+    }
     let freeze_expected = match args.as_slice() {
         [] => false,
         [option] if option == "--freeze-expected-pass-set" => true,
-        _ => return fail(format!("usage: run-all [{NO_JIT_FLAG}|{AOT_FLAG} [--dynamic-source]] [--freeze-expected-pass-set]")),
+        _ => {
+            return fail(format!(
+                "usage: run-all [{NO_JIT_FLAG}|{AOT_FLAG} [--dynamic-source]] [--freeze-expected-pass-set]"
+            ));
+        }
     };
     let root = env::var_os("TEST262_DIR")
         .map(PathBuf::from)
@@ -93,15 +100,25 @@ fn run() -> ExitCode {
         };
     }
     let discovered = all_files.len();
-    if discovered == 0 { return fail("Test262 inventory is empty".into()); }
+    if discovered == 0 {
+        return fail("Test262 inventory is empty".into());
+    }
     if mode == ExecutionMode::NativeOnly {
         let Some(directory) = env::var_os("TEST262_CASE_REPORT_DIR").map(PathBuf::from) else {
-            return fail("AOT qualification requires TEST262_CASE_REPORT_DIR for variant accounting".into());
+            return fail(
+                "AOT qualification requires TEST262_CASE_REPORT_DIR for variant accounting".into(),
+            );
         };
-        if directory.exists() && fs::read_dir(&directory).map_or(true, |mut entries| entries.next().is_some()) {
-            return fail("AOT case report directory must be empty to prevent stale outcomes".into());
+        if directory.exists()
+            && fs::read_dir(&directory).map_or(true, |mut entries| entries.next().is_some())
+        {
+            return fail(
+                "AOT case report directory must be empty to prevent stale outcomes".into(),
+            );
         }
-        if let Err(error) = fs::create_dir_all(&directory) { return fail(format!("case report directory: {error}")); }
+        if let Err(error) = fs::create_dir_all(&directory) {
+            return fail(format!("case report directory: {error}"));
+        }
     }
     let files = match select_batch(all_files) {
         Ok(files) => files,
@@ -123,21 +140,37 @@ fn run() -> ExitCode {
         Ok(waivers) => waivers,
         Err(error) => return fail(error),
     };
-    let outcomes = match run_parallel_cases(&executable, &root, &files, timeout, mode, dynamic_source) {
-        Ok(outcomes) => outcomes,
-        Err(error) => return fail(error),
-    };
+    let outcomes =
+        match run_parallel_cases(&executable, &root, &files, timeout, mode, dynamic_source) {
+            Ok(outcomes) => outcomes,
+            Err(error) => return fail(error),
+        };
     let test_root = root.join("test");
     let report = collect_report(&files, &outcomes, &waivers, &test_root);
     let full_inventory = env::var_os("TEST262_BATCH_SIZE").is_none();
     let ratchet = match if mode == ExecutionMode::NativeOnly {
-        Ok(RatchetResult { verdict: "native-baseline-not-frozen", regressions: Vec::new() })
-    } else { update_ratchet(&root, &files, &outcomes, &report, timeout, full_inventory) } {
+        Ok(RatchetResult {
+            verdict: "native-baseline-not-frozen",
+            regressions: Vec::new(),
+        })
+    } else {
+        update_ratchet(&root, &files, &outcomes, &report, timeout, full_inventory)
+    } {
         Ok(ratchet) => ratchet,
         Err(error) => return fail(error),
     };
     if let Err(error) = write_report(
-        &report, discovered, &root, &stages, &files, &outcomes, &waivers, &ratchet, timeout, mode, dynamic_source,
+        &report,
+        discovered,
+        &root,
+        &stages,
+        &files,
+        &outcomes,
+        &waivers,
+        &ratchet,
+        timeout,
+        mode,
+        dynamic_source,
     ) {
         return fail(error);
     }
@@ -161,8 +194,11 @@ fn run() -> ExitCode {
     if !ratchet.regressions.is_empty() {
         eprintln!("ratchet regressions={}", ratchet.regressions.len());
     }
-    if report.failures.is_empty() && (mode != ExecutionMode::NativeOnly || report.failed == 0)
-        && report.total == files.len() && ratchet.regressions.is_empty() {
+    if report.failures.is_empty()
+        && (mode != ExecutionMode::NativeOnly || report.failed == 0)
+        && report.total == files.len()
+        && ratchet.regressions.is_empty()
+    {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -181,7 +217,11 @@ fn run_parallel_cases(
     let completed = AtomicUsize::new(0);
     let outcomes = Mutex::new((0..files.len()).map(|_| None).collect::<Vec<_>>());
     let jobs = worker_jobs().min(files.len().max(1));
-    let serial_source_bytes = if mode == ExecutionMode::NativeOnly { aot_serial_source_bytes()? } else { None };
+    let serial_source_bytes = if mode == ExecutionMode::NativeOnly {
+        aot_serial_source_bytes()?
+    } else {
+        None
+    };
     // Large native compilations need the host's memory alone. Admission precedes
     // process creation, so time spent waiting never consumes a case's deadline.
     let compilation_admission = RwLock::new(());
@@ -193,23 +233,31 @@ fn run_parallel_cases(
                 let completed = &completed;
                 let outcomes = &outcomes;
                 let compilation_admission = &compilation_admission;
-                scope.spawn(move || loop {
-                    let index = cursor.fetch_add(1, Ordering::Relaxed);
-                    let Some(path) = files.get(index) else {
-                        break;
-                    };
-                    let exclusive = serial_source_bytes.is_some_and(|threshold| fs::metadata(path).map_or(true, |metadata| metadata.len() >= threshold));
-                    let result = if exclusive {
-                        let _admission = compilation_admission.write().expect("compilation admission poisoned");
-                        run_case_process(executable, root, path, timeout, mode, dynamic_source)
-                    } else {
-                        let _admission = compilation_admission.read().expect("compilation admission poisoned");
-                        run_case_process(executable, root, path, timeout, mode, dynamic_source)
-                    };
-                    outcomes.lock().expect("case results poisoned")[index] = Some(result);
-                    let count = completed.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(100) || count == files.len() {
-                        eprintln!("run-all progress={count}/{} jobs={jobs}", files.len());
+                scope.spawn(move || {
+                    loop {
+                        let index = cursor.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = files.get(index) else {
+                            break;
+                        };
+                        let exclusive = serial_source_bytes.is_some_and(|threshold| {
+                            fs::metadata(path).map_or(true, |metadata| metadata.len() >= threshold)
+                        });
+                        let result = if exclusive {
+                            let _admission = compilation_admission
+                                .write()
+                                .expect("compilation admission poisoned");
+                            run_case_process(executable, root, path, timeout, mode, dynamic_source)
+                        } else {
+                            let _admission = compilation_admission
+                                .read()
+                                .expect("compilation admission poisoned");
+                            run_case_process(executable, root, path, timeout, mode, dynamic_source)
+                        };
+                        outcomes.lock().expect("case results poisoned")[index] = Some(result);
+                        let count = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                        if count.is_multiple_of(100) || count == files.len() {
+                            eprintln!("run-all progress={count}/{} jobs={jobs}", files.len());
+                        }
                     }
                 })
             })
@@ -262,7 +310,11 @@ fn collect_report(
 fn aot_serial_source_bytes() -> Result<Option<u64>, String> {
     match env::var(AOT_SERIAL_SOURCE_BYTES_ENV) {
         Err(env::VarError::NotPresent) => Ok(None),
-        Ok(value) => value.parse::<u64>().ok().filter(|value| *value > 0).map(Some)
+        Ok(value) => value
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value > 0)
+            .map(Some)
             .ok_or_else(|| format!("{AOT_SERIAL_SOURCE_BYTES_ENV} must be a positive byte count")),
         Err(error) => Err(format!("{AOT_SERIAL_SOURCE_BYTES_ENV}: {error}")),
     }
@@ -272,14 +324,18 @@ fn run_case_entry() -> ExitCode {
     let mut args = env::args_os().skip(2).collect::<Vec<_>>();
     let dynamic_source = take_dynamic_source(&mut args);
     let mode = take_execution_mode(&mut args);
-    if dynamic_source && mode != ExecutionMode::NativeOnly { return fail("--dynamic-source requires --aot".into()); }
+    if dynamic_source && mode != ExecutionMode::NativeOnly {
+        return fail("--dynamic-source requires --aot".into());
+    }
     let Some(path) = args.into_iter().next().map(PathBuf::from) else {
         return fail("--case requires a test path".into());
     };
     let root = env::var_os("TEST262_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("tests/test262"));
-    let host = match Test262RuntimeHost::new(mode).with_native_support(dynamic_source.then_some(quench_runtime::NativeImageSupport::DynamicSource)) {
+    let host = match Test262RuntimeHost::new(mode).with_native_support(
+        dynamic_source.then_some(quench_runtime::NativeImageSupport::DynamicSource),
+    ) {
         Ok(host) => host,
         Err(error) => return fail(error),
     };
@@ -288,10 +344,17 @@ fn run_case_entry() -> ExitCode {
     // The bare failure is the case outcome, as run-stages' worker reports it.
     match runner.run_file_variants_with_cache(&path, &mut harness) {
         Ok(outcomes) => {
-            if let Err(error) = quench_test262::reporting::write_variant_report(&root, &path, &outcomes) { return fail(error); }
+            if let Err(error) =
+                quench_test262::reporting::write_variant_report(&root, &path, &outcomes)
+            {
+                return fail(error);
+            }
             match quench_test262::aggregate_variants(&outcomes) {
                 TestOutcome::Pass => ExitCode::SUCCESS,
-                TestOutcome::Fail { reason } => { eprintln!("{reason}"); ExitCode::from(1) }
+                TestOutcome::Fail { reason } => {
+                    eprintln!("{reason}");
+                    ExitCode::from(1)
+                }
             }
         }
         Err(failure) => {
@@ -406,7 +469,9 @@ fn write_report(
 ) -> Result<(), String> {
     let default_report = match mode {
         ExecutionMode::Interpreted => DEFAULT_REPORT.to_string(),
-        ExecutionMode::Compiled => format!("target/test262-report-{}.json", execution_mode_name(mode)),
+        ExecutionMode::Compiled => {
+            format!("target/test262-report-{}.json", execution_mode_name(mode))
+        }
         ExecutionMode::NativeOnly if dynamic_source => DEFAULT_AOT_DYNAMIC_REPORT.to_string(),
         ExecutionMode::NativeOnly => DEFAULT_AOT_REPORT.to_string(),
     };
@@ -457,7 +522,14 @@ fn write_report(
     let mut native_rejections = 0_u64;
     for record in &outcomes {
         for variant in record["variants"].as_array().into_iter().flatten() {
-            *variant_counts.entry(variant["outcome"].as_str().unwrap_or("not_completed").into()).or_default() += 1;
+            *variant_counts
+                .entry(
+                    variant["outcome"]
+                        .as_str()
+                        .unwrap_or("not_completed")
+                        .into(),
+                )
+                .or_default() += 1;
             native_rejections += variant["native_rejections"].as_u64().unwrap_or(0);
             for unit in variant["native_units"].as_array().into_iter().flatten() {
                 native_units += 1;
@@ -639,7 +711,8 @@ fn update_ratchet_at(
     let current_passes = files
         .iter()
         .zip(outcomes)
-        .filter(|&(_path, outcome)| outcome.is_ok()).map(|(path, _outcome)| report_path(path, &test_root))
+        .filter(|&(_path, outcome)| outcome.is_ok())
+        .map(|(path, _outcome)| report_path(path, &test_root))
         .collect::<HashSet<_>>();
     let mut regressions = Vec::new();
     if path.exists() {

@@ -1,7 +1,7 @@
 //! Public async-hooks classes over the shared context and hook engines.
 use super::async_hooks_shared_vm as engine;
 use super::host_members::leading;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, call_method, get, node_state, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
@@ -35,11 +35,26 @@ const CLASSES: [Class; 4] = [
         name: "AsyncResource",
         operation: marked_operation!("asyncPublicResource"),
         members: &[
-            ("runInAsyncScope", Member::Method(marked_operation!("asyncPublicResourceRun"))),
-            ("emitDestroy", Member::Method(marked_operation!("asyncPublicResourceDestroy"))),
-            ("asyncId", Member::Method(marked_operation!("asyncPublicResourceId"))),
-            ("triggerAsyncId", Member::Method(marked_operation!("asyncPublicResourceTrigger"))),
-            ("bind", Member::Method(marked_operation!("asyncPublicResourceBind"))),
+            (
+                "runInAsyncScope",
+                Member::Method(marked_operation!("asyncPublicResourceRun")),
+            ),
+            (
+                "emitDestroy",
+                Member::Method(marked_operation!("asyncPublicResourceDestroy")),
+            ),
+            (
+                "asyncId",
+                Member::Method(marked_operation!("asyncPublicResourceId")),
+            ),
+            (
+                "triggerAsyncId",
+                Member::Method(marked_operation!("asyncPublicResourceTrigger")),
+            ),
+            (
+                "bind",
+                Member::Method(marked_operation!("asyncPublicResourceBind")),
+            ),
         ],
         exported: true,
     },
@@ -48,34 +63,76 @@ const CLASSES: [Class; 4] = [
         operation: marked_operation!("asyncPublicStorage"),
         members: &[
             ("name", Member::NameGetter),
-            ("disable", Member::Method(marked_operation!("asyncLocalStorageDisable"))),
-            ("enterWith", Member::Method(marked_operation!("asyncLocalStorageEnterWith"))),
-            ("run", Member::Method(marked_operation!("asyncPublicStorageRun"))),
-            ("exit", Member::Method(marked_operation!("asyncPublicStorageExit"))),
-            ("getStore", Member::Method(marked_operation!("asyncPublicStorageGet"))),
-            ("withScope", Member::Method(marked_operation!("asyncPublicStorageScope"))),
+            (
+                "disable",
+                Member::Method(marked_operation!("asyncLocalStorageDisable")),
+            ),
+            (
+                "enterWith",
+                Member::Method(marked_operation!("asyncLocalStorageEnterWith")),
+            ),
+            (
+                "run",
+                Member::Method(marked_operation!("asyncPublicStorageRun")),
+            ),
+            (
+                "exit",
+                Member::Method(marked_operation!("asyncPublicStorageExit")),
+            ),
+            (
+                "getStore",
+                Member::Method(marked_operation!("asyncPublicStorageGet")),
+            ),
+            (
+                "withScope",
+                Member::Method(marked_operation!("asyncPublicStorageScope")),
+            ),
         ],
         exported: true,
     },
     Class {
         name: "AsyncHook",
         operation: marked_operation!("asyncPublicHook"),
-        members: &[("enable", Member::Method(marked_operation!("asyncPublicHookEnable"))), ("disable", Member::Method(marked_operation!("asyncPublicHookDisable")))],
+        members: &[
+            (
+                "enable",
+                Member::Method(marked_operation!("asyncPublicHookEnable")),
+            ),
+            (
+                "disable",
+                Member::Method(marked_operation!("asyncPublicHookDisable")),
+            ),
+        ],
         exported: false,
     },
     Class {
         name: "RunScope",
         operation: marked_operation!("asyncPublicScope"),
-        members: &[("dispose", Member::Method(marked_operation!("asyncPublicScopeDispose")))],
+        members: &[(
+            "dispose",
+            Member::Method(marked_operation!("asyncPublicScopeDispose")),
+        )],
         exported: false,
     },
 ];
 
 /// Static methods: class, name and operation.
 const STATICS: [(&str, &str, MarkedOperation); 3] = [
-    ("AsyncResource", "bind", marked_operation!("asyncPublicResourceStaticBind")),
-    ("AsyncLocalStorage", "bind", marked_operation!("asyncPublicStorageBind")),
-    ("AsyncLocalStorage", "snapshot", marked_operation!("asyncPublicStorageSnapshot")),
+    (
+        "AsyncResource",
+        "bind",
+        marked_operation!("asyncPublicResourceStaticBind"),
+    ),
+    (
+        "AsyncLocalStorage",
+        "bind",
+        marked_operation!("asyncPublicStorageBind"),
+    ),
+    (
+        "AsyncLocalStorage",
+        "snapshot",
+        marked_operation!("asyncPublicStorageSnapshot"),
+    ),
 ];
 
 /// Module functions over the public classes' data.
@@ -83,23 +140,44 @@ const PUBLIC_FUNCTIONS: [(&str, MarkedOperation); 4] = [
     ("createHook", marked_operation!("asyncPublicCreateHook")),
     ("executionAsyncId", marked_operation!("asyncExecutionId")),
     ("triggerAsyncId", marked_operation!("asyncTriggerId")),
-    ("executionAsyncResource", marked_operation!("asyncExecutionResource")),
+    (
+        "executionAsyncResource",
+        marked_operation!("asyncExecutionResource"),
+    ),
 ];
 
 /// Module functions over the engine's API, including the host's private entries.
 const ENGINE_FUNCTIONS: [(&str, MarkedOperation); 4] = [
     ("enabledHooksExist", marked_operation!("asyncHooksEnabled")),
-    ("\0quench:async_hooks:emit_init", marked_operation!("asyncExternalInit")),
-    ("\0quench:async_hooks:defaultTriggerScope", marked_operation!("asyncDefaultTriggerScope")),
-    ("\0quench:async_hooks:getDefaultTriggerAsyncId", marked_operation!("asyncGetDefaultTrigger")),
+    (
+        "\0quench:async_hooks:emit_init",
+        marked_operation!("asyncExternalInit"),
+    ),
+    (
+        "\0quench:async_hooks:defaultTriggerScope",
+        marked_operation!("asyncDefaultTriggerScope"),
+    ),
+    (
+        "\0quench:async_hooks:getDefaultTriggerAsyncId",
+        marked_operation!("asyncGetDefaultTrigger"),
+    ),
 ];
 
-pub(super) fn private(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
+pub(super) fn private(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let key = get(c, data, name)?;
     c.get_property_rooted(object, key)
 }
-pub(super) fn set_private(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
+pub(super) fn set_private(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let data = c.host_function_data()?;
     let key = get(c, data, name)?;
     c.define_data_property_rooted(object, key, value, true, false, false)?;
@@ -109,16 +187,26 @@ pub(super) fn new_only(c: &mut Context<'_>, name: &str) -> Result<(), RootedErro
     if c.new_target_rooted().is_some() {
         return Ok(());
     }
-    let error = c.type_error_rooted(&format!("Class constructor {name} cannot be invoked without 'new'"))?;
+    let error = c.type_error_rooted(&format!(
+        "Class constructor {name} cannot be invoked without 'new'"
+    ))?;
     Err(c.throw(error))
 }
-pub(crate) fn validate_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
+pub(crate) fn validate_function(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     if c.is_callable_rooted(value)? {
         return Ok(());
     }
     let error = super::util_shared_vm::argument_type_error(c, value, name, "function")?;
     if let Some(exception) = error.exception {
-        super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_TYPE)?;
+        super::node_errors_shared_vm::hide_type_error(
+            c,
+            exception,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
     }
     Err(error)
 }
@@ -128,13 +216,24 @@ pub(crate) fn microtask_carries_context(c: &mut Context<'_>) -> Result<bool, Roo
     let store = node_state(c).borrow().async_hooks.has_visible_store();
     Ok(store || super::async_hook_registry_shared_vm::hooks_exist(c)?)
 }
-fn method(c: &mut Context<'_>, holder: RootId, name: &str, op: MarkedOperation, data: RootId) -> Result<(), RootedError> {
+fn method(
+    c: &mut Context<'_>,
+    holder: RootId,
+    name: &str,
+    op: MarkedOperation,
+    data: RootId,
+) -> Result<(), RootedError> {
     let value = c.host_function_named_with_data(op.id(), name, data)?;
     c.define_named_data_property_rooted(holder, name, value, true, false, true)?;
     Ok(())
 }
 /// Module functions, enumerable, each with `data`.
-fn module_functions(c: &mut Context<'_>, module: RootId, functions: &[(&str, MarkedOperation)], data: RootId) -> Result<(), RootedError> {
+fn module_functions(
+    c: &mut Context<'_>,
+    module: RootId,
+    functions: &[(&str, MarkedOperation)],
+    data: RootId,
+) -> Result<(), RootedError> {
     for &(name, op) in functions {
         let function = c.host_function_named_with_data(op.id(), name, data)?;
         c.define_named_data_property_rooted(module, name, function, true, true, true)?;
@@ -174,7 +273,12 @@ fn class_data(c: &mut Context<'_>, api: RootId) -> Result<RootId, RootedError> {
     Ok(data)
 }
 
-fn install_class(c: &mut Context<'_>, module: RootId, data: RootId, class: &Class) -> Result<(), RootedError> {
+fn install_class(
+    c: &mut Context<'_>,
+    module: RootId,
+    data: RootId,
+    class: &Class,
+) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named_with_data(class.operation.id(), class.name, data)?;
     let prototype = get(c, constructor, "prototype")?;
     c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
@@ -186,9 +290,18 @@ fn install_class(c: &mut Context<'_>, module: RootId, data: RootId, class: &Clas
         match member {
             Member::Method(op) => method(c, prototype, name, op, data)?,
             Member::NameGetter => {
-                let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("asyncPublicStorageName"), "get name", data)?;
+                let getter = c.host_function_named_with_data(
+                    crate::host::shared_vm::operation!("asyncPublicStorageName"),
+                    "get name",
+                    data,
+                )?;
                 let key = c.string_rooted(name);
-                let fields = DescriptorFields { get: Some(getter), enumerable: Some(false), configurable: Some(true), ..Default::default() };
+                let fields = DescriptorFields {
+                    get: Some(getter),
+                    enumerable: Some(false),
+                    configurable: Some(true),
+                    ..Default::default()
+                };
                 c.define_property_fields_rooted(prototype, key, fields)?;
             }
         }
@@ -214,7 +327,10 @@ fn install_scope_dispose(c: &mut Context<'_>, data: RootId) -> Result<(), Rooted
 
 /// The FinalizationRegistry that destroys collected AsyncResources, shared with the engine.
 fn install_finalizer(c: &mut Context<'_>, api: RootId, data: RootId) -> Result<(), RootedError> {
-    let finalize = c.host_function_with_data(crate::host::shared_vm::operation!("asyncPublicResourceFinalize"), data)?;
+    let finalize = c.host_function_with_data(
+        crate::host::shared_vm::operation!("asyncPublicResourceFinalize"),
+        data,
+    )?;
     let global = c.global_root()?;
     let registry = get(c, global, "FinalizationRegistry")?;
     let registry = c.construct_rooted(registry, registry, &[finalize])?;
@@ -237,7 +353,11 @@ fn install_providers(c: &mut Context<'_>, module: RootId) -> Result<(), RootedEr
     put(c, module, "asyncWrapProviders", providers)
 }
 
-pub(crate) fn resource(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     new_only(c, "AsyncResource")?;
     engine::initialize_resource(c, this, args)?;
     let manual = get(c, this, engine::MANUAL_DESTROY)?;
@@ -249,7 +369,11 @@ pub(crate) fn resource(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Re
     }
     Ok(this)
 }
-pub(crate) fn resource_run(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_run(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let ([function, receiver], function_args) = leading(c, args);
     validate_function(c, function, "fn")?;
     engine::enter_async_scope(c, this, &[function])?;
@@ -257,44 +381,78 @@ pub(crate) fn resource_run(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     engine::exit_async_scope(c, this, &[])?;
     result
 }
-pub(crate) fn resource_id(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_id(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     get(c, this, engine::ASYNC_ID)
 }
-pub(crate) fn resource_trigger(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_trigger(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     get(c, this, engine::TRIGGER_ID)
 }
-pub(crate) fn resource_destroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_destroy(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let registry = get(c, data, "finalizer")?;
     call_method(c, registry, "unregister", &[this])?;
     engine::emit_destroy(c, this, &[])
 }
-pub(crate) fn resource_finalize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_finalize(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
     let resource = c.object_rooted()?;
     put(c, resource, engine::ASYNC_ID, id)?;
     engine::emit_destroy(c, resource, &[])?;
     Ok(c.undefined())
 }
-pub(crate) fn resource_bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_bind(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let function = arg(c, args, 0);
     validate_function(c, function, "fn")?;
     let receiver = arg(c, args, 1);
-    let bound_data = c.record_rooted(false, &["resource", "function", "receiver"], &[this, function, receiver])?;
+    let bound_data = c.record_rooted(
+        false,
+        &["resource", "function", "receiver"],
+        &[this, function, receiver],
+    )?;
     let dynamic = c.rooted_value(receiver).is_some_and(|v| v.is_undefined());
     let (op, name) = if dynamic {
-        (crate::host::shared_vm::operation!("asyncBoundDynamic"), "bound")
+        (
+            crate::host::shared_vm::operation!("asyncBoundDynamic"),
+            "bound",
+        )
     } else {
         let scope = get(c, this, "runInAsyncScope")?;
         put(c, bound_data, "scope", scope)?;
-        (crate::host::shared_vm::operation!("asyncBoundFixed"), "bound runInAsyncScope")
+        (
+            crate::host::shared_vm::operation!("asyncBoundFixed"),
+            "bound runInAsyncScope",
+        )
     };
     let bound = c.host_function_named_with_data(op, name, bound_data)?;
     let length = get(c, function, "length")?;
     c.define_named_data_property_rooted(bound, "length", length, false, false, true)?;
     Ok(bound)
 }
-pub(crate) fn bound_dynamic(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn bound_dynamic(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let resource = get(c, data, "resource")?;
     let function = get(c, data, "function")?;
@@ -302,7 +460,11 @@ pub(crate) fn bound_dynamic(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     parameters.extend_from_slice(args);
     call_method(c, resource, "runInAsyncScope", &parameters)
 }
-pub(crate) fn bound_fixed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn bound_fixed(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let resource = get(c, data, "resource")?;
     let function = get(c, data, "function")?;
@@ -312,7 +474,11 @@ pub(crate) fn bound_fixed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
     parameters.extend_from_slice(args);
     c.call_rooted(scope, resource, &parameters)
 }
-pub(crate) fn resource_static_bind(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resource_static_bind(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let ([function, mut kind, receiver], _) = leading(c, args);
     if !c.truthy_rooted(kind)? {
         kind = get(c, function, "name")?;
@@ -325,11 +491,22 @@ pub(crate) fn resource_static_bind(c: &mut Context<'_>, _: RootId, args: &[RootI
     let resource = c.construct_rooted(constructor, constructor, &[kind])?;
     call_method(c, resource, "bind", &[function, receiver])
 }
-pub(crate) fn hook(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     new_only(c, "AsyncHook")?;
     let options = arg(c, args, 0);
     let mut values = vec![this];
-    for name in ["init", "before", "after", "destroy", "promiseResolve", "trackPromises"] {
+    for name in [
+        "init",
+        "before",
+        "after",
+        "destroy",
+        "promiseResolve",
+        "trackPromises",
+    ] {
         values.push(get(c, options, name)?);
     }
     let data = c.host_function_data()?;
@@ -338,7 +515,11 @@ pub(crate) fn hook(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     c.call_rooted(initialize, undefined, &values)?;
     Ok(this)
 }
-pub(crate) fn create_hook(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_hook(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let constructor = get(c, data, "AsyncHook")?;
     c.construct_rooted(constructor, constructor, args)
@@ -350,9 +531,17 @@ fn hook_operation(c: &mut Context<'_>, this: RootId, name: &str) -> Result<RootI
     let undefined = c.undefined();
     c.call_rooted(function, undefined, &[this])
 }
-pub(crate) fn hook_enable(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook_enable(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     hook_operation(c, this, "enableHook")
 }
-pub(crate) fn hook_disable(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn hook_disable(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     hook_operation(c, this, "disableHook")
 }

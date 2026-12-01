@@ -1,32 +1,51 @@
 //! The staged operation an instruction denotes: the `Operation` enum, its decode by the catalog
 //! decoder for the opcode (`Op::staged`), and its queries over instructions. `staged.rs` re-exports it.
 
-use super::*;
 #[cfg(not(stencil_build))]
 use super::wasm_jump::WasmJump;
+use super::*;
 
 /// An instruction `step` runs, with the operands a tier decoded.
 #[derive(Clone, Copy)]
 pub enum Operation<W, P> {
     /// Copy register `source` into `destination` with its facts.
-    Move { destination: Register, source: Register },
+    Move {
+        destination: Register,
+        source: Register,
+    },
     /// Define `destination` from `constant`.
-    LoadConst { destination: Register, constant: Constant },
+    LoadConst {
+        destination: Register,
+        constant: Constant,
+    },
     /// Define `destination` from local slot `slot`.
     LoadLocalPlain { destination: Register, slot: u16 },
     /// Write `source` to local slot `slot`, and to `result` where the instruction has one.
-    StoreLocalPlain { source: Register, slot: u16, result: Option<Register> },
+    StoreLocalPlain {
+        source: Register,
+        slot: u16,
+        result: Option<Register>,
+    },
     /// Define `destination` from local slot `slot` where its binding is initialized (LoadLocal): a
     /// binding in its temporal dead zone, or a numeric local target (`numeric`), leaves at the
     /// frame's miss edge. The stencil's LOAD_CHECKED row is this operation with `numeric` false
     /// (`read_initialized_local`); a numeric target is the lane's, not the stencil's.
-    LoadLocalChecked { destination: Register, slot: u16, numeric: bool },
+    LoadLocalChecked {
+        destination: Register,
+        slot: u16,
+        numeric: bool,
+    },
     /// Write `source` to local slot `slot` where its binding is initialized, or whatever its state
     /// where `initializing` (a declaration's own store), and to `result` where the instruction has
     /// one (StoreLocal). An assignment to a binding in its temporal dead zone leaves at the miss edge.
     /// The stencil's STORE_CHECKED row is this operation with `initializing` false (`write_initialized_local`);
     /// its LOAD_CHECKED sibling is `LoadLocalChecked`.
-    StoreLocalChecked { source: Register, slot: u16, result: Option<Register>, initializing: bool },
+    StoreLocalChecked {
+        source: Register,
+        slot: u16,
+        result: Option<Register>,
+        initializing: bool,
+    },
     /// Open the temporal dead zone of local slot `slot` by writing the deleted marker (InitializeTdz).
     InitializeLocal { slot: u16 },
     /// Continue at the jump target.
@@ -51,17 +70,31 @@ pub enum Operation<W, P> {
     /// where the VM raises or reads it.
     RequireIteratorResult { register: Register },
     /// Define `destination` with the logical negation of register `source`'s truthiness.
-    LogicalNot { destination: Register, source: Register },
+    LogicalNot {
+        destination: Register,
+        source: Register,
+    },
     /// Define `destination` with the `typeof` name index (int32) of register `source`'s value
     /// where its own word decides it; a heap value leaves at the frame's miss edge.
-    TypeofIndex { destination: Register, source: Register },
+    TypeofIndex {
+        destination: Register,
+        source: Register,
+    },
     /// Define `destination` with whether `typeof source` is the name at `index` in `TYPEOF_NAMES`,
     /// negated where `negated` (`UNARY_TYPEOF_IS`); a heap value leaves at the frame's miss edge.
-    TypeofTest { destination: Register, source: Register, index: u64, negated: bool },
+    TypeofTest {
+        destination: Register,
+        source: Register,
+        index: u64,
+        negated: bool,
+    },
     /// Define `destination` with the `typeof` result string of register `source`'s value (`typeof x`):
     /// the interned string of its name, where the tag decides the name or the frame's kind of a heap
     /// value does (`Frame::type_of`); a value neither decides leaves at the frame's miss edge.
-    TypeofString { destination: Register, source: Register },
+    TypeofString {
+        destination: Register,
+        source: Register,
+    },
     /// Store `value` at dense array element `index`, under `proof`.
     IndexWrite { index: W, value: W, proof: P },
     /// A property add of `value` to the object at the record table `records`, through a site's
@@ -70,27 +103,50 @@ pub enum Operation<W, P> {
     /// activation's receiver, so one variant serves the register and `this` add rows. No opcode
     /// decodes to it; a stencil row builds it. Leaves at the miss edge where the add declines.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
-    AddSite { records: W, object: W, edge: add::Edge<W>, link: Option<W>, form: Form, value: W },
+    AddSite {
+        records: W,
+        object: W,
+        edge: add::Edge<W>,
+        link: Option<W>,
+        form: Form,
+        value: W,
+    },
     /// A function's inferred name `name` written to the function word `function`'s empty name slot
     /// through a site's naming edge (`naming::site_name`, the `(edge, empty)` pair). No opcode decodes
     /// to it; a stencil row builds it. Leaves at the miss edge where the naming declines.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
-    NamingSite { records: W, function: W, naming: (add::Edge<W>, W), form: Form, name: W },
+    NamingSite {
+        records: W,
+        function: W,
+        naming: (add::Edge<W>, W),
+        form: Form,
+        name: W,
+    },
     /// `value instanceof constructor` into `destination`, decided by the frame's words of the value
     /// and the constructor (`Frame::instance_of`, the walk `object::instanceof_by_words`); the frame's
     /// default leaves it to the VM's `Binary` callout. Leaves at the miss edge where the walk declines.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
-    InstanceOf { destination: Register, value: Register, constructor: Register },
+    InstanceOf {
+        destination: Register,
+        value: Register,
+        constructor: Register,
+    },
     /// Continue where register `source` holds a direct array (the array identity test, `Frame::direct_array`);
     /// any other value leaves at the miss edge.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
     DirectArray { source: Register },
     /// Define `destination` with the `length` of the direct array in register `source` (`Frame::array_length`).
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
-    ArrayLength { destination: Register, source: Register },
+    ArrayLength {
+        destination: Register,
+        source: Register,
+    },
     /// Define `destination` with the `length` of the typed array in register `source` (`Frame::typed_length`).
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
-    TypedLength { destination: Register, source: Register },
+    TypedLength {
+        destination: Register,
+        source: Register,
+    },
     /// Append the value in register `value` to the array in register `array`, where its backing has
     /// room and is writable (`Frame::array_append`); a value the frame does not append leaves at the miss edge.
     #[allow(dead_code)] // no opcode decodes to it: a stencil row builds it
@@ -98,14 +154,22 @@ pub enum Operation<W, P> {
     /// The empty object, object or array literal, constant array, regexp literal, closure,
     /// literal template or string concatenation `allocation` makes, defined into `destination`; a due collection leaves
     /// at the frame's miss edge (`Frame::allocate_value`).
-    Allocate { destination: Register, allocation: Allocation, proof: P },
+    Allocate {
+        destination: Register,
+        allocation: Allocation,
+        proof: P,
+    },
     /// A `SuperConstArrayObject2` record's pair (`superinstructions`): a constant array, two `Binary`
     /// operations, then an object pair, each part's row in turn (`superinstructions::step`).
     #[cfg(not(stencil_build))]
     SuperConstArrayObject2(super::superinstructions::ConstArrayPair<P>),
     /// Define element `index` of the literal array in `array` as `value` (`DefineArrayElement`), a
     /// fresh hole of that array; the frame's element definer answers it (`Frame::define_element`).
-    DefineElement { array: Register, index: u32, value: Register },
+    DefineElement {
+        array: Register,
+        index: u32,
+        value: Register,
+    },
     /// Continue unless an interrupt or a due collection is requested (`Frame::safepoint`).
     Safepoint { proof: P },
     /// Continue where the word `source` holds exactly `expected`, bit for bit (`guard::identity`).
@@ -123,12 +187,22 @@ pub enum Operation<W, P> {
     /// Continue where `source` is a direct object of exact `shape` whose prototype link is `link`, its record found in
     /// the object record table `records` (`guard::prototype`, `entry::shape_link_matches`).
     #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
-    GuardPrototype { source: W, records: W, shape: u64, link: u64 },
+    GuardPrototype {
+        source: W,
+        records: W,
+        shape: u64,
+        link: u64,
+    },
     /// Continue where `source` is a direct object of exact `shape`, its record found in the object record table
     /// `records`, in the storage `form` the entry expects (`guard::shape`): a region's entry test of a loop-invariant
     /// receiver, whose shape and form its accesses then keep (`base_region::proofs`).
     #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
-    GuardShape { source: W, records: W, shape: u64, form: super::object::Form },
+    GuardShape {
+        source: W,
+        records: W,
+        shape: u64,
+        form: super::object::Form,
+    },
     /// Continue where the run stores specialized, the dispatch word `specialized` (`guard::stores`): a region's entry test
     /// of the stores it admits without a test of their own (`base_region::proofs`).
     #[allow(dead_code)] // no opcode decodes to it: a tier row builds it
@@ -143,66 +217,139 @@ pub enum Operation<W, P> {
     /// `receiver` where it is a call's: the frame's facts about the global (`GlobalFrame::global_binding`)
     /// decide it, else the VM's read (`CallOut::LoadName`). A call's receiver is the VM's where
     /// a `with` scope may bind the name, so a read the frame does not resolve leaves.
-    LoadName { destination: Register, atom: u32, site: u16, receiver: Option<Register>, proof: P },
+    LoadName {
+        destination: Register,
+        atom: u32,
+        site: u16,
+        receiver: Option<Register>,
+        proof: P,
+    },
     /// Define `destination` as `undefined` (`void`).
     Void { destination: Register },
     /// The VM's unary `operator` (a `UnaryOperator`, or an internal unary test) of register `source`, defining
     /// `destination` (`CallOut::Unary`): an operator no staged row decides.
-    Unary { destination: Register, source: Register, operator: u32 },
+    Unary {
+        destination: Register,
+        source: Register,
+        operator: u32,
+    },
     /// ToPropertyKey of a string `source`, which is its own key; any other value leaves at the
     /// miss edge, where the VM converts it (`Vm::to_property_key`: a Number allocates, an object
     /// runs guest code).
-    PropertyKey { destination: Register, source: Register },
+    PropertyKey {
+        destination: Register,
+        source: Register,
+    },
     /// `left == right` (or `===`; negated for `!=`, `!==`) where the two words decide it: the
     /// same word, two int32s, or `null` and `undefined` under `==`. Any other pair leaves at the
     /// miss edge, where the VM compares (strings, BigInts, conversions that run guest code).
-    Equality { destination: Register, left: Operand, right: Operand, strict: bool, negated: bool },
+    Equality {
+        destination: Register,
+        left: Operand,
+        right: Operand,
+        strict: bool,
+        negated: bool,
+    },
     /// Any other `Binary` of two operands, each a register or a program constant (a string or BigInt
     /// relation, an arithmetic of other than Numbers, `instanceof`, `in`): the VM's own operation, a
     /// callout.
-    Binary { destination: Register, left: Operand, right: Operand, operator: u32 },
+    Binary {
+        destination: Register,
+        left: Operand,
+        right: Operand,
+        operator: u32,
+    },
     /// Define `destination` from environment slot `slot` (`environment::environment_slot`); a
     /// sparse storage or an internal marker leaves at the frame's miss edge.
     LoadEnvLocal { destination: Register, slot: u16 },
     /// Write `source` to environment slot `slot`, and to `result` where the instruction has one;
     /// `initialize` where the store is the binding's declaration.
-    StoreEnvLocal { source: Register, slot: u16, result: Option<Register>, initialize: bool },
+    StoreEnvLocal {
+        source: Register,
+        slot: u16,
+        result: Option<Register>,
+        initialize: bool,
+    },
     /// Define `destination` with the length of the arguments binding in local `slot`.
     ArgumentsLength { destination: Register, slot: u16 },
     /// Define `destination` with element `index` of the arguments binding in local `slot`: a keeping
     /// activation's kept value, else the frame's or the VM's read (`CallOut::ArgumentGet`).
-    ArgumentGet { destination: Register, index: Register, slot: u16 },
+    ArgumentGet {
+        destination: Register,
+        index: Register,
+        slot: u16,
+    },
     /// Clone the running activation's environment by environment clone plan `plan`: a frame's own
     /// environment, or an environment window's (`CallOut::CloneEnv`). Defines no register.
     CloneEnv { plan: u32 },
     /// Define `destination` with the `typeof` name of the global `atom` through cache `site`
     /// (the lane's own read); an unresolvable name is `undefined`, not an error.
-    GlobalTypeof { destination: Register, atom: u32, site: u16 },
+    GlobalTypeof {
+        destination: Register,
+        atom: u32,
+        site: u16,
+    },
     /// SetFunctionName of the function in register `function` to the program atom `name` through cache
     /// `site`: the frame's own naming (`Frame::set_function_name`); a frame that holds none leaves at the
     /// miss edge, where the interpreter names it. Defines no register.
-    SetFunctionName { function: Register, name: u32, site: u16 },
+    SetFunctionName {
+        function: Register,
+        name: u32,
+        site: u16,
+    },
     /// The global-name store of `source` to `atom` through cache `site`, an initialization
     /// where `initialize`; a binding the lane's store does not take leaves at the miss edge.
-    GlobalWrite { source: Register, atom: u32, site: u16, initialize: bool },
+    GlobalWrite {
+        source: Register,
+        atom: u32,
+        site: u16,
+        initialize: bool,
+    },
     /// Define `destination` with the script-top-level binding the declaration `declaration` names (its
     /// position in the root's global lexicals), through cache `site`; a temporal dead zone is the VM's to raise.
-    GlobalLexicalLoad { destination: Register, declaration: u32, site: u16 },
+    GlobalLexicalLoad {
+        destination: Register,
+        declaration: u32,
+        site: u16,
+    },
     /// The store of `source` to the script-top-level binding the declaration `declaration` names, through
     /// cache `site`, an initialization where `initialize`; the VM makes it (const and dead zone rules included).
-    GlobalLexicalStore { source: Register, declaration: u32, site: u16, initialize: bool },
+    GlobalLexicalStore {
+        source: Register,
+        declaration: u32,
+        site: u16,
+        initialize: bool,
+    },
     /// An iteration or spread step (`Protocol`) over the `operands` registers, defining
     /// `destination` where it has one; the generic protocol runs guest code, a callout.
-    Protocol { step: Protocol, destination: Option<Register>, operands: [Option<Register>; 2] },
+    Protocol {
+        step: Protocol,
+        destination: Option<Register>,
+        operands: [Option<Register>; 2],
+    },
     /// Define `destination` with the next key of the for-in state in register `state`; continue
     /// at the jump target once none is left.
-    ForInNext { destination: Register, state: Register },
+    ForInNext {
+        destination: Register,
+        state: Register,
+    },
     /// `base[key]` in the body of the for-in whose state register is `state`: the key's listed
     /// slot where the state's memo answers (`iteration::for_in_keyed_get`), else the element read.
-    EnumeratedGet { destination: Register, state: Register, base: Register, key: Register },
+    EnumeratedGet {
+        destination: Register,
+        state: Register,
+        base: Register,
+        key: Register,
+    },
     /// The VM field-store helper for `object.atom = value` through cache `site`.
     #[cfg_attr(not(test), allow(dead_code))] // no tier builds it until the call-out rows land
-    FieldStoreMiss { object: W, atom: u32, site: u16, value: W, proof: P },
+    FieldStoreMiss {
+        object: W,
+        atom: u32,
+        site: u16,
+        value: W,
+        proof: P,
+    },
     /// Push the iterator in register `iterator` with its `done` register on the running cleanup
     /// stack (`Frame::iterator_push`), which closes it where the loop exits abruptly.
     IteratorCleanupPush { iterator: Register, done: Register },
@@ -210,32 +357,67 @@ pub enum Operation<W, P> {
     IteratorCleanupPop,
     /// The index of the value in register `source` among the `count` program constants from `start`
     /// (`Frame::case_index`), defined into `destination`: the switch's string-case selector.
-    StringCaseIndex { destination: Register, source: Register, start: u32, count: u16 },
+    StringCaseIndex {
+        destination: Register,
+        source: Register,
+        start: u32,
+        count: u16,
+    },
     /// Suspend the activation (`Suspension`: `await`, `yield`, `yield*`) with the value of `value`,
     /// resuming with what it receives next in `destination` (`suspend::suspend`, which asks the
     /// frame: `Frame::suspend_await`, `suspend_yield`, `suspend_yield_star`).
     #[cfg(not(stencil_build))]
-    Suspend { kind: super::Suspension, destination: Register, value: Register },
+    Suspend {
+        kind: super::Suspension,
+        destination: Register,
+        value: Register,
+    },
     /// Continue: a record a rewrite emptied (`Op::Nop`), which reads and writes nothing.
     Nop,
     /// The value `base.name` reads through `lookup`'s plan (`property::read_with`); the tier
     /// defines the result register.
-    GetField { base: FieldBase, lookup: FieldLookup, destination: Register },
+    GetField {
+        base: FieldBase,
+        lookup: FieldLookup,
+        destination: Register,
+    },
     /// `base.atom = value` through cache `site`'s store plan (`property_write::set_field`);
     /// `base` is `this` for `None`.
-    SetField { value: Register, base: Option<Register>, atom: u32, site: u16, strict: bool },
+    SetField {
+        value: Register,
+        base: Option<Register>,
+        atom: u32,
+        site: u16,
+        strict: bool,
+    },
     /// `base.atom = value` of a word no register names, of type `fact`, through cache site
     /// `site`'s store plan (`property_write::store_word`); `base` is `this` for `None`.
-    StoreField { base: Option<Register>, value: W, fact: Type, atom: u32, site: u16 },
+    StoreField {
+        base: Option<Register>,
+        value: W,
+        fact: Type,
+        atom: u32,
+        site: u16,
+    },
     /// The VM's read of `atom` of `object`, a value no register names, through `site`
     /// (`PropertyFrame::field_probe`).
     FieldGetHost { object: W, atom: u32, site: u16 },
     /// The VM's adding store of `value` to `atom` of `object` (`PropertyFrame::field_add`).
     #[cfg_attr(not(test), allow(dead_code))]
-    FieldAdd { object: W, atom: u32, site: u16, value: W },
+    FieldAdd {
+        object: W,
+        atom: u32,
+        site: u16,
+        value: W,
+    },
     /// `delete base[key]` into `destination`, throwing on a refusal where `strict`
     /// (`PropertyFrame::delete_property`, else `CallOut::Delete`).
-    Delete { destination: Register, base: Register, key: Register, strict: bool },
+    Delete {
+        destination: Register,
+        base: Register,
+        key: Register,
+        strict: bool,
+    },
     /// `base[key]` past the dense and typed element reads (`PropertyFrame::index_get_host`).
     #[cfg_attr(not(test), allow(dead_code))]
     IndexGetHost { base: W, key: W },
@@ -244,9 +426,20 @@ pub enum Operation<W, P> {
     Call(CallOperation<W>),
     /// A call whose one argument register holds an iterable to spread or an array to apply
     /// (`CallSpread`, `CallArray`): the VM's call, a callout (`spread`).
-    SpreadCall { destination: Register, callee: Register, receiver: Register, arguments: Arguments, passing: Passing },
+    SpreadCall {
+        destination: Register,
+        callee: Register,
+        receiver: Register,
+        arguments: Arguments,
+        passing: Passing,
+    },
     /// `super(...)`: the VM's construction with the activation's `new.target`, a callout (`spread`).
-    SuperCall { destination: Register, callee: Register, arguments: Arguments, passing: Passing },
+    SuperCall {
+        destination: Register,
+        callee: Register,
+        arguments: Arguments,
+        passing: Passing,
+    },
     /// Complete the activation with the value of `source` (`invoke::ret`).
     Return { source: Register },
     /// Raise the value of register `source` (Throw). No staged row raises it: `step` leaves it
@@ -254,25 +447,56 @@ pub enum Operation<W, P> {
     Throw { source: Register },
     /// The value `base[key]` reads, a present dense element where the array and the key's int32
     /// are proved (`element_rows`), else the VM's read; the tier defines the result register.
-    ElementRead { base: Register, key: Operand, destination: Register },
+    ElementRead {
+        base: Register,
+        key: Operand,
+        destination: Register,
+    },
     /// An indexed read whose base is a frame local, not a register (`GetIndex` over a numeric
     /// local operand): the tier's exact path makes it (`element_rows::step` leaves it unresolved).
-    ElementReadOperand { destination: Register, base: Operand, key: Operand },
+    ElementReadOperand {
+        destination: Register,
+        base: Operand,
+        key: Operand,
+    },
     /// A numeric increment or decrement whose result goes to the frame local `local` instead of a
     /// register (`IncDec` with a numeric local target): the tier's exact path makes it.
-    IncDecLocal { local: Register, source: Register, decrement: bool },
+    IncDecLocal {
+        local: Register,
+        source: Register,
+        decrement: bool,
+    },
     /// `base[key] = value`, replacing a present dense element in place where the array owns its
     /// backing alone and the value needs no barrier log, else the VM's store.
-    ElementWrite { value: Register, base: Register, key: Register, strict: bool },
+    ElementWrite {
+        value: Register,
+        base: Register,
+        key: Register,
+        strict: bool,
+    },
     /// Define `destination` from the capture `slot`, `depth` scopes out, or from the root
     /// environment's projected binding where `root` (`Frame::capture_slot`). The decode never
     /// names a root: only a tier that found the walk end at one does.
-    LoadCapture { destination: Register, depth: u16, slot: u16, root: bool },
+    LoadCapture {
+        destination: Register,
+        depth: u16,
+        slot: u16,
+        root: bool,
+    },
     /// Store `source` to the capture `slot`, `depth` scopes out (`Frame::store_capture`).
-    StoreCapture { source: Register, depth: u16, slot: u16 },
+    StoreCapture {
+        source: Register,
+        depth: u16,
+        slot: u16,
+    },
     /// `left` compared with `right` (`Comparison`), jumping to the target when the comparison
     /// holds, or fails where `negate` (`JumpBinaryFalse`); otherwise continue after it.
-    CompareJump { comparison: Comparison, left: Operand, right: Operand, negate: bool },
+    CompareJump {
+        comparison: Comparison,
+        left: Operand,
+        right: Operand,
+        negate: bool,
+    },
     /// A Wasm float, float conversion or select (`wasm_float`); the frame's Wasm words decide it.
     #[cfg(not(stencil_build))]
     WasmFloat(wasm_float::WasmFloatOperation),
@@ -471,15 +695,25 @@ impl<W, P> Operation<W, P> {
     /// site's feedback can gate qualify (`write_binary_result`; element sites record `OperandKinds::DENSE`
     /// and `TYPED`; field sites have no direct arm yet).
     pub fn direct_helper(&self) -> bool {
-        matches!(self, Self::Binary { .. } | Self::ElementRead { .. } | Self::ElementWrite { .. }
-            | Self::GetField { .. } | Self::SetField { .. } | Self::LogicalNot { .. } | Self::TypeofIndex { .. })
+        matches!(
+            self,
+            Self::Binary { .. }
+                | Self::ElementRead { .. }
+                | Self::ElementWrite { .. }
+                | Self::GetField { .. }
+                | Self::SetField { .. }
+                | Self::LogicalNot { .. }
+                | Self::TypeofIndex { .. }
+        )
     }
 
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]
     pub fn decode_wasm_jump(instruction: WideInstruction) -> Option<Self> {
-        WasmJump::decode(instruction).map(Self::WasmJump).or_else(|| BranchTable::decode(instruction).map(Self::BranchTable))
+        WasmJump::decode(instruction)
+            .map(Self::WasmJump)
+            .or_else(|| BranchTable::decode(instruction).map(Self::BranchTable))
     }
 
     /// The Wasm integer operations of `decode` (`Decoder::WasmInt`), from a record's wide fields.
@@ -493,7 +727,10 @@ impl<W, P> Operation<W, P> {
     /// record's result itself asks this instead of naming the opcode; `decode` alone stays the
     /// operation with no completion.
     #[inline(always)]
-    pub fn decode_completed(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<(Self, crate::bytecode::Register)> {
+    pub fn decode_completed(
+        instruction: WideInstruction,
+        context: DecodeContext<'_>,
+    ) -> Option<(Self, crate::bytecode::Register)> {
         let (plain, flags) = Self::completion_split(instruction)?;
         Some((Self::decode(plain, context)?, flags))
     }
@@ -501,27 +738,42 @@ impl<W, P> Operation<W, P> {
     /// `decode_completed` of the literal operations (`decode_literal_with`) under the tier's `proof`, with the
     /// superinstruction parts `parts` of `decode_literal_with`: the operation and the flags its record completes
     /// the frame by.
-    pub fn decode_literal_completed_with(instruction: WideInstruction, parts: Option<[WideInstruction; 4]>, proof: P)
-        -> Option<(Self, crate::bytecode::Register)> {
+    pub fn decode_literal_completed_with(
+        instruction: WideInstruction,
+        parts: Option<[WideInstruction; 4]>,
+        proof: P,
+    ) -> Option<(Self, crate::bytecode::Register)> {
         let (plain, flags) = Self::completion_split(instruction)?;
         Some((Self::decode_literal_with(plain, parts, proof)?, flags))
     }
 
     /// The record `instruction` is without its completion flags, and those flags: a return, or a `this` write.
     #[inline(always)]
-    pub(crate) fn completion_split(instruction: WideInstruction) -> Option<(WideInstruction, crate::bytecode::Register)> {
+    pub(crate) fn completion_split(
+        instruction: WideInstruction,
+    ) -> Option<(WideInstruction, crate::bytecode::Register)> {
         use crate::bytecode::{RETURN_REGISTER, SET_THIS_REGISTER};
         // The returned flags are the completions only: a return, or a `this` write. A numeric local target
         // is where the result goes, not how it completes, so it is left to the record (`writes_numeric_local`);
         // it shares its bit with the `this` write, and only the layout tells them apart.
         let layout = instruction.op().result_layout();
         let completing = (layout.allowed_flags() & RETURN_REGISTER)
-            | if matches!(layout, crate::bytecode::ResultLayout::ReturnableAndThis) { SET_THIS_REGISTER } else { 0 };
+            | if matches!(layout, crate::bytecode::ResultLayout::ReturnableAndThis) {
+                SET_THIS_REGISTER
+            } else {
+                0
+            };
         let flags = instruction.result_flags() & completing;
-        if instruction.result_flags() & !layout.allowed_flags() != 0 { return None; }
+        if instruction.result_flags() & !layout.allowed_flags() != 0 {
+            return None;
+        }
         // Every allowed flag is a completion or the numeric local target, which the row's caller writes
         // (`writes_numeric_local`), so the plain record carries none of them.
-        let plain = if instruction.result_flags() != 0 { instruction.without_result_flags() } else { instruction };
+        let plain = if instruction.result_flags() != 0 {
+            instruction.without_result_flags()
+        } else {
+            instruction
+        };
         Some((plain, flags))
     }
 
@@ -530,7 +782,8 @@ impl<W, P> Operation<W, P> {
     /// same decode, with the constant left for the tier to look up.
     #[inline(always)]
     pub fn decode_constant_load(instruction: WideInstruction) -> Option<(Register, usize)> {
-        (instruction.op() == Op::LoadConst).then(|| (instruction.result_register(), instruction.constant_index()))
+        (instruction.op() == Op::LoadConst)
+            .then(|| (instruction.result_register(), instruction.constant_index()))
     }
 
     /// The environment, global and iteration operations of `decode` (`Decoder::Names`), from a
@@ -557,17 +810,29 @@ impl<W, P> Operation<W, P> {
     /// `SuperConstArrayObject2` record names (the program's table entry); `None` for any other record,
     /// and for a pair whose `parts` are none.
     #[inline]
-    pub fn decode_literal_with(instruction: WideInstruction, parts: Option<[WideInstruction; 4]>, proof: P) -> Option<Self> {
+    pub fn decode_literal_with(
+        instruction: WideInstruction,
+        parts: Option<[WideInstruction; 4]>,
+        proof: P,
+    ) -> Option<Self> {
         match instruction.op() {
             Op::DefineArrayElement => Some(Self::DefineElement {
-                array: instruction.register_b(), index: instruction.imm(), value: instruction.register_a() }),
+                array: instruction.register_b(),
+                index: instruction.imm(),
+                value: instruction.register_a(),
+            }),
             Op::SuperConstArrayObject2 => {
-                let pair = super::superinstructions::ConstArrayPair::decode(instruction, parts?, proof)?;
+                let pair =
+                    super::superinstructions::ConstArrayPair::decode(instruction, parts?, proof)?;
                 Some(Self::SuperConstArrayObject2(pair))
             }
             _ => {
                 let (destination, allocation) = Allocation::decode(instruction, &[])?;
-                Some(Self::Allocate { destination, allocation, proof })
+                Some(Self::Allocate {
+                    destination,
+                    allocation,
+                    proof,
+                })
             }
         }
     }
@@ -577,20 +842,33 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn decode_flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
-            Op::Await | Op::Yield | Op::YieldStar => return Self::decode_suspend(instruction.wide()),
+            Op::Await | Op::Yield | Op::YieldStar => {
+                return Self::decode_suspend(instruction.wide());
+            }
             Op::Move => Self::Move {
-                destination: instruction.result_register(), source: instruction.register_b() },
+                destination: instruction.result_register(),
+                source: instruction.register_b(),
+            },
             Op::LoadConst => Self::LoadConst {
                 destination: instruction.result_register(),
-                constant: instruction.constant(context)? },
+                constant: instruction.constant(context)?,
+            },
             Op::Jump => Self::Jump,
             Op::JumpFalse => Self::JumpIf {
-                register: instruction.register_a(), taken: false },
+                register: instruction.register_a(),
+                taken: false,
+            },
             Op::JumpTrue => Self::JumpIf {
-                register: instruction.register_a(), taken: true },
-            Op::Throw => Self::Throw { source: instruction.register_a() },
+                register: instruction.register_a(),
+                taken: true,
+            },
+            Op::Throw => Self::Throw {
+                source: instruction.register_a(),
+            },
             Op::Nop => Self::Nop,
-            _ => Self::Return { source: instruction.register_a() },
+            _ => Self::Return {
+                source: instruction.register_a(),
+            },
         })
     }
 
@@ -611,7 +889,10 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_jump(target: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Jump, 0, 0, 0, target);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record), Some(Operation::Jump)) && record.imm() == target);
+        debug_assert!(
+            matches!(Operation::<u64, ()>::of(record), Some(Operation::Jump))
+                && record.imm() == target
+        );
         record
     }
 
@@ -621,7 +902,10 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_nop() -> WideInstruction {
         let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record), Some(Operation::Nop)));
+        debug_assert!(matches!(
+            Operation::<u64, ()>::of(record),
+            Some(Operation::Nop)
+        ));
         record
     }
 
@@ -633,7 +917,10 @@ impl<W, P> Operation<W, P> {
         if instruction.op() == Op::Construct && instruction.is_super_construct() {
             return spread::decode(instruction);
         }
-        Some(Self::Call(CallOperation::Site(Invocation::of(instruction, context)?)))
+        Some(Self::Call(CallOperation::Site(Invocation::of(
+            instruction,
+            context,
+        )?)))
     }
 
     /// The plain call record `decode_call` reads as a call site: callee in `b`, result in `a`,
@@ -642,7 +929,10 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Call, a, b, c, imm);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record), Some(Operation::Call(_))));
+        debug_assert!(matches!(
+            Operation::<u64, ()>::of(record),
+            Some(Operation::Call(_))
+        ));
         record
     }
 
@@ -651,8 +941,10 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Construct, a, b, c, imm);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_) | Operation::SuperCall { .. })));
+        debug_assert!(matches!(
+            Operation::<u64, ()>::of(record),
+            Some(Operation::Call(_) | Operation::SuperCall { .. })
+        ));
         record
     }
 
@@ -668,11 +960,19 @@ impl<W, P> Operation<W, P> {
     pub fn decode_property(instruction: WideInstruction) -> Option<Self> {
         match instruction.op() {
             Op::GetField => Self::decode_get_field(instruction),
-            Op::Delete => Some(Self::Delete { destination: instruction.result_register(), base: instruction.register_b(),
-                key: instruction.register_c(), strict: instruction.boolean_flag()? }),
-            op if op.is_field_store() => Some(Self::SetField { value: instruction.register_a(),
-                base: instruction.field_store_register(), atom: instruction.atom_index(),
-                site: instruction.cache_site_index(), strict: op.is_strict_field_store() }),
+            Op::Delete => Some(Self::Delete {
+                destination: instruction.result_register(),
+                base: instruction.register_b(),
+                key: instruction.register_c(),
+                strict: instruction.boolean_flag()?,
+            }),
+            op if op.is_field_store() => Some(Self::SetField {
+                value: instruction.register_a(),
+                base: instruction.field_store_register(),
+                atom: instruction.atom_index(),
+                site: instruction.cache_site_index(),
+                strict: op.is_strict_field_store(),
+            }),
             _ => None,
         }
     }
@@ -681,13 +981,19 @@ impl<W, P> Operation<W, P> {
     /// tier's own (`FieldBase::NESTED`).
     #[inline(always)]
     fn decode_get_field(instruction: WideInstruction) -> Option<Self> {
-        if instruction.result_flags() != 0 { return None; }
+        if instruction.result_flags() != 0 {
+            return None;
+        }
         let lookup = instruction.field_lookup()?;
         let base = match lookup {
             FieldLookup::Atom { base, .. } => base,
             FieldLookup::Site(_) => FieldBase(FieldBase::NESTED),
         };
-        Some(Self::GetField { base, lookup, destination: instruction.result_register() })
+        Some(Self::GetField {
+            base,
+            lookup,
+            destination: instruction.result_register(),
+        })
     }
 
     /// The record `decode_get_field` reads as `GetField`: a named read into `a` through the base in
@@ -697,8 +1003,12 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_get_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::GetField, a, b, c, imm);
-        debug_assert!(record.result_flags() != 0 || record.field_lookup().is_none() || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::GetField { destination, .. }) if destination == record.result_register()));
+        debug_assert!(
+            record.result_flags() != 0
+                || record.field_lookup().is_none()
+                || matches!(Operation::<u64, ()>::of(record),
+            Some(Operation::GetField { destination, .. }) if destination == record.result_register())
+        );
         record
     }
 
@@ -734,27 +1044,45 @@ impl<W, P> Operation<W, P> {
     pub fn decode_value(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
             Op::LoadThis => Self::LoadThis {
-                destination: instruction.result_register() },
+                destination: instruction.result_register(),
+            },
             Op::LoadCallee => Self::LoadCallee {
-                destination: instruction.result_register() },
+                destination: instruction.result_register(),
+            },
             Op::RequireObjectCoercible => Self::RequireObjectCoercible {
-                register: instruction.register_b() },
+                register: instruction.register_b(),
+            },
             Op::RequireIteratorResult => Self::RequireIteratorResult {
-                register: instruction.register_b() },
+                register: instruction.register_b(),
+            },
             Op::ToNumeric => Self::Number(NumberOperation::ToNumeric {
-                destination: instruction.result_register(), source: instruction.register_b() }),
+                destination: instruction.result_register(),
+                source: instruction.register_b(),
+            }),
             Op::IncDec => match instruction.numeric_local_target() {
                 None => Self::Number(NumberOperation::IncDec {
-                    destination: instruction.result_register(), source: instruction.register_b(),
-                    decrement: instruction.boolean_flag()?, overflow: Overflow::Exit }),
-                Some(local) => Self::IncDecLocal { local, source: instruction.register_b(),
-                    decrement: instruction.boolean_flag()? },
+                    destination: instruction.result_register(),
+                    source: instruction.register_b(),
+                    decrement: instruction.boolean_flag()?,
+                    overflow: Overflow::Exit,
+                }),
+                Some(local) => Self::IncDecLocal {
+                    local,
+                    source: instruction.register_b(),
+                    decrement: instruction.boolean_flag()?,
+                },
             },
             Op::LoadCapture if instruction.result_flags() == 0 => Self::LoadCapture {
-                destination: instruction.result_register(), depth: instruction.capture_depth(), slot: instruction.capture_slot(),
-                root: false },
+                destination: instruction.result_register(),
+                depth: instruction.capture_depth(),
+                slot: instruction.capture_slot(),
+                root: false,
+            },
             Op::StoreCapture => Self::StoreCapture {
-                source: instruction.register_a(), depth: instruction.capture_depth(), slot: instruction.capture_slot() },
+                source: instruction.register_a(),
+                depth: instruction.capture_depth(),
+                slot: instruction.capture_slot(),
+            },
             Op::Unary => Self::decode_unary(instruction),
             _ => return None,
         })
@@ -766,9 +1094,12 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_load_capture(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::LoadCapture, a, b, c, imm);
-        debug_assert!(record.result_flags() != 0 || matches!(Operation::<u64, ()>::of(record),
+        debug_assert!(
+            record.result_flags() != 0
+                || matches!(Operation::<u64, ()>::of(record),
             Some(Operation::LoadCapture { destination, depth, slot, .. })
-                if destination == record.result_register() && depth == record.capture_depth() && slot == record.capture_slot()));
+                if destination == record.result_register() && depth == record.capture_depth() && slot == record.capture_slot())
+        );
         record
     }
 
@@ -778,34 +1109,79 @@ impl<W, P> Operation<W, P> {
         let (destination, source) = (instruction.result_register(), instruction.register_b());
         let operator = instruction.unary_operator();
         if let Some((index, negated)) = crate::bytecode::typeof_test(operator) {
-            return Self::TypeofTest { destination, source, index: index as u64, negated };
+            return Self::TypeofTest {
+                destination,
+                source,
+                index: index as u64,
+                negated,
+            };
         }
         match operator {
             #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::LogicalNot => Self::LogicalNot { destination, source },
+            _ if operator == crate::vm::operations::unary_operator::LogicalNot => {
+                Self::LogicalNot {
+                    destination,
+                    source,
+                }
+            }
             #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::Typeof => Self::TypeofString { destination, source },
-            _ if operator == crate::bytecode::UNARY_TYPEOF_INDEX => Self::TypeofIndex { destination, source },
+            _ if operator == crate::vm::operations::unary_operator::Typeof => Self::TypeofString {
+                destination,
+                source,
+            },
+            _ if operator == crate::bytecode::UNARY_TYPEOF_INDEX => Self::TypeofIndex {
+                destination,
+                source,
+            },
             #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::BitwiseNot =>
-                Self::Number(NumberOperation::BitwiseNot { destination, source: Operand::register(source) }),
+            _ if operator == crate::vm::operations::unary_operator::BitwiseNot => {
+                Self::Number(NumberOperation::BitwiseNot {
+                    destination,
+                    source: Operand::register(source),
+                })
+            }
             #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::UnaryNegation =>
-                Self::number_unary(destination, source, crate::vm::operations::NumberUnary::Negate),
+            _ if operator == crate::vm::operations::unary_operator::UnaryNegation => {
+                Self::number_unary(
+                    destination,
+                    source,
+                    crate::vm::operations::NumberUnary::Negate,
+                )
+            }
             #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::UnaryPlus =>
-                Self::number_unary(destination, source, crate::vm::operations::NumberUnary::Plus),
+            _ if operator == crate::vm::operations::unary_operator::UnaryPlus => {
+                Self::number_unary(
+                    destination,
+                    source,
+                    crate::vm::operations::NumberUnary::Plus,
+                )
+            }
             #[cfg(not(stencil_build))]
-            _ if operator == crate::vm::operations::unary_operator::Void => Self::Void { destination },
-            _ => Self::Unary { destination, source, operator },
+            _ if operator == crate::vm::operations::unary_operator::Void => {
+                Self::Void { destination }
+            }
+            _ => Self::Unary {
+                destination,
+                source,
+                operator,
+            },
         }
     }
 
     /// `operation` of a Number `source` in the int32 domain: an int32 operand decides it, a double
     /// or a value no Number leaves to the frame's miss edge (`Unary`'s arm).
     #[inline(always)]
-    fn number_unary(destination: Register, source: Register, operation: crate::vm::operations::NumberUnary) -> Self {
-        Self::Number(NumberOperation::Unary { destination, source: Operand::register(source), operation, domain: Domain::Int32 })
+    fn number_unary(
+        destination: Register,
+        source: Register,
+        operation: crate::vm::operations::NumberUnary,
+    ) -> Self {
+        Self::Number(NumberOperation::Unary {
+            destination,
+            source: Operand::register(source),
+            operation,
+            domain: Domain::Int32,
+        })
     }
 
     /// The local-slot operations of `decode`.
@@ -814,22 +1190,27 @@ impl<W, P> Operation<W, P> {
         Some(match instruction.op() {
             Op::LoadLocalPlain => Self::LoadLocalPlain {
                 destination: instruction.result_register(),
-                slot: window_slot(instruction.imm()) },
+                slot: window_slot(instruction.imm()),
+            },
             Op::StoreLocalPlain => Self::StoreLocalPlain {
                 source: instruction.register_a(),
                 slot: window_slot(instruction.imm()),
-                result: instruction.optional_register_b() },
+                result: instruction.optional_register_b(),
+            },
             Op::LoadLocal => Self::LoadLocalChecked {
                 destination: instruction.result_register(),
                 slot: window_slot(instruction.imm()),
-                numeric: instruction.result_flags() & crate::bytecode::NUMERIC_LOCAL_TARGET != 0 },
+                numeric: instruction.result_flags() & crate::bytecode::NUMERIC_LOCAL_TARGET != 0,
+            },
             Op::StoreLocal => Self::StoreLocalChecked {
                 source: instruction.register_a(),
                 slot: window_slot(instruction.imm()),
                 result: instruction.optional_register_b(),
-                initializing: instruction.c() != 0 },
+                initializing: instruction.c() != 0,
+            },
             Op::InitializeTdz => Self::InitializeLocal {
-                slot: window_slot(instruction.imm()) },
+                slot: window_slot(instruction.imm()),
+            },
             _ => return None,
         })
     }
@@ -840,7 +1221,17 @@ impl<W, P> Operation<W, P> {
     /// record a walk settled on a root binding decodes its read so (`FLAG_ROOT`).
     pub fn rooted(self) -> Self {
         match self {
-            Self::LoadCapture { destination, depth, slot, .. } => Self::LoadCapture { destination, depth, slot, root: true },
+            Self::LoadCapture {
+                destination,
+                depth,
+                slot,
+                ..
+            } => Self::LoadCapture {
+                destination,
+                depth,
+                slot,
+                root: true,
+            },
             other => other,
         }
     }
@@ -858,7 +1249,10 @@ impl Operation<u64, ()> {
     /// The Number operation `instruction` decodes to, where it denotes one: the row a tier specializes by its
     /// operands' facts (rule 1: domain, overflow) without naming the opcode.
     pub fn number_of(instruction: WideInstruction) -> Option<NumberOperation> {
-        match Self::of(instruction)? { Self::Number(operation) => Some(operation), _ => None }
+        match Self::of(instruction)? {
+            Self::Number(operation) => Some(operation),
+            _ => None,
+        }
     }
 
     /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and an
@@ -866,10 +1260,20 @@ impl Operation<u64, ()> {
     #[inline(always)]
     pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
         Some(match instruction.op() {
-            Op::StringCaseIndex => Self::StringCaseIndex { destination: instruction.result_register(),
-                source: instruction.register_c(), start: instruction.imm(), count: instruction.element_count() },
-            Op::TierPrologue => Self::Prologue { function: instruction.imm(), parameters: instruction.a() },
-            Op::BodyEntry => Self::BodyEntry { function: instruction.imm(), binds_this: instruction.b() != 0 },
+            Op::StringCaseIndex => Self::StringCaseIndex {
+                destination: instruction.result_register(),
+                source: instruction.register_c(),
+                start: instruction.imm(),
+                count: instruction.element_count(),
+            },
+            Op::TierPrologue => Self::Prologue {
+                function: instruction.imm(),
+                parameters: instruction.a(),
+            },
+            Op::BodyEntry => Self::BodyEntry {
+                function: instruction.imm(),
+                binds_this: instruction.b() != 0,
+            },
             _ => return None,
         })
     }
@@ -922,13 +1326,25 @@ impl Operation<u64, ()> {
     /// Whether `instruction` yields a value from a generator (`Yield`, a lane row). The interpreter
     /// frame answers no suspension (`Frame::suspend_yield`), so its yield is the general loop's step.
     pub(crate) fn is_yield(instruction: WideInstruction) -> bool {
-        matches!(Self::decode_lane(instruction), Some(Self::Suspend { kind: super::Suspension::Yield { .. }, .. }))
+        matches!(
+            Self::decode_lane(instruction),
+            Some(Self::Suspend {
+                kind: super::Suspension::Yield { .. },
+                ..
+            })
+        )
     }
 
     /// Whether `instruction` awaits a value (`Await`, a lane row). The interpreter frame answers no
     /// suspension (`Frame::suspend_await`), so an async frame's await is the general loop's step.
     pub(crate) fn is_await(instruction: WideInstruction) -> bool {
-        matches!(Self::decode_lane(instruction), Some(Self::Suspend { kind: super::Suspension::Await, .. }))
+        matches!(
+            Self::decode_lane(instruction),
+            Some(Self::Suspend {
+                kind: super::Suspension::Await,
+                ..
+            })
+        )
     }
 
     /// Whether `instruction` is a named field read (`GetField`), whatever its result flags.
@@ -945,18 +1361,32 @@ impl Operation<u64, ()> {
     /// The field cache sites `instruction` reads (`true`) or stores through (`false`), as the
     /// program's field sites name them: a named read's lookup (its site, or the sites of a
     /// nested lookup), and a field store's cache site.
-    pub fn field_cache_sites(instruction: WideInstruction, field_sites: &[crate::bytecode::FieldSite]) -> Vec<(u16, bool)> {
+    pub fn field_cache_sites(
+        instruction: WideInstruction,
+        field_sites: &[crate::bytecode::FieldSite],
+    ) -> Vec<(u16, bool)> {
         if Self::is_field_read(instruction) {
             return match instruction.field_lookup() {
                 Some(FieldLookup::Atom { cache_site, .. }) => vec![(cache_site, true)],
-                Some(FieldLookup::Site(index)) => field_sites.get(index).map_or_else(Vec::new, |site| {
-                    let reads = [Some(site.first), site.second].into_iter().flatten().map(|(_, cache)| (cache, true));
-                    reads.chain(site.sink.map(|(_, cache)| (cache, false))).collect()
-                }),
+                Some(FieldLookup::Site(index)) => {
+                    field_sites.get(index).map_or_else(Vec::new, |site| {
+                        let reads = [Some(site.first), site.second]
+                            .into_iter()
+                            .flatten()
+                            .map(|(_, cache)| (cache, true));
+                        reads
+                            .chain(site.sink.map(|(_, cache)| (cache, false)))
+                            .collect()
+                    })
+                }
                 None => Vec::new(),
             };
         }
-        if Self::is_field_store(instruction) { vec![(instruction.cache_site_index(), false)] } else { Vec::new() }
+        if Self::is_field_store(instruction) {
+            vec![(instruction.cache_site_index(), false)]
+        } else {
+            Vec::new()
+        }
     }
 
     /// Whether a unit holds `instruction` by its own rewrite or an exit rather than by renaming

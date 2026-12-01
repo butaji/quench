@@ -40,7 +40,10 @@ impl From<Option<HostExecutionContext>> for StoredHostContext {
     fn from(context: Option<HostExecutionContext>) -> Self {
         match context {
             Some(HostExecutionContext(number)) => {
-                assert_ne!(number, NO_HOST_CONTEXT, "host contexts are numbered below NO_HOST_CONTEXT");
+                assert_ne!(
+                    number, NO_HOST_CONTEXT,
+                    "host contexts are numbered below NO_HOST_CONTEXT"
+                );
                 Self(number)
             }
             None => Self(NO_HOST_CONTEXT),
@@ -96,7 +99,11 @@ struct FirstReaction {
     next: Value,
 }
 
-const NO_FIRST: FirstReaction = FirstReaction { on_fulfilled: Value::UNDEFINED, on_rejected: Value::UNDEFINED, next: Value::UNDEFINED };
+const NO_FIRST: FirstReaction = FirstReaction {
+    on_fulfilled: Value::UNDEFINED,
+    on_rejected: Value::UNDEFINED,
+    next: Value::UNDEFINED,
+};
 
 /// What few promises keep (`PromiseRecord::rare`).
 #[derive(Clone, Debug)]
@@ -114,10 +121,13 @@ const _: () = assert!(size_of::<PromiseRare>() == 24);
 impl PromiseRare {
     /// The box of a promise made under `host_context`, with no reaction kept.
     fn of(host_context: StoredHostContext) -> Self {
-        Self { host_context, first_context: StoredHostContext(NO_HOST_CONTEXT), more: None }
+        Self {
+            host_context,
+            first_context: StoredHostContext(NO_HOST_CONTEXT),
+            more: None,
+        }
     }
 }
-
 
 /// Where a promise's rejection is in the host's reporting. From `AwaitingReport` on, the
 /// state carries the identifier the host knows the rejection by (they start at one), which
@@ -162,7 +172,10 @@ impl PromiseRejectionState {
 
     /// The state of a phase and identifier, `None` for a reported phase without one. The
     /// unreported phases ignore it.
-    pub(crate) fn from_parts(phase: PromiseRejectionPhase, id: Option<std::num::NonZeroU64>) -> Option<Self> {
+    pub(crate) fn from_parts(
+        phase: PromiseRejectionPhase,
+        id: Option<std::num::NonZeroU64>,
+    ) -> Option<Self> {
         use PromiseRejectionPhase as P;
         Some(match (phase, id) {
             (P::Unobserved, _) => Self::Unobserved,
@@ -180,7 +193,10 @@ impl PromiseRejectionState {
 impl PromiseRecord {
     /// A pending promise with no reactions under `host_context`.
     pub(crate) fn pending(host_context: StoredHostContext) -> Self {
-        let rare = host_context.get().is_some().then(|| Box::new(PromiseRare::of(host_context)));
+        let rare = host_context
+            .get()
+            .is_some()
+            .then(|| Box::new(PromiseRare::of(host_context)));
         Self {
             first: NO_FIRST,
             rare,
@@ -221,7 +237,9 @@ impl PromiseRecord {
     /// The host context the promise was created under.
     #[inline(always)]
     pub(crate) fn host_context(&self) -> StoredHostContext {
-        self.rare.as_ref().map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| rare.host_context)
+        self.rare
+            .as_ref()
+            .map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| rare.host_context)
     }
 
     #[inline(always)]
@@ -232,7 +250,11 @@ impl PromiseRecord {
     /// [[PromiseResult]]: undefined while pending.
     #[inline(always)]
     pub fn result(&self) -> Value {
-        if self.state == PromiseState::Pending { Value::UNDEFINED } else { self.first.on_fulfilled }
+        if self.state == PromiseState::Pending {
+            Value::UNDEFINED
+        } else {
+            self.first.on_fulfilled
+        }
     }
 
     pub(crate) fn rejection(&self) -> PromiseRejectionState {
@@ -242,7 +264,8 @@ impl PromiseRecord {
             // The identifier `set_rejection` wrote, exact as a number below 2^53.
             std::num::NonZeroU64::new(self.first.next.as_number().map_or(0, |id| id as u64))
         };
-        PromiseRejectionState::from_parts(self.phase, id).expect("a reported rejection keeps its identifier")
+        PromiseRejectionState::from_parts(self.phase, id)
+            .expect("a reported rejection keeps its identifier")
     }
 
     /// Records where the rejection is in the host's reporting. Only a settled promise's
@@ -252,7 +275,10 @@ impl PromiseRecord {
         if self.state != PromiseState::Pending {
             self.first.next = Value::number(id.map_or(0, std::num::NonZeroU64::get) as f64);
         } else {
-            assert!(id.is_none(), "a pending promise's rejection has no identifier");
+            assert!(
+                id.is_none(),
+                "a pending promise's rejection has no identifier"
+            );
         }
         self.phase = phase;
     }
@@ -261,11 +287,23 @@ impl PromiseRecord {
     pub(crate) fn push_reaction(&mut self, reaction: PromiseReaction) {
         debug_assert_eq!(self.state, PromiseState::Pending);
         if self.has_first {
-            self.rare_mut().more.get_or_insert_with(Default::default).push(reaction);
+            self.rare_mut()
+                .more
+                .get_or_insert_with(Default::default)
+                .push(reaction);
             return;
         }
-        let PromiseReaction { on_fulfilled, on_rejected, next, execution_context } = reaction;
-        self.first = FirstReaction { on_fulfilled, on_rejected, next };
+        let PromiseReaction {
+            on_fulfilled,
+            on_rejected,
+            next,
+            execution_context,
+        } = reaction;
+        self.first = FirstReaction {
+            on_fulfilled,
+            on_rejected,
+            next,
+        };
         if execution_context.get().is_some() {
             self.rare_mut().first_context = execution_context;
         }
@@ -273,14 +311,29 @@ impl PromiseRecord {
     }
 
     fn rare_mut(&mut self) -> &mut PromiseRare {
-        self.rare.get_or_insert_with(|| Box::new(PromiseRare::of(StoredHostContext(NO_HOST_CONTEXT))))
+        self.rare
+            .get_or_insert_with(|| Box::new(PromiseRare::of(StoredHostContext(NO_HOST_CONTEXT))))
     }
 
     /// The pending promise's first reaction, with its host context.
     fn first_reaction(&self) -> PromiseReaction {
-        let FirstReaction { on_fulfilled, on_rejected, next } = self.first;
-        let execution_context = self.rare.as_ref().map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| rare.first_context);
-        PromiseReaction { on_fulfilled, on_rejected, next, execution_context }
+        let FirstReaction {
+            on_fulfilled,
+            on_rejected,
+            next,
+        } = self.first;
+        let execution_context = self
+            .rare
+            .as_ref()
+            .map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| {
+                rare.first_context
+            });
+        PromiseReaction {
+            on_fulfilled,
+            on_rejected,
+            next,
+            execution_context,
+        }
     }
 
     /// The pending promise's reactions, in order; none once it settled.
@@ -316,7 +369,11 @@ impl PromiseRecord {
         }
         self.has_first = false;
         self.state = state;
-        self.first = FirstReaction { on_fulfilled: result, on_rejected: Value::UNDEFINED, next: Value::number(0.0) };
+        self.first = FirstReaction {
+            on_fulfilled: result,
+            on_rejected: Value::UNDEFINED,
+            next: Value::number(0.0),
+        };
         reactions
     }
 
@@ -374,4 +431,3 @@ impl AbandonedHostContexts {
         self.jobs.is_empty() && self.promises.is_empty()
     }
 }
-

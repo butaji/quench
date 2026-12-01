@@ -5,21 +5,26 @@ use super::*;
 impl Vm {
     pub(crate) fn drain_jobs(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
         self.check_execution_interrupt()?;
-        loop{
+        loop {
             self.drain_pending_microtasks(program)?;
             // Async futex completion is an agent task: settle only after the
             // existing microtask queue drains, then run its Promise reactions.
             self.poll_shared_async_waiters(program)?;
             self.advance_static_module_jobs(program)?;
             self.advance_dynamic_import_jobs(program, true)?;
-            if self.realm.jobs.is_empty(){break}
+            if self.realm.jobs.is_empty() {
+                break;
+            }
         }
         Ok(Value::UNDEFINED)
     }
 
     /// Preserve existing internal drains, including recursive promise/module
     /// drains. Only NativeContext checkpoint admission checks the running flag.
-    pub(super) fn drain_pending_microtasks(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
+    pub(super) fn drain_pending_microtasks(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<Value, JsError> {
         let previous = std::mem::replace(&mut self.native_microtask_running, true);
         let result = (|| {
             self.check_execution_interrupt()?;
@@ -36,8 +41,13 @@ impl Vm {
     }
 
     /// A native microtask-only checkpoint, with no native agent-task polling.
-    pub(crate) fn native_microtask_checkpoint(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
-        if self.native_microtask_running { return Ok(Value::UNDEFINED); }
+    pub(crate) fn native_microtask_checkpoint(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<Value, JsError> {
+        if self.native_microtask_running {
+            return Ok(Value::UNDEFINED);
+        }
         self.drain_pending_microtasks(program)
     }
 
@@ -77,7 +87,9 @@ impl Vm {
         // An enclosing queue's entry stays in place below this queue's own.
         let outer = std::mem::replace(&mut self.unobserved_jobs_entered, false);
         let result = (|| {
-            while more(self) && let Some(job) = self.realm.jobs.pop_front() {
+            while more(self)
+                && let Some(job) = self.realm.jobs.pop_front()
+            {
                 self.check_execution_interrupt()?;
                 if matches!(job, PendingJob::Call { .. }) {
                     self.enter_call_job_realm(home_program);
@@ -180,13 +192,22 @@ impl Vm {
         promise: Value,
     ) -> Result<(), JsError> {
         loop {
-            self.run_job_queue(program, false, |vm| vm.promise_record(promise)
-                .is_some_and(|record| record.state() == PromiseState::Pending))?;
-            if self.promise_record(promise).is_none_or(|record| record.state() != PromiseState::Pending)
-                || !self.realm.jobs.is_empty() { return Ok(()); }
+            self.run_job_queue(program, false, |vm| {
+                vm.promise_record(promise)
+                    .is_some_and(|record| record.state() == PromiseState::Pending)
+            })?;
+            if self
+                .promise_record(promise)
+                .is_none_or(|record| record.state() != PromiseState::Pending)
+                || !self.realm.jobs.is_empty()
+            {
+                return Ok(());
+            }
             self.advance_static_module_jobs(program)?;
             self.advance_dynamic_import_jobs(program, true)?;
-            if self.realm.jobs.is_empty() { return Ok(()); }
+            if self.realm.jobs.is_empty() {
+                return Ok(());
+            }
         }
     }
 }

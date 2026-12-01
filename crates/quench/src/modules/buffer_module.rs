@@ -2,11 +2,11 @@
 //! its statics, its prototype and the module's exports. Byte work goes through the buffer
 //! binding (`buffer_binding_shared_vm`) and codecs (`buffer_codec`).
 
-use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
-use crate::modules::util_shared_vm::validate_number;
 use crate::modules::js::{Context, arg, get, is_undefined, node_state};
+use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::modules::util_shared_vm::validate_number;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `buffer.kMaxLength`: the largest typed array the engine makes.
@@ -39,16 +39,26 @@ fn is_uint8_array(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedErro
 }
 
 fn length_of(c: &Context<'_>, view: RootId) -> usize {
-    c.with_buffer_bytes_rooted(view, <[u8]>::len).unwrap_or_default()
+    c.with_buffer_bytes_rooted(view, <[u8]>::len)
+        .unwrap_or_default()
 }
 
 /// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <range>. Received ...`.
-fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> Result<RootedError, RootedError> {
+fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    range: &str,
+    value: RootId,
+) -> Result<RootedError, RootedError> {
     let received = super::util_shared_vm::range_error_received(c, value)?;
     let error = c.range_error_rooted(&format!(
         "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
     ))?;
-    Ok(throw_with_code(c, error, crate::modules::codes::OUT_OF_RANGE))
+    Ok(throw_with_code(
+        c,
+        error,
+        crate::modules::codes::OUT_OF_RANGE,
+    ))
 }
 
 /// `ERR_BUFFER_OUT_OF_BOUNDS`.
@@ -58,21 +68,43 @@ fn out_of_bounds(c: &mut Context<'_>, name: Option<&str>) -> Result<RootedError,
         None => "Attempt to access memory outside buffer bounds".to_owned(),
     };
     let error = c.range_error_rooted(&message)?;
-    Ok(throw_with_code(c, error, crate::modules::codes::BUFFER_OUT_OF_BOUNDS))
+    Ok(throw_with_code(
+        c,
+        error,
+        crate::modules::codes::BUFFER_OUT_OF_BOUNDS,
+    ))
 }
 
 fn unknown_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<RootedError, RootedError> {
     let name = c.to_string(encoding)?;
     let error = c.type_error_rooted(&format!("Unknown encoding: {name}"))?;
-    Ok(throw_with_code(c, error, crate::modules::codes::UNKNOWN_ENCODING))
+    Ok(throw_with_code(
+        c,
+        error,
+        crate::modules::codes::UNKNOWN_ENCODING,
+    ))
 }
 
-fn not_a_buffer(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootedError, RootedError> {
-    super::util_shared_vm::argument_type_error_with_expected(c, value, name, "an instance of Buffer or Uint8Array")
+fn not_a_buffer(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<RootedError, RootedError> {
+    super::util_shared_vm::argument_type_error_with_expected(
+        c,
+        value,
+        name,
+        "an instance of Buffer or Uint8Array",
+    )
 }
 
 /// `validateOffset(value, name, 0, maximum)`.
-fn validate_offset(c: &mut Context<'_>, value: RootId, name: &str, maximum: f64) -> Result<usize, RootedError> {
+fn validate_offset(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    maximum: f64,
+) -> Result<usize, RootedError> {
     let maximum = c.number(maximum);
     Ok(super::util_shared_vm::validate_integer(c, value, name, 0.0, maximum)? as usize)
 }
@@ -109,7 +141,10 @@ fn to_integer(c: &mut Context<'_>, value: RootId, default: f64) -> Result<f64, R
 
 /// `adjustOffset(offset, length)`.
 fn adjust_offset(c: &mut Context<'_>, offset: RootId, length: usize) -> Result<usize, RootedError> {
-    Ok(quench_runtime::units::relative_index(c.to_number(offset)?, length))
+    Ok(quench_runtime::units::relative_index(
+        c.to_number(offset)?,
+        length,
+    ))
 }
 
 /// The canonical `Buffer` constructor and its prototype.
@@ -144,17 +179,25 @@ fn from_bytes(c: &mut Context<'_>, bytes: Vec<u8>) -> Result<RootId, RootedError
 /// `Buffer`: `new Buffer(...)` and `Buffer(...)` both make a Buffer; a typed-array style
 /// argument list (a length, or an ArrayBuffer with offset and length) makes it as
 /// `Uint8Array` does, anything else as `Buffer.from` does.
-pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn constructor(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     show_flagged_deprecation(c)?;
     let first = arg(c, args, 0);
     if number_of(c, first).is_some() {
         let second = arg(c, args, 1);
         if c.string_text(second)?.is_some() {
-            return Err(super::util_shared_vm::argument_type_error(c, first, "string", "string")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c, first, "string", "string",
+            )?);
         }
         return alloc(c, first, &[first]);
     }
-    if c.has_builtin_brand_rooted(first, BuiltinBrand::AnyArrayBuffer)? && c.new_target_rooted().is_some() {
+    if c.has_builtin_brand_rooted(first, BuiltinBrand::AnyArrayBuffer)?
+        && c.new_target_rooted().is_some()
+    {
         return construct_view(c, args);
     }
     let (second, third) = (arg(c, args, 1), arg(c, args, 2));
@@ -164,7 +207,10 @@ pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
 /// `showFlaggedDeprecation`: `Buffer()` warns once (DEP0005), unless its caller runs from
 /// node_modules without `--pending-deprecation`.
 fn show_flagged_deprecation(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let pending = node_state(c).borrow().cli_options.enabled("--pending-deprecation");
+    let pending = node_state(c)
+        .borrow()
+        .cli_options
+        .enabled("--pending-deprecation");
     if !pending {
         let frames = c.number(DEPRECATION_FRAMES);
         let undefined = c.undefined();
@@ -179,17 +225,30 @@ fn show_flagged_deprecation(c: &mut Context<'_>) -> Result<(), RootedError> {
 
 /// `new FastBuffer(bufferOrLength, byteOffset, length)`: a Buffer made as `Uint8Array` makes
 /// a view.
-pub(crate) fn fast_constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn fast_constructor(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     construct_view(c, args)
 }
 
 /// `Buffer.from(value[, encodingOrOffset[, length]])`.
-pub(crate) fn static_from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn static_from(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (value, second, third) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     from(c, value, second, third)
 }
 
-fn from(c: &mut Context<'_>, value: RootId, second: RootId, third: RootId) -> Result<RootId, RootedError> {
+fn from(
+    c: &mut Context<'_>,
+    value: RootId,
+    second: RootId,
+    third: RootId,
+) -> Result<RootId, RootedError> {
     if c.string_text(value)?.is_some() {
         return from_string(c, value, second);
     }
@@ -200,7 +259,9 @@ fn from(c: &mut Context<'_>, value: RootId, second: RootId, third: RootId) -> Re
         let value_of = get(c, value, "valueOf")?;
         if c.is_callable_rooted(value_of)? {
             let primitive = c.call_rooted(value_of, value, &[])?;
-            let replaced = !c.rooted_value(primitive).is_some_and(|value| value.is_undefined() || value.is_null())
+            let replaced = !c
+                .rooted_value(primitive)
+                .is_some_and(|value| value.is_undefined() || value.is_null())
                 && !c.strict_equal_rooted(primitive, value)?
                 && (c.string_text(primitive)?.is_some() || c.is_object_rooted(primitive)?);
             if replaced {
@@ -231,9 +292,16 @@ fn from(c: &mut Context<'_>, value: RootId, second: RootId, third: RootId) -> Re
 }
 
 /// `fromString(string, encoding)`.
-fn from_string(c: &mut Context<'_>, string: RootId, encoding: RootId) -> Result<RootId, RootedError> {
+fn from_string(
+    c: &mut Context<'_>,
+    string: RootId,
+    encoding: RootId,
+) -> Result<RootId, RootedError> {
     let units = c.string_code_units(string)?.unwrap_or_default();
-    let encoding = if c.string_text(encoding)?.is_some_and(|name| !name.is_empty()) {
+    let encoding = if c
+        .string_text(encoding)?
+        .is_some_and(|name| !name.is_empty())
+    {
         required_encoding(c, encoding)?
     } else {
         DEFAULT_ENCODING
@@ -242,7 +310,12 @@ fn from_string(c: &mut Context<'_>, string: RootId, encoding: RootId) -> Result<
 }
 
 /// `fromArrayBuffer(buffer, byteOffset, length)`: a view sharing the buffer's memory.
-fn from_array_buffer(c: &mut Context<'_>, buffer: RootId, offset: RootId, length: RootId) -> Result<RootId, RootedError> {
+fn from_array_buffer(
+    c: &mut Context<'_>,
+    buffer: RootId,
+    offset: RootId,
+    length: RootId,
+) -> Result<RootId, RootedError> {
     let byte_length = length_of(c, buffer) as f64;
     let offset = if is_undefined(c, offset) {
         0.0
@@ -276,7 +349,9 @@ fn from_object(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, Roo
     }
     let length = get(c, value, "length")?;
     let backing = get(c, value, "buffer")?;
-    if !is_undefined(c, length) || c.has_builtin_brand_rooted(backing, BuiltinBrand::AnyArrayBuffer)? {
+    if !is_undefined(c, length)
+        || c.has_builtin_brand_rooted(backing, BuiltinBrand::AnyArrayBuffer)?
+    {
         if number_of(c, length).is_none() {
             return zeroed(c, 0).map(Some);
         }
@@ -298,7 +373,11 @@ fn from_array_like(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedE
 }
 
 /// `Buffer.alloc(size[, fill[, encoding]])`.
-pub(crate) fn alloc(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn alloc(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let size = arg(c, args, 0);
     let size = validate_size(c, size)?;
     let buffer = zeroed(c, size)?;
@@ -316,21 +395,34 @@ pub(crate) fn alloc(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
 fn validate_size(c: &mut Context<'_>, size: RootId) -> Result<usize, RootedError> {
     let number = validate_number(c, size, "size")?;
     if !(0.0..=MAX_LENGTH).contains(&number) {
-        return Err(out_of_range(c, "size", &format!(">= 0 && <= {MAX_LENGTH}"), size)?);
+        return Err(out_of_range(
+            c,
+            "size",
+            &format!(">= 0 && <= {MAX_LENGTH}"),
+            size,
+        )?);
     }
     Ok(number as usize)
 }
 
 /// `Buffer.allocUnsafe(size)` and `Buffer.allocUnsafeSlow(size)`: their contents are
 /// unspecified; these are zero-filled.
-pub(crate) fn alloc_unsafe(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn alloc_unsafe(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let size = arg(c, args, 0);
     let size = validate_size(c, size)?;
     zeroed(c, size)
 }
 
 /// `Buffer.isBuffer(value)`: whether `Buffer.prototype` is on its prototype chain.
-pub(crate) fn is_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn is_buffer(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let result = is_buffer_value(c, value)?;
     Ok(c.boolean(result))
@@ -352,9 +444,15 @@ fn is_buffer_value(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedErr
 }
 
 /// `Buffer.isEncoding(encoding)`.
-pub(crate) fn is_encoding(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn is_encoding(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let encoding = arg(c, args, 0);
-    let known = c.string_text(encoding)?.is_some_and(|name| !name.is_empty() && codec::canonical_encoding(&name).is_some());
+    let known = c
+        .string_text(encoding)?
+        .is_some_and(|name| !name.is_empty() && codec::canonical_encoding(&name).is_some());
     Ok(c.boolean(known))
 }
 
@@ -372,7 +470,11 @@ fn base64_byte_length(units: &[u16]) -> usize {
 }
 
 /// `Buffer.byteLength(string[, encoding])`, reading the string in place (only base64 copies units).
-pub(crate) fn byte_length(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn byte_length(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let string = arg(c, args, 0);
     let Some(units) = c.string_units_within(string, u16::MAX)? else {
         if c.has_builtin_brand_rooted(string, BuiltinBrand::ArrayBufferView)?
@@ -393,14 +495,20 @@ pub(crate) fn byte_length(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
         "utf16le" => units * 2,
         "latin1" | "ascii" => units,
         "hex" => units >> 1,
-        "base64" | "base64url" => base64_byte_length(&c.string_code_units(string)?.unwrap_or_default()),
+        "base64" | "base64url" => {
+            base64_byte_length(&c.string_code_units(string)?.unwrap_or_default())
+        }
         _ => c.string_utf8_length(string)?.unwrap_or_default(),
     };
     Ok(c.number(length as f64))
 }
 
 /// `Buffer.compare(buf1, buf2)`.
-pub(crate) fn static_compare(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn static_compare(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (first, second) = (arg(c, args, 0), arg(c, args, 1));
     if !is_uint8_array(c, first)? {
         return Err(not_a_buffer(c, first, "buf1")?);
@@ -413,10 +521,19 @@ pub(crate) fn static_compare(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 }
 
 /// `Buffer.concat(list[, totalLength])`.
-pub(crate) fn concat(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn concat(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let list = arg(c, args, 0);
     if !c.is_array_rooted(list)? {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, list, "list", "an instance of Array")?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            list,
+            "list",
+            "an instance of Array",
+        )?);
     }
     let items = c.array_like_values_rooted(list)?;
     if items.is_empty() {
@@ -452,27 +569,48 @@ pub(crate) fn of(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
 
 /// `Buffer.copyBytesFrom(view[, offset[, length]])`: a copy of a typed array's elements'
 /// bytes.
-pub(crate) fn copy_bytes_from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn copy_bytes_from(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     if !c.has_builtin_brand_rooted(view, BuiltinBrand::TypedArray)? {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, view, "view", "an instance of TypedArray")?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            view,
+            "view",
+            "an instance of TypedArray",
+        )?);
     }
     let elements = get(c, view, "length")?;
     let elements = number_of(c, elements).unwrap_or_default() as usize;
     let bytes = c.view_bytes_rooted(view).unwrap_or_default();
     let width = bytes.len().checked_div(elements).unwrap_or(1).max(1);
     let offset = arg(c, args, 1);
-    let start = if is_undefined(c, offset) { 0 } else { validate_offset(c, offset, "offset", MAX_LENGTH)? };
+    let start = if is_undefined(c, offset) {
+        0
+    } else {
+        validate_offset(c, offset, "offset", MAX_LENGTH)?
+    };
     if start >= elements {
         return zeroed(c, 0);
     }
     let length = arg(c, args, 2);
-    let count = if is_undefined(c, length) { elements - start } else { validate_offset(c, length, "length", MAX_LENGTH)?.min(elements - start) };
+    let count = if is_undefined(c, length) {
+        elements - start
+    } else {
+        validate_offset(c, length, "length", MAX_LENGTH)?.min(elements - start)
+    };
     from_bytes(c, bytes[start * width..(start + count) * width].to_vec())
 }
 
 /// `buf.toString([encoding[, start[, end]]])`.
-pub(crate) fn to_string(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_string(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let bytes = c.view_bytes_rooted(this).unwrap_or_default();
     let length = bytes.len();
     if args.is_empty() {
@@ -521,7 +659,11 @@ pub(crate) fn to_string(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
 }
 
 /// `buf.equals(otherBuffer)`.
-pub(crate) fn equals(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn equals(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let other = arg(c, args, 0);
     if !is_uint8_array(c, other)? {
         return Err(not_a_buffer(c, other, "otherBuffer")?);
@@ -531,7 +673,11 @@ pub(crate) fn equals(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resu
 }
 
 /// `buf.compare(target[, targetStart[, targetEnd[, sourceStart[, sourceEnd]]]])`.
-pub(crate) fn compare(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn compare(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     if !is_uint8_array(c, target)? {
         return Err(not_a_buffer(c, target, "target")?);
@@ -542,26 +688,48 @@ pub(crate) fn compare(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Res
     }
     let target_length = length_of(c, target);
     let source_length = length_of(c, this);
-    let bound = |c: &mut Context<'_>, index: usize, name: &str, default: usize, maximum: usize| -> Result<usize, RootedError> {
+    let bound = |c: &mut Context<'_>,
+                 index: usize,
+                 name: &str,
+                 default: usize,
+                 maximum: usize|
+     -> Result<usize, RootedError> {
         let value = arg(c, args, index);
-        if is_undefined(c, value) { Ok(default) } else { validate_offset(c, value, name, maximum as f64) }
+        if is_undefined(c, value) {
+            Ok(default)
+        } else {
+            validate_offset(c, value, name, maximum as f64)
+        }
     };
     let target_start = bound(c, 1, "targetStart", 0, MAX_LENGTH as usize)?;
     let target_end = bound(c, 2, "targetEnd", target_length, target_length)?;
     let source_start = bound(c, 3, "sourceStart", 0, MAX_LENGTH as usize)?;
     let source_end = bound(c, 4, "sourceEnd", source_length, source_length)?;
     if source_start >= source_end {
-        return Ok(c.number(if target_start >= target_end { 0.0 } else { -1.0 }));
+        return Ok(c.number(if target_start >= target_end {
+            0.0
+        } else {
+            -1.0
+        }));
     }
     if target_start >= target_end {
         return Ok(c.number(1.0));
     }
-    let values = [target_start, source_start, target_end, source_end].map(|value| c.number(value as f64));
-    binding::compare_offset(c, missing, &[this, target, values[0], values[1], values[2], values[3]])
+    let values =
+        [target_start, source_start, target_end, source_end].map(|value| c.number(value as f64));
+    binding::compare_offset(
+        c,
+        missing,
+        &[this, target, values[0], values[1], values[2], values[3]],
+    )
 }
 
 /// `buf.copy(target[, targetStart[, sourceStart[, sourceEnd]]])`.
-pub(crate) fn copy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn copy(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     if !super::fs_shared_vm::args::is_view(c, this)? {
         return Err(not_a_buffer(c, this, "source")?);
@@ -587,7 +755,12 @@ pub(crate) fn copy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     } else {
         let value = to_integer(c, source_start, 0.0)?;
         if value < 0.0 || value > source_length as f64 {
-            return Err(out_of_range(c, "sourceStart", &format!(">= 0 && <= {source_length}"), source_start)?);
+            return Err(out_of_range(
+                c,
+                "sourceStart",
+                &format!(">= 0 && <= {source_length}"),
+                source_start,
+            )?);
         }
         value
     };
@@ -618,8 +791,17 @@ pub(crate) fn copy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
 }
 
 /// `buf.fill(value[, offset[, end]][, encoding])`.
-pub(crate) fn fill(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (value, offset, end, encoding) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+pub(crate) fn fill(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let (value, offset, end, encoding) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     fill_buffer(c, this, value, offset, end, encoding, true)
 }
 
@@ -649,7 +831,9 @@ fn fill_buffer(
             Some(name) => name,
             None => {
                 if c.string_text(encoding)?.is_none() {
-                    return Err(super::util_shared_vm::argument_type_error(c, encoding, "encoding", "string")?);
+                    return Err(super::util_shared_vm::argument_type_error(
+                        c, encoding, "encoding", "string",
+                    )?);
                 }
                 return Err(unknown_encoding(c, encoding)?);
             }
@@ -666,7 +850,11 @@ fn fill_buffer(
         (0, length)
     } else {
         let start = validate_offset(c, offset, "offset", MAX_LENGTH)?;
-        let stop = if is_undefined(c, end) { length } else { validate_offset(c, end, "end", length as f64)? };
+        let stop = if is_undefined(c, end) {
+            length
+        } else {
+            validate_offset(c, end, "end", length as f64)?
+        };
         if start >= stop {
             return Ok(buffer);
         }
@@ -687,19 +875,34 @@ fn fill_buffer(
     let start_value = c.number(start as f64);
     let stop_value = c.number(stop as f64);
     let encoding_value = c.string_rooted(text_encoding.unwrap_or(DEFAULT_ENCODING));
-    let result = binding::fill(c, missing, &[buffer, value, start_value, stop_value, encoding_value])?;
+    let result = binding::fill(
+        c,
+        missing,
+        &[buffer, value, start_value, stop_value, encoding_value],
+    )?;
     match number_of(c, result) {
-        Some(FILL_INVALID_VALUE) => Err(super::util_shared_vm::argument_value_error(c, value, "value", "is invalid")?),
+        Some(FILL_INVALID_VALUE) => Err(super::util_shared_vm::argument_value_error(
+            c,
+            value,
+            "value",
+            "is invalid",
+        )?),
         Some(code) if code < 0.0 => Err(out_of_bounds(c, None)?),
         _ => Ok(buffer),
     }
 }
 
 /// `buf.write(string[, offset[, length]][, encoding])`.
-pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn write(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let string = arg(c, args, 0);
     let Some(units) = c.string_code_units(string)? else {
-        return Err(super::util_shared_vm::argument_type_error(c, string, "string", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, string, "string", "string",
+        )?);
     };
     let length = length_of(c, this);
     let (offset, count, encoding) = (arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
@@ -725,7 +928,14 @@ pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resul
 
 /// Writes the bytes `units` encode to, as many whole characters as fit in `count` bytes at
 /// `start`; the bytes written.
-fn write_units(c: &mut Context<'_>, view: RootId, units: &[u16], start: usize, count: usize, encoding: &str) -> usize {
+fn write_units(
+    c: &mut Context<'_>,
+    view: RootId,
+    units: &[u16],
+    start: usize,
+    count: usize,
+    encoding: &str,
+) -> usize {
     let encoded = codec::encode_units(units, encoding);
     let written = binding::writable_prefix(&encoded, encoding, count);
     c.with_buffer_bytes_mut_rooted(view, |bytes| {
@@ -737,23 +947,37 @@ fn write_units(c: &mut Context<'_>, view: RootId, units: &[u16], start: usize, c
 }
 
 /// `buf.<encoding>Write(string[, offset[, length]])`, as `internal/buffer.js` defines them.
-pub(crate) fn encoding_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn encoding_write(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let encoding = c.string_text(data)?.unwrap_or_default();
     let encoding = codec::canonical_encoding(&encoding).unwrap_or(DEFAULT_ENCODING);
     let string = arg(c, args, 0);
     let Some(units) = c.string_code_units(string)? else {
-        return Err(super::util_shared_vm::argument_type_error(c, string, "string", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, string, "string", "string",
+        )?);
     };
     let length = length_of(c, this);
     let offset = arg(c, args, 1);
-    let start = if is_undefined(c, offset) { 0.0 } else { c.to_number(offset)? };
+    let start = if is_undefined(c, offset) {
+        0.0
+    } else {
+        c.to_number(offset)?
+    };
     if !(0.0..=length as f64).contains(&start) {
         return Err(out_of_bounds(c, Some("offset"))?);
     }
     let start = start as usize;
     let count = arg(c, args, 2);
-    let count = if is_undefined(c, count) { (length - start) as f64 } else { c.to_number(count)? };
+    let count = if is_undefined(c, count) {
+        (length - start) as f64
+    } else {
+        c.to_number(count)?
+    };
     if !(0.0..=(length - start) as f64).contains(&count) {
         return Err(out_of_bounds(c, Some("length"))?);
     }
@@ -762,26 +986,49 @@ pub(crate) fn encoding_write(c: &mut Context<'_>, this: RootId, args: &[RootId])
 }
 
 /// `buf.<encoding>Slice(start, end)`.
-pub(crate) fn encoding_slice(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn encoding_slice(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let encoding = c.string_text(data)?.unwrap_or_default();
     let encoding = codec::canonical_encoding(&encoding).unwrap_or(DEFAULT_ENCODING);
     let bytes = c.view_bytes_rooted(this).unwrap_or_default();
     let start = arg(c, args, 0);
-    let start = if is_undefined(c, start) { 0 } else { to_integer(c, start, 0.0)?.max(0.0) as usize };
+    let start = if is_undefined(c, start) {
+        0
+    } else {
+        to_integer(c, start, 0.0)?.max(0.0) as usize
+    };
     let end = arg(c, args, 1);
-    let end = if is_undefined(c, end) { bytes.len() } else { to_integer(c, end, 0.0)?.max(0.0) as usize };
+    let end = if is_undefined(c, end) {
+        bytes.len()
+    } else {
+        to_integer(c, end, 0.0)?.max(0.0) as usize
+    };
     if start > bytes.len() || end > bytes.len() {
         let error = c.range_error_rooted("Index out of range")?;
-        return Err(throw_with_code(c, error, crate::modules::codes::OUT_OF_RANGE));
+        return Err(throw_with_code(
+            c,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        ));
     }
     binding::decode_bytes(c, &bytes[start..end.max(start)], encoding)
 }
 
 /// `buf.toJSON()`.
-pub(crate) fn to_json(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_json(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let bytes = c.view_bytes_rooted(this).unwrap_or_default();
-    let values: Vec<RootId> = bytes.iter().map(|byte| c.number(f64::from(*byte))).collect();
+    let values: Vec<RootId> = bytes
+        .iter()
+        .map(|byte| c.number(f64::from(*byte)))
+        .collect();
     let data = c.array_rooted(&values)?;
     let record = c.object_rooted()?;
     let kind = c.string_rooted("Buffer");
@@ -791,12 +1038,20 @@ pub(crate) fn to_json(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result
 }
 
 /// `buf.slice([start[, end]])`: a view of the same memory.
-pub(crate) fn slice(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn slice(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let length = length_of(c, this);
     let start = arg(c, args, 0);
     let start = adjust_offset(c, start, length)?;
     let end = arg(c, args, 1);
-    let end = if is_undefined(c, end) { length } else { adjust_offset(c, end, length)? };
+    let end = if is_undefined(c, end) {
+        length
+    } else {
+        adjust_offset(c, end, length)?
+    };
     let count = end.saturating_sub(start);
     let backing = get(c, this, "buffer")?;
     let base = get(c, this, "byteOffset")?;
@@ -808,7 +1063,11 @@ pub(crate) fn slice(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resul
 
 /// `buf.indexOf`, `buf.lastIndexOf` and `buf.includes` (`bidirectionalIndexOf`); the data
 /// says which.
-pub(crate) fn index_of(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn index_of(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let mode = number_of(c, data).unwrap_or_default();
     let (forward, includes) = match mode as u8 {
@@ -817,7 +1076,11 @@ pub(crate) fn index_of(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Re
         _ => (true, false),
     };
     let found = search(c, this, args, forward)?;
-    Ok(if includes { c.boolean(found != -1.0) } else { c.number(found) })
+    Ok(if includes {
+        c.boolean(found != -1.0)
+    } else {
+        c.number(found)
+    })
 }
 
 use crate::modules::buffer_binding_shared_vm::FILL_INVALID_VALUE;
@@ -826,7 +1089,12 @@ const SEARCH_FIRST: u8 = 0;
 const SEARCH_LAST: u8 = 1;
 const SEARCH_INCLUDES: u8 = 2;
 
-fn search(c: &mut Context<'_>, buffer: RootId, args: &[RootId], forward: bool) -> Result<f64, RootedError> {
+fn search(
+    c: &mut Context<'_>,
+    buffer: RootId,
+    args: &[RootId],
+    forward: bool,
+) -> Result<f64, RootedError> {
     let value = arg(c, args, 0);
     let mut offset = arg(c, args, 1);
     let mut encoding = arg(c, args, 2);
@@ -834,10 +1102,18 @@ fn search(c: &mut Context<'_>, buffer: RootId, args: &[RootId], forward: bool) -
         encoding = offset;
         offset = c.undefined();
     }
-    let mut byte_offset = if is_undefined(c, offset) { f64::NAN } else { c.to_number(offset)? };
+    let mut byte_offset = if is_undefined(c, offset) {
+        f64::NAN
+    } else {
+        c.to_number(offset)?
+    };
     byte_offset = byte_offset.clamp(INDEX_OFFSET_MIN, INDEX_OFFSET_MAX);
     if byte_offset.is_nan() {
-        byte_offset = if forward { 0.0 } else { length_of(c, buffer) as f64 };
+        byte_offset = if forward {
+            0.0
+        } else {
+            length_of(c, buffer) as f64
+        };
     }
     let missing = c.undefined();
     let offset = c.number(byte_offset);
@@ -849,18 +1125,31 @@ fn search(c: &mut Context<'_>, buffer: RootId, args: &[RootId], forward: bool) -
         return Ok(number_of(c, result).unwrap_or(-1.0));
     }
     let name = encoding_of(c, encoding)?;
-    let id = |name: &str| super::string_decoder_codec::ENCODINGS.iter().position(|known| *known == name).unwrap_or(1);
+    let id = |name: &str| {
+        super::string_decoder_codec::ENCODINGS
+            .iter()
+            .position(|known| *known == name)
+            .unwrap_or(1)
+    };
     if c.string_text(value)?.is_some() {
         let Some(name) = name else {
             return Err(unknown_encoding(c, encoding)?);
         };
         let encoding = c.number(id(name) as f64);
-        let result = binding::index_of_string(c, missing, &[buffer, value, offset, encoding, direction, end])?;
+        let result = binding::index_of_string(
+            c,
+            missing,
+            &[buffer, value, offset, encoding, direction, end],
+        )?;
         return Ok(number_of(c, result).unwrap_or(-1.0));
     }
     if is_uint8_array(c, value)? {
         let encoding = c.number(id(name.unwrap_or(DEFAULT_ENCODING)) as f64);
-        let result = binding::index_of_buffer(c, missing, &[buffer, value, offset, encoding, direction, end])?;
+        let result = binding::index_of_buffer(
+            c,
+            missing,
+            &[buffer, value, offset, encoding, direction, end],
+        )?;
         return Ok(number_of(c, result).unwrap_or(-1.0));
     }
     Err(super::util_shared_vm::argument_type_error_with_expected(
@@ -877,30 +1166,62 @@ pub(crate) fn swap(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
     let width = number_of(c, data).unwrap_or(2.0) as usize;
     let length = length_of(c, this);
     if !length.is_multiple_of(width) {
-        let error = c.range_error_rooted(&format!("Buffer size must be a multiple of {}-bits", width * 8))?;
-        return Err(throw_with_code(c, error, crate::modules::codes::INVALID_BUFFER_SIZE));
+        let error = c.range_error_rooted(&format!(
+            "Buffer size must be a multiple of {}-bits",
+            width * 8
+        ))?;
+        return Err(throw_with_code(
+            c,
+            error,
+            crate::modules::codes::INVALID_BUFFER_SIZE,
+        ));
     }
-    c.with_buffer_bytes_mut_rooted(this, |bytes| bytes.chunks_exact_mut(width).for_each(<[u8]>::reverse));
+    c.with_buffer_bytes_mut_rooted(this, |bytes| {
+        bytes.chunks_exact_mut(width).for_each(<[u8]>::reverse)
+    });
     Ok(this)
 }
 
 /// `buf[util.inspect.custom]()`: `<Buffer 01 02 ... N more bytes>`.
-pub(crate) fn inspect(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let bytes = c.view_bytes_rooted(this).unwrap_or_default();
     let shown = bytes.len().min(INSPECT_MAX_BYTES);
-    let mut text = bytes[..shown].iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(" ");
+    let mut text = bytes[..shown]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ");
     let rest = bytes.len() - shown;
     if rest > 0 {
-        text.push_str(&format!(" ... {rest} more byte{}", if rest > 1 { "s" } else { "" }));
+        text.push_str(&format!(
+            " ... {rest} more byte{}",
+            if rest > 1 { "s" } else { "" }
+        ));
     }
-    let name = if is_buffer_value(c, this)? { "Buffer" } else { "Uint8Array" };
-    let text = if text.is_empty() { format!("<{name} >") } else { format!("<{name} {text}>") };
+    let name = if is_buffer_value(c, this)? {
+        "Buffer"
+    } else {
+        "Uint8Array"
+    };
+    let text = if text.is_empty() {
+        format!("<{name} >")
+    } else {
+        format!("<{name} {text}>")
+    };
     Ok(c.string_rooted(&text))
 }
 
 /// `buf.parent` and `buf.offset` (deprecated aliases of `buffer` and `byteOffset`); the data
 /// names the property.
-pub(crate) fn alias_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn alias_get(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     if !is_buffer_value(c, this)? {
         return Ok(c.undefined());
     }
@@ -929,8 +1250,20 @@ struct Accessor {
     little: bool,
 }
 
-const fn accessor(name: &'static str, write: bool, kind: Number, width: usize, little: bool) -> Accessor {
-    Accessor { name, write, kind, width, little }
+const fn accessor(
+    name: &'static str,
+    write: bool,
+    kind: Number,
+    width: usize,
+    little: bool,
+) -> Accessor {
+    Accessor {
+        name,
+        write,
+        kind,
+        width,
+        little,
+    }
 }
 
 /// `Buffer.prototype`'s numeric readers and writers.
@@ -982,7 +1315,12 @@ const ACCESSORS: &[Accessor] = &[
 ];
 
 /// `boundsError(value, length[, type])`.
-fn bounds_error(c: &mut Context<'_>, value: RootId, last: isize, name: Option<&str>) -> Result<RootedError, RootedError> {
+fn bounds_error(
+    c: &mut Context<'_>,
+    value: RootId,
+    last: isize,
+    name: Option<&str>,
+) -> Result<RootedError, RootedError> {
     let number = validate_number(c, value, name.unwrap_or("offset"))?;
     let label = name.unwrap_or("offset");
     if number.floor() != number {
@@ -997,10 +1335,25 @@ fn bounds_error(c: &mut Context<'_>, value: RootId, last: isize, name: Option<&s
 
 /// The accessor's offset, checked as Node checks it: a number naming `width` bytes inside the
 /// buffer. Only the fixed-width accessors default it to 0.
-fn checked_offset(c: &mut Context<'_>, offset: RootId, width: usize, length: usize, defaulted: bool) -> Result<usize, RootedError> {
-    let number = if defaulted && is_undefined(c, offset) { 0.0 } else { validate_number(c, offset, "offset")? };
+fn checked_offset(
+    c: &mut Context<'_>,
+    offset: RootId,
+    width: usize,
+    length: usize,
+    defaulted: bool,
+) -> Result<usize, RootedError> {
+    let number = if defaulted && is_undefined(c, offset) {
+        0.0
+    } else {
+        validate_number(c, offset, "offset")?
+    };
     if number.floor() != number || number < 0.0 || number + width as f64 > length as f64 {
-        return Err(bounds_error(c, offset, length as isize - width as isize, None)?);
+        return Err(bounds_error(
+            c,
+            offset,
+            length as isize - width as isize,
+            None,
+        )?);
     }
     Ok(number as usize)
 }
@@ -1008,11 +1361,21 @@ fn checked_offset(c: &mut Context<'_>, offset: RootId, width: usize, length: usi
 /// The byte count a `readUIntLE`-style accessor takes.
 fn checked_width(c: &mut Context<'_>, width: RootId) -> Result<usize, RootedError> {
     if is_undefined(c, width) {
-        return Err(super::util_shared_vm::argument_type_error(c, width, "byteLength", "number")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            width,
+            "byteLength",
+            "number",
+        )?);
     }
     let number = validate_number(c, width, "byteLength")?;
     if number.floor() != number || !(1.0..=MAX_VARIABLE_WIDTH as f64).contains(&number) {
-        return Err(bounds_error(c, width, MAX_VARIABLE_WIDTH as isize, Some("byteLength"))?);
+        return Err(bounds_error(
+            c,
+            width,
+            MAX_VARIABLE_WIDTH as isize,
+            Some("byteLength"),
+        )?);
     }
     Ok(number as usize)
 }
@@ -1023,7 +1386,11 @@ fn integer_range(width: usize, signed: bool, big: bool) -> String {
     let bits = width * 8;
     if width > 4 {
         if signed {
-            format!(">= -(2{suffix} ** {}{suffix}) and < 2 ** {}{suffix}", bits - 1, bits - 1)
+            format!(
+                ">= -(2{suffix} ** {}{suffix}) and < 2 ** {}{suffix}",
+                bits - 1,
+                bits - 1
+            )
         } else {
             format!(">= 0{suffix} and < 2{suffix} ** {bits}{suffix}")
         }
@@ -1060,20 +1427,38 @@ fn write_bytes(bytes: &mut [u8], value: u128, little: bool) {
     let count = bytes.len();
     for index in 0..count {
         let byte = (value >> (8 * index)) as u8;
-        if little { bytes[index] = byte } else { bytes[count - 1 - index] = byte }
+        if little {
+            bytes[index] = byte
+        } else {
+            bytes[count - 1 - index] = byte
+        }
     }
 }
 
 /// Every numeric reader and writer of `Buffer.prototype`; the data is its `ACCESSORS` index.
-pub(crate) fn numeric(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn numeric(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let spec = ACCESSORS[number_of(c, data).unwrap_or_default() as usize];
     let length = length_of(c, this);
     let (value, offset, width) = if spec.write {
-        let width = if spec.width == 0 { let given = arg(c, args, 2); checked_width(c, given)? } else { spec.width };
+        let width = if spec.width == 0 {
+            let given = arg(c, args, 2);
+            checked_width(c, given)?
+        } else {
+            spec.width
+        };
         (Some(arg(c, args, 0)), arg(c, args, 1), width)
     } else {
-        let width = if spec.width == 0 { let given = arg(c, args, 1); checked_width(c, given)? } else { spec.width };
+        let width = if spec.width == 0 {
+            let given = arg(c, args, 1);
+            checked_width(c, given)?
+        } else {
+            spec.width
+        };
         (None, arg(c, args, 0), width)
     };
     let Some(value) = value else {
@@ -1097,7 +1482,11 @@ pub(crate) fn numeric(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Res
         Number::Float => {
             let number = c.to_number(value)?;
             let offset = checked_offset(c, offset, width, length, spec.width != 0)?;
-            let raw = if width == 4 { u128::from((number as f32).to_bits()) } else { u128::from(number.to_bits()) };
+            let raw = if width == 4 {
+                u128::from((number as f32).to_bits())
+            } else {
+                u128::from(number.to_bits())
+            };
             return store(c, this, offset, width, raw, spec.little);
         }
         Number::Unsigned | Number::Signed => {
@@ -1110,12 +1499,18 @@ pub(crate) fn numeric(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Res
                 let range = integer_range(width, matches!(spec.kind, Number::Signed), false);
                 return Err(out_of_range(c, "value", &range, value)?);
             }
-            let integer = if number.is_finite() { number.trunc() as i128 } else { 0 };
+            let integer = if number.is_finite() {
+                number.trunc() as i128
+            } else {
+                0
+            };
             integer as u128
         }
         Number::BigUnsigned | Number::BigSigned => {
             if c.value_type_rooted(value) != Some(quench_runtime::ValueType::BigInt) {
-                let error = c.type_error_rooted("Cannot mix BigInt and other types, use explicit conversions")?;
+                let error = c.type_error_rooted(
+                    "Cannot mix BigInt and other types, use explicit conversions",
+                )?;
                 return Err(c.throw(error));
             }
             let integer: i128 = c.to_string(value)?.parse().unwrap_or_default();
@@ -1132,27 +1527,48 @@ pub(crate) fn numeric(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Res
     store(c, this, offset, width, raw, spec.little)
 }
 
-fn store(c: &mut Context<'_>, view: RootId, offset: usize, width: usize, raw: u128, little: bool) -> Result<RootId, RootedError> {
-    c.with_buffer_bytes_mut_rooted(view, |bytes| write_bytes(&mut bytes[offset..offset + width], raw, little));
+fn store(
+    c: &mut Context<'_>,
+    view: RootId,
+    offset: usize,
+    width: usize,
+    raw: u128,
+    little: bool,
+) -> Result<RootId, RootedError> {
+    c.with_buffer_bytes_mut_rooted(view, |bytes| {
+        write_bytes(&mut bytes[offset..offset + width], raw, little)
+    });
     Ok(c.number((offset + width) as f64))
 }
 
 /// `SlowBuffer(size)` (deprecated): an unpooled Buffer.
-pub(crate) fn slow_buffer(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn slow_buffer(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     alloc_unsafe(c, this, args)
 }
 
 /// Defines the `Buffer` class: a constructor inheriting from `Uint8Array`, its statics and
 /// its prototype.
 pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let buffer = c.host_constructor_named(crate::host::shared_vm::operation!("bufferClassConstructor"), "Buffer")?;
+    let buffer = c.host_constructor_named(
+        crate::host::shared_vm::operation!("bufferClassConstructor"),
+        "Buffer",
+    )?;
     let prototype = get(c, buffer, "prototype")?;
     let global = c.global_root()?;
     let uint8 = get(c, global, "Uint8Array")?;
     let uint8_prototype = get(c, uint8, "prototype")?;
     c.set_prototype_rooted(buffer, uint8)?;
     c.set_prototype_rooted(prototype, uint8_prototype)?;
-    let method = |c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, data: Option<RootId>| -> Result<RootId, RootedError> {
+    let method = |c: &mut Context<'_>,
+                  target: RootId,
+                  name: &str,
+                  operation: quench_runtime::HostFunctionId,
+                  data: Option<RootId>|
+     -> Result<RootId, RootedError> {
         let function = match data {
             Some(data) => c.host_function_named_with_data(operation, name, data)?,
             None => c.host_function_named(operation, name)?,
@@ -1163,53 +1579,156 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         Ok(function)
     };
     for (name, operation_name) in [
-        ("from", crate::host::shared_vm::marked_operation!("bufferFrom")),
+        (
+            "from",
+            crate::host::shared_vm::marked_operation!("bufferFrom"),
+        ),
         ("of", crate::host::shared_vm::marked_operation!("bufferOf")),
-        ("alloc", crate::host::shared_vm::marked_operation!("bufferAlloc")),
-        ("allocUnsafe", crate::host::shared_vm::marked_operation!("bufferAllocUnsafe")),
-        ("allocUnsafeSlow", crate::host::shared_vm::marked_operation!("bufferAllocUnsafe")),
-        ("isBuffer", crate::host::shared_vm::marked_operation!("bufferIsBuffer")),
-        ("isEncoding", crate::host::shared_vm::marked_operation!("bufferIsEncoding")),
-        ("byteLength", crate::host::shared_vm::marked_operation!("bufferByteLength")),
-        ("compare", crate::host::shared_vm::marked_operation!("bufferStaticCompare")),
-        ("concat", crate::host::shared_vm::marked_operation!("bufferConcat")),
-        ("copyBytesFrom", crate::host::shared_vm::marked_operation!("bufferCopyBytesFrom")),
+        (
+            "alloc",
+            crate::host::shared_vm::marked_operation!("bufferAlloc"),
+        ),
+        (
+            "allocUnsafe",
+            crate::host::shared_vm::marked_operation!("bufferAllocUnsafe"),
+        ),
+        (
+            "allocUnsafeSlow",
+            crate::host::shared_vm::marked_operation!("bufferAllocUnsafe"),
+        ),
+        (
+            "isBuffer",
+            crate::host::shared_vm::marked_operation!("bufferIsBuffer"),
+        ),
+        (
+            "isEncoding",
+            crate::host::shared_vm::marked_operation!("bufferIsEncoding"),
+        ),
+        (
+            "byteLength",
+            crate::host::shared_vm::marked_operation!("bufferByteLength"),
+        ),
+        (
+            "compare",
+            crate::host::shared_vm::marked_operation!("bufferStaticCompare"),
+        ),
+        (
+            "concat",
+            crate::host::shared_vm::marked_operation!("bufferConcat"),
+        ),
+        (
+            "copyBytesFrom",
+            crate::host::shared_vm::marked_operation!("bufferCopyBytesFrom"),
+        ),
     ] {
         method(c, buffer, name, operation_name.id(), None)?;
     }
     let pool = c.number(POOL_SIZE);
     c.assign_named_property_rooted(buffer, "poolSize", pool)?;
     for (name, operation_name) in [
-        ("toString", crate::host::shared_vm::marked_operation!("bufferToString")),
-        ("equals", crate::host::shared_vm::marked_operation!("bufferEquals")),
-        ("compare", crate::host::shared_vm::marked_operation!("bufferCompare")),
-        ("copy", crate::host::shared_vm::marked_operation!("bufferCopy")),
-        ("fill", crate::host::shared_vm::marked_operation!("bufferFill")),
-        ("write", crate::host::shared_vm::marked_operation!("bufferWrite")),
-        ("toJSON", crate::host::shared_vm::marked_operation!("bufferToJson")),
-        ("subarray", crate::host::shared_vm::marked_operation!("bufferSlice")),
-        ("slice", crate::host::shared_vm::marked_operation!("bufferSlice")),
-        ("inspect", crate::host::shared_vm::marked_operation!("bufferInspect")),
+        (
+            "toString",
+            crate::host::shared_vm::marked_operation!("bufferToString"),
+        ),
+        (
+            "equals",
+            crate::host::shared_vm::marked_operation!("bufferEquals"),
+        ),
+        (
+            "compare",
+            crate::host::shared_vm::marked_operation!("bufferCompare"),
+        ),
+        (
+            "copy",
+            crate::host::shared_vm::marked_operation!("bufferCopy"),
+        ),
+        (
+            "fill",
+            crate::host::shared_vm::marked_operation!("bufferFill"),
+        ),
+        (
+            "write",
+            crate::host::shared_vm::marked_operation!("bufferWrite"),
+        ),
+        (
+            "toJSON",
+            crate::host::shared_vm::marked_operation!("bufferToJson"),
+        ),
+        (
+            "subarray",
+            crate::host::shared_vm::marked_operation!("bufferSlice"),
+        ),
+        (
+            "slice",
+            crate::host::shared_vm::marked_operation!("bufferSlice"),
+        ),
+        (
+            "inspect",
+            crate::host::shared_vm::marked_operation!("bufferInspect"),
+        ),
     ] {
         method(c, prototype, name, operation_name.id(), None)?;
     }
-    let to_string = get(c, prototype, "toString")?; c.assign_named_property_rooted(prototype, "toLocaleString", to_string)?; // one function, as Node assigns it
-    for (name, mode) in [("indexOf", SEARCH_FIRST), ("lastIndexOf", SEARCH_LAST), ("includes", SEARCH_INCLUDES)] {
+    let to_string = get(c, prototype, "toString")?;
+    c.assign_named_property_rooted(prototype, "toLocaleString", to_string)?; // one function, as Node assigns it
+    for (name, mode) in [
+        ("indexOf", SEARCH_FIRST),
+        ("lastIndexOf", SEARCH_LAST),
+        ("includes", SEARCH_INCLUDES),
+    ] {
         let data = c.number(f64::from(mode));
-        method(c, prototype, name, crate::host::shared_vm::operation!("bufferIndexOf"), Some(data))?;
+        method(
+            c,
+            prototype,
+            name,
+            crate::host::shared_vm::operation!("bufferIndexOf"),
+            Some(data),
+        )?;
     }
     for (name, width) in [("swap16", 2.0), ("swap32", 4.0), ("swap64", 8.0)] {
         let data = c.number(width);
-        method(c, prototype, name, crate::host::shared_vm::operation!("bufferSwap"), Some(data))?;
+        method(
+            c,
+            prototype,
+            name,
+            crate::host::shared_vm::operation!("bufferSwap"),
+            Some(data),
+        )?;
     }
-    for encoding in ["ascii", "base64", "base64url", "latin1", "hex", "ucs2", "utf8"] {
+    for encoding in [
+        "ascii",
+        "base64",
+        "base64url",
+        "latin1",
+        "hex",
+        "ucs2",
+        "utf8",
+    ] {
         let data = c.string_rooted(encoding);
-        method(c, prototype, &format!("{encoding}Slice"), crate::host::shared_vm::operation!("bufferEncodingSlice"), Some(data))?;
-        method(c, prototype, &format!("{encoding}Write"), crate::host::shared_vm::operation!("bufferEncodingWrite"), Some(data))?;
+        method(
+            c,
+            prototype,
+            &format!("{encoding}Slice"),
+            crate::host::shared_vm::operation!("bufferEncodingSlice"),
+            Some(data),
+        )?;
+        method(
+            c,
+            prototype,
+            &format!("{encoding}Write"),
+            crate::host::shared_vm::operation!("bufferEncodingWrite"),
+            Some(data),
+        )?;
     }
     for (index, accessor) in ACCESSORS.iter().enumerate() {
         let data = c.number(index as f64);
-        let function = method(c, prototype, accessor.name, crate::host::shared_vm::operation!("bufferNumeric"), Some(data))?;
+        let function = method(
+            c,
+            prototype,
+            accessor.name,
+            crate::host::shared_vm::operation!("bufferNumeric"),
+            Some(data),
+        )?;
         // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
         if accessor.name.contains("UInt") {
             let alias = c.string_rooted(&accessor.name.replace("UInt", "Uint"));
@@ -1220,16 +1739,29 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let registry = get(c, util, "for")?;
     let custom = c.string_rooted("nodejs.util.inspect.custom");
     let custom = c.call_rooted(registry, util, &[custom])?;
-    let inspect = c.host_function_named(crate::host::shared_vm::operation!("bufferInspect"), "inspect")?;
+    let inspect = c.host_function_named(
+        crate::host::shared_vm::operation!("bufferInspect"),
+        "inspect",
+    )?;
     c.define_data_property_rooted(prototype, custom, inspect, true, true, true)?;
     // `Buffer[Symbol.species]` is `FastBuffer`, which typed-array methods construct without
     // `Buffer()`'s deprecation; the two share one prototype.
-    let fast = c.host_constructor_named(crate::host::shared_vm::operation!("bufferFastConstructor"), "FastBuffer")?;
+    let fast = c.host_constructor_named(
+        crate::host::shared_vm::operation!("bufferFastConstructor"),
+        "FastBuffer",
+    )?;
     let retained = c.retain(fast)?;
-    node_state(c).borrow_mut().builtin_cache.insert(super::buffer_shared_vm::FAST_BUFFER_CONSTRUCTOR.to_owned(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(
+        super::buffer_shared_vm::FAST_BUFFER_CONSTRUCTOR.to_owned(),
+        retained,
+    );
     c.set_prototype_rooted(fast, uint8)?;
     c.define_named_data_property_rooted(fast, "prototype", prototype, false, false, false)?;
-    let species_getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamConstant"), "get", fast)?;
+    let species_getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("streamConstant"),
+        "get",
+        fast,
+    )?;
     let species = get(c, util, "species")?;
     let descriptor = c.null_object_rooted()?;
     c.assign_named_property_rooted(descriptor, "get", species_getter)?;
@@ -1238,7 +1770,11 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.define_property_descriptor_rooted(buffer, species, descriptor)?;
     for (name, target) in [("parent", "buffer"), ("offset", "byteOffset")] {
         let data = c.string_rooted(target);
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("bufferAliasGet"), "get", data)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("bufferAliasGet"),
+            "get",
+            data,
+        )?;
         let descriptor = c.null_object_rooted()?;
         c.assign_named_property_rooted(descriptor, "get", getter)?;
         let yes = c.boolean(true);
@@ -1254,7 +1790,10 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 pub(crate) fn exports(c: &mut Context<'_>, buffer: RootId) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     c.assign_named_property_rooted(module, "Buffer", buffer)?;
-    let slow = c.host_function_named(crate::host::shared_vm::operation!("bufferSlowBuffer"), "SlowBuffer")?;
+    let slow = c.host_function_named(
+        crate::host::shared_vm::operation!("bufferSlowBuffer"),
+        "SlowBuffer",
+    )?;
     c.assign_named_property_rooted(module, "SlowBuffer", slow)?;
     let max_length = c.number(MAX_LENGTH);
     let max_string = c.number(Context::MAX_STRING_CODE_UNITS as f64);
@@ -1273,7 +1812,11 @@ pub(crate) fn exports(c: &mut Context<'_>, buffer: RootId) -> Result<RootId, Roo
     }
     let (blob, file) = crate::modules::blob_shared_vm::classes(c)?;
     let resolve = crate::modules::blob_shared_vm::resolve_object_url_function(c)?;
-    for (name, value) in [("Blob", blob), ("resolveObjectURL", resolve), ("File", file)] {
+    for (name, value) in [
+        ("Blob", blob),
+        ("resolveObjectURL", resolve),
+        ("File", file),
+    ] {
         c.assign_named_property_rooted(module, name, value)?;
     }
     Ok(module)

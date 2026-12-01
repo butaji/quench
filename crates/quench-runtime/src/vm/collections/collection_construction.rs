@@ -197,12 +197,20 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
-            let (name, intrinsic) = if native == Native::Map { ("Map", vm.map_proto) } else { ("Set", vm.set_proto) };
+            let (name, intrinsic) = if native == Native::Map {
+                ("Map", vm.map_proto)
+            } else {
+                ("Set", vm.set_proto)
+            };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
         let collection = match native {
-            Native::Map => self.heap.alloc_map(Self::empty_object(prototype), Default::default()),
-            Native::Set => self.heap.alloc_set(Self::empty_object(prototype), Default::default()),
+            Native::Map => self
+                .heap
+                .alloc_map(Self::empty_object(prototype), Default::default()),
+            Native::Set => self
+                .heap
+                .alloc_set(Self::empty_object(prototype), Default::default()),
             _ => return Err(JsError("invalid collection constructor".into())),
         };
         self.initialize_collection_iterable(p, native, collection, args)

@@ -18,12 +18,20 @@ pub(crate) enum ModulePhase {
 impl ModulePhase {
     /// Whether the module's evaluation has begun and not finished.
     pub(crate) fn is_evaluating(self) -> bool {
-        matches!(self, ModulePhase::Evaluating | ModulePhase::EvaluatingAsync | ModulePhase::WaitingForDependencies)
+        matches!(
+            self,
+            ModulePhase::Evaluating
+                | ModulePhase::EvaluatingAsync
+                | ModulePhase::WaitingForDependencies
+        )
     }
 
     /// Whether the module's evaluation is still settling asynchronously.
     pub(crate) fn awaits_async_evaluation(self) -> bool {
-        matches!(self, ModulePhase::EvaluatingAsync | ModulePhase::WaitingForDependencies)
+        matches!(
+            self,
+            ModulePhase::EvaluatingAsync | ModulePhase::WaitingForDependencies
+        )
     }
 }
 
@@ -171,7 +179,10 @@ impl ModuleRecord {
     /// Leave a module reached only through a deferred request unevaluated
     /// until its deferred namespace is first observed.
     pub(crate) fn defer_evaluation(&mut self) -> bool {
-        let (ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Instantiated, Some(namespace)) = (self.phase(), self.deferred_namespace)
+        let (
+            ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Instantiated,
+            Some(namespace),
+        ) = (self.phase(), self.deferred_namespace)
         else {
             return false;
         };
@@ -214,10 +225,15 @@ impl ModuleRecord {
     /// The module's evaluation settles asynchronously, with `namespace` pending. Refused,
     /// leaving the record alone, unless its evaluation has begun and not finished: a module
     /// still loading or linking, or already evaluated, errored or deferred, is not one.
-    pub(crate) fn begin_async_evaluation(&mut self, namespace: Value) -> Result<(), crate::JsError> {
+    pub(crate) fn begin_async_evaluation(
+        &mut self,
+        namespace: Value,
+    ) -> Result<(), crate::JsError> {
         let phase = self.phase();
         if !phase.is_evaluating() {
-            return Err(crate::JsError::validation(format!("module is not evaluating ({phase:?})")));
+            return Err(crate::JsError::validation(format!(
+                "module is not evaluating ({phase:?})"
+            )));
         }
         self.outcome = ModuleOutcome::Pending(ModulePhase::EvaluatingAsync);
         self.pending_namespace = Some(namespace);
@@ -344,15 +360,34 @@ const OUTCOME_TAG_ERRORED: u8 = 2;
 /// and promises in flight, which a snapshot taken at rest never holds.
 impl crate::snapshot::Snap for ModuleRecord {
     fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
-        let Self { outcome, program, resolved_requests, deferred_namespace, evaluation_promise, waiters, pending_namespace, async_cycle_root } = self;
+        let Self {
+            outcome,
+            program,
+            resolved_requests,
+            deferred_namespace,
+            evaluation_promise,
+            waiters,
+            pending_namespace,
+            async_cycle_root,
+        } = self;
         let (tag, value) = match *outcome {
             ModuleOutcome::Deferred(value) => (0, value),
             ModuleOutcome::Evaluated(value) => (1, value),
             ModuleOutcome::Errored(value) => (OUTCOME_TAG_ERRORED, value),
-            ModuleOutcome::Pending(_) => return Err(crate::snapshot::SnapshotError::unsupported("a module being loaded or evaluated")),
+            ModuleOutcome::Pending(_) => {
+                return Err(crate::snapshot::SnapshotError::unsupported(
+                    "a module being loaded or evaluated",
+                ));
+            }
         };
-        if evaluation_promise.is_some() || !waiters.is_empty() || pending_namespace.is_some() || async_cycle_root.is_some() {
-            return Err(crate::snapshot::SnapshotError::unsupported("a module awaiting its evaluation"));
+        if evaluation_promise.is_some()
+            || !waiters.is_empty()
+            || pending_namespace.is_some()
+            || async_cycle_root.is_some()
+        {
+            return Err(crate::snapshot::SnapshotError::unsupported(
+                "a module awaiting its evaluation",
+            ));
         }
         writer.u8(tag);
         writer.value(value);
@@ -366,7 +401,11 @@ impl crate::snapshot::Snap for ModuleRecord {
             (0, value) => ModuleOutcome::Deferred(value),
             (1, value) => ModuleOutcome::Evaluated(value),
             (OUTCOME_TAG_ERRORED, value) => ModuleOutcome::Errored(value),
-            _ => return Err(crate::snapshot::SnapshotError("invalid snapshot module outcome".into())),
+            _ => {
+                return Err(crate::snapshot::SnapshotError(
+                    "invalid snapshot module outcome".into(),
+                ));
+            }
         };
         Ok(Self {
             outcome,

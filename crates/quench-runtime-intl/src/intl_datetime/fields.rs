@@ -48,15 +48,48 @@ fn reference_date_fields() -> DateTimeFields {
 
 fn set_calendar_date_fields(fields: &mut DateTimeFields, cell: &Cell) {
     match cell {
-        Cell::TemporalPlainDate { year, month, day, calendar, .. } => {
-            set_calendar_fields(fields, *year, *month, *day, calendar.as_str(), TemporalKind::PlainDate)
-        }
-        Cell::TemporalPlainMonthDay { month, day, reference_iso_year, calendar, .. } => {
-            set_calendar_fields(fields, *reference_iso_year, *month, *day, calendar.as_str(), TemporalKind::PlainMonthDay)
-        }
-        Cell::TemporalPlainYearMonth { year, month, reference_iso_day, calendar, .. } => {
-            set_calendar_fields(fields, *year, *month, *reference_iso_day, calendar.as_str(), TemporalKind::PlainYearMonth)
-        }
+        Cell::TemporalPlainDate {
+            year,
+            month,
+            day,
+            calendar,
+            ..
+        } => set_calendar_fields(
+            fields,
+            *year,
+            *month,
+            *day,
+            calendar.as_str(),
+            TemporalKind::PlainDate,
+        ),
+        Cell::TemporalPlainMonthDay {
+            month,
+            day,
+            reference_iso_year,
+            calendar,
+            ..
+        } => set_calendar_fields(
+            fields,
+            *reference_iso_year,
+            *month,
+            *day,
+            calendar.as_str(),
+            TemporalKind::PlainMonthDay,
+        ),
+        Cell::TemporalPlainYearMonth {
+            year,
+            month,
+            reference_iso_day,
+            calendar,
+            ..
+        } => set_calendar_fields(
+            fields,
+            *year,
+            *month,
+            *reference_iso_day,
+            calendar.as_str(),
+            TemporalKind::PlainYearMonth,
+        ),
         _ => {}
     }
 }
@@ -86,8 +119,12 @@ fn set_date_time_fields(fields: &mut DateTimeFields, cell: &Cell) {
         let quench_runtime::library_surface::IsoDateTimeFields { date, time } = **date_time;
         (fields.year, fields.month, fields.day) = date;
         let [hour, minute, second, millisecond, ..] = time;
-        (fields.hour, fields.minute, fields.second, fields.millisecond) =
-            (hour, minute, second, millisecond);
+        (
+            fields.hour,
+            fields.minute,
+            fields.second,
+            fields.millisecond,
+        ) = (hour, minute, second, millisecond);
         fields.has_time = true;
         fields.temporal_kind = Some(TemporalKind::PlainDateTime);
         fields.calendar = Some(calendar.as_str().to_owned());
@@ -135,7 +172,8 @@ impl Vm {
             && self
                 .date_time_slot(formatter, DATE_TIME_FORMAT_DATE_SLOT)
                 .is_some_and(|value| value == Value::TRUE);
-        fields.has_time = fields.has_time && self.temporal_formatter_has_time(formatter, resolved, &fields);
+        fields.has_time =
+            fields.has_time && self.temporal_formatter_has_time(formatter, resolved, &fields);
         self.calendarize_date_time_fields(formatter, &mut fields);
         Ok(fields)
     }
@@ -184,7 +222,10 @@ impl Vm {
         let Some(mut fields) = date else {
             return Err(self.range_error(p, "Invalid time value".into()));
         };
-        if matches!(self.heap_reads().get(value), Some(Cell::TemporalInstant { .. })) {
+        if matches!(
+            self.heap_reads().get(value),
+            Some(Cell::TemporalInstant { .. })
+        ) {
             fields.temporal_kind = Some(TemporalKind::Instant);
         }
         self.set_instant_flags(formatter, resolved, &mut fields);

@@ -11,9 +11,9 @@
 //!
 //! A child of `compiled` (`mod wasm_call_vm;`), so it names `compiled`'s helpers through `super`.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// `vm_call_callout`, the `CALL_VM` row's callout: (context, defined function index,
 /// argument words, result word) -> status, 0 when the call returned.
@@ -52,7 +52,8 @@ unsafe fn run_defined(
     args: *const u64,
     out: *mut u64,
 ) -> Result<(), JsError> {
-    let defined = u32::try_from(function).map_err(|_| JsError::validation("invalid Wasm function index".into()))?;
+    let defined = u32::try_from(function)
+        .map_err(|_| JsError::validation("invalid Wasm function index".into()))?;
     let (params, result_type) = signature_of(vm, program, defined)?;
     // SAFETY: the stitched caller passes one word per parameter.
     let values = unsafe { encode_arguments(vm, &params, args)? };
@@ -71,13 +72,22 @@ fn signature_of(
     vm: &Vm,
     program: ProgramId,
     defined: u32,
-) -> Result<(smallvec::SmallVec<[quench_runtime::WasmType; 8]>, Option<quench_runtime::WasmType>), JsError> {
+) -> Result<
+    (
+        smallvec::SmallVec<[quench_runtime::WasmType; 8]>,
+        Option<quench_runtime::WasmType>,
+    ),
+    JsError,
+> {
     let signature = vm
         .programs
         .wasm_signatures(program)
         .and_then(|signatures| signatures.defined_signature(defined))
         .ok_or_else(|| JsError::validation("missing Wasm function signature".into()))?;
-    Ok((signature.params.iter().copied().collect(), signature.results.first().copied()))
+    Ok((
+        signature.params.iter().copied().collect(),
+        signature.results.first().copied(),
+    ))
 }
 
 /// The argument words as Wasm values: an i32 from its low word, as the callout ABI carries it.
@@ -91,7 +101,8 @@ unsafe fn encode_arguments(
 ) -> Result<smallvec::SmallVec<[Value; 8]>, JsError> {
     let mut values = smallvec::SmallVec::new();
     for (offset, ty) in params.iter().enumerate() {
-        Kind::of(*ty).ok_or_else(|| JsError::validation("unsupported Wasm call parameter".into()))?;
+        Kind::of(*ty)
+            .ok_or_else(|| JsError::validation("unsupported Wasm call parameter".into()))?;
         // SAFETY: the caller passes a word per parameter.
         let bits = unsafe { *args.add(offset) };
         values.push(wasm_word_value(vm, *ty, bits));
@@ -109,7 +120,10 @@ fn call_in_vm(
     values: &[Value],
 ) -> Result<Value, JsError> {
     let absolute = absolute_index(vm, program, defined)?;
-    let code = vm.programs.get(program).ok_or_else(|| JsError::validation("missing Wasm program".into()))?;
+    let code = vm
+        .programs
+        .get(program)
+        .ok_or_else(|| JsError::validation("missing Wasm program".into()))?;
     let active_program = vm.replace_active_program(program);
     let callee = vm.wasm_function_reference(&code, absolute, env);
     vm.set_active_program(active_program);
@@ -149,7 +163,10 @@ pub(crate) fn result_bits(
         return Ok(0);
     };
     if Kind::of(ty) == Some(Kind::Reference) {
-        let declarations = vm.programs.wasm_signatures(program).map(|signatures| &signatures.declarations);
+        let declarations = vm
+            .programs
+            .wasm_signatures(program)
+            .map(|signatures| &signatures.declarations);
         vm.decode_wasm_value_in(result, ty, declarations)?;
         return Ok(result.to_bits());
     }
@@ -160,6 +177,8 @@ pub(crate) fn result_bits(
     {
         quench_runtime::wasm::ScalarBits::Bits32(bits) => Ok(u64::from(bits)),
         quench_runtime::wasm::ScalarBits::Bits64(bits) => Ok(bits),
-        quench_runtime::wasm::ScalarBits::Bits128(_) => Err(JsError::validation("non-scalar Wasm call result".into())),
+        quench_runtime::wasm::ScalarBits::Bits128(_) => {
+            Err(JsError::validation("non-scalar Wasm call result".into()))
+        }
     }
 }

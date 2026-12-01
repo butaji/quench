@@ -4,7 +4,11 @@ use super::*;
 
 impl Vm {
     /// `WebAssembly.Module.exports(module)`: a descriptor array of the module's exports.
-    pub(super) fn wasm_module_export_descriptors(&mut self, p: &ResidualProgram, module: Value) -> Result<Value, JsError> {
+    pub(super) fn wasm_module_export_descriptors(
+        &mut self,
+        p: &ResidualProgram,
+        module: Value,
+    ) -> Result<Value, JsError> {
         let module = self.wasm_module_of(p, module)?;
         let descriptors = module
             .exports()
@@ -13,15 +17,23 @@ impl Vm {
             .collect::<Vec<_>>();
         let mut values = Vec::with_capacity(descriptors.len());
         for (name, kind) in descriptors {
-            values.push(
-                self.wasm_descriptor(p, &[("name", &name), ("kind", crate::WasmExternKind::from(kind).name())])?,
-            );
+            values.push(self.wasm_descriptor(
+                p,
+                &[
+                    ("name", &name),
+                    ("kind", crate::WasmExternKind::from(kind).name()),
+                ],
+            )?);
         }
         Ok(self.new_array(values))
     }
 
     /// `WebAssembly.Module.customSections(module, sectionName)`: a buffer per custom section of that name.
-    pub(super) fn wasm_module_custom_sections(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn wasm_module_custom_sections(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let arg = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
         let module = self.wasm_module_of(p, arg(0))?;
         // `sectionName` is a required DOMString.
@@ -76,21 +88,38 @@ impl Vm {
         f: impl FnOnce(&mut dyn Host, &[u8]) -> T,
     ) -> Result<T, JsError> {
         let range = match self.heap.get(source) {
-            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => self.embedding_buffer_range(source),
+            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
+                self.embedding_buffer_range(source)
+            }
             _ => None,
         };
         let Some((buffer, range)) = range else {
             let name = wasm_source_consumer_name(consumer);
             let required = if consumer == Native::WebAssemblyInstantiate {
                 "a buffer source or a WebAssembly.Module object"
-            } else { "a buffer source" };
-            return Err(self.type_error(p, format!("WebAssembly.{name}(): Argument 0 must be {required}")));
+            } else {
+                "a buffer source"
+            };
+            return Err(self.type_error(
+                p,
+                format!("WebAssembly.{name}(): Argument 0 must be {required}"),
+            ));
         };
-        let Some(Cell::ArrayBuffer { bytes, detached, .. }) = self.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes, detached, ..
+        }) = self.heap.get(buffer)
+        else {
             return Ok(f(&mut *self.host, &[]));
         };
         let read = bytes.read();
-        Ok(f(&mut *self.host, if *detached { &[] } else { read.get(range).unwrap_or_default() }))
+        Ok(f(
+            &mut *self.host,
+            if *detached {
+                &[]
+            } else {
+                read.get(range).unwrap_or_default()
+            },
+        ))
     }
 
     pub(super) fn wasm_compile_module(
@@ -105,10 +134,14 @@ impl Vm {
         })?;
         let Some(compiled) = compiled else {
             let name = wasm_source_consumer_name(consumer);
-            return Err(self.wasm_js_error(p, Native::WasmCompileError,
-                format!("WebAssembly.{name}(): BufferSource argument is empty")));
+            return Err(self.wasm_js_error(
+                p,
+                Native::WasmCompileError,
+                format!("WebAssembly.{name}(): BufferSource argument is empty"),
+            ));
         };
-        let module = compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
+        let module =
+            compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
         Ok(self.heap.alloc(Cell::WasmObject {
             object: Box::new(Self::empty_object(self.wasm_js.module)),
             slot: WasmObjectSlot::Module(Box::new(module)),
@@ -160,7 +193,12 @@ impl Vm {
 
     /// The value an import names in the `imports` object: its field `name.name` of the module
     /// namespace `name.module`, which must be an object.
-    fn wasm_import_field(&mut self, p: &ResidualProgram, imports: Value, name: &crate::WasmImportName) -> Result<Value, JsError> {
+    fn wasm_import_field(
+        &mut self,
+        p: &ResidualProgram,
+        imports: Value,
+        name: &crate::WasmImportName,
+    ) -> Result<Value, JsError> {
         let module_atom = self.intern_atom(&name.module);
         let namespace = self.get_property(p, imports, module_atom)?;
         if !self.is_object_like(namespace) {

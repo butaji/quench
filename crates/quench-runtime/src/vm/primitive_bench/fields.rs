@@ -8,9 +8,7 @@ const CACHED_STORE: u8 = 1;
 const PRIMARY_STORE: u8 = 2;
 const HINTED_STORE: u8 = 3;
 
-fn cached_own<const OP: u8, const ARENA: bool, const MISS: bool>(
-    b: &mut Bencher,
-) {
+fn cached_own<const OP: u8, const ARENA: bool, const MISS: bool>(b: &mut Bencher) {
     let padding = if ARENA {
         (0..crate::value_vec::INLINE_PROPERTY_COUNT)
             .map(|index| format!(", pad{index}: 0"))
@@ -29,7 +27,12 @@ fn cached_own<const OP: u8, const ARENA: bool, const MISS: bool>(
         .functions
         .iter()
         .flat_map(|f| f.instructions())
-        .find(|i| matches!(crate::vm::compiled::decoded(i), Some(crate::staged::Operation::SetField { .. })))
+        .find(|i| {
+            matches!(
+                crate::vm::compiled::decoded(i),
+                Some(crate::staged::Operation::SetField { .. })
+            )
+        })
         .unwrap();
     let (atom, site) = (instruction.atom_index(), instruction.cache_site_index());
     let mut vm = super::super::Vm::new(TestHost::default());
@@ -68,7 +71,9 @@ fn cached_own<const OP: u8, const ARENA: bool, const MISS: bool>(
         if OP == HINTED_STORE {
             vm.hinted_primary_field_store_hit::<false>(
                 super::super::FieldCache::own(black_box(hint.receiver), black_box(hint.slot)),
-                black_box(object), black_box(atom), black_box(value),
+                black_box(object),
+                black_box(atom),
+                black_box(value),
             )
         } else if OP == PRIMARY_STORE {
             vm.primary_own_field_store_hit::<false>(

@@ -178,7 +178,13 @@ const COLORS: Palette = Palette {
     gray: "\x1b[90m",
     white: "\x1b[39m",
 };
-const PLAIN: Palette = Palette { red: "", green: "", blue: "", gray: "", white: "" };
+const PLAIN: Palette = Palette {
+    red: "",
+    green: "",
+    blue: "",
+    gray: "",
+    white: "",
+};
 
 const FAIL_SYMBOL: &str = "\u{2716} ";
 const PASS_SYMBOL: &str = "\u{2714} ";
@@ -267,7 +273,10 @@ impl Reporter {
         let mut out = String::new();
         self.header(&mut out);
         let counts = self.counters.lines(duration_ms);
-        let lines = diagnostics.iter().map(String::as_str).chain(counts.iter().map(String::as_str));
+        let lines = diagnostics
+            .iter()
+            .map(String::as_str)
+            .chain(counts.iter().map(String::as_str));
         match self.style {
             Style::Tap => {
                 out.push_str(&format!("1..{}\n", self.counters.top_level));
@@ -278,7 +287,10 @@ impl Reporter {
             Style::Spec { colors } => {
                 let palette = palette(colors);
                 for line in lines {
-                    out.push_str(&format!("{}{INFO_SYMBOL}{line}{}\n", palette.blue, palette.white));
+                    out.push_str(&format!(
+                        "{}{INFO_SYMBOL}{line}{}\n",
+                        palette.blue, palette.white
+                    ));
                 }
                 out.push_str(&self.failing_section(colors));
             }
@@ -292,11 +304,17 @@ impl Reporter {
             return String::new();
         }
         let palette = palette(colors);
-        let mut parts = vec![format!("\n{}{FAIL_SYMBOL}failing tests:{}\n", palette.red, palette.white)];
+        let mut parts = vec![format!(
+            "\n{}{FAIL_SYMBOL}failing tests:{}\n",
+            palette.red, palette.white
+        )];
         for test in std::mem::take(&mut self.failing) {
             if let Some(location) = &test.location {
                 let relative = relative_path(&self.cwd, &location.file);
-                parts.push(format!("test at {relative}:{}:{}", location.line, location.column));
+                parts.push(format!(
+                    "test at {relative}:{}:{}",
+                    location.line, location.column
+                ));
             }
             parts.push(spec_line(&test, colors, "", false, true));
         }
@@ -305,11 +323,7 @@ impl Reporter {
 }
 
 fn palette(colors: bool) -> Palette {
-    if colors {
-        COLORS
-    } else {
-        PLAIN
-    }
+    if colors { COLORS } else { PLAIN }
 }
 
 /// A JavaScript Number's shortest round-trip text, as Node prints durations.
@@ -334,17 +348,25 @@ fn tap_escape(input: &str) -> String {
         ("\\", "\\\\"),
         ("#", "\\#"),
     ];
-    REPLACEMENTS.iter().fold(input.to_owned(), |text, (from, to)| text.replace(from, to))
+    REPLACEMENTS
+        .iter()
+        .fold(input.to_owned(), |text, (from, to)| text.replace(from, to))
 }
 
 fn tap_test(report: &TestReport, out: &mut String) {
     let indent = TAP_INDENT.repeat(report.nesting);
-    out.push_str(&format!("{indent}# Subtest: {}\n", tap_escape(&report.name)));
+    out.push_str(&format!(
+        "{indent}# Subtest: {}\n",
+        tap_escape(&report.name)
+    ));
     for child in &report.children {
         tap_test(child, out);
     }
     if !report.children.is_empty() {
-        out.push_str(&format!("{indent}{TAP_INDENT}1..{}\n", report.children.len()));
+        out.push_str(&format!(
+            "{indent}{TAP_INDENT}1..{}\n",
+            report.children.len()
+        ));
     }
     tap_result(report, out);
     for diagnostic in &report.diagnostics {
@@ -355,8 +377,12 @@ fn tap_test(report: &TestReport, out: &mut String) {
 /// One test's result line and YAML block, without its subtest header or diagnostics.
 fn tap_result(report: &TestReport, out: &mut String) {
     let indent = TAP_INDENT.repeat(report.nesting);
-    let status =if report.passed { "ok" } else { "not ok" };
-    let mut line = format!("{indent}{status} {} {}", report.number, tap_escape(&format!("- {}", report.name)));
+    let status = if report.passed { "ok" } else { "not ok" };
+    let mut line = format!(
+        "{indent}{status} {} {}",
+        report.number,
+        tap_escape(&format!("- {}", report.name))
+    );
     match &report.directive {
         Some(Directive::Skip(message)) => line.push_str(&directive_suffix("SKIP", message)),
         Some(Directive::Todo(message)) => line.push_str(&directive_suffix("TODO", message)),
@@ -365,7 +391,10 @@ fn tap_result(report: &TestReport, out: &mut String) {
     out.push_str(&line);
     out.push('\n');
     out.push_str(&format!("{indent}  ---\n"));
-    out.push_str(&format!("{indent}  duration_ms: {}\n", number(report.duration_ms)));
+    out.push_str(&format!(
+        "{indent}  duration_ms: {}\n",
+        number(report.duration_ms)
+    ));
     out.push_str(&format!("{indent}  type: '{}'\n", report.kind.reported()));
     if let Some(failure) = &report.failure {
         if let Some(location) = &report.location {
@@ -419,15 +448,30 @@ fn spec_test(report: &TestReport, colors: bool, out: &mut String) {
             spec_test(child, colors, out);
         }
     }
-    out.push_str(&spec_line(report, colors, &indent, !report.children.is_empty(), false));
+    out.push_str(&spec_line(
+        report,
+        colors,
+        &indent,
+        !report.children.is_empty(),
+        false,
+    ));
     out.push('\n');
     for diagnostic in &report.diagnostics {
-        out.push_str(&format!("{}{indent}{INFO_SYMBOL}{diagnostic}{}\n", palette.blue, palette.white));
+        out.push_str(&format!(
+            "{}{indent}{INFO_SYMBOL}{diagnostic}{}\n",
+            palette.blue, palette.white
+        ));
     }
 }
 
 /// Node's `formatTestReport`.
-fn spec_line(report: &TestReport, colors: bool, indent: &str, has_children: bool, show_error: bool) -> String {
+fn spec_line(
+    report: &TestReport,
+    colors: bool,
+    indent: &str,
+    has_children: bool,
+    show_error: bool,
+) -> String {
     let palette = palette(colors);
     let (mut color, mut symbol) = if report.passed {
         (palette.green, PASS_SYMBOL)
@@ -436,16 +480,27 @@ fn spec_line(report: &TestReport, colors: bool, indent: &str, has_children: bool
     };
     let mut title = report.name.clone();
     if report.duration_ms != 0.0 {
-        title.push_str(&format!(" {}({}ms){}", palette.gray, number(report.duration_ms), palette.white));
+        title.push_str(&format!(
+            " {}({}ms){}",
+            palette.gray,
+            number(report.duration_ms),
+            palette.white
+        ));
     }
     match &report.directive {
         Some(Directive::Skip(message)) => {
-            title.push_str(&format!(" # {}", if message.is_empty() { "SKIP" } else { message }));
+            title.push_str(&format!(
+                " # {}",
+                if message.is_empty() { "SKIP" } else { message }
+            ));
             color = palette.gray;
             symbol = SKIP_SYMBOL;
         }
         Some(Directive::Todo(message)) => {
-            title.push_str(&format!(" # {}", if message.is_empty() { "TODO" } else { message }));
+            title.push_str(&format!(
+                " # {}",
+                if message.is_empty() { "TODO" } else { message }
+            ));
         }
         None => {}
     }
@@ -455,13 +510,17 @@ fn spec_line(report: &TestReport, colors: bool, indent: &str, has_children: bool
                 Some(colored) if colors => colored,
                 _ => &failure.inspected,
             };
-            let message = inspected.replace("\r\n", "\n").replace('\n', &format!("\n{indent}  "));
+            let message = inspected
+                .replace("\r\n", "\n")
+                .replace('\n', &format!("\n{indent}  "));
             format!("\n{indent}  {message}\n")
         }
         _ => String::new(),
     };
     let error = match &report.failure {
-        Some(failure) if has_children && !error.is_empty() && failure.failure_type != SUBTESTS_FAILED => {
+        Some(failure)
+            if has_children && !error.is_empty() && failure.failure_type != SUBTESTS_FAILED =>
+        {
             format!("\n{error}")
         }
         _ if has_children => String::new(),
@@ -486,12 +545,22 @@ fn collect_failing(report: &TestReport, failing: &mut Vec<TestReport>) {
 
 /// `path.relative(from, to)` for absolute POSIX paths.
 fn relative_path(from: &str, to: &str) -> String {
-    let from = from.split('/').filter(|part| !part.is_empty()).collect::<Vec<_>>();
-    let target = to.split('/').filter(|part| !part.is_empty()).collect::<Vec<_>>();
+    let from = from
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let target = to
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
     if !to.starts_with('/') {
         return to.to_owned();
     }
-    let common = from.iter().zip(&target).take_while(|(left, right)| left == right).count();
+    let common = from
+        .iter()
+        .zip(&target)
+        .take_while(|(left, right)| left == right)
+        .count();
     let mut parts = vec![".."; from.len() - common];
     parts.extend(&target[common..]);
     parts.join("/")

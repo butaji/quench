@@ -99,7 +99,10 @@ impl Vm {
         key: Value,
         receiver: Value,
     ) -> Option<Result<Value, JsError>> {
-        if let Some(Cell::Proxy { target, handler, .. }) = self.heap.get(owner) {
+        if let Some(Cell::Proxy {
+            target, handler, ..
+        }) = self.heap.get(owner)
+        {
             let (target, handler) = (*target, *handler);
             return Some(self.proxy_get(p, target, handler, receiver, PropertyKey::symbol(key)));
         }

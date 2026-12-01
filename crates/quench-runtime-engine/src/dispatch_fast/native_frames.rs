@@ -4,10 +4,10 @@
 //! helper first observes it: a link writes the activation its call would have made from the
 //! frames' descriptors alone, and never moves the context, so the body keeps running natively.
 //! A leave inside the frames then continues the lane in the innermost (`advance_into_frames`).
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::compiled::{DirectCallee, LANE_CALL_LEFT, LANE_CALL_TERMINATED};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::staged::frame::{CONTEXT_CALL, CONTEXT_CALLER_BASE, CONTEXT_PACKED};
 
 /// What a call's caller runs with, which its activation saves for the return: the registers
@@ -24,7 +24,13 @@ impl CallerState {
     #[inline(always)]
     fn of_context(cx: *mut LaneContext) -> Self {
         // SAFETY: the running lane's context, which nothing else accesses.
-        unsafe { Self { registers: (*cx).registers, base: (*cx).base, program: (*cx).program } }
+        unsafe {
+            Self {
+                registers: (*cx).registers,
+                base: (*cx).base,
+                program: (*cx).program,
+            }
+        }
     }
 
     /// What the body of a native frame (its `callee` descriptor, its `window`) runs with, which a
@@ -44,7 +50,10 @@ impl CallerState {
     #[inline(always)]
     fn install(self, cx: *mut LaneContext) {
         // SAFETY: as `of_context`.
-        unsafe { (*cx).registers = self.registers; (*cx).base = self.base; }
+        unsafe {
+            (*cx).registers = self.registers;
+            (*cx).base = self.base;
+        }
     }
 }
 
@@ -54,7 +63,9 @@ impl Vm {
     /// that observes the lane stack makes before it does.
     #[inline(always)]
     pub(crate) fn link_natives(&mut self, cx: *mut LaneContext) {
-        if self.lane_stack.top_is_native() { link_unlinked(cx); }
+        if self.lane_stack.top_is_native() {
+            link_unlinked(cx);
+        }
     }
 }
 
@@ -64,7 +75,9 @@ fn link_unlinked(cx: *mut LaneContext) {
     // SAFETY: the reference ends here; native frames are records on top of the records.
     let activations = unsafe { vm(cx).lane_stack.records_unspilled() };
     let (unlinked, len) = (activations.unlinked(), activations.len());
-    for depth in len - unlinked..len { link_on_observe(cx, depth); }
+    for depth in len - unlinked..len {
+        link_on_observe(cx, depth);
+    }
     // The plain headers above the records, outermost first (one-frame-one-call.md F5).
     for (window, index) in unsafe { vm(cx) }.lane_stack.unlinked_native_headers() {
         link_header(cx, window, index);
@@ -87,7 +100,9 @@ impl LaneStack {
         let mut window = Registers(self.plain.registers.get());
         let mut found = Vec::new();
         for above in 0..depth {
-            if header_packed(window) & quench_runtime::staged::frame::NATIVE_FLAG == 0 { break; }
+            if header_packed(window) & quench_runtime::staged::frame::NATIVE_FLAG == 0 {
+                break;
+            }
             found.push((window, base + depth - 1 - above));
             // SAFETY: the header's caller registers word, written at its push.
             window = window.plain_caller().1;
@@ -105,7 +120,8 @@ impl LaneStack {
         let mut side_at = sides.len();
         let mut count = 0;
         for _ in 0..self.plain.depth.get() {
-            let native = if header_packed(window) & quench_runtime::staged::frame::NATIVE_FLAG != 0 {
+            let native = if header_packed(window) & quench_runtime::staged::frame::NATIVE_FLAG != 0
+            {
                 true
             } else if super::lane_frames::header_sided(window) {
                 side_at -= 1;
@@ -113,7 +129,9 @@ impl LaneStack {
             } else {
                 false
             };
-            if !native { break; }
+            if !native {
+                break;
+            }
             count += 1;
             // SAFETY: as in `unlinked_native_headers`.
             window = window.plain_caller().1;
@@ -132,7 +150,11 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
     // SAFETY: the table entry was written by the push that made the header; its descriptor outlives the run.
     let callee = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
     let argc = ImmediateLayout::argument_count(unsafe { (*(callee.call as Ip)).imm() });
-    let completion = if callee.forwarder.is_some() { Completion::Forwarder } else { Completion::Plain };
+    let completion = if callee.forwarder.is_some() {
+        Completion::Forwarder
+    } else {
+        Completion::Plain
+    };
     let program = unsafe { (*cx).program };
     let packed = header_packed(window);
     // SAFETY: the header's words lie below its window.
@@ -140,18 +162,28 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
         let words = window.0;
         *words.sub(CONTEXT_CALL).cast::<u64>() = callee.call as u64;
         *words.sub(CONTEXT_CALLER_BASE).cast::<u64>() = callee.caller_base as u64;
-        let flags = (packed & !quench_runtime::staged::frame::NATIVE_FLAG) | quench_runtime::staged::frame::COMPLETION_FLAG;
-        *words.sub(CONTEXT_PACKED).cast::<u64>() = flags | (u64::from(argc) << quench_runtime::staged::frame::ARGC_SHIFT);
+        let flags = (packed & !quench_runtime::staged::frame::NATIVE_FLAG)
+            | quench_runtime::staged::frame::COMPLETION_FLAG;
+        *words.sub(CONTEXT_PACKED).cast::<u64>() =
+            flags | (u64::from(argc) << quench_runtime::staged::frame::ARGC_SHIFT);
     }
-    let (env, capture) = crate::compiled::direct_callee::header_closure(unsafe { super::vm(cx) }, unsafe { &*(*cx).code }, callee, window.0);
+    let (env, capture) = crate::compiled::direct_callee::header_closure(
+        unsafe { super::vm(cx) },
+        unsafe { &*(*cx).code },
+        callee,
+        window.0,
+    );
     window.set_env(env);
     window.set_capture(capture);
     let mut side = super::lane_frames::Side::plain(completion, program);
     side.native = index;
-    if let Some(skipped) = callee.forwarder { side.payload = super::lane_frames::SidePayload::Forwarder(skipped); }
+    if let Some(skipped) = callee.forwarder {
+        side.payload = super::lane_frames::SidePayload::Forwarder(skipped);
+    }
     // SAFETY: the sides are written through `&mut self`'s stack, and no walk runs during a link.
     unsafe { (*stack.sides.get()).push(side) };
-    vm.programs.record_js_jit_lane_entry(callee.target.program(), callee.target.function);
+    vm.programs
+        .record_js_jit_lane_entry(callee.target.program(), callee.target.function);
 }
 
 /// Links the native frame at `depth`: the `Script` activation its call would have made. Its
@@ -160,18 +192,37 @@ fn link_header(cx: *mut LaneContext, window: Registers, index: usize) {
 pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
     let vm = unsafe { vm(cx) };
     // SAFETY: each slot below the top holds at least its prefix.
-    let below = depth.checked_sub(1).map(|below| unsafe { let record = &*vm.lane_stack.records_mut().slot(below); (record.callee, record.window) }).filter(|&(callee, _)| !callee.is_null());
-    let caller = below.map_or_else(|| CallerState::of_context(cx), |(callee, window)| CallerState::of_frame(callee, window));
+    let below = depth
+        .checked_sub(1)
+        .map(|below| unsafe {
+            let record = &*vm.lane_stack.records_mut().slot(below);
+            (record.callee, record.window)
+        })
+        .filter(|&(callee, _)| !callee.is_null());
+    let caller = below.map_or_else(
+        || CallerState::of_context(cx),
+        |(callee, window)| CallerState::of_frame(callee, window),
+    );
     let slot = vm.lane_stack.records_mut().slot(depth);
     // SAFETY: the frame names the caller-owned callee, whose call record lies in its caller's view.
-    let (callee_at, this, body, window_at) = unsafe { let prefix = &*slot; (prefix.callee, prefix.this, prefix.body, prefix.window) };
+    let (callee_at, this, body, window_at) = unsafe {
+        let prefix = &*slot;
+        (prefix.callee, prefix.this, prefix.body, prefix.window)
+    };
     let callee = unsafe { &*callee_at };
     let argc = ImmediateLayout::argument_count(unsafe { (*(callee.call as Ip)).imm() });
-    let completion = if callee.forwarder.is_some() { Completion::Forwarder } else { Completion::Plain };
+    let completion = if callee.forwarder.is_some() {
+        Completion::Forwarder
+    } else {
+        Completion::Plain
+    };
     // SAFETY: the slot lies within the activations' capacity, below the top.
     unsafe {
         slot.write(Activation {
-            callee: callee_at, this, body, window: window_at,
+            callee: callee_at,
+            this,
+            body,
+            window: window_at,
             function: callee.target.function,
             call: callee.call as Ip,
             caller_base: caller.base,
@@ -195,11 +246,14 @@ pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
 fn enter_linked_window(vm: &mut Vm, window_at: usize, this: u64, callee: &DirectCallee) {
     let window = Registers(window_at as *mut Value);
     // SAFETY: the program store keeps the view alive with its program.
-    crate::dispatch_fast::note_lane_this(vm, Value::from_bits(this), || unsafe { (*callee.target.view).this_rows });
+    crate::dispatch_fast::note_lane_this(vm, Value::from_bits(this), || unsafe {
+        (*callee.target.view).this_rows
+    });
     window.set_this(Value::from_bits(this));
     window.set_env(callee.target.env);
     window.set_capture(callee.target.capture);
-    vm.programs.record_js_jit_lane_entry(callee.target.program(), callee.target.function);
+    vm.programs
+        .record_js_jit_lane_entry(callee.target.program(), callee.target.function);
 }
 
 /// Runs `helper`, which pushes activations or runs guest code, with the context of the
@@ -218,7 +272,9 @@ fn in_innermost_frame_of(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> 
     let vm = unsafe { vm(cx) };
     vm.link_natives(cx);
     materialize_running_leaf_in_lane(cx);
-    let Some(frame) = vm.lane_stack.top_native() else { return helper() };
+    let Some(frame) = vm.lane_stack.top_native() else {
+        return helper();
+    };
     let owner = CallerState::of_context(cx);
     // Native frames are records on top of the records: a record index.
     let depth = vm.lane_stack.record_count();
@@ -237,7 +293,10 @@ fn in_innermost_frame_of(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> 
 /// The environment a running body's captures resolve in when it runs as a native callee: its
 /// closure's, which no lane activation holds; `None` in the activation's own.
 pub(crate) fn innermost_callee_env(cx: *mut LaneContext) -> Option<Value> {
-    unsafe { vm(cx) }.lane_stack.top_native().map(crate::compiled::direct_callee::frame_env)
+    unsafe { vm(cx) }
+        .lane_stack
+        .top_native()
+        .map(crate::compiled::direct_callee::frame_env)
 }
 
 /// Continues the lane in the innermost native frame a run left inside: the frames become
@@ -245,9 +304,13 @@ pub(crate) fn innermost_callee_env(cx: *mut LaneContext) -> Option<Value> {
 /// forwarding constructor rides in its side record, `SidePayload::Forwarder`), and the context becomes the
 /// innermost's. Its view and the body it ran, where the run left inside frames.
 #[inline(always)]
-pub(crate) fn advance_into_frames(cx: *mut LaneContext) -> Option<(&'static LaneView, &'static crate::compiled::LaneMethod)> {
+pub(crate) fn advance_into_frames(
+    cx: *mut LaneContext,
+) -> Option<(&'static LaneView, &'static crate::compiled::LaneMethod)> {
     // A run that left no native frame, the common completion, has nothing to link or advance.
-    if !left_native_frames(cx) { return None; }
+    if !left_native_frames(cx) {
+        return None;
+    }
     advance_into_native_frames(cx)
 }
 
@@ -260,17 +323,25 @@ pub(crate) fn left_native_frames(cx: *mut LaneContext) -> bool {
 
 /// `advance_into_frames` past its test: the native frames to link and advance into.
 #[inline(never)]
-fn advance_into_native_frames(cx: *mut LaneContext) -> Option<(&'static LaneView, &'static crate::compiled::LaneMethod)> {
+fn advance_into_native_frames(
+    cx: *mut LaneContext,
+) -> Option<(&'static LaneView, &'static crate::compiled::LaneMethod)> {
     let vm = unsafe { vm(cx) };
     vm.link_natives(cx);
     let headers = vm.lane_stack.header_native_depth();
-    let (count, len) = (vm.lane_stack.record_native_depth_in_run(headers), vm.lane_stack.record_count());
+    let (count, len) = (
+        vm.lane_stack.record_native_depth_in_run(headers),
+        vm.lane_stack.record_count(),
+    );
     // The innermost frame's callee, body and window, as the frames leave it.
     let mut innermost: Option<(*const DirectCallee, usize, usize)> = None;
     for depth in len - count..len {
         let slot = vm.lane_stack.records_mut().slot(depth);
         // SAFETY: a linked frame holds its prefix; its callee outlives the run.
-        let (callee, body, window) = unsafe { let prefix = &*slot; (prefix.callee, prefix.body, prefix.window) };
+        let (callee, body, window) = unsafe {
+            let prefix = &*slot;
+            (prefix.callee, prefix.body, prefix.window)
+        };
         // The leave inside the callee's body counts on its cell's word, which no handler entry notes.
         unsafe { &*(*callee).target.view }.note_native_leave();
         note_native_this(vm, callee, window);
@@ -278,7 +349,8 @@ fn advance_into_native_frames(cx: *mut LaneContext) -> Option<(&'static LaneView
         // Its skipped constructor, its descriptor's until now, rides in its side record from
         // here on (`LaneStack::record_sided`); the frames are the innermost, outermost first.
         if let Some(skipped) = unsafe { &*callee }.forwarder {
-            vm.lane_stack.push_record_side(depth, SidePayload::Forwarder(skipped));
+            vm.lane_stack
+                .push_record_side(depth, SidePayload::Forwarder(skipped));
         }
         innermost = Some((callee, body, window));
     }
@@ -294,30 +366,51 @@ fn advance_into_native_frames(cx: *mut LaneContext) -> Option<(&'static LaneView
             let index = base + depth - 1 - above;
             let side_at = unsafe { (*stack.sides.get()).len() } - 1 - above;
             let side = unsafe { &mut (&mut *stack.sides.get())[side_at] };
-            let desc = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
+            let desc =
+                unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
             unsafe { &*desc.target.view }.note_native_leave();
-            let frame = (desc as *const DirectCallee, stack.body_table[index], window.0.addr());
+            let frame = (
+                desc as *const DirectCallee,
+                stack.body_table[index],
+                window.0.addr(),
+            );
             advanced.push((frame.0, frame.2));
-            if let Some(skipped) = desc.forwarder { side.payload = super::lane_frames::SidePayload::Forwarder(skipped); }
+            if let Some(skipped) = desc.forwarder {
+                side.payload = super::lane_frames::SidePayload::Forwarder(skipped);
+            }
             side.native = super::lane_frames::NO_NATIVE;
-            if above == 0 { innermost = Some(frame); }
+            if above == 0 {
+                innermost = Some(frame);
+            }
             window = window.plain_caller().1;
         }
     }
-    for (callee, window) in advanced { note_native_this(vm, callee, window); }
+    for (callee, window) in advanced {
+        note_native_this(vm, callee, window);
+    }
     let (callee_at, body, window) = innermost?;
     CallerState::of_frame(callee_at, window).install(cx);
     // The body the call ran is the cell's at that moment, not the descriptor's; the caller's
     // code lease pins a named callee body through recovery, and the view pins every body it published.
     let callee = unsafe { &*callee_at };
-    Some(unsafe { (&*callee.target.view, &*(body as *const crate::compiled::LaneMethod)) })
+    Some(unsafe {
+        (
+            &*callee.target.view,
+            &*(body as *const crate::compiled::LaneMethod),
+        )
+    })
 }
 
 /// `note_lane_this` for a native frame of `callee` at `window` the lane takes over: compiled code bound its
 /// `this` (the b-jit's call row, the u-jit's push), and the interpreter's rows run the frame from here.
 fn note_native_this(vm: &Vm, callee: *const DirectCallee, window: usize) {
     // SAFETY: a linked frame names the caller-owned callee, whose view outlives the run; its window holds its context words.
-    let (view, this) = unsafe { ((*callee).target.view, Registers(window as *mut Value).this()) };
+    let (view, this) = unsafe {
+        (
+            (*callee).target.view,
+            Registers(window as *mut Value).this(),
+        )
+    };
     crate::dispatch_fast::note_lane_this(vm, this, || unsafe { (*view).this_rows });
 }
 
@@ -325,11 +418,21 @@ fn note_native_this(vm: &Vm, callee: *const DirectCallee, window: usize) {
 pub(crate) fn discard_frames(cx: *mut LaneContext) {
     let vm = unsafe { vm(cx) };
     let headers = vm.lane_stack.header_native_depth();
-    let (count, len) = (vm.lane_stack.record_native_depth_in_run(headers), vm.lane_stack.record_count());
-    if headers == 0 && count == 0 { return; }
+    let (count, len) = (
+        vm.lane_stack.record_native_depth_in_run(headers),
+        vm.lane_stack.record_count(),
+    );
+    if headers == 0 && count == 0 {
+        return;
+    }
     // The headers first, innermost out: the last one popped is the outermost, whose window the run releases.
     let mut outer = None;
-    for _ in 0..headers { outer = vm.lane_stack.pop_activation().map(|frame| frame.window_word()); }
+    for _ in 0..headers {
+        outer = vm
+            .lane_stack
+            .pop_activation()
+            .map(|frame| frame.window_word());
+    }
     if count != 0 {
         // SAFETY: the values hold no drop glue; native frames own no side record.
         unsafe {
@@ -338,7 +441,9 @@ pub(crate) fn discard_frames(cx: *mut LaneContext) {
         }
     }
     // SAFETY: the window belonged to the outermost discarded native record, now gone.
-    if let Some(window) = outer { unsafe { vm.lane_stack.values.release_window(window) }; }
+    if let Some(window) = outer {
+        unsafe { vm.lane_stack.values.release_window(window) };
+    }
 }
 
 /// Retires the bodies of the native headers the lane continues in, innermost out, as `retire_bodies` does for
@@ -349,7 +454,9 @@ pub(crate) fn retire_header_bodies(cx: *mut LaneContext) {
     let (depth, base) = (stack.plain.depth.get(), stack.frames_below_plain());
     for above in 0..headers {
         let index = base + depth - 1 - above;
-        if stack.body_table[index] == 0 { break; }
+        if stack.body_table[index] == 0 {
+            break;
+        }
         stack.body_table[index] = 0;
     }
 }

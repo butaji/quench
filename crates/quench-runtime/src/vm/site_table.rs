@@ -50,9 +50,8 @@ pub(in crate::vm) mod storage {
     /// A private anonymous mapping of `bytes` zero bytes.
     pub(in crate::vm) fn map_zeroed(bytes: usize) -> NonNull<u8> {
         // SAFETY: a fresh anonymous private mapping aliases no existing memory.
-        let base = unsafe {
-            quench_alloc::map_anonymous(bytes, libc::PROT_READ | libc::PROT_WRITE, 0)
-        };
+        let base =
+            unsafe { quench_alloc::map_anonymous(bytes, libc::PROT_READ | libc::PROT_WRITE, 0) };
         assert!(base != libc::MAP_FAILED, "cache site table mapping failed");
         NonNull::new(base.cast()).expect("mmap returned a mapping")
     }
@@ -73,7 +72,8 @@ pub(in crate::vm) mod storage {
     use std::ptr::NonNull;
 
     fn layout(bytes: usize) -> Layout {
-        Layout::from_size_align(bytes, super::MAPPING_GRANULE_BYTES).expect("cache site table layout")
+        Layout::from_size_align(bytes, super::MAPPING_GRANULE_BYTES)
+            .expect("cache site table layout")
     }
 
     pub(in crate::vm) fn map_zeroed(bytes: usize) -> NonNull<u8> {
@@ -97,7 +97,10 @@ fn page_size() -> usize {
     *PAGE.get_or_init(|| {
         // SAFETY: a plain query.
         let bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        usize::try_from(bytes).ok().filter(|bytes| bytes.is_power_of_two()).unwrap_or(MAPPING_GRANULE_BYTES)
+        usize::try_from(bytes)
+            .ok()
+            .filter(|bytes| bytes.is_power_of_two())
+            .unwrap_or(MAPPING_GRANULE_BYTES)
     })
 }
 
@@ -115,7 +118,11 @@ unsafe impl<T: SiteEntry + Send> Send for CacheSiteTable<T> {}
 
 impl<T: SiteEntry> Default for CacheSiteTable<T> {
     fn default() -> Self {
-        Self { base: std::ptr::NonNull::dangling(), len: 0, capacity: 0 }
+        Self {
+            base: std::ptr::NonNull::dangling(),
+            len: 0,
+            capacity: 0,
+        }
     }
 }
 
@@ -219,12 +226,20 @@ impl<T: SiteEntry> CacheSiteTable<T> {
     /// was emptied, made each page of the range resident, though most sites of a large
     /// bundle never record.
     pub(super) fn empty_range(&mut self, range: std::ops::Range<usize>) {
-        assert!(range.start <= range.end && range.end <= self.len, "cache site range out of range");
+        assert!(
+            range.start <= range.end && range.end <= self.len,
+            "cache site range out of range"
+        );
         if range.is_empty() {
             return;
         }
         // SAFETY: the range lies inside the table's mapping.
-        let start = unsafe { self.base.as_ptr().cast::<u8>().add(range.start * Self::ENTRY_BYTES) };
+        let start = unsafe {
+            self.base
+                .as_ptr()
+                .cast::<u8>()
+                .add(range.start * Self::ENTRY_BYTES)
+        };
         let bytes = range.len() * Self::ENTRY_BYTES;
         #[cfg(target_os = "linux")]
         {

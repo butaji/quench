@@ -7,27 +7,42 @@ impl Vm {
     /// ToString of a value that is no object runs no guest code, so when none is one each
     /// value's string is made once and the values follow their strings' order; an object's
     /// ToString is called at each comparison, as the comparison calls it.
-    pub(super) fn sort_by_string_order(&mut self, p: &ResidualProgram, values: &mut Vec<Value>) -> Result<(), JsError> {
+    pub(super) fn sort_by_string_order(
+        &mut self,
+        p: &ResidualProgram,
+        values: &mut Vec<Value>,
+    ) -> Result<(), JsError> {
         // A lone value is never compared, so it is not converted.
         if values.len() <= 1 || values.iter().any(|value| self.is_object_like(*value)) {
             return crate::vm::sort::try_stable_sort_by(values, |left, right| {
-                let (left, right) = (self.coerce_js_string(p, *left)?, self.coerce_js_string(p, *right)?);
+                let (left, right) = (
+                    self.coerce_js_string(p, *left)?,
+                    self.coerce_js_string(p, *right)?,
+                );
                 Ok(left.order(&right))
             });
         }
         // Integers order by their decimal text without making it: one key each
         // (`int_string_key`), then a stable sort of the keys.
         if values.iter().all(|value| value.as_int().is_some()) {
-            let mut keyed: Vec<(u64, Value)> = values.iter().map(|value| (int_string_key(value.as_int().unwrap_or(0)), *value)).collect();
+            let mut keyed: Vec<(u64, Value)> = values
+                .iter()
+                .map(|value| (int_string_key(value.as_int().unwrap_or(0)), *value))
+                .collect();
             keyed.sort_by_key(|(key, _)| *key);
             for (slot, (_, value)) in values.iter_mut().zip(keyed) {
                 *slot = value;
             }
             return Ok(());
         }
-        let keys = values.iter().map(|value| self.coerce_js_string(p, *value)).collect::<Result<Vec<_>, _>>()?;
+        let keys = values
+            .iter()
+            .map(|value| self.coerce_js_string(p, *value))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut order: Vec<usize> = (0..values.len()).collect();
-        crate::vm::sort::try_stable_sort_by(&mut order, |left, right| Ok::<_, JsError>(keys[*left].order(&keys[*right])))?;
+        crate::vm::sort::try_stable_sort_by(&mut order, |left, right| {
+            Ok::<_, JsError>(keys[*left].order(&keys[*right]))
+        })?;
         *values = order.iter().map(|index| values[*index]).collect();
         Ok(())
     }
@@ -50,7 +65,9 @@ const SIGN_BIT: u32 = 40;
 /// count, by which a prefix comes first.
 fn int_string_key(value: i32) -> u64 {
     let magnitude = u64::from(value.unsigned_abs());
-    let digits = magnitude.checked_ilog10().map_or(ONE_DIGIT, |log| log + ONE_DIGIT);
+    let digits = magnitude
+        .checked_ilog10()
+        .map_or(ONE_DIGIT, |log| log + ONE_DIGIT);
     let scaled = magnitude * TEXT_RADIX.pow(INT_DIGITS - digits);
     (u64::from(value >= 0) << SIGN_BIT) | (scaled << DIGIT_COUNT_BITS) | u64::from(digits)
 }

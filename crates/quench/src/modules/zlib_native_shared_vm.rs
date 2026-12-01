@@ -1,9 +1,9 @@
 //! `internalBinding('zlib')` (src/node_zlib.cc): compression handles lib/zlib.js drives.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use super::zlib_native_codec::{Codec as Engine, Failure, Step};
 use super::zlib_constants::Mode;
+use super::zlib_native_codec::{Codec as Engine, Failure, Step};
 use crate::host::NodeHost;
 use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 const CACHE: &str = "\0binding:zlib/native";
@@ -88,33 +88,58 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let result = c.object_rooted()?;
         let constructors = [
             ("Zlib", crate::host::shared_vm::marked_operation!("Zlib")),
-            ("ZstdCompress", crate::host::shared_vm::marked_operation!("ZstdCompress")),
-            ("ZstdDecompress", crate::host::shared_vm::marked_operation!("ZstdDecompress")),
-            ("BrotliEncoder", crate::host::shared_vm::marked_operation!("BrotliEncoder")),
-            ("BrotliDecoder", crate::host::shared_vm::marked_operation!("BrotliDecoder")),
+            (
+                "ZstdCompress",
+                crate::host::shared_vm::marked_operation!("ZstdCompress"),
+            ),
+            (
+                "ZstdDecompress",
+                crate::host::shared_vm::marked_operation!("ZstdDecompress"),
+            ),
+            (
+                "BrotliEncoder",
+                crate::host::shared_vm::marked_operation!("BrotliEncoder"),
+            ),
+            (
+                "BrotliDecoder",
+                crate::host::shared_vm::marked_operation!("BrotliDecoder"),
+            ),
         ];
         for (name, operation) in constructors {
-            let ctor =
-                c.host_constructor_with_data(operation.id(), api)?;
+            let ctor = c.host_constructor_with_data(operation.id(), api)?;
             let proto = get(c, ctor, "prototype")?;
             for (name, op) in [
-                ("write", crate::host::shared_vm::operation!("zlibNativeWrite")),
-                ("writeSync", crate::host::shared_vm::operation!("zlibNativeWriteSync")),
-                ("close", crate::host::shared_vm::operation!("zlibNativeClose")),
+                (
+                    "write",
+                    crate::host::shared_vm::operation!("zlibNativeWrite"),
+                ),
+                (
+                    "writeSync",
+                    crate::host::shared_vm::operation!("zlibNativeWriteSync"),
+                ),
+                (
+                    "close",
+                    crate::host::shared_vm::operation!("zlibNativeClose"),
+                ),
                 ("init", crate::host::shared_vm::operation!("zlibNativeInit")),
-                ("params", crate::host::shared_vm::operation!("zlibNativeParams")),
-                ("reset", crate::host::shared_vm::operation!("zlibNativeReset")),
+                (
+                    "params",
+                    crate::host::shared_vm::operation!("zlibNativeParams"),
+                ),
+                (
+                    "reset",
+                    crate::host::shared_vm::operation!("zlibNativeReset"),
+                ),
             ] {
-                let f = c.host_function_named_with_data(
-                    op,
-                    name,
-                    api,
-                )?;
+                let f = c.host_function_named_with_data(op, name, api)?;
                 define(c, proto, name, f)?;
             }
             define(c, result, name, ctor)?;
         }
-        let crc32 = c.host_function_named(crate::host::shared_vm::operation!("zlibNativeCrc32"), "crc32")?;
+        let crc32 = c.host_function_named(
+            crate::host::shared_vm::operation!("zlibNativeCrc32"),
+            "crc32",
+        )?;
         define(c, result, "crc32", crc32)?;
         let version = c.string_rooted(&super::zlib_native_codec::version());
         define(c, result, "ZLIB_VERSION", version)?;
@@ -176,16 +201,12 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
     let set = get(c, api, "set")?;
     c.call_rooted(set, map, &[handle, data])?;
     let identity = c.host_weak_root(handle)?;
-    node_state(c)
-        .borrow_mut()
-        .zlib_native
-        .entries
-        .push(Entry {
-            identity,
-            mode,
-            phase: Phase::New,
-            close_requested: false,
-        });
+    node_state(c).borrow_mut().zlib_native.entries.push(Entry {
+        identity,
+        mode,
+        phase: Phase::New,
+        close_requested: false,
+    });
     Ok(handle)
 }
 pub(crate) fn initialize(
@@ -199,24 +220,23 @@ pub(crate) fn initialize(
     if !matches!(shared.borrow().zlib_native.entries[i].phase, Phase::New) {
         return Err(fail(c, "Compression handle already initialized"));
     }
-    let (engine, state_index, callback_index) =
-        if mode.is_zstd() {
-            let params = parameter_values(c, args)?;
-            let pledge = pledged_size(c, args.get(1).copied())?;
-            let dictionary = dictionary_bytes(c, args.get(4).copied())?;
-            let reject_trailing = flag(c, args, 5);
-            (
-                Engine::zstd(mode, &params, pledge, dictionary, reject_trailing),
-                2,
-                3,
-            )
-        } else if matches!(mode, Mode::BrotliCompress | Mode::BrotliDecompress) {
-            let params = parameter_values(c, args)?;
-            let dictionary = dictionary_bytes(c, args.get(3).copied())?;
-            (Engine::brotli(mode, &params, dictionary), 1, 2)
-        } else {
-            initialize_zlib(c, mode, args)?
-        };
+    let (engine, state_index, callback_index) = if mode.is_zstd() {
+        let params = parameter_values(c, args)?;
+        let pledge = pledged_size(c, args.get(1).copied())?;
+        let dictionary = dictionary_bytes(c, args.get(4).copied())?;
+        let reject_trailing = flag(c, args, 5);
+        (
+            Engine::zstd(mode, &params, pledge, dictionary, reject_trailing),
+            2,
+            3,
+        )
+    } else if matches!(mode, Mode::BrotliCompress | Mode::BrotliDecompress) {
+        let params = parameter_values(c, args)?;
+        let dictionary = dictionary_bytes(c, args.get(3).copied())?;
+        (Engine::brotli(mode, &params, dictionary), 1, 2)
+    } else {
+        initialize_zlib(c, mode, args)?
+    };
     let api = c.host_function_data()?;
     let engine = match engine {
         Ok(engine) => engine,
@@ -227,7 +247,12 @@ pub(crate) fn initialize(
             } else {
                 "Initialization failed"
             };
-            return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::ZLIB_INITIALIZATION_FAILED, init_message));
+            return Err(throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
+                init_message,
+            ));
         }
     };
     let data = payload(c, api, handle)?;
@@ -249,7 +274,12 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         return Ok(None);
     };
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
-        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "pledgedSrcSize must be a number"));
+        return Err(throw_plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            "pledgedSrcSize must be a number",
+        ));
     };
     let message =
         if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_JS_INTEGER {
@@ -259,7 +289,12 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         } else {
             return Ok(Some(number as u64));
         };
-    Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, message))
+    Err(throw_plain_coded(
+        c,
+        Plain::RangeError,
+        crate::modules::codes::OUT_OF_RANGE,
+        message,
+    ))
 }
 fn dictionary_bytes(
     c: &mut Context<'_>,
@@ -272,7 +307,12 @@ fn dictionary_bytes(
     if let Some(bytes) = c.view_bytes_rooted(value) {
         return Ok(Some(bytes));
     }
-    Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "dictionary must be an ArrayBufferView if provided"))
+    Err(throw_plain_coded(
+        c,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        "dictionary must be an ArrayBufferView if provided",
+    ))
 }
 fn parameter_values(c: &mut Context<'_>, args: &[RootId]) -> Result<Vec<u32>, RootedError> {
     let params = args
@@ -289,7 +329,10 @@ fn parameter_values(c: &mut Context<'_>, args: &[RootId]) -> Result<Vec<u32>, Ro
 }
 /// The optional `rejectGarbageAfterEnd` boolean at `index`.
 fn flag(c: &Context<'_>, args: &[RootId], index: usize) -> bool {
-    args.get(index).and_then(|v| c.rooted_value(*v)).and_then(|v| v.as_bool()).unwrap_or(false)
+    args.get(index)
+        .and_then(|v| c.rooted_value(*v))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 fn initialize_zlib(
     c: &mut Context<'_>,
@@ -306,7 +349,15 @@ fn initialize_zlib(
     let dictionary = args.get(6).copied().and_then(|v| c.view_bytes_rooted(v));
     let reject_garbage_after_end = flag(c, args, 7);
     Ok((
-        Engine::new(mode, values[0], values[1], values[2], values[3], dictionary, reject_garbage_after_end),
+        Engine::new(
+            mode,
+            values[0],
+            values[1],
+            values[2],
+            values[3],
+            dictionary,
+            reject_garbage_after_end,
+        ),
         4,
         5,
     ))
@@ -330,11 +381,17 @@ fn arguments(c: &mut Context<'_>, args: &[RootId]) -> Result<Write, RootedError>
         .ok_or_else(|| RootedError::host("compression input missing"))?;
     let begin = number(c, args, 2)?;
     let length = number(c, args, 3)?;
-    let range = begin..begin.checked_add(length).ok_or_else(|| fail(c, "Compression input range overflow"))?;
+    let range = begin
+        ..begin
+            .checked_add(length)
+            .ok_or_else(|| fail(c, "Compression input range overflow"))?;
     // Not copied: a synchronous write reads the view, often a whole file's bytes, in place.
     let input = if c.rooted_value(input).is_some_and(|v| v.is_null()) && length == 0 {
         None
-    } else if c.with_view_bytes_rooted(input, |bytes| range.end <= bytes.len()).ok_or_else(|| fail(c, "Compression input is not a buffer view"))? {
+    } else if c
+        .with_view_bytes_rooted(input, |bytes| range.end <= bytes.len())
+        .ok_or_else(|| fail(c, "Compression input is not a buffer view"))?
+    {
         Some((input, range))
     } else {
         return Err(fail(c, "Compression input range out of bounds"));
@@ -366,7 +423,11 @@ fn arguments(c: &mut Context<'_>, args: &[RootId]) -> Result<Write, RootedError>
 }
 /// A worker's own copy of the input range, which the guest may change while it runs.
 fn input_copy(c: &Context<'_>, input: Option<&(RootId, std::ops::Range<usize>)>) -> Vec<u8> {
-    input.and_then(|(view, range)| c.with_view_bytes_rooted(*view, |bytes| bytes.get(range.clone()).map(<[u8]>::to_vec))?).unwrap_or_default()
+    input
+        .and_then(|(view, range)| {
+            c.with_view_bytes_rooted(*view, |bytes| bytes.get(range.clone()).map(<[u8]>::to_vec))?
+        })
+        .unwrap_or_default()
 }
 fn complete(
     c: &mut Context<'_>,
@@ -383,9 +444,13 @@ fn complete(
             // A worker's output is copied in; a synchronous write wrote in place.
             if let Some(output) = output {
                 let range = delivery.offset..delivery.offset + step.produced;
-                c.with_buffer_bytes_mut_rooted(delivery.target, |bytes| bytes.get_mut(range).map(|to| to.copy_from_slice(&output[..step.produced])))
-                    .flatten()
-                    .ok_or_else(|| fail(c, "Compression output is not writable"))?;
+                c.with_buffer_bytes_mut_rooted(delivery.target, |bytes| {
+                    bytes
+                        .get_mut(range)
+                        .map(|to| to.copy_from_slice(&output[..step.produced]))
+                })
+                .flatten()
+                .ok_or_else(|| fail(c, "Compression output is not writable"))?;
             }
             let state = get(c, data, "state")?;
             for (name, n) in [
@@ -414,7 +479,10 @@ pub(crate) fn write_sync(
     let shared = node_state(c);
     let write = arguments(c, args)?;
     let api = c.host_function_data()?;
-    let phase = std::mem::replace(&mut shared.borrow_mut().zlib_native.entries[i].phase, Phase::New);
+    let phase = std::mem::replace(
+        &mut shared.borrow_mut().zlib_native.entries[i].phase,
+        Phase::New,
+    );
     let mut engine = match phase {
         Phase::Ready(engine) => engine,
         other => {
@@ -425,14 +493,20 @@ pub(crate) fn write_sync(
     // The engine writes into the output view itself, as Node's does.
     let range = write.delivery.offset..write.delivery.offset + write.delivery.capacity;
     let (flush, target) = (write.flush, write.delivery.target);
-    let step = |from: &[u8], bytes: &mut [u8]| bytes.get_mut(range).map(|to| engine.write(flush, from, to));
+    let step = |from: &[u8], bytes: &mut [u8]| {
+        bytes.get_mut(range).map(|to| engine.write(flush, from, to))
+    };
     let result = match write.input {
-        Some((input, within)) => c.with_view_and_buffer_bytes_mut_rooted(input, within, target, step),
+        Some((input, within)) => {
+            c.with_view_and_buffer_bytes_mut_rooted(input, within, target, step)
+        }
         None => c.with_buffer_bytes_mut_rooted(target, |bytes| step(&[], bytes)),
     };
     // Restore the real engine before any guest callback can close or re-enter it.
     shared.borrow_mut().zlib_native.entries[i].phase = Phase::Ready(engine);
-    let result = result.flatten().ok_or_else(|| fail(c, "Compression output is not writable"))?;
+    let result = result
+        .flatten()
+        .ok_or_else(|| fail(c, "Compression output is not writable"))?;
     complete(c, api, handle, write.delivery, &result, None, false)?;
     Ok(c.undefined())
 }
@@ -451,7 +525,8 @@ fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     shared.borrow_mut().scheduler.queue_shared_immediate(
         id,
         super::shared_event_loop::SharedImmediateOwner::Host,
-        super::shared_event_loop::SharedCallback { execution: None,
+        super::shared_event_loop::SharedCallback {
+            execution: None,
             callback,
             receiver,
             args: Vec::new(),
@@ -468,7 +543,10 @@ pub(crate) fn write(
     let write = arguments(c, args)?;
     let api = c.host_function_data()?;
     let shared = node_state(c);
-    let phase = std::mem::replace(&mut shared.borrow_mut().zlib_native.entries[i].phase, Phase::New);
+    let phase = std::mem::replace(
+        &mut shared.borrow_mut().zlib_native.entries[i].phase,
+        Phase::New,
+    );
     let mut engine = match phase {
         Phase::Ready(engine) => engine,
         other => {
@@ -516,7 +594,7 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
             _ => {
                 return Err(RootedError::host(
                     "compression completion has no pending work",
-                ))
+                ));
             }
         }
     };
@@ -529,7 +607,7 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
         Err(TryRecvError::Disconnected) => {
             return Err(RootedError::host(
                 "compression worker terminated without a result",
-            ))
+            ));
         }
     };
     let Completed {
@@ -638,34 +716,66 @@ fn with_engine(
     }
 }
 /// `reset()`.
-pub(crate) fn reset(c: &mut Context<'_>, handle: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    with_engine(c, handle, "Cannot reset zlib stream while a write is in progress", Engine::reset)
+pub(crate) fn reset(
+    c: &mut Context<'_>,
+    handle: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    with_engine(
+        c,
+        handle,
+        "Cannot reset zlib stream while a write is in progress",
+        Engine::reset,
+    )
 }
 /// `params(level, strategy)`.
-pub(crate) fn params(c: &mut Context<'_>, handle: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params(
+    c: &mut Context<'_>,
+    handle: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut values = [0; 2];
     for (value, arg) in values.iter_mut().zip(args) {
         *value = c.to_number(*arg)? as i32;
     }
     let [level, strategy] = values;
-    with_engine(c, handle, "Cannot set parameters while a write is in progress", |engine| engine.params(level, strategy))
+    with_engine(
+        c,
+        handle,
+        "Cannot set parameters while a write is in progress",
+        |engine| engine.params(level, strategy),
+    )
 }
 /// `crc32(data, value)`: zlib's CRC-32 continued from `value` over a view or a string's
 /// UTF-8 bytes.
-pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let data = args.first().copied().ok_or_else(|| RootedError::host("crc32 data missing"))?;
+pub(crate) fn crc32(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let data = args
+        .first()
+        .copied()
+        .ok_or_else(|| RootedError::host("crc32 data missing"))?;
     let bytes = match c.string_text(data)? {
         Some(text) => text.into_bytes(),
-        None => c.view_bytes_rooted(data).ok_or_else(|| fail(c, "crc32 data must be a string or a buffer view"))?,
+        None => c
+            .view_bytes_rooted(data)
+            .ok_or_else(|| fail(c, "crc32 data must be a string or a buffer view"))?,
     };
     let value = match args.get(1) {
         Some(value) => c.to_number(*value)? as u32,
         None => 0,
     };
-    let crc = bytes.chunks(libz_rs_sys::uInt::MAX as usize).fold(value, |crc, chunk| {
-        // SAFETY: a valid buffer of the length passed.
-        unsafe { libz_rs_sys::crc32(crc.into(), chunk.as_ptr(), chunk.len() as libz_rs_sys::uInt) as u32 }
-    });
+    let crc = bytes
+        .chunks(libz_rs_sys::uInt::MAX as usize)
+        .fold(value, |crc, chunk| {
+            // SAFETY: a valid buffer of the length passed.
+            unsafe {
+                libz_rs_sys::crc32(crc.into(), chunk.as_ptr(), chunk.len() as libz_rs_sys::uInt)
+                    as u32
+            }
+        });
     Ok(c.number(f64::from(crc)))
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {

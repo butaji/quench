@@ -3,22 +3,25 @@
 pub(crate) mod compile_cache;
 pub(crate) mod hmr;
 pub(crate) mod node_host;
-pub(crate) mod real_path;
+pub mod pollers;
 pub mod process_start;
+pub(crate) mod real_path;
 pub mod resident_pages;
+pub(crate) mod shared_vm;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod start_text;
-pub(crate) mod shared_vm;
-pub(crate) mod ts_checker;
-pub(crate) mod startup_snapshot;
 pub mod startup_image;
+pub(crate) mod startup_snapshot;
+pub(crate) mod ts_checker;
 pub mod wasm_frontend;
-pub mod pollers;
 
 pub(crate) use crate::shared_run::EntryGoal;
-pub(crate) use node_host::{SharedNodeState, Teardown};
-pub use node_host::{unlinked_operation, HostCapabilities, HostPoller, HostPollers, NodeHost, NodeOutputSink};
-pub use shared_vm::{enable_dynamic_source, enable_wasm, OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
 #[cfg(feature = "native-execution")]
 pub use node_host::NativeProgramResolver;
-
+pub use node_host::{
+    HostCapabilities, HostPoller, HostPollers, NodeHost, NodeOutputSink, unlinked_operation,
+};
+pub(crate) use node_host::{SharedNodeState, Teardown};
+pub use shared_vm::{
+    OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS, enable_dynamic_source, enable_wasm,
+};

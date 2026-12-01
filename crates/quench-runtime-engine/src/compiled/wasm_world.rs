@@ -6,9 +6,9 @@
 //! Owner: base tier (Wasm rows). Both the b-jit's instance compile (`stitched_entry`) and the image
 //! driver (`wasm_image::rows`) build their World here.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// The callouts a function's rows call, by address.
 pub(crate) struct Callouts {
@@ -31,7 +31,12 @@ impl Callouts {
 
     /// One value for every callout.
     pub(crate) const fn all(word: u64) -> Self {
-        Self { vm_call: word, table: word, gc: word, allocate: word }
+        Self {
+            vm_call: word,
+            table: word,
+            gc: word,
+            allocate: word,
+        }
     }
 }
 
@@ -64,7 +69,9 @@ impl Analysis<'_> {
             if vm.heap_reads().v128(value).is_some() {
                 return None;
             }
-            let bits = vm.decode_bits64(value).unwrap_or(u64::from(value.wasm_bits32()));
+            let bits = vm
+                .decode_bits64(value)
+                .unwrap_or(u64::from(value.wasm_bits32()));
             (naming.constant)(bits).then_some(bits)
         };
         // A global access names its environment slot in the full plan; the row reads the cell from
@@ -73,11 +80,17 @@ impl Analysis<'_> {
             if !full_plan.reachable(pc) {
                 return None;
             }
-            let Slot::Binding(slot) = full_plan.operand(pc) else { return None };
-            Some((slot, quench_runtime::staged::wasm_instance::Storage::of(self.global_type(slot)?)))
+            let Slot::Binding(slot) = full_plan.operand(pc) else {
+                return None;
+            };
+            Some((
+                slot,
+                quench_runtime::staged::wasm_instance::Storage::of(self.global_type(slot)?),
+            ))
         };
         let vector_constant = |at: usize| vm.heap_reads().v128(vm.programs.constant(program, at)?);
-        let vector_move = |pc: usize| full_plan.reachable(pc) && full_plan.operand(pc) == Slot::Vector;
+        let vector_move =
+            |pc: usize| full_plan.reachable(pc) && full_plan.operand(pc) == Slot::Vector;
         // A table or segment operation names its bindings in the full plan, as the u-jit reads them.
         let table_bindings = |pc: usize| -> Option<(Option<u32>, Option<u32>)> {
             if !full_plan.reachable(pc) {
@@ -95,9 +108,15 @@ impl Analysis<'_> {
         };
         // A call holds the reference registers its state names (`wasm_roots`), and an allocating step
         // reads the operands its plan gives their kinds (`wasm_gc_allocate`).
-        let references = |pc: usize| -> Vec<u16> { full_plan.references.get(pc).cloned().unwrap_or_default() };
+        let references =
+            |pc: usize| -> Vec<u16> { full_plan.references.get(pc).cloned().unwrap_or_default() };
         let gc_reads = |pc: usize| -> Vec<(u16, u64)> {
-            full_plan.gc_reads.get(pc).map_or_else(Vec::new, |reads| reads.iter().map(|(register, kind)| (*register, *kind as u64)).collect())
+            full_plan.gc_reads.get(pc).map_or_else(Vec::new, |reads| {
+                reads
+                    .iter()
+                    .map(|(register, kind)| (*register, *kind as u64))
+                    .collect()
+            })
         };
         let world = wasm_stitch::World {
             constant: &constant,

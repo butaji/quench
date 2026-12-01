@@ -6,8 +6,12 @@
 //! keeps it. Any projection that has the shared machine traits instantiates it
 //! (`emit_search`).
 use super::machine::{Binary, Lane, MachineAccess, MachineFlow, MachineVariables, Relation, Unary};
-use quench_regexp::backtrack::matcher::{admits, ascii_units_are_words, assertion_holds, takes_unit, word_assertion_given, Admission};
-use quench_regexp::backtrack::native::{NativePlan, NativeRestarts, NATIVE_FAIL, NATIVE_FRAME_WORDS, NATIVE_OVERFLOW};
+use quench_regexp::backtrack::matcher::{
+    Admission, admits, ascii_units_are_words, assertion_holds, takes_unit, word_assertion_given,
+};
+use quench_regexp::backtrack::native::{
+    NATIVE_FAIL, NATIVE_FRAME_WORDS, NATIVE_OVERFLOW, NativePlan, NativeRestarts,
+};
 use quench_regexp::backtrack::{Inst, UnitTest};
 
 mod look;
@@ -81,7 +85,13 @@ struct Emit<'a, M: RegexpMachine> {
 /// The native search of `plan` built into `machine`, from the entry block `entry` that holds
 /// the search's `PARAMETERS` (`NativeFn`), every access carrying `flags`. The caller's driver
 /// (the shared builder start) seals and finalizes it.
-pub fn emit_search<M: RegexpMachine>(plan: &NativePlan, machine: &mut M, flags: M::Flags, entry: M::Block, parameters: [M::Word; PARAMETERS]) {
+pub fn emit_search<M: RegexpMachine>(
+    plan: &NativePlan,
+    machine: &mut M,
+    flags: M::Flags,
+    entry: M::Block,
+    parameters: [M::Word; PARAMETERS],
+) {
     let mut emit = Emit::start(plan, machine, flags, entry, parameters);
     for (pc, inst) in plan.insts.iter().enumerate() {
         emit.b.enter_open(emit.instructions[pc]);
@@ -91,17 +101,54 @@ pub fn emit_search<M: RegexpMachine>(plan: &NativePlan, machine: &mut M, flags: 
 }
 
 impl<'a, M: RegexpMachine> Emit<'a, M> {
-    fn start(plan: &'a NativePlan, b: &'a mut M, flags: M::Flags, entry: M::Block, parameters: [M::Word; PARAMETERS]) -> Self {
+    fn start(
+        plan: &'a NativePlan,
+        b: &'a mut M,
+        flags: M::Flags,
+        entry: M::Block,
+        parameters: [M::Word; PARAMETERS],
+    ) -> Self {
         b.enter_open(entry);
-        let [bytes, length, position_in, registers, stack, stack_end, last, found] = parameters;
-        let (position, top, start) = (b.declare_variable(Lane::I64), b.declare_variable(Lane::I64), b.declare_variable(Lane::I64));
+        let [
+            bytes,
+            length,
+            position_in,
+            registers,
+            stack,
+            stack_end,
+            last,
+            found,
+        ] = parameters;
+        let (position, top, start) = (
+            b.declare_variable(Lane::I64),
+            b.declare_variable(Lane::I64),
+            b.declare_variable(Lane::I64),
+        );
         let instructions: Vec<_> = plan.insts.iter().map(|_| b.new_block()).collect();
         let (backtrack, overflow) = (b.new_block(), b.new_block());
         b.define_variable(position, position_in);
         b.define_variable(top, stack);
         // A search that moves on by itself has no entry offset (`Program::native_restarts`).
         b.define_variable(start, position_in);
-        let mut emit = Self { b, flags, plan, bytes, length, registers, stack_end, last, found, position, top, start, marks: Vec::new(), instructions, backtrack, overflow, resumes: Vec::new() };
+        let mut emit = Self {
+            b,
+            flags,
+            plan,
+            bytes,
+            length,
+            registers,
+            stack_end,
+            last,
+            found,
+            position,
+            top,
+            start,
+            marks: Vec::new(),
+            instructions,
+            backtrack,
+            overflow,
+            resumes: Vec::new(),
+        };
         let barrier = emit.constant(BARRIER);
         let zero = emit.constant(0);
         emit.push_frame(barrier, zero, zero);
@@ -151,11 +198,18 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     }
 
     fn register(&mut self, index: u32) -> M::Word {
-        self.b.raw_load(Lane::I64, self.flags, self.registers, index as i32 * WORD)
+        self.b
+            .raw_load(Lane::I64, self.flags, self.registers, index as i32 * WORD)
     }
 
     fn store_register(&mut self, index: u32, value: M::Word) {
-        self.b.raw_store(Lane::I64, self.flags, (value, false), self.registers, index as i32 * WORD);
+        self.b.raw_store(
+            Lane::I64,
+            self.flags,
+            (value, false),
+            self.registers,
+            index as i32 * WORD,
+        );
     }
 
     /// Pushes a frame `(id, first, second)`, returning from the search at once where the
@@ -169,8 +223,10 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         self.b.enter_open(stored);
         let flags = self.flags;
         self.b.raw_store(Lane::I64, flags, (id, false), top, 0);
-        self.b.raw_store(Lane::I64, flags, (first, false), top, FIRST_OPERAND);
-        self.b.raw_store(Lane::I64, flags, (second, false), top, SECOND_OPERAND);
+        self.b
+            .raw_store(Lane::I64, flags, (first, false), top, FIRST_OPERAND);
+        self.b
+            .raw_store(Lane::I64, flags, (second, false), top, SECOND_OPERAND);
         self.b.define_variable(self.top, after);
     }
 
@@ -182,11 +238,15 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
 
     /// The id of a resume, with its block, made once.
     fn resume_id(&mut self, resume: Resume) -> i64 {
-        let index = self.resumes.iter().position(|(known, _)| *known == resume).unwrap_or_else(|| {
-            let block = self.b.new_block();
-            self.resumes.push((resume, block));
-            self.resumes.len() - 1
-        });
+        let index = self
+            .resumes
+            .iter()
+            .position(|(known, _)| *known == resume)
+            .unwrap_or_else(|| {
+                let block = self.b.new_block();
+                self.resumes.push((resume, block));
+                self.resumes.len() - 1
+            });
         FIRST_RESUME + index as i64
     }
 
@@ -267,7 +327,12 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         // The start set may say whether the unit at the start is a word unit, which leaves
         // `\b` and `\B` only the unit before it to read.
         let word = match admission {
-            Some(Admission { units: UnitTest::Set(set), at_end, .. }) => ascii_units_are_words(self.plan.masks[set as usize]).filter(|word| !(*word && at_end)),
+            Some(Admission {
+                units: UnitTest::Set(set),
+                at_end,
+                ..
+            }) => ascii_units_are_words(self.plan.masks[set as usize])
+                .filter(|word| !(*word && at_end)),
             _ => None,
         };
         let mut entry = self.plan.entry;
@@ -279,7 +344,8 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             self.b.enter_open(held);
             entry += 1;
         }
-        self.b.raw_store(Lane::I64, self.flags, (start, false), self.found, 0);
+        self.b
+            .raw_store(Lane::I64, self.flags, (start, false), self.found, 0);
         self.set_position(start);
         let barrier = self.constant(BARRIER);
         let zero = self.constant(0);
@@ -324,8 +390,11 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         let flags = self.flags;
         let register = self.b.raw_load(Lane::I64, flags, frame, FIRST_OPERAND);
         let value = self.b.raw_load(Lane::I64, flags, frame, SECOND_OPERAND);
-        let offset = self.b.raw_binary_imm(Binary::ShiftLeft, register, REGISTER_SHIFT);
+        let offset = self
+            .b
+            .raw_binary_imm(Binary::ShiftLeft, register, REGISTER_SHIFT);
         let address = self.b.raw_binary(Binary::Add, self.registers, offset);
-        self.b.raw_store(Lane::I64, flags, (value, false), address, 0);
+        self.b
+            .raw_store(Lane::I64, flags, (value, false), address, 0);
     }
 }

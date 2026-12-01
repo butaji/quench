@@ -1,11 +1,16 @@
 //! Lowering a symbolic pass to a `Shape`.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 impl Lowering<'_> {
     /// The shape of `graph`, whose pass ended with the register file `file`.
-    pub(crate) fn lower(mut self, graph: Graph, file: &[Sym], test: (Sym, NumberRelation, Sym)) -> Option<Shape> {
+    pub(crate) fn lower(
+        mut self,
+        graph: Graph,
+        file: &[Sym],
+        test: (Sym, NumberRelation, Sym),
+    ) -> Option<Shape> {
         // A loop with no array access is a kernel too: its recurrences and temps run in the
         // scalar pass, one Rust loop over the iterations (C-shaped code runs as C).
         let mut nodes = Vec::with_capacity(graph.nodes.len());
@@ -17,9 +22,15 @@ impl Lowering<'_> {
         let inductions = traced(self.inductions(file), "an induction")?;
         let (phis, temps, guarded) = traced(self.finals(file), "a written register's final value")?;
         for affine in &mut self.affines {
-            affine.step = inductions.iter().find(|(register, _)| *register == affine.register).map_or(Stride::Const(0), |&(_, step)| step);
+            affine.step = inductions
+                .iter()
+                .find(|(register, _)| *register == affine.register)
+                .map_or(Stride::Const(0), |&(_, step)| step);
         }
-        traced(disjoint_stores(&stores, &self.affines).then_some(()), "stores into one array")?;
+        traced(
+            disjoint_stores(&stores, &self.affines).then_some(()),
+            "stores into one array",
+        )?;
         mark_dead(&mut nodes, &phis, &temps, &stores);
         let seq = sequential(&mut nodes, &phis);
         Some(Shape {
@@ -46,7 +57,12 @@ impl Lowering<'_> {
             .stores
             .iter()
             .map(|&(base, index, value, order)| {
-                Some(Store { base: self.base(base)?, index: self.affine(index)?, value: self.arg(value)?, order })
+                Some(Store {
+                    base: self.base(base)?,
+                    index: self.affine(index)?,
+                    value: self.arg(value)?,
+                    order,
+                })
             })
             .collect()
     }
@@ -55,8 +71,12 @@ impl Lowering<'_> {
         (0..file.len())
             .filter(|&register| self.induction[register])
             .map(|register| match file[register] {
-                Sym::Affine(r, step) if usize::from(r) == register => Some((r, Stride::Const(step))),
-                Sym::Strided(r, by, negative) if usize::from(r) == register => Some((r, Stride::Register(by, negative))),
+                Sym::Affine(r, step) if usize::from(r) == register => {
+                    Some((r, Stride::Const(step)))
+                }
+                Sym::Strided(r, by, negative) if usize::from(r) == register => {
+                    Some((r, Stride::Register(by, negative)))
+                }
                 _ => None,
             })
             .collect()
@@ -96,7 +116,11 @@ impl Lowering<'_> {
 /// Marks the operators no recurrence, temp or store reads, directly or through other nodes.
 fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stores: &[Store]) {
     let mut live = vec![false; nodes.len()];
-    let mut work: Vec<u16> = phis.iter().chain(temps).map(|&(_, arg)| arg).chain(stores.iter().map(|store| store.value))
+    let mut work: Vec<u16> = phis
+        .iter()
+        .chain(temps)
+        .map(|&(_, arg)| arg)
+        .chain(stores.iter().map(|store| store.value))
         .filter_map(|arg| if let Arg::Col(n) = arg { Some(n) } else { None })
         .collect();
     while let Some(n) = work.pop() {
@@ -104,10 +128,18 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
             continue;
         }
         let node = nodes[usize::from(n)];
-        work.extend([node.a, node.b].into_iter().filter_map(|arg| if let Arg::Col(m) = arg { Some(m) } else { None }));
+        work.extend(
+            [node.a, node.b]
+                .into_iter()
+                .filter_map(|arg| if let Arg::Col(m) = arg { Some(m) } else { None }),
+        );
     }
     for (node, live) in nodes.iter_mut().zip(live) {
-        node.dead = !live && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. });
+        node.dead = !live
+            && matches!(
+                node.op,
+                NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) | NodeOp::Iota { .. }
+            );
     }
 }
 
@@ -118,9 +150,15 @@ fn disjoint_stores(stores: &[Store], affines: &[Affine]) -> bool {
     let apart = |a: &Store, b: &Store| {
         let (a, b) = (affines[usize::from(a.index)], affines[usize::from(b.index)]);
         let step = a.step.constant().filter(|&step| step != 0);
-        a.register == b.register && a.step == b.step && step.is_some_and(|step| (a.offset - b.offset).rem_euclid(step) != 0)
+        a.register == b.register
+            && a.step == b.step
+            && step.is_some_and(|step| (a.offset - b.offset).rem_euclid(step) != 0)
     };
-    stores.iter().enumerate().all(|(i, store)| stores[..i].iter().all(|other| other.base != store.base || apart(other, store)))
+    stores.iter().enumerate().all(|(i, store)| {
+        stores[..i]
+            .iter()
+            .all(|other| other.base != store.base || apart(other, store))
+    })
 }
 
 /// The nodes that read a recurrence, directly or through another node, in body order. A
@@ -140,7 +178,9 @@ fn sequential(nodes: &mut [Node], phis: &[(u16, Arg)]) -> Vec<u16> {
         }
         lagged = next;
     }
-    (0..nodes.len() as u16).filter(|&id| nodes[usize::from(id)].seq).collect()
+    (0..nodes.len() as u16)
+        .filter(|&id| nodes[usize::from(id)].seq)
+        .collect()
 }
 
 /// Whether node `id` is a sequential node (`sequential`): an arithmetic or relational node that
@@ -152,16 +192,24 @@ fn reads_recurrence(nodes: &[Node], lagged: &[Option<(u16, u8)>], id: usize) -> 
         Arg::Col(n) => nodes[usize::from(n)].seq,
         _ => false,
     };
-    !node.dead && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_)) && (reads(node.a) || reads(node.b))
+    !node.dead
+        && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_))
+        && (reads(node.a) || reads(node.b))
 }
 
 /// The lags of the recurrences after one more round of `sequential`: each recurrence whose value
 /// is a column the pass does not compute, or an older recurrence's lagged column.
-fn lagged_next(nodes: &[Node], phis: &[(u16, Arg)], lagged: &[Option<(u16, u8)>]) -> Vec<Option<(u16, u8)>> {
+fn lagged_next(
+    nodes: &[Node],
+    phis: &[(u16, Arg)],
+    lagged: &[Option<(u16, u8)>],
+) -> Vec<Option<(u16, u8)>> {
     phis.iter()
         .map(|&(_, last)| match last {
             Arg::Col(n) if !nodes[usize::from(n)].seq => Some((n, 1)),
-            Arg::Phi(q) => lagged[usize::from(q)].filter(|&(_, depth)| depth < MAX_LAG).map(|(n, depth)| (n, depth + 1)),
+            Arg::Phi(q) => lagged[usize::from(q)]
+                .filter(|&(_, depth)| depth < MAX_LAG)
+                .map(|(n, depth)| (n, depth + 1)),
             _ => None,
         })
         .collect()
@@ -180,5 +228,9 @@ const MAX_LAG: u8 = 4;
 
 /// Whether column `n` is computed before node `reader`'s column (`Runner::columns`).
 fn lag_ready(nodes: &[Node], n: u16, reader: usize) -> bool {
-    usize::from(n) < reader || matches!(nodes[usize::from(n)].op, NodeOp::Load { .. } | NodeOp::Iota { .. })
+    usize::from(n) < reader
+        || matches!(
+            nodes[usize::from(n)].op,
+            NodeOp::Load { .. } | NodeOp::Iota { .. }
+        )
 }

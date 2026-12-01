@@ -49,26 +49,53 @@ impl Vm {
             return Err(self.type_error(p, "array callback is not callable".into()));
         }
         if step_rules::takes_accumulator(Kind::of(native)) {
-            let mut iteration = ArrayIteration::new(native, this, callback, Value::UNDEFINED, Value::UNDEFINED, false, typed_array, length);
+            let mut iteration = ArrayIteration::new(
+                native,
+                this,
+                callback,
+                Value::UNDEFINED,
+                Value::UNDEFINED,
+                false,
+                typed_array,
+                length,
+            );
             iteration.result = match args.get(1) {
                 Some(initial) => *initial,
-                None => self.array_first_present(p, &mut iteration)?
-                    .ok_or_else(|| self.type_error(p, "reduce of empty array with no initial value".into()))?,
+                None => self
+                    .array_first_present(p, &mut iteration)?
+                    .ok_or_else(|| {
+                        self.type_error(p, "reduce of empty array with no initial value".into())
+                    })?,
             };
             return self.array_iteration_run(p, &mut iteration);
         }
         let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let fresh = if typed_array { None } else { self.fresh_array_iteration(native, this, callback, this_arg, length) };
+        let fresh = if typed_array {
+            None
+        } else {
+            self.fresh_array_iteration(native, this, callback, this_arg, length)
+        };
         let mut iteration = match fresh {
             Some(iteration) => iteration,
             None => {
                 let result = match native {
-                    Native::ArrayMap if typed_array => self.typed_array_species_create_for_writing(p, this, length)?,
+                    Native::ArrayMap if typed_array => {
+                        self.typed_array_species_create_for_writing(p, this, length)?
+                    }
                     Native::ArrayMap => self.array_species_create(p, this, length)?,
                     Native::ArrayFilter if !typed_array => self.array_species_create(p, this, 0)?,
                     _ => Value::UNDEFINED,
                 };
-                ArrayIteration::new(native, this, callback, this_arg, result, false, typed_array, length)
+                ArrayIteration::new(
+                    native,
+                    this,
+                    callback,
+                    this_arg,
+                    result,
+                    false,
+                    typed_array,
+                    length,
+                )
             }
         };
         self.array_iteration_run(p, &mut iteration)
@@ -88,15 +115,24 @@ impl Vm {
         length: usize,
     ) -> Option<ArrayIteration> {
         let result = match native {
-            Native::ArrayMap | Native::ArrayFilter if !self.array_species_is_array_create(this) => return None,
-            Native::ArrayMap if self.heap.array_elements(this).is_some_and(|elements| elements.len() == length) => {
+            Native::ArrayMap | Native::ArrayFilter if !self.array_species_is_array_create(this) => {
+                return None;
+            }
+            Native::ArrayMap
+                if self
+                    .heap
+                    .array_elements(this)
+                    .is_some_and(|elements| elements.len() == length) =>
+            {
                 self.hole_array(length)
             }
             Native::ArrayMap => return None,
             Native::ArrayFilter => self.hole_array(0),
             _ => Value::UNDEFINED,
         };
-        Some(ArrayIteration::new(native, this, callback, this_arg, result, true, false, length))
+        Some(ArrayIteration::new(
+            native, this, callback, this_arg, result, true, false, length,
+        ))
     }
 
     /// The loop of an array callback method from `iteration`'s next element to its end,
@@ -114,49 +150,58 @@ impl Vm {
         // update an indexed store, where the table cost an insert, a remove and a slot lookup
         // per update. Everything the loop's callbacks push above them they truncate again.
         let roots = self.active_call_roots.len();
-        self.active_call_roots.extend_from_slice(&[iteration.receiver, iteration.result]);
+        self.active_call_roots
+            .extend_from_slice(&[iteration.receiver, iteration.result]);
         let mut filtered_value_roots = Vec::new();
         let (this, typed_array) = (iteration.receiver, iteration.typed_array);
         let typed_filter = typed_array && iteration.native == Native::ArrayFilter;
         let visits_holes = step_rules::visits_holes(Kind::of(iteration.native));
-        let outcome = self.with_prepared_callback(iteration.callback, iteration.this_arg, |vm, prepared| {
-            while let Some(index) = iteration.advance() {
-                let key = Value::length(index);
-                // A present dense element is an own data property: HasProperty holds and Get
-                // reads it, observing nothing.
-                let value = match vm.dense_array_element(this, key) {
-                    Some(value) if !typed_array => value,
-                    _ => {
-                        if !typed_array && !visits_holes && !vm.has_property(p, this, key)? {
-                            continue;
+        let outcome =
+            self.with_prepared_callback(iteration.callback, iteration.this_arg, |vm, prepared| {
+                while let Some(index) = iteration.advance() {
+                    let key = Value::length(index);
+                    // A present dense element is an own data property: HasProperty holds and Get
+                    // reads it, observing nothing.
+                    let value = match vm.dense_array_element(this, key) {
+                        Some(value) if !typed_array => value,
+                        _ => {
+                            if !typed_array && !visits_holes && !vm.has_property(p, this, key)? {
+                                continue;
+                            }
+                            vm.get_index(p, this, key)?
                         }
-                        vm.get_index(p, this, key)?
+                    };
+                    let mapped = vm.call_array_callback(p, prepared, iteration, value, key)?;
+                    if typed_filter {
+                        if vm.truthy(mapped) {
+                            filtered_value_roots.push(vm.heap.root(value));
+                        }
+                        continue;
                     }
-                };
-                let mapped = vm.call_array_callback(p, prepared, iteration, value, key)?;
-                if typed_filter {
-                    if vm.truthy(mapped) {
-                        filtered_value_roots.push(vm.heap.root(value));
+                    if let Some(done) =
+                        vm.array_iteration_apply(p, iteration, index, value, mapped)?
+                    {
+                        return Ok(done);
                     }
-                    continue;
+                    vm.active_call_roots[roots + 1] = iteration.result;
                 }
-                if let Some(done) = vm.array_iteration_apply(p, iteration, index, value, mapped)? {
-                    return Ok(done);
+                if !typed_filter {
+                    return Ok(iteration.completion());
                 }
-                vm.active_call_roots[roots + 1] = iteration.result;
-            }
-            if !typed_filter {
-                return Ok(iteration.completion());
-            }
-            let target = vm.typed_array_species_create_for_writing(p, this, filtered_value_roots.len())?;
-            let target_root = vm.heap.root(target);
-            let result = filtered_value_roots.iter().enumerate().try_for_each(|(index, value_root)| {
-                let value = vm.heap.root_value(*value_root).unwrap();
-                vm.typed_array_set(p, target, index, value).map(drop)
+                let target =
+                    vm.typed_array_species_create_for_writing(p, this, filtered_value_roots.len())?;
+                let target_root = vm.heap.root(target);
+                let result =
+                    filtered_value_roots
+                        .iter()
+                        .enumerate()
+                        .try_for_each(|(index, value_root)| {
+                            let value = vm.heap.root_value(*value_root).unwrap();
+                            vm.typed_array_set(p, target, index, value).map(drop)
+                        });
+                vm.heap.release_root(target_root);
+                result.map(|()| target)
             });
-            vm.heap.release_root(target_root);
-            result.map(|()| target)
-        });
         self.active_call_roots.truncate(roots);
         for root in filtered_value_roots {
             self.heap.release_root(root);
@@ -194,7 +239,10 @@ impl Vm {
         mapped: Value,
     ) -> Result<Option<Value>, JsError> {
         match self.iteration_effect(iteration, index, value, mapped) {
-            Effect::Store { slot, value: stored } if !iteration.fresh => {
+            Effect::Store {
+                slot,
+                value: stored,
+            } if !iteration.fresh => {
                 if iteration.typed_array {
                     self.typed_array_set(p, iteration.result, slot, stored)?;
                 } else {
@@ -209,15 +257,32 @@ impl Vm {
     /// The effect of a callback's `mapped` result for `value` at `index` of `iteration`'s step
     /// (`staged::array_iteration::apply`), which advances a filter's kept count.
     #[inline(always)]
-    pub fn iteration_effect(&self, iteration: &mut ArrayIteration, index: usize, value: Value, mapped: Value) -> Effect {
-        step_rules::apply(Kind::of(iteration.native), index, value, mapped, &mut iteration.kept, || self.truthy(mapped))
+    pub fn iteration_effect(
+        &self,
+        iteration: &mut ArrayIteration,
+        index: usize,
+        value: Value,
+        mapped: Value,
+    ) -> Effect {
+        step_rules::apply(
+            Kind::of(iteration.native),
+            index,
+            value,
+            mapped,
+            &mut iteration.kept,
+            || self.truthy(mapped),
+        )
     }
 
     /// Applies `effect` to an iteration whose result, if it makes one, ArrayCreate made
     /// (`fresh_array_iteration`): its store and every answer run no guest code and raise
     /// nothing. The answer is the method's value where the step ends it.
     #[inline(always)]
-    pub fn apply_fresh_effect(&mut self, iteration: &mut ArrayIteration, effect: Effect) -> Option<Value> {
+    pub fn apply_fresh_effect(
+        &mut self,
+        iteration: &mut ArrayIteration,
+        effect: Effect,
+    ) -> Option<Value> {
         match effect {
             Effect::Nothing => None,
             Effect::Store { slot, value } if iteration.native == Native::ArrayMap => {

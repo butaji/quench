@@ -45,7 +45,11 @@ impl<'a> NativeContext<'a> {
     /// Create and initialize the active realm's mutable global lexical binding `name`, as a
     /// Script's top-level `let name = value` does: script code then resolves `name` to it
     /// ahead of the global object's property of that name.
-    pub fn define_global_lexical_rooted(&mut self, name: &str, value: RootId) -> Result<(), RootedError> {
+    pub fn define_global_lexical_rooted(
+        &mut self,
+        name: &str,
+        value: RootId,
+    ) -> Result<(), RootedError> {
         self.vm
             .define_embedding_global_lexical(name, value)
             .map_err(|error| self.error(error))
@@ -136,7 +140,12 @@ impl<'a> NativeContext<'a> {
         column_offset: u32,
     ) -> Result<CompiledScript, RootedError> {
         self.vm
-            .compile_embedding_owned_script_in_realm(global, source, name, (line_offset, column_offset))
+            .compile_embedding_owned_script_in_realm(
+                global,
+                source,
+                name,
+                (line_offset, column_offset),
+            )
             .map_err(|error| self.error(error))
     }
 
@@ -174,11 +183,18 @@ impl<'a> NativeContext<'a> {
     /// Compile a host-owned TypeScript Script with an explicit source origin.
     /// This is distinct from eval, whose grammar remains JavaScript.
     pub fn evaluate_typescript_script_with_origin_rooted(
-        &mut self, source: &str, name: &str, line_offset: u32, column_offset: u32,
+        &mut self,
+        source: &str,
+        name: &str,
+        line_offset: u32,
+        column_offset: u32,
         keep_records: bool,
     ) -> Result<RootId, RootedError> {
         let result = self.vm.evaluate_embedding_typescript_script_with_origin(
-            source, name, Some((line_offset, column_offset)), keep_records,
+            source,
+            name,
+            Some((line_offset, column_offset)),
+            keep_records,
         );
         self.completion(result)
     }
@@ -251,7 +267,12 @@ impl<'a> NativeContext<'a> {
         suffix: &str,
         name: &str,
     ) -> Result<RootId, RootedError> {
-        self.evaluate_library_body(prefix, crate::bytecode::SourceText::Static(body), suffix, name)
+        self.evaluate_library_body(
+            prefix,
+            crate::bytecode::SourceText::Static(body),
+            suffix,
+            name,
+        )
     }
 
     pub(super) fn evaluate_library_body(
@@ -358,11 +379,16 @@ impl<'a> NativeContext<'a> {
         for callback in accept_callbacks {
             let argument = match &callback.arguments {
                 ModuleAcceptArguments::Namespace => namespace,
-                ModuleAcceptArguments::NamespaceArray { length, updated_indices } => {
+                ModuleAcceptArguments::NamespaceArray {
+                    length,
+                    updated_indices,
+                } => {
                     let mut values = vec![receiver; *length];
                     for &index in updated_indices {
                         *values.get_mut(index).ok_or_else(|| {
-                            RootedError::host("module accept callback index exceeds its array length")
+                            RootedError::host(
+                                "module accept callback index exceeds its array length",
+                            )
                         })? = namespace;
                     }
                     self.array_rooted(&values)?

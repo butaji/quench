@@ -2,12 +2,14 @@
 //! encryption functions.
 
 use super::errors::{self, CryptoError};
-use super::keys::{asymmetric_key, key_error, Key, KeyUse};
-use super::{attach, construct_if_called, define_methods, with_native, Class, Members, Native};
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
+use super::keys::{Key, KeyUse, asymmetric_key, key_error};
+use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_native};
 use crate::modules::crypto_asymmetric::{KeyError, OwnedKey};
-use crate::modules::crypto_asymmetric_operations::{self as operations, RsaOperation, RsaOptions, SignatureOptions};
+use crate::modules::crypto_asymmetric_operations::{
+    self as operations, RsaOperation, RsaOptions, SignatureOptions,
+};
 use crate::modules::crypto_digest::Digest;
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
 use openssl::md_ctx::MdCtx;
 use openssl::rsa::Padding;
 use quench_runtime::{RootId, RootedError};
@@ -27,10 +29,20 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], class: Class) -
     }
     let (algorithm, options) = (arg(c, args, 0), arg(c, args, 1));
     let name = super::string_argument(c, algorithm, "algorithm")?;
-    let digest = Digest::from_sdk_name(&name).map(Arc::new).map_err(|_| errors::throw(c, CryptoError::InvalidDigest(None)))?;
+    let digest = Digest::from_sdk_name(&name)
+        .map(Arc::new)
+        .map_err(|_| errors::throw(c, CryptoError::InvalidDigest(None)))?;
     let mut context = MdCtx::new().map_err(|stack| errors::openssl(c, stack))?;
-    context.digest_init(digest.native_md()).map_err(|stack| errors::openssl(c, stack))?;
-    attach(c, this, Native::Signer(Signer { context: Some((context, digest)) }))?;
+    context
+        .digest_init(digest.native_md())
+        .map_err(|stack| errors::openssl(c, stack))?;
+    attach(
+        c,
+        this,
+        Native::Signer(Signer {
+            context: Some((context, digest)),
+        }),
+    )?;
     let stream = crate::modules::stream_shared_vm::module(c)?;
     let writable = get(c, stream, "Writable")?;
     c.call_rooted(writable, this, &[options])?;
@@ -47,12 +59,18 @@ pub(crate) fn verify_constructor(c: &mut Context<'_>, this: RootId, args: &[Root
     construct(c, this, args, Class::Verify)
 }
 
-fn signer<R>(c: &mut Context<'_>, this: RootId, f: impl FnOnce(&mut Signer) -> R) -> Result<R, RootedError> {
+fn signer<R>(
+    c: &mut Context<'_>,
+    this: RootId,
+    f: impl FnOnce(&mut Signer) -> R,
+) -> Result<R, RootedError> {
     let result = with_native(c, this, |native| match native {
         Native::Signer(signer) => Some(f(signer)),
         _ => None,
     })?;
-    result.flatten().ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    result
+        .flatten()
+        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
 }
 
 fn not_initialised(c: &mut Context<'_>) -> RootedError {
@@ -63,7 +81,12 @@ fn not_initialised(c: &mut Context<'_>) -> RootedError {
 pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (data, encoding) = (arg(c, args, 0), arg(c, args, 1));
     let bytes = super::update_data(c, data, encoding)?;
-    let updated = signer(c, this, |signer| signer.context.as_mut().map(|(context, _)| context.digest_update(&bytes)))?;
+    let updated = signer(c, this, |signer| {
+        signer
+            .context
+            .as_mut()
+            .map(|(context, _)| context.digest_update(&bytes))
+    })?;
     match updated {
         Some(Ok(())) => Ok(this),
         Some(Err(stack)) => Err(errors::openssl(c, stack)),
@@ -81,7 +104,11 @@ pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
 }
 
 /// `options[name]` as Node's `getIntOption`: an int32 when present.
-fn int_option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<Option<i32>, RootedError> {
+fn int_option(
+    c: &mut Context<'_>,
+    options: RootId,
+    name: &str,
+) -> Result<Option<i32>, RootedError> {
     let value = super::option(c, options, name)?;
     if is_undefined(c, value) {
         return Ok(None);
@@ -89,12 +116,20 @@ fn int_option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<Option
     let number = c.rooted_value(value).and_then(|value| value.as_number());
     match number.filter(|number| *number == f64::from(*number as i32)) {
         Some(number) => Ok(Some(number as i32)),
-        None => Err(errors::invalid_value(c, value, &format!("options.{name}"), "is invalid")),
+        None => Err(errors::invalid_value(
+            c,
+            value,
+            &format!("options.{name}"),
+            "is invalid",
+        )),
     }
 }
 
 /// The RSA padding, PSS salt length and DSA signature encoding a key argument carries.
-fn signature_options(c: &mut Context<'_>, options: RootId) -> Result<SignatureOptions, RootedError> {
+fn signature_options(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<SignatureOptions, RootedError> {
     let padding = int_option(c, options, "padding")?.map(Padding::from_raw);
     let salt_length = int_option(c, options, "saltLength")?;
     let mut ieee_p1363 = false;
@@ -104,14 +139,27 @@ fn signature_options(c: &mut Context<'_>, options: RootId) -> Result<SignatureOp
             _ if is_undefined(c, encoding) => false,
             Some("der") => false,
             Some("ieee-p1363") => true,
-            _ => return Err(errors::invalid_value(c, encoding, "options.dsaEncoding", "is invalid")),
+            _ => {
+                return Err(errors::invalid_value(
+                    c,
+                    encoding,
+                    "options.dsaEncoding",
+                    "is invalid",
+                ));
+            }
         };
     }
-    Ok(SignatureOptions { padding, salt_length, ieee_p1363 })
+    Ok(SignatureOptions {
+        padding,
+        salt_length,
+        ieee_p1363,
+    })
 }
 
 fn asymmetric(c: &mut Context<'_>, key: &Key) -> Result<OwnedKey, RootedError> {
-    key.asymmetric().cloned().ok_or_else(|| errors::throw(c, CryptoError::InvalidKeyObjectType("secret", "private")))
+    key.asymmetric()
+        .cloned()
+        .ok_or_else(|| errors::throw(c, CryptoError::InvalidKeyObjectType("secret", "private")))
 }
 
 fn finish_digest(c: &mut Context<'_>, this: RootId) -> Result<(Vec<u8>, Arc<Digest>), RootedError> {
@@ -120,13 +168,16 @@ fn finish_digest(c: &mut Context<'_>, this: RootId) -> Result<(Vec<u8>, Arc<Dige
         return Err(not_initialised(c));
     };
     let mut hashed = vec![0; digest.size()];
-    let length = context.digest_final(&mut hashed).map_err(|stack| errors::openssl(c, stack))?;
+    let length = context
+        .digest_final(&mut hashed)
+        .map_err(|stack| errors::openssl(c, stack))?;
     hashed.truncate(length);
     Ok((hashed, digest))
 }
 
 fn requires_message(key: &OwnedKey) -> bool {
-    key.key_type().is_some_and(|name| ONE_SHOT_KEY_TYPES.contains(&name))
+    key.key_type()
+        .is_some_and(|name| ONE_SHOT_KEY_TYPES.contains(&name))
 }
 
 /// `sign.sign(privateKey[, outputEncoding])`.
@@ -142,7 +193,8 @@ pub(crate) fn sign(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
         return Err(errors::throw(c, CryptoError::UnsupportedOperation));
     }
     let (hashed, digest) = finish_digest(c, this)?;
-    let signature = operations::sign_prehashed(&key, &digest, &hashed, &settings).map_err(|error| key_error(c, error))?;
+    let signature = operations::sign_prehashed(&key, &digest, &hashed, &settings)
+        .map_err(|error| key_error(c, error))?;
     super::encode_output(c, signature, encoding)
 }
 
@@ -157,7 +209,8 @@ pub(crate) fn verify(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         return Err(errors::throw(c, CryptoError::UnsupportedOperation));
     }
     let (hashed, digest) = finish_digest(c, this)?;
-    let verified = match operations::verify_prehashed(&key, &digest, &hashed, &signature, &settings) {
+    let verified = match operations::verify_prehashed(&key, &digest, &hashed, &signature, &settings)
+    {
         Ok(verified) => verified,
         Err(KeyError::Unsupported(_)) => false,
         Err(error) => return Err(key_error(c, error)),
@@ -165,21 +218,60 @@ pub(crate) fn verify(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     Ok(c.boolean(verified))
 }
 
-pub(crate) fn build(c: &mut Context<'_>, writable: RootId) -> Result<Vec<(Class, RootId)>, RootedError> {
-    let sign = super::subclass(c, crate::host::shared_vm::marked_operation!("cryptoSignConstructor"), "Sign", writable)?;
+pub(crate) fn build(
+    c: &mut Context<'_>,
+    writable: RootId,
+) -> Result<Vec<(Class, RootId)>, RootedError> {
+    let sign = super::subclass(
+        c,
+        crate::host::shared_vm::marked_operation!("cryptoSignConstructor"),
+        "Sign",
+        writable,
+    )?;
     let prototype = get(c, sign, "prototype")?;
     define_methods(
         c,
         prototype,
-        &[("_write", crate::host::shared_vm::marked_operation!("cryptoSignWrite")), ("update", crate::host::shared_vm::marked_operation!("cryptoSignUpdate")), ("sign", crate::host::shared_vm::marked_operation!("cryptoSignSign"))],
+        &[
+            (
+                "_write",
+                crate::host::shared_vm::marked_operation!("cryptoSignWrite"),
+            ),
+            (
+                "update",
+                crate::host::shared_vm::marked_operation!("cryptoSignUpdate"),
+            ),
+            (
+                "sign",
+                crate::host::shared_vm::marked_operation!("cryptoSignSign"),
+            ),
+        ],
         Members::Assigned,
     )?;
-    let verify = super::subclass(c, crate::host::shared_vm::marked_operation!("cryptoVerifyConstructor"), "Verify", writable)?;
+    let verify = super::subclass(
+        c,
+        crate::host::shared_vm::marked_operation!("cryptoVerifyConstructor"),
+        "Verify",
+        writable,
+    )?;
     let prototype = get(c, verify, "prototype")?;
     define_methods(
         c,
         prototype,
-        &[("_write", crate::host::shared_vm::marked_operation!("cryptoSignWrite")), ("update", crate::host::shared_vm::marked_operation!("cryptoSignUpdate")), ("verify", crate::host::shared_vm::marked_operation!("cryptoVerifyVerify"))],
+        &[
+            (
+                "_write",
+                crate::host::shared_vm::marked_operation!("cryptoSignWrite"),
+            ),
+            (
+                "update",
+                crate::host::shared_vm::marked_operation!("cryptoSignUpdate"),
+            ),
+            (
+                "verify",
+                crate::host::shared_vm::marked_operation!("cryptoVerifyVerify"),
+            ),
+        ],
         Members::Assigned,
     )?;
     Ok(vec![(Class::Sign, sign), (Class::Verify, verify)])
@@ -202,8 +294,15 @@ pub(crate) fn create_verify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 // ---- One-shot signatures -------------------------------------------------------------
 
 /// `EVP_DigestSign` over the whole message, with `digest` or the key's default.
-pub(crate) fn sign_message(key: &OwnedKey, digest: Option<&Digest>, data: &[u8], options: &SignatureOptions) -> Result<Vec<u8>, KeyError> {
-    let private = key.private_ref().ok_or(KeyError::Unsupported("private key required"))?;
+pub(crate) fn sign_message(
+    key: &OwnedKey,
+    digest: Option<&Digest>,
+    data: &[u8],
+    options: &SignatureOptions,
+) -> Result<Vec<u8>, KeyError> {
+    let private = key
+        .private_ref()
+        .ok_or(KeyError::Unsupported("private key required"))?;
     let mut context = MdCtx::new()?;
     let pkey_context = context.digest_sign_init(digest.map(Digest::native_md), private)?;
     operations::apply_signature_options(pkey_context, private.id(), options)?;
@@ -217,7 +316,13 @@ pub(crate) fn sign_message(key: &OwnedKey, digest: Option<&Digest>, data: &[u8],
 }
 
 /// `EVP_DigestVerify` over the whole message.
-pub(crate) fn verify_message(key: &OwnedKey, digest: Option<&Digest>, data: &[u8], signature: &[u8], options: &SignatureOptions) -> Result<bool, KeyError> {
+pub(crate) fn verify_message(
+    key: &OwnedKey,
+    digest: Option<&Digest>,
+    data: &[u8],
+    signature: &[u8],
+    options: &SignatureOptions,
+) -> Result<bool, KeyError> {
     let public = key.public_ref();
     let converted;
     let signature = if options.ieee_p1363 {
@@ -244,8 +349,19 @@ struct OneShot {
     options: SignatureOptions,
 }
 
-fn one_shot(c: &mut Context<'_>, algorithm: RootId, data: RootId, key: RootId, key_use: KeyUse, callback: RootId) -> Result<OneShot, RootedError> {
-    let name = if super::is_nullish(c, algorithm) { None } else { Some(super::string_argument(c, algorithm, "algorithm")?) };
+fn one_shot(
+    c: &mut Context<'_>,
+    algorithm: RootId,
+    data: RootId,
+    key: RootId,
+    key_use: KeyUse,
+    callback: RootId,
+) -> Result<OneShot, RootedError> {
+    let name = if super::is_nullish(c, algorithm) {
+        None
+    } else {
+        Some(super::string_argument(c, algorithm, "algorithm")?)
+    };
     if !is_undefined(c, callback) {
         super::callback_argument(c, callback, "callback")?;
     }
@@ -258,18 +374,39 @@ fn one_shot(c: &mut Context<'_>, algorithm: RootId, data: RootId, key: RootId, k
     let key = asymmetric_key(c, key, key_use)?;
     let key = asymmetric(c, &key)?;
     let digest = match name {
-        Some(name) => Some(Digest::from_sdk_name(&name).map(Arc::new).map_err(|_| errors::throw(c, CryptoError::InvalidDigest(Some(&name))))?),
+        Some(name) => Some(
+            Digest::from_sdk_name(&name)
+                .map(Arc::new)
+                .map_err(|_| errors::throw(c, CryptoError::InvalidDigest(Some(&name))))?,
+        ),
         None => None,
     };
-    Ok(OneShot { digest, data, key, options })
+    Ok(OneShot {
+        digest,
+        data,
+        key,
+        options,
+    })
 }
 
 /// `crypto.sign(algorithm, data, key[, callback])`.
 pub(crate) fn sign_one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (algorithm, data, key, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (algorithm, data, key, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let request = one_shot(c, algorithm, data, key, KeyUse::ConsumePrivate, callback)?;
-    let signature = sign_message(&request.key, request.digest.as_deref(), &request.data, &request.options);
-    let result = signature.map_err(|error| key_error(c, error)).and_then(|signature| super::buffer(c, signature));
+    let signature = sign_message(
+        &request.key,
+        request.digest.as_deref(),
+        &request.data,
+        &request.options,
+    );
+    let result = signature
+        .map_err(|error| key_error(c, error))
+        .and_then(|signature| super::buffer(c, signature));
     if is_undefined(c, callback) {
         return result;
     }
@@ -279,12 +416,26 @@ pub(crate) fn sign_one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 
 /// `crypto.verify(algorithm, data, key, signature[, callback])`.
 pub(crate) fn verify_one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (algorithm, data, key, signature, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3), arg(c, args, 4));
+    let (algorithm, data, key, signature, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+        arg(c, args, 4),
+    );
     let request = one_shot(c, algorithm, data, key, KeyUse::ConsumePublic, callback)?;
     let undefined = c.undefined();
     let signature = super::binary_like(c, signature, "signature", undefined)?;
-    let verified = verify_message(&request.key, request.digest.as_deref(), &request.data, &signature, &request.options);
-    let result = verified.map_err(|error| key_error(c, error)).map(|verified| c.boolean(verified));
+    let verified = verify_message(
+        &request.key,
+        request.digest.as_deref(),
+        &request.data,
+        &signature,
+        &request.options,
+    );
+    let result = verified
+        .map_err(|error| key_error(c, error))
+        .map(|verified| c.boolean(verified));
     if is_undefined(c, callback) {
         return result;
     }
@@ -304,24 +455,45 @@ fn rsa_function(c: &mut Context<'_>, args: &[RootId], operation: RsaOperation) -
     };
     let key = asymmetric_key(c, options, key_use)?;
     let padding = super::option(c, options, "padding")?;
-    let padding = if c.truthy_rooted(padding)? { Padding::from_raw(c.to_number(padding)? as i32) } else { default_padding };
+    let padding = if c.truthy_rooted(padding)? {
+        Padding::from_raw(c.to_number(padding)? as i32)
+    } else {
+        default_padding
+    };
     let hash = super::option(c, options, "oaepHash")?;
-    let hash = if is_undefined(c, hash) { None } else { Some(super::string_argument(c, hash, "key.oaepHash")?) };
+    let hash = if is_undefined(c, hash) {
+        None
+    } else {
+        Some(super::string_argument(c, hash, "key.oaepHash")?)
+    };
     let encoding = super::option(c, options, "encoding")?;
     let label = super::option(c, options, "oaepLabel")?;
-    let label = if is_undefined(c, label) { None } else { Some(super::binary_like(c, label, "key.oaepLabel", encoding)?) };
+    let label = if is_undefined(c, label) {
+        None
+    } else {
+        Some(super::binary_like(c, label, "key.oaepLabel", encoding)?)
+    };
     let input = super::binary_like(c, buffer, "buffer", encoding)?;
     let key = asymmetric(c, &key)?;
     let oaep = padding == Padding::PKCS1_OAEP;
     let digest = match (oaep, hash.as_deref()) {
         (true, name) => {
             let name = name.unwrap_or("sha1");
-            Some(Digest::fetch(name).map_err(|_| errors::throw(c, CryptoError::InvalidDigestUsed))?)
+            Some(
+                Digest::fetch(name)
+                    .map_err(|_| errors::throw(c, CryptoError::InvalidDigestUsed))?,
+            )
         }
         (false, _) => None,
     };
-    let rsa_options = RsaOptions { padding, digest: digest.as_ref(), mgf1_digest: digest.as_ref(), label: label.as_deref().filter(|_| oaep) };
-    let output = operations::rsa(&key, operation, &input, &rsa_options).map_err(|error| key_error(c, error))?;
+    let rsa_options = RsaOptions {
+        padding,
+        digest: digest.as_ref(),
+        mgf1_digest: digest.as_ref(),
+        label: label.as_deref().filter(|_| oaep),
+    };
+    let output = operations::rsa(&key, operation, &input, &rsa_options)
+        .map_err(|error| key_error(c, error))?;
     super::buffer(c, output)
 }
 

@@ -67,7 +67,10 @@ impl Vm {
         enumerable: bool,
         initializer: RootId,
     ) -> Result<(), JsError> {
-        let members = names.iter().map(|name| (*name, enumerable)).collect::<Vec<_>>();
+        let members = names
+            .iter()
+            .map(|name| (*name, enumerable))
+            .collect::<Vec<_>>();
         self.define_lazy_group_rooted(holder, &members, false, initializer)
     }
 

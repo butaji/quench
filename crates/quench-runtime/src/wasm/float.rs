@@ -124,8 +124,16 @@ impl F64BinaryOperator {
     pub(crate) const fn nan_agnostic(self) -> bool {
         matches!(
             self,
-            Self::Add | Self::Subtract | Self::Multiply | Self::Divide | Self::Equal | Self::NotEqual
-                | Self::Less | Self::Greater | Self::LessEqual | Self::GreaterEqual
+            Self::Add
+                | Self::Subtract
+                | Self::Multiply
+                | Self::Divide
+                | Self::Equal
+                | Self::NotEqual
+                | Self::Less
+                | Self::Greater
+                | Self::LessEqual
+                | Self::GreaterEqual
         )
     }
 }
@@ -137,7 +145,10 @@ impl F64UnaryOperator {
 
     /// `F64BinaryOperator::nan_agnostic` of a unary operator.
     pub(crate) const fn nan_agnostic(self) -> bool {
-        matches!(self, Self::SquareRoot | Self::Ceiling | Self::Floor | Self::Truncate | Self::Nearest)
+        matches!(
+            self,
+            Self::SquareRoot | Self::Ceiling | Self::Floor | Self::Truncate | Self::Nearest
+        )
     }
 }
 

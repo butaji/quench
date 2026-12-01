@@ -15,8 +15,13 @@ pub(crate) use super::ic::holder_read;
 // Read by the u-jit and b-jit projections of GetField on string receivers (threads 13 and 7).
 #[allow(dead_code)]
 #[inline(always)]
-pub(crate) fn string_holder_read<S: Stage>(stage: &mut S, receiver: S::Word, watch: u64, value: u64, miss: S::Miss)
-    -> Option<S::Word> {
+pub(crate) fn string_holder_read<S: Stage>(
+    stage: &mut S,
+    receiver: S::Word,
+    watch: u64,
+    value: u64,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let string = super::value::is_direct_string(stage, receiver);
     stage.guard(string, miss)?;
     let watch = stage.site(watch);
@@ -33,11 +38,22 @@ pub(crate) fn string_holder_read<S: Stage>(stage: &mut S, receiver: S::Word, wat
 /// # Safety
 /// `watch` is the address of a live watch (`Rc::as_ptr` of a hint's), which outlives the call.
 #[inline(always)]
-pub(crate) unsafe fn concrete_holder_read(record: &crate::heap::Object, guard: u64,
-    watch: *const crate::code_dependencies::PublishedCode<()>, value: crate::Value) -> Option<crate::Value> {
+pub(crate) unsafe fn concrete_holder_read(
+    record: &crate::heap::Object,
+    guard: u64,
+    watch: *const crate::code_dependencies::PublishedCode<()>,
+    value: crate::Value,
+) -> Option<crate::Value> {
     let mut stage = super::Concrete::new(std::ptr::null());
-    holder_read(&mut stage, record as *const crate::heap::Object as u64, guard, watch as u64, value.to_bits(), ())
-        .map(crate::Value::from_bits)
+    holder_read(
+        &mut stage,
+        record as *const crate::heap::Object as u64,
+        guard,
+        watch as u64,
+        value.to_bits(),
+        (),
+    )
+    .map(crate::Value::from_bits)
 }
 
 #[cfg(not(stencil_build))]
@@ -46,20 +62,31 @@ pub(crate) unsafe fn concrete_holder_read(record: &crate::heap::Object, guard: u
 /// # Safety
 /// `watch` is the address of a live watch (`Rc::as_ptr` of a hint's), which outlives the call.
 #[inline(always)]
-pub(crate) unsafe fn concrete_own_constant_read(record: &crate::heap::Object, expected: u64,
-    watch: *const crate::code_dependencies::PublishedCode<()>, value: crate::Value) -> Option<crate::Value> {
+pub(crate) unsafe fn concrete_own_constant_read(
+    record: &crate::heap::Object,
+    expected: u64,
+    watch: *const crate::code_dependencies::PublishedCode<()>,
+    value: crate::Value,
+) -> Option<crate::Value> {
     let mut stage = super::Concrete::new(std::ptr::null());
-    super::ic::own_constant_read(&mut stage, record as *const crate::heap::Object as u64, expected, watch as u64, value.to_bits(), ())
-        .map(crate::Value::from_bits)
+    super::ic::own_constant_read(
+        &mut stage,
+        record as *const crate::heap::Object as u64,
+        expected,
+        watch as u64,
+        value.to_bits(),
+        (),
+    )
+    .map(crate::Value::from_bits)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::staged::stage::Stage;
-    use crate::heap::{Heap, Object, ProtoLink};
-    use crate::code_dependencies::PublishedCode;
     use crate::Value;
+    use crate::code_dependencies::PublishedCode;
+    use crate::heap::{Heap, Object, ProtoLink};
+    use crate::staged::stage::Stage;
     use std::rc::Rc;
 
     #[test]
@@ -73,13 +100,25 @@ mod tests {
         let guard = record.guard_word();
         let header = crate::heap::layouts::word(guard as u32);
         assert_eq!(guard as u32, record.hint_shape());
-        assert_eq!(header as u32 & !crate::staged::ic::FORM_BITS, record.exact_shape());
-        assert_eq!((header >> u32::BITS) as u32 & ProtoLink::of(prototype).bits(), ProtoLink::of(prototype).bits());
+        assert_eq!(
+            header as u32 & !crate::staged::ic::FORM_BITS,
+            record.exact_shape()
+        );
+        assert_eq!(
+            (header >> u32::BITS) as u32 & ProtoLink::of(prototype).bits(),
+            ProtoLink::of(prototype).bits()
+        );
         let watch = Rc::new(PublishedCode::new(()));
         let hint = Value::integer(42);
-        let read = |guard, watch: &Rc<PublishedCode<()>>| unsafe { concrete_holder_read(record, guard, Rc::as_ptr(watch), hint) };
+        let read = |guard, watch: &Rc<PublishedCode<()>>| unsafe {
+            concrete_holder_read(record, guard, Rc::as_ptr(watch), hint)
+        };
         assert_eq!(read(guard, &watch), Some(hint));
-        assert_eq!(read(guard + (1 << u32::BITS), &watch), None, "another shape");
+        assert_eq!(
+            read(guard + (1 << u32::BITS), &watch),
+            None,
+            "another shape"
+        );
         assert_eq!(read(guard ^ 1, &watch), None, "another prototype");
         watch.retire();
         assert_eq!(read(guard, &watch), None, "a retired watch");
@@ -98,7 +137,9 @@ mod tests {
         let expected = one as *const Object as u64;
         let watch = Rc::new(PublishedCode::new(()));
         let value = Value::integer(42);
-        let read = |record: &Object, watch: &Rc<PublishedCode<()>>| unsafe { concrete_own_constant_read(record, expected, Rc::as_ptr(watch), value) };
+        let read = |record: &Object, watch: &Rc<PublishedCode<()>>| unsafe {
+            concrete_own_constant_read(record, expected, Rc::as_ptr(watch), value)
+        };
         assert_eq!(read(one, &watch), Some(value));
         assert_eq!(read(other, &watch), None, "another object of the layout");
         watch.retire();

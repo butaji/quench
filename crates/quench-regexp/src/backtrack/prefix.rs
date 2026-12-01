@@ -6,12 +6,19 @@ use super::*;
 pub(super) fn literal_prefix(expr: &Expr, flags: Flags, prefix: &mut Vec<PrefixUnit>) -> bool {
     match expr {
         Expr::Literal(value) if !flags.ignore_case && *value < ASCII_UNITS => {
-            prefix.push(PrefixUnit { folded: *value as u8, case_bit: 0 });
+            prefix.push(PrefixUnit {
+                folded: *value as u8,
+                case_bit: 0,
+            });
             true
         }
         Expr::Literal(value) if *value < ASCII_UNITS => {
             // An ASCII subject holds only the literal's ASCII forms (`Beyond::ascii_mask`).
-            let forms = Beyond::Literal { value: *value, unicode: flags.unicode }.ascii_mask();
+            let forms = Beyond::Literal {
+                value: *value,
+                unicode: flags.unicode,
+            }
+            .ascii_mask();
             let Some(unit) = PrefixUnit::of(forms) else {
                 return false;
             };
@@ -35,7 +42,10 @@ pub(super) fn literal_prefix(expr: &Expr, flags: Flags, prefix: &mut Vec<PrefixU
 /// anchors (word boundaries, lookarounds) leave the candidates to the parts that follow.
 /// The flag tells whether the walk stopped there, rather than running past every part,
 /// as a sequence that can match empty anywhere does.
-pub(super) fn sequence_consuming_starts(parts: &[Expr], flags: Flags) -> Option<(Option<Starts>, bool)> {
+pub(super) fn sequence_consuming_starts(
+    parts: &[Expr],
+    flags: Flags,
+) -> Option<(Option<Starts>, bool)> {
     let mut found: Option<Starts> = None;
     let add = |found: &mut Option<Starts>, more: Starts| {
         *found = Some(match found.take() {

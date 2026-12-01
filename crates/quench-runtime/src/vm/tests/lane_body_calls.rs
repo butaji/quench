@@ -21,8 +21,15 @@ fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
         }
         globalThis.answer = item.value;
     "#;
-    let program = Engine::specialize(&format!("(function(){{{source}}})();"), "osr-frame-return.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    let program = Engine::specialize(
+        &format!("(function(){{{source}}})();"),
+        "osr-frame-return.js",
+    )
+    .unwrap();
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         vm.programs.enable_js_lane_methods();
@@ -30,13 +37,28 @@ fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
         vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         let answer = vm.intern_atom("answer");
-        assert_eq!(vm.own_property(vm.realm.globals, answer), Some(Value::integer(20480)));
+        assert_eq!(
+            vm.own_property(vm.realm.globals, answer),
+            Some(Value::integer(20480))
+        );
         #[cfg(not(quench_profiled))]
         if mode == crate::ExecutionMode::Compiled {
-            let view = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap().get(2)
-                .and_then(super::super::program_store::derived_lane_view).unwrap();
-            let report = view.tier().body_stats.report(0, view.body_state_in_lane(), &|_, _| None).expect("the return must run in the lane body");
-            assert!(!report.contains("\"completed\":0,"), "SSA returns must complete: {report}");
+            let view = vm
+                .programs
+                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .unwrap()
+                .get(2)
+                .and_then(super::super::program_store::derived_lane_view)
+                .unwrap();
+            let report = view
+                .tier()
+                .body_stats
+                .report(0, view.body_state_in_lane(), &|_, _| None)
+                .expect("the return must run in the lane body");
+            assert!(
+                !report.contains("\"completed\":0,"),
+                "SSA returns must complete: {report}"
+            );
         }
     }
 }
@@ -132,7 +154,10 @@ fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
     })();"#;
     let program = Engine::specialize(source, "lane-inline.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
@@ -141,7 +166,9 @@ fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
         let atom = vm.intern_atom("answer");
         let answer = vm.own_property(global, atom).map(Value::to_bits);
         let atom = vm.intern_atom("totals");
-        let totals = vm.own_property(global, atom).and_then(|value| vm.heap.string(value))
+        let totals = vm
+            .own_property(global, atom)
+            .and_then(|value| vm.heap.string(value))
             .map(ToString::to_string);
         answers.push((answer, totals));
         let caller = vm.intern_atom("inlineStep");
@@ -150,40 +177,113 @@ fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
         let receiver = vm.own_property(global, callee).unwrap();
         let callee = vm.intern_atom("add");
         let callee = vm.get_property(&program, receiver, callee).unwrap();
-        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind else { panic!("script caller") };
-        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind else { panic!("script callee") };
+        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind
+        else {
+            panic!("script caller")
+        };
+        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind
+        else {
+            panic!("script callee")
+        };
         let body = program.function(caller_id as usize);
         let mut targets = vec![None; body.code.len()];
-        let call = body.instructions().position(|instruction| instruction.op() == crate::bytecode::Op::Call).unwrap();
-        targets[call] = Some(crate::vm::engine_types::CallTarget { callee: crate::vm::engine_types::CalleeBinding::Identity(callee), function: callee_id });
+        let call = body
+            .instructions()
+            .position(|instruction| instruction.op() == crate::bytecode::Op::Call)
+            .unwrap();
+        targets[call] = Some(crate::vm::engine_types::CallTarget {
+            callee: crate::vm::engine_types::CalleeBinding::Identity(callee),
+            function: callee_id,
+        });
         let callee_captures = vm.callee_capture_slots(callee);
-        let method = vm.compile_lane_method(&program, caller_id, &|function, pc| if function == caller_id { targets.get(pc as usize).copied().flatten().into_iter().collect() } else { Vec::new() }, &|_| callee_captures, Vec::new(), &[])
+        let method = vm
+            .compile_lane_method(
+                &program,
+                caller_id,
+                &|function, pc| {
+                    if function == caller_id {
+                        targets
+                            .get(pc as usize)
+                            .copied()
+                            .flatten()
+                            .into_iter()
+                            .collect()
+                    } else {
+                        Vec::new()
+                    }
+                },
+                &|_| callee_captures,
+                Vec::new(),
+                &[],
+            )
             .expect("closure capture unit compiles");
-        assert_eq!(method.inlined.len(), 1, "callee captures must not retain a guest call");
+        assert_eq!(
+            method.inlined.len(),
+            1,
+            "callee captures must not retain a guest call"
+        );
         let total = vm.intern_atom("total");
         let calls = vm.intern_atom("calls");
-        let before_total = vm.own_property(receiver, total).unwrap().as_number().unwrap();
-        let before_calls = vm.own_property(receiver, calls).unwrap().as_number().unwrap();
+        let before_total = vm
+            .own_property(receiver, total)
+            .unwrap()
+            .as_number()
+            .unwrap();
+        let before_calls = vm
+            .own_property(receiver, calls)
+            .unwrap()
+            .as_number()
+            .unwrap();
         let expected_total = before_total + 3.0 * 2.0;
-        let expected_total = if expected_total > 1000.0 { expected_total - 1000.0 } else { expected_total };
+        let expected_total = if expected_total > 1000.0 {
+            expected_total - 1000.0
+        } else {
+            expected_total
+        };
         let env = vm.heap.function(caller).unwrap().env;
         let (slots, _) = vm.environment_capture_slots(env, false, 0).unwrap();
         let slots = slots.dense_storage().unwrap();
         let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-        let parameter = body.parameter_registers.or_else(|| body.promoted_register(0)).unwrap();
+        let parameter = body
+            .parameter_registers
+            .or_else(|| body.promoted_register(0))
+            .unwrap();
         registers[usize::from(parameter)] = Value::number(3.0);
         let instructions: Vec<_> = body.instructions().collect();
-        let exit = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-            &program, registers.as_mut_ptr(), receiver, slots, std::ptr::null_mut());
-        let pc = exit.settled(&mut registers, &instructions)
+        let exit = vm.run_lane_method(
+            &method,
+            false,
+            super::super::program_store::ProgramId::MAIN,
+            &program,
+            registers.as_mut_ptr(),
+            receiver,
+            slots,
+            std::ptr::null_mut(),
+        );
+        let pc = exit
+            .settled(&mut registers, &instructions)
             .unwrap_or_else(|| panic!("inlined closure reaches caller return, not {exit:?}"));
         let terminal = body.instructions().nth(pc).unwrap();
         assert_eq!(terminal.op(), crate::bytecode::Op::Return);
-        assert_eq!(registers[usize::from(terminal.register_a())], Value::number(expected_total + 11.0));
-        assert_eq!(vm.own_property(receiver, total), Some(Value::number(expected_total)));
-        assert_eq!(vm.own_property(receiver, calls), Some(Value::number(before_calls + 1.0)));
-        if mode == crate::ExecutionMode::Compiled && crate::vm::tier_policy::tier_may_run(vm.memory_policy(), crate::jit_mode::Tier::ANY) {
-            assert!(vm.tier_events().count(Event::Inlined) > 0, "the storing callee runs inlined in its caller's lane body");
+        assert_eq!(
+            registers[usize::from(terminal.register_a())],
+            Value::number(expected_total + 11.0)
+        );
+        assert_eq!(
+            vm.own_property(receiver, total),
+            Some(Value::number(expected_total))
+        );
+        assert_eq!(
+            vm.own_property(receiver, calls),
+            Some(Value::number(before_calls + 1.0))
+        );
+        if mode == crate::ExecutionMode::Compiled
+            && crate::vm::tier_policy::tier_may_run(vm.memory_policy(), crate::jit_mode::Tier::ANY)
+        {
+            assert!(
+                vm.tier_events().count(Event::Inlined) > 0,
+                "the storing callee runs inlined in its caller's lane body"
+            );
         }
     }
     assert!(answers[0].0.is_some() && answers[0].1.is_some());
@@ -238,7 +338,10 @@ fn lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes() {
     })();"#;
     let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
     assert!(run.outcome.answer.is_some());
-    assert!(run.events.count(Event::Published) > 0, "a declined method runs as a lane body");
+    assert!(
+        run.events.count(Event::Published) > 0,
+        "a declined method runs as a lane body"
+    );
 }
 
 /// Lane bodies call the callees they do not inline natively (`dispatch_fast::body_call_helper`):
@@ -306,12 +409,23 @@ fn lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits() {
 /// body at a method call.
 #[test]
 fn lane_bodies_call_method_sites_with_listed_arguments_like_the_interpreter() {
-    let program = Engine::specialize(LANE_METHOD_SITES_SOURCE, "lane-body-method-sites.js").unwrap();
+    let program =
+        Engine::specialize(LANE_METHOD_SITES_SOURCE, "lane-body-method-sites.js").unwrap();
     #[cfg(not(quench_profiled))]
-    let drive = program.functions.iter().position(|body|
-        body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "drive")).unwrap();
+    let drive = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "drive")
+        })
+        .unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         #[cfg(not(quench_profiled))]
@@ -321,8 +435,13 @@ fn lane_bodies_call_method_sites_with_listed_arguments_like_the_interpreter() {
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
         answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-        if mode == crate::ExecutionMode::Compiled && crate::vm::tier_policy::tier_may_run(vm.memory_policy(), crate::jit_mode::Tier::ANY) {
-            assert!(vm.tier_events().count(Event::Published) > 0, "a method making method calls runs as a lane body");
+        if mode == crate::ExecutionMode::Compiled
+            && crate::vm::tier_policy::tier_may_run(vm.memory_policy(), crate::jit_mode::Tier::ANY)
+        {
+            assert!(
+                vm.tier_events().count(Event::Published) > 0,
+                "a method making method calls runs as a lane body"
+            );
             #[cfg(not(quench_profiled))]
             assert_drive_leaves_no_method_call(&vm, &program, drive);
         }

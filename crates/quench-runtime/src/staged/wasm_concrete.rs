@@ -3,13 +3,14 @@
 use super::machine::{Machine, MachineStage};
 use super::wasm::Width;
 use super::wasm_float::{
-    Float, Truncation, copysign_bits, saturated, truncation_limits, unsigned_to_f32, unsigned_to_f64, widen,
+    Float, Truncation, copysign_bits, saturated, truncation_limits, unsigned_to_f32,
+    unsigned_to_f64, widen,
 };
+use crate::WasmTrap;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 use crate::wasm::numeric::{canonical_nan_bits, sign_mask};
-use crate::WasmTrap;
 
 pub struct ConcreteWasm;
 
@@ -142,7 +143,8 @@ macro_rules! float_width {
             const INFINITY: $bits = <$float>::INFINITY.to_bits();
             const QUIET_NAN_BIT: $bits =
                 canonical_nan_bits(<$float>::MANTISSA_DIGITS, INFINITY as u64) as $bits ^ INFINITY;
-            let quieted = #[inline(always)] |value: $float| {
+            let quieted = #[inline(always)]
+            |value: $float| {
                 if value.is_nan() {
                     value.to_bits() | QUIET_NAN_BIT
                 } else {
@@ -252,7 +254,11 @@ impl MachineStage for ConcreteWasm {
         use ScalarConversionOperator as Conversion;
         // A trapping truncation's operand is in range, where it truncates as it saturates.
         if let Some((truncation, _)) = operator.float_to_integer() {
-            return saturated(widen(truncation.float, value), truncation.width.bits(), truncation.signed);
+            return saturated(
+                widen(truncation.float, value),
+                truncation.width.bits(),
+                truncation.signed,
+            );
         }
         // A 32-bit word is its payload zero-extended, as `WasmValue::from_bits` reads it.
         let low = value as u32;

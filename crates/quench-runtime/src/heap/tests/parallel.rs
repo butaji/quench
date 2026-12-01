@@ -70,9 +70,13 @@ fn record_chain(heap: &mut Heap, keys: [Value; 2]) -> (Value, Vec<Value>) {
             elements.extend(keys);
         }
         let object = heap.alloc_object(plain_object());
-        heap.object_mut(object).unwrap().set_inline_property(0, link);
+        heap.object_mut(object)
+            .unwrap()
+            .set_inline_property(0, link);
         let property = heap.alloc_string(format!("object:{index}").into());
-        heap.object_mut(object).unwrap().set_inline_property(1, property);
+        heap.object_mut(object)
+            .unwrap()
+            .set_inline_property(1, property);
         strings.push(property);
         elements.push(object);
         link = heap.alloc_array(ArrayObject::new(plain_object(), elements));
@@ -84,22 +88,46 @@ fn record_chain(heap: &mut Heap, keys: [Value; 2]) -> (Value, Vec<Value>) {
 /// record the chain's first array holds) or not at all, with a value that is itself a key,
 /// whose own value waits for it in a later round.
 struct Ephemerons {
-    map: Value, object_key: Value, array_key: Value, lost_key: Value,
-    object_value: Value, array_value: Value, lost_value: Value, nested_value: Value,
+    map: Value,
+    object_key: Value,
+    array_key: Value,
+    lost_key: Value,
+    object_value: Value,
+    array_value: Value,
+    lost_value: Value,
+    nested_value: Value,
 }
 
 fn ephemerons(heap: &mut Heap) -> Ephemerons {
     let object_key = heap.alloc_object(plain_object());
     let array_key = heap.alloc_array(ArrayObject::new(plain_object(), Vec::new()));
     let lost_key = heap.alloc_object(plain_object());
-    let [object_value, array_value, lost_value] = [(); 3].map(|()| heap.alloc_object(plain_object()));
+    let [object_value, array_value, lost_value] =
+        [(); 3].map(|()| heap.alloc_object(plain_object()));
     let nested_value = heap.alloc(Cell::Error("nested".into()));
     let mut entries = WeakMapEntries::default();
-    for entry in [(object_key, object_value), (array_key, array_value), (lost_key, lost_value), (object_value, nested_value)] {
+    for entry in [
+        (object_key, object_value),
+        (array_key, array_value),
+        (lost_key, lost_value),
+        (object_value, nested_value),
+    ] {
         entries.insert(entry);
     }
-    let map = heap.alloc(Cell::WeakMap { object: Box::new(plain_object()), entries: Box::new(entries) });
-    Ephemerons { map, object_key, array_key, lost_key, object_value, array_value, lost_value, nested_value }
+    let map = heap.alloc(Cell::WeakMap {
+        object: Box::new(plain_object()),
+        entries: Box::new(entries),
+    });
+    Ephemerons {
+        map,
+        object_key,
+        array_key,
+        lost_key,
+        object_value,
+        array_value,
+        lost_value,
+        nested_value,
+    }
 }
 
 #[test]
@@ -108,8 +136,16 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
     #[cfg(feature = "profile-aggregate")]
     let mut marked_counts = Vec::new();
     for_each_mark_mode(|heap| {
-        let Ephemerons { map, object_key, array_key, lost_key, object_value, array_value, lost_value, nested_value } =
-            ephemerons(heap);
+        let Ephemerons {
+            map,
+            object_key,
+            array_key,
+            lost_key,
+            object_value,
+            array_value,
+            lost_value,
+            nested_value,
+        } = ephemerons(heap);
         let (link, strings) = record_chain(heap, [object_key, array_key]);
         let direct_root = heap.alloc_string("direct root".into());
         let garbage = heap.alloc_string("garbage".into());
@@ -120,7 +156,13 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
         #[cfg(feature = "profile-aggregate")]
         marked_counts.push((heap.gc_profile().marked, heap.gc_profile().marked_kinds));
         assert!(strings.iter().all(|string| heap.is_live(*string)));
-        for live in [object_key, array_key, object_value, array_value, nested_value] {
+        for live in [
+            object_key,
+            array_key,
+            object_value,
+            array_value,
+            nested_value,
+        ] {
             assert!(heap.is_live(live), "{live:?} is reachable");
         }
         for dead in [lost_key, lost_value, garbage] {
@@ -130,12 +172,21 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
         heap.collect([map]);
         assert!(!heap.is_live(direct_root));
         assert!(strings.iter().all(|string| !heap.is_live(*string)));
-        for dead in [object_key, array_key, object_value, array_value, nested_value] {
+        for dead in [
+            object_key,
+            array_key,
+            object_value,
+            array_value,
+            nested_value,
+        ] {
             assert!(!heap.is_live(dead), "{dead:?} is unreachable");
         }
     });
     #[cfg(feature = "profile-aggregate")]
-    assert_eq!(marked_counts[0], marked_counts[1], "parallel and serial marks count alike");
+    assert_eq!(
+        marked_counts[0], marked_counts[1],
+        "parallel and serial marks count alike"
+    );
 }
 
 #[test]
@@ -143,9 +194,7 @@ fn parallel_sweep_releases_shared_array_payloads() {
     let mut heap = Heap::new();
     let elements = ArrayElements::from(vec![Value::UNDEFINED]);
     let arrays = (0..PARALLEL_MARK_MINIMUM_CELLS)
-        .map(|_| {
-            heap.alloc_array(ArrayObject::new(plain_object(), elements.clone()))
-        })
+        .map(|_| heap.alloc_array(ArrayObject::new(plain_object(), elements.clone())))
         .collect::<Vec<_>>();
     drop(elements);
 

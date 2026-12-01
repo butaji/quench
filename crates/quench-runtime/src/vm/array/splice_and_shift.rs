@@ -21,7 +21,12 @@ impl Vm {
 
     /// The generic reverse of `object`'s `length` elements: a pair both present swaps, and a pair
     /// with one present moves that value across and deletes the other slot.
-    fn reverse_array_like(&mut self, p: &ResidualProgram, object: Value, length: usize) -> Result<(), JsError> {
+    fn reverse_array_like(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        length: usize,
+    ) -> Result<(), JsError> {
         let (mut lower, mut upper) = (0, length.saturating_sub(1));
         while lower < upper {
             let lower_key = Value::number(lower as f64);
@@ -97,7 +102,10 @@ impl Vm {
             .checked_add(args.len())
             .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
             .ok_or_else(|| self.type_error(p, "array-like length exceeds safe integer".into()))?;
-        if self.splice_dense_elements(object, length, 0, 0, args).is_some() {
+        if self
+            .splice_dense_elements(object, length, 0, 0, args)
+            .is_some()
+        {
             return Ok(Value::number(new_length as f64));
         }
         if !args.is_empty() {
@@ -214,7 +222,8 @@ impl Vm {
         if !removed_holds_holes {
             return false;
         }
-        let Some(taken) = self.splice_dense_elements(this, length, start, delete_count, items) else {
+        let Some(taken) = self.splice_dense_elements(this, length, start, delete_count, items)
+        else {
             return false;
         };
         let Some(removed_object) = self.heap.array_mut(removed) else {
@@ -305,7 +314,10 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         if !self.is_current_realm_native(callee, Native::ArraySplice)
-            || args.iter().take(SPLICE_WINDOW_ARGUMENTS).any(|value| value.as_number().is_none())
+            || args
+                .iter()
+                .take(SPLICE_WINDOW_ARGUMENTS)
+                .any(|value| value.as_number().is_none())
             || !self.array_species_is_intrinsic(this)
         {
             return None;

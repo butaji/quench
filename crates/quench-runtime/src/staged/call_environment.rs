@@ -14,7 +14,7 @@
 use super::call::admit_room;
 use super::frame;
 use super::region::Region;
-use super::{word_bytes, Passed, Stage};
+use super::{Passed, Stage, word_bytes};
 use crate::Value;
 
 /// The environment entries after a window's registers, in words from the first of them: the
@@ -34,11 +34,15 @@ pub const ENTRY_WORDS: u16 = ENTRY_STORAGE + STORAGE_WORDS;
 
 /// The byte offset of word `index` from a base, for indices past `u16` (locals plus values).
 #[inline(always)]
-const fn words_at(index: u32) -> i32 { (index * std::mem::size_of::<u64>() as u32) as i32 }
+const fn words_at(index: u32) -> i32 {
+    (index * std::mem::size_of::<u64>() as u32) as i32
+}
 
 /// The byte offset of context word `word` below a window's register 0.
 #[inline(always)]
-const fn context_at(word: usize) -> i32 { -((word * std::mem::size_of::<u64>()) as i32) }
+const fn context_at(word: usize) -> i32 {
+    -((word * std::mem::size_of::<u64>()) as i32)
+}
 
 /// Continues where an environment activation fits both stacks: `activations` records below
 /// `limit` (the record stack's one more must fit), and `needed` words (the target's room plus the
@@ -47,8 +51,12 @@ const fn context_at(word: usize) -> i32 { -((word * std::mem::size_of::<u64>()) 
 ///
 /// Reads nothing; the tier loaded the four words.
 #[inline(always)]
-pub(crate) fn admit_environment<S: Stage>(stage: &mut S, (activations, limit): (S::Word, S::Word), (free, needed): (S::Word, S::Word),
-    miss: S::Miss) -> Option<()> {
+pub(crate) fn admit_environment<S: Stage>(
+    stage: &mut S,
+    (activations, limit): (S::Word, S::Word),
+    (free, needed): (S::Word, S::Word),
+    miss: S::Miss,
+) -> Option<()> {
     let next = stage.add_imm(activations, 1u64);
     admit_room(stage, limit, next, miss)?;
     admit_room(stage, free, needed, miss)
@@ -57,7 +65,13 @@ pub(crate) fn admit_environment<S: Stage>(stage: &mut S, (activations, limit): (
 /// `admit_environment` on machine words: the interpreter's admission of an environment window.
 #[inline(always)]
 pub fn concrete_admit_environment(activations: u64, limit: u64, free: u64, needed: u64) -> bool {
-    admit_environment(&mut super::Concrete::new(std::ptr::null()), (activations, limit), (free, needed), ()).is_some()
+    admit_environment(
+        &mut super::Concrete::new(std::ptr::null()),
+        (activations, limit),
+        (free, needed),
+        (),
+    )
+    .is_some()
 }
 
 /// Lays out the environment entries at `entries` (the word after the window's registers) over
@@ -65,7 +79,12 @@ pub fn concrete_admit_environment(activations: u64, limit: u64, free: u64, neede
 /// `ENTRY_STORAGE`, then the storage's two words (the header's address, then `locals`). Reads
 /// nothing.
 #[inline(always)]
-pub(crate) fn lay_out_entries<S: Stage>(stage: &mut S, entries: S::Word, captured: u64, locals: u16) {
+pub(crate) fn lay_out_entries<S: Stage>(
+    stage: &mut S,
+    entries: S::Word,
+    captured: u64,
+    locals: u16,
+) {
     let at = Region::Frame.mutable();
     let deleted = stage.constant(Value::DELETED.to_bits());
     let storage = stage.add_imm(entries, word_bytes(ENTRY_STORAGE));
@@ -81,9 +100,20 @@ pub(crate) fn lay_out_entries<S: Stage>(stage: &mut S, entries: S::Word, capture
 /// (`captured`). A window whose environment exists already (a resumed frame's own) writes these
 /// alone; a fresh one lays out its in-place storage too (`lay_out_entries`). Reads nothing.
 #[inline(always)]
-pub(crate) fn write_entries<S: Stage>(stage: &mut S, entries: S::Word, environment: S::Word, slots: S::Word, captured: u64) {
+pub(crate) fn write_entries<S: Stage>(
+    stage: &mut S,
+    entries: S::Word,
+    environment: S::Word,
+    slots: S::Word,
+    captured: u64,
+) {
     let at = Region::Frame.mutable();
-    stage.store_u64(at, entries, words_at(u32::from(ENTRY_ENVIRONMENT)), environment);
+    stage.store_u64(
+        at,
+        entries,
+        words_at(u32::from(ENTRY_ENVIRONMENT)),
+        environment,
+    );
     stage.store_u64(at, entries, words_at(u32::from(ENTRY_SLOTS)), slots);
     let captured = stage.constant(captured);
     stage.store_u64(at, entries, words_at(u32::from(ENTRY_CAPTURED)), captured);
@@ -97,8 +127,13 @@ pub(crate) fn write_entries<S: Stage>(stage: &mut S, entries: S::Word, environme
 /// `count` values; writes `count + min(count, bound) - min(count, in_registers)` words. (The
 /// interpreter's copy of the passed values, on `Concrete`.)
 #[inline(always)]
-pub(crate) fn write_arguments<S: Stage>(stage: &mut S, local: S::Word, locals: u16, (arguments, count): (S::Word, u16),
-    (in_registers, bound): (u16, u16)) {
+pub(crate) fn write_arguments<S: Stage>(
+    stage: &mut S,
+    local: S::Word,
+    locals: u16,
+    (arguments, count): (S::Word, u16),
+    (in_registers, bound): (u16, u16),
+) {
     let at = Region::Frame.mutable();
     for slot in 0..u32::from(count) {
         let value = stage.load_u64(at, arguments, words_at(slot));
@@ -112,10 +147,19 @@ pub(crate) fn write_arguments<S: Stage>(stage: &mut S, local: S::Word, locals: u
 /// Writes the frame context of a window at `registers`: `this`, `env` and `capture`
 /// (`frame::CONTEXT_THIS`, `CONTEXT_ENV`, `CONTEXT_CAPTURE`). Reads nothing.
 #[inline(always)]
-pub(crate) fn bind_context<S: Stage>(stage: &mut S, registers: S::Word, context: WindowContext<S::Word>) {
+pub(crate) fn bind_context<S: Stage>(
+    stage: &mut S,
+    registers: S::Word,
+    context: WindowContext<S::Word>,
+) {
     let at = Region::Frame.mutable();
     stage.store_u64(at, registers, context_at(frame::CONTEXT_ENV), context.env);
-    stage.store_u64(at, registers, context_at(frame::CONTEXT_CAPTURE), context.capture);
+    stage.store_u64(
+        at,
+        registers,
+        context_at(frame::CONTEXT_CAPTURE),
+        context.capture,
+    );
     stage.store_u64(at, registers, context_at(frame::CONTEXT_THIS), context.this);
 }
 
@@ -179,16 +223,45 @@ pub struct EnvironmentPassed<W> {
 /// local. The tier then moves the values' top past `shape.held() + count` and the frame context,
 /// and pushes the activation record (environment activations are never plain).
 #[inline(always)]
-pub fn enter_environment<S: Stage>(stage: &mut S, registers: S::Word, shape: EnvironmentShape, passed: EnvironmentPassed<S::Word>,
-    context: WindowContext<S::Word>) -> S::Word {
+pub fn enter_environment<S: Stage>(
+    stage: &mut S,
+    registers: S::Word,
+    shape: EnvironmentShape,
+    passed: EnvironmentPassed<S::Word>,
+    context: WindowContext<S::Word>,
+) -> S::Word {
     // The parameters promoted in place start as their arguments, every other live register
     // `undefined`; a promoted parameter's register past the live ones is dead at entry.
-    super::protocol::fill_call(stage, registers, &[], Passed::Window { arguments: passed.arguments, count: passed.in_registers }, shape.live);
+    super::protocol::fill_call(
+        stage,
+        registers,
+        &[],
+        Passed::Window {
+            arguments: passed.arguments,
+            count: passed.in_registers,
+        },
+        shape.live,
+    );
     let entries = stage.add_imm(registers, word_bytes(shape.registers));
     lay_out_entries(stage, entries, shape.captured, shape.locals);
     let local = stage.add_imm(entries, word_bytes(ENTRY_WORDS));
-    super::protocol::fill_call(stage, local, &[], Passed::Window { arguments: local, count: 0 }, shape.locals);
-    write_arguments(stage, local, shape.locals, (passed.arguments, passed.count), (passed.in_registers, passed.bound));
+    super::protocol::fill_call(
+        stage,
+        local,
+        &[],
+        Passed::Window {
+            arguments: local,
+            count: 0,
+        },
+        shape.locals,
+    );
+    write_arguments(
+        stage,
+        local,
+        shape.locals,
+        (passed.arguments, passed.count),
+        (passed.in_registers, passed.bound),
+    );
     let at = Region::Frame.mutable();
     if let Some((slot, gathered)) = passed.rest {
         stage.store_u64(at, local, words_at(u32::from(slot)), gathered);
@@ -208,7 +281,10 @@ mod tests {
     #[test]
     fn admission_is_the_record_limit_and_the_values_room() {
         assert!(concrete_admit_environment(3, 4, 10, 10));
-        assert!(!concrete_admit_environment(4, 4, 10, 10), "the limit counts the records, the new one included");
+        assert!(
+            !concrete_admit_environment(4, 4, 10, 10),
+            "the limit counts the records, the new one included"
+        );
         assert!(!concrete_admit_environment(3, 4, 9, 10));
     }
 
@@ -219,19 +295,56 @@ mod tests {
         let passed = [11_u64, 22, 33];
         let mut words = [0_u64; CONTEXT + 2 + ENTRY_WORDS as usize + 3 + 3];
         let registers = unsafe { words.as_mut_ptr().add(CONTEXT) } as u64;
-        let shape = EnvironmentShape { registers: 2, live: 1, locals: 3, captured: 0b10 };
-        let local = enter_environment(&mut Concrete::new(std::ptr::null()), registers, shape,
-            EnvironmentPassed { arguments: passed.as_ptr() as u64, count: 3, bound: 2, in_registers: 0, rest: None, self_binding: Some((2, 99)) },
-            WindowContext { this: 7, env: 8, capture: 9 });
+        let shape = EnvironmentShape {
+            registers: 2,
+            live: 1,
+            locals: 3,
+            captured: 0b10,
+        };
+        let local = enter_environment(
+            &mut Concrete::new(std::ptr::null()),
+            registers,
+            shape,
+            EnvironmentPassed {
+                arguments: passed.as_ptr() as u64,
+                count: 3,
+                bound: 2,
+                in_registers: 0,
+                rest: None,
+                self_binding: Some((2, 99)),
+            },
+            WindowContext {
+                this: 7,
+                env: 8,
+                capture: 9,
+            },
+        );
         let entries = registers + 2 * 8;
         assert_eq!(local, entries + u64::from(ENTRY_WORDS) * 8);
         let w = &words[CONTEXT..];
         assert_eq!(w[0], undefined);
         assert_eq!(w[1], 0, "a register past the live ones is not written");
-        assert_eq!(&w[2..7], &[Value::DELETED.to_bits(), entries + 24, 0b10, entries + 32, 3]);
-        assert_eq!(&w[7..10], &[11, 22, 99], "parameters bound, the rest undefined, then the self binding");
+        assert_eq!(
+            &w[2..7],
+            &[
+                Value::DELETED.to_bits(),
+                entries + 24,
+                0b10,
+                entries + 32,
+                3
+            ]
+        );
+        assert_eq!(
+            &w[7..10],
+            &[11, 22, 99],
+            "parameters bound, the rest undefined, then the self binding"
+        );
         assert_eq!(&w[10..13], &passed, "every value kept after the locals");
-        assert_eq!(&words[CONTEXT - 3..CONTEXT], &[9, 8, 7], "capture, env, this below register 0");
+        assert_eq!(
+            &words[CONTEXT - 3..CONTEXT],
+            &[9, 8, 7],
+            "capture, env, this below register 0"
+        );
     }
 
     #[test]
@@ -241,14 +354,46 @@ mod tests {
         let passed = [11_u64, 22, 33];
         let mut words = [0_u64; CONTEXT + 3 + ENTRY_WORDS as usize + 3 + 3];
         let registers = unsafe { words.as_mut_ptr().add(CONTEXT) } as u64;
-        let shape = EnvironmentShape { registers: 3, live: 3, locals: 3, captured: 0b100 };
-        let local = enter_environment(&mut Concrete::new(std::ptr::null()), registers, shape,
-            EnvironmentPassed { arguments: passed.as_ptr() as u64, count: 3, bound: 3, in_registers: 2, rest: None, self_binding: None },
-            WindowContext { this: 7, env: 8, capture: 9 });
+        let shape = EnvironmentShape {
+            registers: 3,
+            live: 3,
+            locals: 3,
+            captured: 0b100,
+        };
+        let local = enter_environment(
+            &mut Concrete::new(std::ptr::null()),
+            registers,
+            shape,
+            EnvironmentPassed {
+                arguments: passed.as_ptr() as u64,
+                count: 3,
+                bound: 3,
+                in_registers: 2,
+                rest: None,
+                self_binding: None,
+            },
+            WindowContext {
+                this: 7,
+                env: 8,
+                capture: 9,
+            },
+        );
         let w = &words[CONTEXT..];
-        assert_eq!(&w[0..3], &[11, 22, undefined], "promoted parameters in registers 0 and 1, the rest `undefined`");
+        assert_eq!(
+            &w[0..3],
+            &[11, 22, undefined],
+            "promoted parameters in registers 0 and 1, the rest `undefined`"
+        );
         let locals = (local - registers) as usize / 8;
-        assert_eq!(&w[locals..locals + 3], &[undefined, undefined, 33], "a promoted parameter's local stays `undefined`");
-        assert_eq!(&w[locals + 3..locals + 6], &passed, "every value kept after the locals");
+        assert_eq!(
+            &w[locals..locals + 3],
+            &[undefined, undefined, 33],
+            "a promoted parameter's local stays `undefined`"
+        );
+        assert_eq!(
+            &w[locals + 3..locals + 6],
+            &passed,
+            "every value kept after the locals"
+        );
     }
 }

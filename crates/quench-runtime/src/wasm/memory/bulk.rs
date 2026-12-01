@@ -29,9 +29,7 @@ impl super::super::Lowering<'_> {
         let source = self.bulk_source(bulk, source, input)?;
         let emission = match bulk {
             BulkOperator::Init => wasm_emit::memory_init(memory, source, length, output, input),
-            BulkOperator::Transfer => {
-                wasm_emit::memory_copy(memory, source, length, output, input)
-            }
+            BulkOperator::Transfer => wasm_emit::memory_copy(memory, source, length, output, input),
             BulkOperator::Fill => wasm_emit::memory_fill(memory, input, length, output),
         };
         self.emit_emission(emission)?;

@@ -229,10 +229,12 @@ pub(crate) fn poll(
                 }
             }
             net_shared_vm::TransportEvent::Session { socket, session } => {
-                progressed |= queue_tls_announcement(runtime, shared_state, socket, "session", &session)?;
+                progressed |=
+                    queue_tls_announcement(runtime, shared_state, socket, "session", &session)?;
             }
             net_shared_vm::TransportEvent::Keylog { socket, line } => {
-                progressed |= queue_tls_announcement(runtime, shared_state, socket, "keylog", &line)?;
+                progressed |=
+                    queue_tls_announcement(runtime, shared_state, socket, "keylog", &line)?;
             }
             net_shared_vm::TransportEvent::NativeConnectComplete { request, status } => {
                 progressed |=
@@ -256,7 +258,11 @@ pub(crate) fn poll(
                 }
             }
             net_shared_vm::TransportEvent::Connected { socket } => {
-                let net_root = shared_state.borrow().net_sockets.get(&socket).map(|socket| socket.root);
+                let net_root = shared_state
+                    .borrow()
+                    .net_sockets
+                    .get(&socket)
+                    .map(|socket| socket.root);
                 if let Some(root) = net_root {
                     queue_connection_event(runtime, shared_state, root, "connect", &[], socket)?;
                     progressed = true;
@@ -317,7 +323,11 @@ pub(crate) fn poll(
                     progressed = true;
                     continue;
                 }
-                let net_socket = shared_state.borrow().net_sockets.get(&socket).map(|socket| socket.root);
+                let net_socket = shared_state
+                    .borrow()
+                    .net_sockets
+                    .get(&socket)
+                    .map(|socket| socket.root);
                 if let Some(root) = net_socket {
                     let chunk = buffer_from_bytes(runtime, &bytes)?;
                     queue_net_method_completion(
@@ -345,7 +355,11 @@ pub(crate) fn poll(
                     progressed = true;
                     continue;
                 }
-                let net_root = shared_state.borrow().net_sockets.get(&socket).map(|socket| socket.root);
+                let net_root = shared_state
+                    .borrow()
+                    .net_sockets
+                    .get(&socket)
+                    .map(|socket| socket.root);
                 if let Some(root) = net_root {
                     let eof = runtime.root(Value::NULL);
                     queue_net_method_completion(
@@ -380,7 +394,10 @@ pub(crate) fn poll(
                         state.net_socket_close_completed,
                     )
                 };
-                let raw_callback = shared_state.borrow_mut().net_handle_close_callbacks.remove(&socket);
+                let raw_callback = shared_state
+                    .borrow_mut()
+                    .net_handle_close_callbacks
+                    .remove(&socket);
                 if let Some(handle) = raw_callback {
                     let callback = runtime
                         .host_function(crate::host::shared_vm::operation!("netHandleCloseComplete"))
@@ -496,7 +513,9 @@ pub(crate) fn poll(
                         // Only an encrypted socket fails with a TLS stack, and encrypting one
                         // marks this operation (`net_shared_vm::encrypt`).
                         let callback = runtime
-                            .host_function(crate::host::shared_vm::static_operation("tlsSocketTransportError"))
+                            .host_function(crate::host::shared_vm::static_operation(
+                                "tlsSocketTransportError",
+                            ))
                             .map_err(|error| error.to_string())?;
                         let receiver = runtime.root(
                             runtime
@@ -692,7 +711,11 @@ fn queue_tls_announcement(
     name: &str,
     bytes: &[u8],
 ) -> Result<bool, String> {
-    let root = shared_state.borrow().net_sockets.get(&socket).map(|socket| socket.root);
+    let root = shared_state
+        .borrow()
+        .net_sockets
+        .get(&socket)
+        .map(|socket| socket.root);
     let Some(root) = root else {
         return Ok(false);
     };
@@ -822,7 +845,9 @@ fn queue_net_method_completion(
 /// A Buffer holding a copy of `bytes`: a Uint8Array owning the one copy, and
 /// `Buffer.from(arrayBuffer)` over its store, which Buffer shares rather than copies.
 fn buffer_from_bytes(runtime: &mut Runtime<NodeHost>, bytes: &[u8]) -> Result<RootId, String> {
-    let view = runtime.uint8_array_from_rooted(bytes.to_vec()).map_err(|error| error.to_string())?;
+    let view = runtime
+        .uint8_array_from_rooted(bytes.to_vec())
+        .map_err(|error| error.to_string())?;
     let store_key = runtime.string_rooted("buffer");
     let store = runtime.get_property_rooted(view, store_key);
     runtime.release_root(store_key);
@@ -931,7 +956,9 @@ fn queue_native_read(
         runtime.root(Value::UNDEFINED)
     };
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("nativeStreamDeliverRead"))
+        .host_function(crate::host::shared_vm::operation!(
+            "nativeStreamDeliverRead"
+        ))
         .map_err(|e| e.to_string())?;
     let receiver = runtime.root(
         runtime

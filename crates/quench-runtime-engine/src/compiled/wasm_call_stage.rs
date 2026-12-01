@@ -11,32 +11,37 @@
 //! call that writes the result, followed by the return of that result (`return_if_tail`), as
 //! before. The b-jit's stitched tail calls still grow the native stack (`wasm_stitch_tail`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
+use super::object_slots::Emit;
 use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, BODY_CALL_CONV, Emitter, Kind, Plan, Slot, function_name,
     internal_signature,
 };
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir;
 use quench_runtime::WasmSignature;
+use quench_runtime::bytecode::Register;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineTail};
+use quench_runtime::staged::plan::{CallEntry, CalleeKind, DirectPlan, Identity};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_call::Call;
-use quench_runtime::staged::wasm_step::Step;
-use cranelift_codegen::ir;
-use quench_runtime::bytecode::Register;
-use quench_runtime::staged::plan::{CallEntry, CalleeKind, DirectPlan, Identity};
 use quench_runtime::staged::wasm_invoke::step_known_call_of;
-use quench_runtime::staged::{CallFrame, Callee, Constant, Entered, Frame, Invocation, NoPlans, PropertyFrame, Room,
-    Stage, Step as StagedStep};
-use super::object_slots::Emit;
+use quench_runtime::staged::wasm_step::Step;
+use quench_runtime::staged::{
+    CallFrame, Callee, Constant, Entered, Frame, Invocation, NoPlans, PropertyFrame, Room, Stage,
+    Step as StagedStep,
+};
 
 /// Whether `instruction` is a Wasm call whose destination is flagged as a return: a tail call,
 /// after which the function returns (nothing follows it on its path).
 pub(crate) fn is_tail_call(instruction: WideInstruction) -> bool {
     instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
-        && matches!(Step::of(instruction.op(), instruction.imm()), Some(Step::Call(_)))
+        && matches!(
+            Step::of(instruction.op(), instruction.imm()),
+            Some(Step::Call(_))
+        )
 }
 
 impl Emitter<'_, '_> {
@@ -84,14 +89,28 @@ impl Emitter<'_, '_> {
         let target = self.known_target(callee, plan);
         // A tail call leaves the frame's references to the callee, which roots its own before its
         // calls; a call that returns keeps them rooted around it.
-        let roots = if replaces { self.interrupt_safepoint(); None } else { self.root() };
+        let roots = if replaces {
+            self.interrupt_safepoint();
+            None
+        } else {
+            self.root()
+        };
         let window = instruction.call_window();
         let destination = instruction.result_register();
-        let mut frame = KnownCall { target, arguments, replaces, settled: None };
+        let mut frame = KnownCall {
+            target,
+            arguments,
+            replaces,
+            settled: None,
+        };
         let builder = &mut self.body.core.builder;
         let miss = builder.create_block();
-        let step = step_known_call_of(&mut super::object_slots::emit(builder), &mut frame, miss,
-            (function, (window.base, window.count), destination, replaces));
+        let step = step_known_call_of(
+            &mut super::object_slots::emit(builder),
+            &mut frame,
+            miss,
+            (function, (window.base, window.count), destination, replaces),
+        );
         let value = match step {
             StagedStep::Control(()) => return,
             StagedStep::Value(value) => value,
@@ -106,9 +125,18 @@ impl Emitter<'_, '_> {
     /// block open and empty, so the unfinished path is filled first, any status but returned (a
     /// trap or a raised callout) unwinding this activation too, then the returned path releases the
     /// roots and writes the callee's result (`0` for a callee with none) to `destination`.
-    fn settle_known(&mut self, (status, unfinished): (ir::Value, ir::Block), roots: Option<ir::Value>,
-        (result, destination, value): (Option<quench_runtime::WasmType>, u16, ir::Value)) {
-        let returned = self.body.core.builder.current_block().expect("the returned path");
+    fn settle_known(
+        &mut self,
+        (status, unfinished): (ir::Value, ir::Block),
+        roots: Option<ir::Value>,
+        (result, destination, value): (Option<quench_runtime::WasmType>, u16, ir::Value),
+    ) {
+        let returned = self
+            .body
+            .core
+            .builder
+            .current_block()
+            .expect("the returned path");
         self.body.core.builder.switch_to_block(unfinished);
         self.body.core.builder.seal_block(unfinished);
         self.unroot(roots);
@@ -292,7 +320,13 @@ impl Frame<Emit<'_, '_>> for KnownCall {
     fn read(&mut self, _stage: &mut Emit<'_, '_>, _register: Register) -> ir::Value {
         unreachable!("a known call passes its arguments in registers")
     }
-    fn write(&mut self, _stage: &mut Emit<'_, '_>, _register: Register, _value: ir::Value, _fact: ()) {
+    fn write(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _register: Register,
+        _value: ir::Value,
+        _fact: (),
+    ) {
         unreachable!("the emitter writes a known call's result")
     }
     fn this(&mut self, stage: &mut Emit<'_, '_>) -> ir::Value {
@@ -352,30 +386,60 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
     }
 
     /// The native stack holds the callee's frame: nothing to admit (the context stands for each word).
-    fn call_room(&mut self, _stage: &mut Emit<'_, '_>, _miss: ir::Block) -> Option<Room<ir::Value>> {
+    fn call_room(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _miss: ir::Block,
+    ) -> Option<Room<ir::Value>> {
         let none = self.arguments[0];
-        Some(Room { cell: none, top: none, next: none, shadow: none })
+        Some(Room {
+            cell: none,
+            top: none,
+            next: none,
+            shadow: none,
+        })
     }
 
     /// A tail call replaces this activation with the callee's.
-    fn call_hand_over(&mut self, stage: &mut Emit<'_, '_>, _this: ir::Value, _room: Room<ir::Value>) -> Option<()> {
-        if !self.replaces { return None; }
+    fn call_hand_over(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _this: ir::Value,
+        _room: Room<ir::Value>,
+    ) -> Option<()> {
+        if !self.replaces {
+            return None;
+        }
         stage.tail_call(self.target, &self.arguments);
         Some(())
     }
 
     /// The direct call of the linked callee: its status, then its result (none for a void callee).
-    fn call_enter(&mut self, stage: &mut Emit<'_, '_>, _this: ir::Value, _room: Room<ir::Value>)
-        -> Option<Entered<ir::Value, ir::Block>> {
+    fn call_enter(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _this: ir::Value,
+        _room: Room<ir::Value>,
+    ) -> Option<Entered<ir::Value, ir::Block>> {
         let results = stage.call_function(self.target, &self.arguments);
         let unfinished = stage.builder.create_block();
         stage.builder.set_cold_block(unfinished);
-        Some(Entered { status: results[0], word: results.get(1).copied().unwrap_or(results[0]), unfinished })
+        Some(Entered {
+            status: results[0],
+            word: results.get(1).copied().unwrap_or(results[0]),
+            unfinished,
+        })
     }
 
     /// Records the status and its unfinished path for the emitter (`call_known`).
-    fn call_settle(&mut self, _stage: &mut Emit<'_, '_>, _site: &Invocation, entered: Entered<ir::Value, ir::Block>,
-        _room: Room<ir::Value>, _value: ir::Value) -> Option<()> {
+    fn call_settle(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _site: &Invocation,
+        entered: Entered<ir::Value, ir::Block>,
+        _room: Room<ir::Value>,
+        _value: ir::Value,
+    ) -> Option<()> {
         self.settled = Some((entered.status, entered.unfinished));
         Some(())
     }

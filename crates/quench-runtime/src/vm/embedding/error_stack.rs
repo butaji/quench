@@ -14,32 +14,60 @@ impl Vm {
             .expect("balanced native stack scope");
     }
 
-    pub(crate) fn embedding_source_stack_frames(&mut self, limit: usize) -> Vec<crate::SourceStackFrame> {
+    pub(crate) fn embedding_source_stack_frames(
+        &mut self,
+        limit: usize,
+    ) -> Vec<crate::SourceStackFrame> {
         self.materialize_deferred_lane();
-        let records: Vec<_> = self.frames.iter().rev().filter_map(|frame| {
-            self.source_call_site_record(frame, false).map(|(record, module)| (frame.program, record, module))
-        }).take(limit).collect();
-        records.into_iter().map(|(program, mut record, module)| {
-            Self::map_call_site_source(&mut *self.host, &mut record, module);
-            let name = self.call_site_name(&record).map_or_else(Vec::new, |name| name.units().to_vec());
-            let unnamed_script = record.eval_origin.is_some();
-            let CallSiteLocation::Source { file_name, line, column } = record.location else { unreachable!("source projection"); };
-            crate::SourceStackFrame {
-                function_name: name,
-                script_id: u64::from(self.programs.source_identity(program).raw()) + 1,
-                script_name: if unnamed_script { String::new() } else { file_name },
-                is_eval: unnamed_script,
-                line_number: line,
-                column_number: column,
-            }
-        }).collect()
+        let records: Vec<_> = self
+            .frames
+            .iter()
+            .rev()
+            .filter_map(|frame| {
+                self.source_call_site_record(frame, false)
+                    .map(|(record, module)| (frame.program, record, module))
+            })
+            .take(limit)
+            .collect();
+        records
+            .into_iter()
+            .map(|(program, mut record, module)| {
+                Self::map_call_site_source(&mut *self.host, &mut record, module);
+                let name = self
+                    .call_site_name(&record)
+                    .map_or_else(Vec::new, |name| name.units().to_vec());
+                let unnamed_script = record.eval_origin.is_some();
+                let CallSiteLocation::Source {
+                    file_name,
+                    line,
+                    column,
+                } = record.location
+                else {
+                    unreachable!("source projection");
+                };
+                crate::SourceStackFrame {
+                    function_name: name,
+                    script_id: u64::from(self.programs.source_identity(program).raw()) + 1,
+                    script_name: if unnamed_script {
+                        String::new()
+                    } else {
+                        file_name
+                    },
+                    is_eval: unnamed_script,
+                    line_number: line,
+                    column_number: column,
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn embedding_caller_source_expression(&mut self) -> Option<String> {
         self.materialize_deferred_lane();
         let (program, line, column) = self.frames.iter().rev().find_map(|frame| {
             let (record, _) = self.source_call_site_record(frame, false)?;
-            let CallSiteLocation::Source { line, column, .. } = record.location else { return None };
+            let CallSiteLocation::Source { line, column, .. } = record.location else {
+                return None;
+            };
             Some((frame.program, line, column))
         })?;
         let program = self.programs.get(program)?;
@@ -133,6 +161,7 @@ impl Vm {
 
     /// The error a `throw` of `value` raises: a primitive's own, else the value with its detail string.
     pub fn thrown_error(&self, value: Value) -> JsError {
-        JsError::thrown_primitive(value).unwrap_or_else(|| JsError::thrown(value, self.detail_string(value)))
+        JsError::thrown_primitive(value)
+            .unwrap_or_else(|| JsError::thrown(value, self.detail_string(value)))
     }
 }

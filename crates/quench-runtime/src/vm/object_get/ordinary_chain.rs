@@ -29,12 +29,18 @@ impl Vm {
         receiver: Value,
         private_name: bool,
     ) -> ControlFlow<Result<Value, JsError>, Value> {
-        let read = if private_name { None } else { self.ordinary_chain_read_proved(object, atom) };
+        let read = if private_name {
+            None
+        } else {
+            self.ordinary_chain_read_proved(object, atom)
+        };
         match read {
             Some(ChainRead::Value(value)) => ControlFlow::Break(Ok(value)),
             Some(ChainRead::Absent) => ControlFlow::Break(Ok(Value::UNDEFINED)),
             Some(ChainRead::Getter(getter)) => {
-                ControlFlow::Break(getter.map_or(Ok(Value::UNDEFINED), |getter| self.call_value(p, getter, receiver, &[])))
+                ControlFlow::Break(getter.map_or(Ok(Value::UNDEFINED), |getter| {
+                    self.call_value(p, getter, receiver, &[])
+                }))
             }
             Some(ChainRead::Exotic(link)) => ControlFlow::Continue(link),
             None => ControlFlow::Continue(object),
@@ -43,7 +49,11 @@ impl Vm {
 
     /// The read of `atom` from `object` along the records whose shapes alone say what they
     /// hold. `None` where the key is an index, which exotic receivers answer by position.
-    pub(in crate::vm) fn ordinary_chain_read(&self, mut object: Value, atom: Atom) -> Option<ChainRead> {
+    pub(in crate::vm) fn ordinary_chain_read(
+        &self,
+        mut object: Value,
+        atom: Atom,
+    ) -> Option<ChainRead> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
             return None;
         }
@@ -95,8 +105,16 @@ impl Vm {
 
     /// The holder of `key` that the proofs of the receiver `data` name `hops` prototypes up: the
     /// record a proof recorded for the key, or else the `hops`th prototype of `data`.
-    fn proved_holder<'a>(&'a self, data: &'a crate::heap::Object, key: PropertyKey, hops: u8) -> Option<&'a crate::heap::Object> {
-        match key.key32().and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32)) {
+    fn proved_holder<'a>(
+        &'a self,
+        data: &'a crate::heap::Object,
+        key: PropertyKey,
+        hops: u8,
+    ) -> Option<&'a crate::heap::Object> {
+        match key
+            .key32()
+            .and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32))
+        {
             Some(id) if id != 0 => Some(self.heap.object_record_by_id(id - 1)),
             _ => self.proof_holder(data, hops),
         }
@@ -105,17 +123,23 @@ impl Vm {
     /// The read the shape proofs of `key` answer on the ordinary receiver `data`. `Some(None)` where
     /// they leave the read to the walk, and `None` where a proved holder is missing, which ends the
     /// proved read there.
-    fn proved_answer(&self, data: &crate::heap::Object, key: PropertyKey, inherits: bool) -> Option<Option<ChainRead>> {
+    fn proved_answer(
+        &self,
+        data: &crate::heap::Object,
+        key: PropertyKey,
+        inherits: bool,
+    ) -> Option<Option<ChainRead>> {
         use super::super::symbol_load_proof::SymbolLoadAnswer;
         let answer = match self.symbol_load_proofs.answer(data.layout_id(), key) {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
-            Some(SymbolLoadAnswer::Own(slot)) => {
-                Some(ChainRead::Value(unsafe { self.heap.property_get_unchecked(data, slot as usize) }))
-            }
+            Some(SymbolLoadAnswer::Own(slot)) => Some(ChainRead::Value(unsafe {
+                self.heap.property_get_unchecked(data, slot as usize)
+            })),
             Some(SymbolLoadAnswer::Inherited { hops, slot }) if inherits => {
                 let holder = self.proved_holder(data, key, hops)?;
                 // SAFETY: the chain epoch keeps the holder and the shape its slot was recorded in.
-                unsafe { self.heap.property_get_shaped(holder, slot as usize) }.map(ChainRead::Value)
+                unsafe { self.heap.property_get_shaped(holder, slot as usize) }
+                    .map(ChainRead::Value)
             }
             Some(SymbolLoadAnswer::Absent) if inherits => Some(ChainRead::Absent),
             // An accessor (a class getter, as reactive state's computed reads are, or an own
@@ -140,7 +164,8 @@ impl Vm {
         {
             return ChainRead::Getter(attributes.getter);
         }
-        self.slot_data_value(data, slot).map_or(ChainRead::Exotic(object), ChainRead::Value)
+        self.slot_data_value(data, slot)
+            .map_or(ChainRead::Exotic(object), ChainRead::Value)
     }
 
     /// The chain read a `Reflect.get` or `Reflect.has` of the string `key` on `target` makes
@@ -154,13 +179,19 @@ impl Vm {
             if self.is_private_name(atom) {
                 return None;
             }
-            return self.ordinary_chain_read_proved(target, atom).filter(|read| !matches!(read, ChainRead::Exotic(_)));
+            return self
+                .ordinary_chain_read_proved(target, atom)
+                .filter(|read| !matches!(read, ChainRead::Exotic(_)));
         }
         if let Some(array) = self.heap.array(target) {
-            let index = super::super::object_static::array_index(self.heap.string(key)?.host_string());
+            let index =
+                super::super::object_static::array_index(self.heap.string(key)?.host_string());
             if let Some(index) = index {
                 // A present dense element is an own data property; any other index is the general read's.
-                let element = array.elements().get(index as usize).filter(|element| !element.is_deleted());
+                let element = array
+                    .elements()
+                    .get(index as usize)
+                    .filter(|element| !element.is_deleted());
                 return element.map(ChainRead::Value);
             }
         }
@@ -170,7 +201,9 @@ impl Vm {
         }
         self.heap.array(target)?;
         if atom == self.length_atom {
-            return self.own_array_length(target).map(|length| ChainRead::Value(Value::length(length)));
+            return self
+                .own_array_length(target)
+                .map(|length| ChainRead::Value(Value::length(length)));
         }
         match self.plain_property_lookup(target, PropertyKey::string(atom))? {
             Some(value) => Some(ChainRead::Value(value)),

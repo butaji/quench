@@ -4,17 +4,18 @@ use std::{
     path::{Path, PathBuf},
     process::{ChildStderr, Command, ExitCode, Stdio},
     sync::{
-        atomic::{AtomicUsize, Ordering},
         Mutex,
+        atomic::{AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
 };
 
-use quench_test262::ratchet::{relative_test_path, PassSet, DEFAULT_RATCHET};
+use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet, relative_test_path};
 use quench_test262::waivers::{Adjudication, Waivers};
 use quench_test262::{
-    discover_js_files, required_timeout_ms, resolve_stages, worker_jobs, HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, discover_js_files,
+    required_timeout_ms, resolve_stages, worker_jobs,
 };
 use wait_timeout::ChildExt;
 
@@ -69,7 +70,9 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let args = parse_args()?;
     if args.help {
-        println!("usage: run-stages [--from N] [--to N] [--continue] [--max-failures N] [--list] [--root DIR] [--filter TEXT] [to | from to [path-filter]]");
+        println!(
+            "usage: run-stages [--from N] [--to N] [--continue] [--max-failures N] [--list] [--root DIR] [--filter TEXT] [to | from to [path-filter]]"
+        );
         return Ok(());
     }
     let stages = resolve_stages(&args.root)?;
@@ -534,14 +537,16 @@ fn run_batch(
             .map(|_| {
                 let cursor = &cursor;
                 let outcomes = &outcomes;
-                scope.spawn(move || loop {
-                    let index = cursor.fetch_add(1, Ordering::Relaxed);
-                    let Some(path) = paths.get(index) else {
-                        break;
-                    };
-                    let outcome =
-                        run_test_with_timeout(executable, root, path, timeout).unwrap_or_else(Err);
-                    outcomes.lock().expect("stage results poisoned")[index] = Some(outcome);
+                scope.spawn(move || {
+                    loop {
+                        let index = cursor.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = paths.get(index) else {
+                            break;
+                        };
+                        let outcome = run_test_with_timeout(executable, root, path, timeout)
+                            .unwrap_or_else(Err);
+                        outcomes.lock().expect("stage results poisoned")[index] = Some(outcome);
+                    }
                 })
             })
             .collect::<Vec<_>>();

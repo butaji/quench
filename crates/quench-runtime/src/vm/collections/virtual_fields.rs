@@ -10,7 +10,10 @@ impl Vm {
     /// `length`, and a typed array's or DataView's `byteLength` and `byteOffset`), wherever a
     /// prototype holds it, as primordials copy it. `None` leaves the read to the general path.
     pub fn pure_virtual_field(&self, object: Value, atom: Atom) -> Option<Value> {
-        if !self.atom_class(atom).contains(object::AtomClass::VIRTUAL_FIELD) {
+        if !self
+            .atom_class(atom)
+            .contains(object::AtomClass::VIRTUAL_FIELD)
+        {
             return None;
         }
         let key = PropertyKey::string(atom);

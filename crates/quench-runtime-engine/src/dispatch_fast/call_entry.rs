@@ -1,7 +1,7 @@
 //! How a plain lane call enters a frameless target (`ScriptCallTarget::entry`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 pub(crate) use quench_runtime::vm::engine_types::CallEntry;
 
@@ -11,11 +11,15 @@ impl CallEntry {
     /// alone (`activate_in_lane`): a leaf's every call but the plain one does.
     #[inline(always)]
     pub(crate) fn activates(self) -> bool {
-        matches!(self, Self::Activates | Self::Leaf | Self::CaptureLeaf | Self::ContextLeaf | Self::ThisLeaf)
+        matches!(
+            self,
+            Self::Activates | Self::Leaf | Self::CaptureLeaf | Self::ContextLeaf | Self::ThisLeaf
+        )
     }
 
     /// The leaf entry of a body whose records read the context as `form` says.
-    #[inline] pub(crate) fn leaf(form: LeafForm) -> Self {
+    #[inline]
+    pub(crate) fn leaf(form: LeafForm) -> Self {
         match form {
             CONTEXT_LEAF => Self::ContextLeaf,
             CAPTURE_LEAF => Self::CaptureLeaf,
@@ -44,7 +48,15 @@ impl CallEntry {
     /// which is the activation a lane body's inlined call materializes
     /// (`body_inlined_activation_in_lane`).
     pub(crate) fn activates_registers_only(self) -> bool {
-        self.activates() || matches!(self, Self::Reads | Self::ReadsElement | Self::ForwardsRead | Self::ReadsCapture | Self::ReadsThis)
+        self.activates()
+            || matches!(
+                self,
+                Self::Reads
+                    | Self::ReadsElement
+                    | Self::ForwardsRead
+                    | Self::ReadsCapture
+                    | Self::ReadsThis
+            )
     }
 }
 
@@ -54,13 +66,25 @@ impl CallEntry {
     /// or keeping activation, which `activate_keeping_in_lane` enters across programs.
     #[inline(always)]
     pub(crate) fn activates_across(self) -> bool {
-        matches!(self, Self::Activates | Self::Keeps | Self::Gathers | Self::Leaf | Self::CaptureLeaf | Self::ContextLeaf | Self::ThisLeaf)
+        matches!(
+            self,
+            Self::Activates
+                | Self::Keeps
+                | Self::Gathers
+                | Self::Leaf
+                | Self::CaptureLeaf
+                | Self::ContextLeaf
+                | Self::ThisLeaf
+        )
     }
 
     /// A body a call answers by reading alone (`lane_call_leaf_read`).
     #[inline(always)]
     pub(crate) fn reads(self) -> bool {
-        matches!(self, Self::Reads | Self::ReadsElement | Self::ReadsCapture | Self::ReadsThis)
+        matches!(
+            self,
+            Self::Reads | Self::ReadsElement | Self::ReadsCapture | Self::ReadsThis
+        )
     }
 
     /// A body whose call a read answers (`call_read_in_lane`): its own read, or a forwarded one.

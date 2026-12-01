@@ -4,8 +4,14 @@ use super::*;
 
 #[test]
 fn decoder_rejects_out_of_range_local_load() {
-    let program = one_function_program(vec![Instr::new(Op::LoadLocal, 0, 0, 0, 1)], Default::default());
-    assert_eq!(residual_round_trip(&program, "invalid-local").unwrap_err(), "invalid residual local load");
+    let program = one_function_program(
+        vec![Instr::new(Op::LoadLocal, 0, 0, 0, 1)],
+        Default::default(),
+    );
+    assert_eq!(
+        residual_round_trip(&program, "invalid-local").unwrap_err(),
+        "invalid residual local load"
+    );
 }
 
 /// A stored source position table is untrusted input: a final entry that is not the coded
@@ -13,20 +19,50 @@ fn decoder_rejects_out_of_range_local_load() {
 #[test]
 fn decoder_rejects_inconsistent_source_position_tables() {
     use crate::bytecode::SourcePositions;
-    let code = || vec![Instr::new(Op::Return, 0, 0, 0, 0), Instr::new(Op::Return, 0, 0, 0, 0)];
-    let valid: SourcePositions = [SourceOffset { pc: 0, offset: 1 }, SourceOffset { pc: 1, offset: 3 }]
-        .into_iter()
-        .collect();
-    assert!(residual_round_trip(&one_function_program(code(), valid.clone()), "positions-valid").is_ok());
+    let code = || {
+        vec![
+            Instr::new(Op::Return, 0, 0, 0, 0),
+            Instr::new(Op::Return, 0, 0, 0, 0),
+        ]
+    };
+    let valid: SourcePositions = [
+        SourceOffset { pc: 0, offset: 1 },
+        SourceOffset { pc: 1, offset: 3 },
+    ]
+    .into_iter()
+    .collect();
+    assert!(
+        residual_round_trip(
+            &one_function_program(code(), valid.clone()),
+            "positions-valid"
+        )
+        .is_ok()
+    );
     let (bytes, last) = valid.encoded();
     let bytes = bytes.to_vec();
-    let mismatched = SourcePositions::from_encoded(bytes.clone(), Some(SourceOffset { pc: 1, offset: 9 }));
+    let mismatched =
+        SourcePositions::from_encoded(bytes.clone(), Some(SourceOffset { pc: 1, offset: 9 }));
     let missing_last = SourcePositions::from_encoded(bytes.clone(), None);
-    let truncated = SourcePositions::from_encoded(bytes[..bytes.len() - 1].iter().copied().chain([0x80]).collect(), last);
+    let truncated = SourcePositions::from_encoded(
+        bytes[..bytes.len() - 1]
+            .iter()
+            .copied()
+            .chain([0x80])
+            .collect(),
+        last,
+    );
     let overlong = SourcePositions::from_encoded(vec![0xff; 32], last);
-    for (name, table) in [("mismatched", mismatched), ("missing-last", missing_last), ("truncated", truncated), ("overlong", overlong)] {
+    for (name, table) in [
+        ("mismatched", mismatched),
+        ("missing-last", missing_last),
+        ("truncated", truncated),
+        ("overlong", overlong),
+    ] {
         let error = residual_round_trip(&one_function_program(code(), table), name).unwrap_err();
-        assert!(error.contains("invalid source positions"), "{name}: {error}");
+        assert!(
+            error.contains("invalid source positions"),
+            "{name}: {error}"
+        );
     }
 }
 

@@ -1,6 +1,6 @@
 //! Native admission and original scenario observations for the pinned npm corpus.
-use quench_node_test::case_process::{observe_command, CaseObservation};
-use serde_json::{json, Value};
+use quench_node_test::case_process::{CaseObservation, observe_command};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
@@ -84,7 +84,14 @@ struct Options {
 impl Options {
     fn parse() -> Result<Self, String> {
         let args = std::env::args().skip(1).collect::<Vec<_>>();
-        let [node, compiler, output, compile_seconds, execute_seconds, rest @ ..] = args.as_slice()
+        let [
+            node,
+            compiler,
+            output,
+            compile_seconds,
+            execute_seconds,
+            rest @ ..,
+        ] = args.as_slice()
         else {
             return Err("usage: run-npm-aot NODE COMPILER REPORT COMPILE_SECONDS EXECUTE_SECONDS [--profile iteration|release] [--sdk-report FILE] [--package NAME]".into());
         };
@@ -423,12 +430,14 @@ fn main() -> Result<(), String> {
         .count();
     report["complete"] = json!(options.filter.is_none() && count == SELECTED_PACKAGES);
     report["native_behavior_passes"] = json!(passes);
-    report["declaration_oracle_passes"] = json!(report["records"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["declaration_oracle_pass"] == true)
-        .count());
+    report["declaration_oracle_passes"] = json!(
+        report["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["declaration_oracle_pass"] == true)
+            .count()
+    );
     let runtime_entries = packages
         .iter()
         .filter(|package| package["types_only"] != true)

@@ -19,16 +19,20 @@ macro_rules! binary_tags {
     };
 }
 
+mod declared_types;
 mod internal_bindings;
 mod module_records;
-mod declared_types;
 pub(crate) use declared_types::{
-    Declared, DeclaredKind, DeclaredLocal, DeclaredLocalMember, DeclaredMember, DeclaredParameter, DeclaredParameterClass, DeclaredSignature,
-    DeclaredTypes, EnumConstant, SavedTypeName,
+    Declared, DeclaredKind, DeclaredLocal, DeclaredLocalMember, DeclaredMember, DeclaredParameter,
+    DeclaredParameterClass, DeclaredSignature, DeclaredTypes, EnumConstant, SavedTypeName,
 };
-pub use module_records::{ModuleImportBinding, ModuleImportName, ModuleRequest, ModuleRequestPhase};
-pub(crate) use module_records::{ModuleImportNameKind, ModuleLinkPlan, ModuleReexport, ModuleReexportKind};
 pub use internal_bindings::*;
+pub use module_records::{
+    ModuleImportBinding, ModuleImportName, ModuleRequest, ModuleRequestPhase,
+};
+pub(crate) use module_records::{
+    ModuleImportNameKind, ModuleLinkPlan, ModuleReexport, ModuleReexportKind,
+};
 pub const LEXICAL_THIS_BINDING: &str = "\0quench:lexical-this";
 pub const NEW_TARGET_BINDING: &str = "\0quench:new-target";
 
@@ -37,34 +41,43 @@ pub type Register = u16;
 
 mod slot_records;
 pub(crate) use slot_records::{DeferredRecord, ReceiverPath};
-mod source_text_snapshot; pub(crate) mod append_vec;
+pub(crate) mod append_vec;
 mod atoms;
 mod control_flow;
 pub(crate) mod initialization;
 mod initializer_stores;
+mod source_text_snapshot;
 mod super_initializer;
 #[allow(unused_imports)]
-pub use initializer_stores::{InitializerConstant, InitializerStore, InitializerValue, NestedConstruct, NESTED_ARGUMENTS, NESTED_CHAIN};
+pub use initializer_stores::{
+    InitializerConstant, InitializerStore, InitializerValue, NESTED_ARGUMENTS, NESTED_CHAIN,
+    NestedConstruct,
+};
 mod environment_clone;
-pub use environment_clone::{EnvironmentClone, EnvironmentClones};
 pub(crate) use environment_clone::Resets;
+pub use environment_clone::{EnvironmentClone, EnvironmentClones};
 mod field_store;
 #[allow(unused_imports)]
 pub use field_store::{FieldStore, StoreReceiver};
 mod call_plan;
 pub use call_plan::{CALL_PLAN_FLAG_COUNT, CallPlan};
-mod instruction;
 mod binding_time;
-mod register_list;
+mod instruction;
 mod name_bindings;
+mod register_list;
 pub(crate) use name_bindings::{CapturedNames, NameBindings};
-mod numeric_ops; mod op_classes; mod op_scan; mod typeof_names; mod unary_operators; mod rest_alias;
+mod numeric_ops;
+mod op_classes;
+mod op_scan;
+mod rest_alias;
+mod typeof_names;
+mod unary_operators;
 pub use unary_operators::*;
 mod source_positions;
 pub(crate) use source_positions::{SourcePositions, SourcePositionsBuilder};
 mod function_caches;
-pub use function_caches::{FunctionCaches, LazyFlag, ProvenArgsEntry, PROVEN_ARGS_SEEDS};
 pub use atoms::{AtomSequence, AtomTable};
+pub use function_caches::{FunctionCaches, LazyFlag, PROVEN_ARGS_SEEDS, ProvenArgsEntry};
 
 /// Infix of the compiler's hidden atom for a named function expression's own binding:
 /// `{name}{SELF_BINDING_MARKER}{function id}`.
@@ -76,14 +89,19 @@ pub(crate) const BLOCK_BINDING_MARKER: &str = "\0quench:block-binding:";
 pub(crate) const HIDDEN_LOCAL_SUFFIX: char = '\0';
 /// The name a hidden renamed block binding has in source; other names are unchanged.
 pub(crate) fn source_binding_name(name: &str) -> &str {
-    name.strip_prefix(BLOCK_BINDING_MARKER).map_or(name, |name| name.split(HIDDEN_LOCAL_SUFFIX).next().unwrap_or(name))
+    name.strip_prefix(BLOCK_BINDING_MARKER)
+        .map_or(name, |name| {
+            name.split(HIDDEN_LOCAL_SUFFIX).next().unwrap_or(name)
+        })
 }
 /// Whether a local named `name` must live in its function's environment whatever its
 /// captures: other hidden bindings (lexical `this`, `new.target`, home objects, private
 /// names, ...) are reached by name, not only through capture slots. A renamed block binding
 /// and a hidden argument slot (`HIDDEN_PARAMETER_PREFIX`) are reached only through their slots.
 pub(crate) fn local_name_requires_environment(name: &str) -> bool {
-    name.starts_with('\0') && !name.starts_with(BLOCK_BINDING_MARKER) && !name.starts_with(HIDDEN_PARAMETER_PREFIX)
+    name.starts_with('\0')
+        && !name.starts_with(BLOCK_BINDING_MARKER)
+        && !name.starts_with(HIDDEN_PARAMETER_PREFIX)
 }
 /// The prefix of a class's home-object binding, which private brand checks and `super`
 /// resolve by name through the enclosing environments.
@@ -92,16 +110,22 @@ pub(crate) const HOME_BINDING_PREFIX: &str = "\0quench:home:";
 /// closure that never captures it may still read it: a home object (`HOME_BINDING_PREFIX`),
 /// or a compiler binding its function's environment declares (`declares_environment_atom`),
 /// which by-name loads of compiler bindings resolve (asked lazily: it scans the atoms).
-pub(crate) fn local_name_read_by_name(name: &str, declared_in_environment: impl FnOnce() -> bool) -> bool {
+pub(crate) fn local_name_read_by_name(
+    name: &str,
+    declared_in_environment: impl FnOnce() -> bool,
+) -> bool {
     name.starts_with(HOME_BINDING_PREFIX)
         || (local_name_requires_environment(name) && declared_in_environment())
 }
 #[allow(unused_imports)]
-pub use control_flow::{ControlEdge, Successors, branch_table_entries, entered_only_by_fallthrough, falls_into_next, for_each_instruction_successor, jump_edge, may_repeat, reachable_from};
+pub use control_flow::{
+    ControlEdge, Successors, branch_table_entries, entered_only_by_fallthrough, falls_into_next,
+    for_each_instruction_successor, jump_edge, may_repeat, reachable_from,
+};
 pub use instruction::Instr;
 pub use instruction::WideInstruction;
-pub use register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
 pub(crate) use numeric_ops::specialized_numeric_op;
+pub use register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
 pub const RETURN_REGISTER: Register = 1 << 15;
 /// Property cache sites are 16-bit. A program with more sites than that gives every site
 /// past the range this last one, for which the VM never records a cache entry, so those
@@ -295,10 +319,7 @@ impl FieldLayout {
     pub(crate) const fn is_operand_field(self) -> bool {
         matches!(self, Self::Operand | Self::NumericIndexOperand)
     }
-
 }
-
-
 
 impl Op {
     pub(crate) const fn has_result_register(self) -> bool {
@@ -561,19 +582,23 @@ impl ImmediateLayout {
         imm & Self::PARAMETER_EVAL_FLAG != 0
     }
 
-    #[inline] pub const fn call_window_base(imm: u32) -> Register {
+    #[inline]
+    pub const fn call_window_base(imm: u32) -> Register {
         ((imm & Self::CALL_BASE_MASK) >> Self::CALL_BASE_SHIFT) as Register
     }
 
-    #[inline] pub const fn argument_count(imm: u32) -> u16 {
+    #[inline]
+    pub const fn argument_count(imm: u32) -> u16 {
         (imm & Self::ARGUMENT_COUNT_MASK) as u16
     }
 
-    #[inline] pub const fn capture_depth(imm: u32) -> u16 {
+    #[inline]
+    pub const fn capture_depth(imm: u32) -> u16 {
         (imm >> Self::PAIR_SECOND_SHIFT) as u16
     }
 
-    #[inline] pub const fn capture_slot(imm: u32) -> u16 {
+    #[inline]
+    pub const fn capture_slot(imm: u32) -> u16 {
         (imm & Self::PAIR_FIELD_MASK) as u16
     }
 
@@ -620,10 +645,18 @@ impl ImmediateLayout {
     }
 }
 
-
-mod op_catalog; mod op_roles; mod denotation; mod opcode_table;
-pub use op_catalog::{Class, Decoder, GenericStep, JsDenotation, OwnedStep, Traits, ValueStep, OPCODE_COUNT, opcode_name};
-pub(crate) use op_roles::{CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP, negated_jump, op_table, row_ops, strict_variant, the_op};
+mod denotation;
+mod op_catalog;
+mod op_roles;
+mod opcode_table;
+pub use op_catalog::{
+    Class, Decoder, GenericStep, JsDenotation, OPCODE_COUNT, OwnedStep, Traits, ValueStep,
+    opcode_name,
+};
+pub(crate) use op_roles::{
+    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
+    negated_jump, op_table, row_ops, strict_variant, the_op,
+};
 
 macro_rules! opcodes {
     ($d:tt; $($name:ident => $effect:expr; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? $(; class $class:ident)? $(; staged $decoder:ident)? $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
@@ -1227,7 +1260,8 @@ pub(crate) struct HotDecoding {
 
 impl HotDecoding {
     /// Counts one entry and returns the expanded code once the function is hot.
-    #[inline(always)] pub(crate) fn on_entry(
+    #[inline(always)]
+    pub(crate) fn on_entry(
         &self,
         code: &[Instr],
         wide: &[WideInstruction],
@@ -1246,7 +1280,11 @@ impl HotDecoding {
     /// Makes a function whose code loops expand on its first entry. Priming at installation
     /// leaves the entry path itself unchanged.
     pub(crate) fn prime_loop(&self, code: &[Instr], wide: &[WideInstruction]) {
-        if self.entries.get() == 0 && back_edges_of(code.iter().map(|&packed| widen(packed, wide))).next().is_some() {
+        if self.entries.get() == 0
+            && back_edges_of(code.iter().map(|&packed| widen(packed, wide)))
+                .next()
+                .is_some()
+        {
             self.entries.set(HOT_DECODE_ENTRIES - 1);
         }
     }
@@ -1274,9 +1312,13 @@ impl HotDecoding {
 /// The back edges of a sequence of fixed-width instructions, in source order: each jump whose
 /// target is its own or an earlier instruction, as (source pc, target pc). The one definition
 /// of a loop's back edge; handler edges are not jumps and are not listed here.
-pub fn back_edges_of(instructions: impl Iterator<Item = WideInstruction>) -> impl Iterator<Item = (usize, usize)> {
+pub fn back_edges_of(
+    instructions: impl Iterator<Item = WideInstruction>,
+) -> impl Iterator<Item = (usize, usize)> {
     instructions.enumerate().filter_map(|(pc, instruction)| {
-        control_flow::jump_edge(instruction).filter(|&target| target <= pc).map(|target| (pc, target))
+        control_flow::jump_edge(instruction)
+            .filter(|&target| target <= pc)
+            .map(|target| (pc, target))
     })
 }
 
@@ -1354,8 +1396,18 @@ impl GlobalDeclarations {
         annex_b_var: Vec<Atom>,
         immutable: Vec<Atom>,
     ) -> Self {
-        let slots: Box<[std::cell::Cell<u16>]> = lexical.iter().map(|_| std::cell::Cell::new(NO_REALM_BINDING)).collect();
-        Self { lexical, var, function, annex_b_var, immutable, slots }
+        let slots: Box<[std::cell::Cell<u16>]> = lexical
+            .iter()
+            .map(|_| std::cell::Cell::new(NO_REALM_BINDING))
+            .collect();
+        Self {
+            lexical,
+            var,
+            function,
+            annex_b_var,
+            immutable,
+            slots,
+        }
     }
 
     /// The declarations, boxed only when there are any.
@@ -1600,7 +1652,10 @@ impl PackedHeader {
 
     fn word(value: Option<u32>) -> u32 {
         let word = value.unwrap_or(NO_WORD);
-        assert!(value.is_none() || word != NO_WORD, "a header word reaches u32::MAX");
+        assert!(
+            value.is_none() || word != NO_WORD,
+            "a header word reaches u32::MAX"
+        );
         word
     }
 
@@ -1640,7 +1695,10 @@ impl PackedHeader {
             parent: Self::option(self.parent),
             name: Self::option(self.name),
             inferred_name: Self::option(self.inferred_name),
-            source_span: Self::option(self.span_start).map(|start| SourceSpan { start, end: self.span_end }),
+            source_span: Self::option(self.span_start).map(|start| SourceSpan {
+                start,
+                end: self.span_end,
+            }),
             length: self.length,
             dispatch: self.dispatch,
             is_arrow: flag(Self::ARROW),
@@ -1697,7 +1755,9 @@ impl Unlowered {
         match self {
             Self::Record(function) => Function::clone(function),
             Self::Packed(packed) => binary::unpack_unlowered(packed, &header),
-            Self::Template(template) => header.own(Function::clone(&template.0), template.1.clone()),
+            Self::Template(template) => {
+                header.own(Function::clone(&template.0), template.1.clone())
+            }
         }
     }
 
@@ -1758,8 +1818,15 @@ impl std::fmt::Debug for UnlowerCell {
 
 impl FunctionSlot {
     fn new(header: FunctionHeader, record: Option<Function>, unlowered: Option<Unlowered>) -> Self {
-        let record = record.map_or_else(Default::default, |function| std::rc::Rc::new(function).into());
-        Self { header: PackedHeader::pack(&header), record, unlowered: UnlowerCell::new(unlowered), tier0: Default::default() }
+        let record = record.map_or_else(Default::default, |function| {
+            std::rc::Rc::new(function).into()
+        });
+        Self {
+            header: PackedHeader::pack(&header),
+            record,
+            unlowered: UnlowerCell::new(unlowered),
+            tier0: Default::default(),
+        }
     }
 
     pub(crate) fn compiled(function: Function) -> Self {
@@ -1774,39 +1841,65 @@ impl FunctionSlot {
     /// A function whose load settled its dispatch class, the header's last fact, and left
     /// the rest of its lowering to its first read.
     pub(crate) fn unlowered(function: Function) -> Self {
-        Self::new(FunctionHeader::of(&function), None, Some(Unlowered::Record(std::rc::Rc::new(function))))
+        Self::new(
+            FunctionHeader::of(&function),
+            None,
+            Some(Unlowered::Record(std::rc::Rc::new(function))),
+        )
     }
 
     /// An unlowered function its load leaves unread: its record kept packed until its first read.
     pub(crate) fn unlowered_packed(function: Function) -> Self {
-        Self::new(FunctionHeader::of(&function), None, Some(Unlowered::Packed(binary::pack_unlowered(&function))))
+        Self::new(
+            FunctionHeader::of(&function),
+            None,
+            Some(Unlowered::Packed(binary::pack_unlowered(&function))),
+        )
     }
 
     /// A first-call stub's slot: `function`'s header over `template`, the record of its kind,
     /// unlowered and shared with its program's other stubs of that kind.
     pub(crate) fn unlowered_template(function: &Function, template: std::rc::Rc<Function>) -> Self {
         debug_assert!(
-            binary::packs_alike(&FunctionHeader::of(function).own(Function::clone(&template), function.name_bindings.clone()), function),
+            binary::packs_alike(
+                &FunctionHeader::of(function)
+                    .own(Function::clone(&template), function.name_bindings.clone()),
+                function
+            ),
             "a stub's record is its template's under its own header",
         );
-        Self::new(FunctionHeader::of(function), None, Some(Unlowered::Template(Box::new((template, function.name_bindings.clone())))))
+        Self::new(
+            FunctionHeader::of(function),
+            None,
+            Some(Unlowered::Template(Box::new((
+                template,
+                function.name_bindings.clone(),
+            )))),
+        )
     }
 
     /// Whether the slot holds no record, compiled or unlowered: its first read compiles
     /// the record again or decodes it.
     #[cfg(test)]
     pub(crate) fn is_released(&self) -> bool {
-        self.record.get().is_none() && self.unlowered.with(|held| held.is_none()) && self.tier0.get().is_none()
+        self.record.get().is_none()
+            && self.unlowered.with(|held| held.is_none())
+            && self.tier0.get().is_none()
     }
 
-    #[inline(always)] pub fn header(&self) -> FunctionHeader {
+    #[inline(always)]
+    pub fn header(&self) -> FunctionHeader {
         self.header.unpack()
     }
 
     /// The compiled record, when it exists: the lowered one, else the one its first runs
     /// execute unlowered (`tier0`).
-    #[inline(always)] pub fn record(&self) -> Option<&Function> {
-        self.record.get().map(|function| &**function).or_else(|| self.tier0.get().map(|tier0| tier0.record()))
+    #[inline(always)]
+    pub fn record(&self) -> Option<&Function> {
+        self.record
+            .get()
+            .map(|function| &**function)
+            .or_else(|| self.tier0.get().map(|tier0| tier0.record()))
     }
 
     /// Drops the record, which its program compiles again on the function's next read.
@@ -1915,7 +2008,9 @@ impl FactTables for ResidualProgram {
     }
 
     fn function_is_arrow(&self, function: usize) -> Option<bool> {
-        self.functions.get(function).map(|slot| slot.header().is_arrow)
+        self.functions
+            .get(function)
+            .map(|slot| slot.header().is_arrow)
     }
 
     fn superinstructions(&self) -> &[Superinstruction] {
@@ -2012,14 +2107,29 @@ impl RegisterRoots {
     /// A function of uncovered registers bounds none live at entry; a covered one's bound is
     /// derived on its first ask.
     pub(crate) fn new(covered: bool) -> Self {
-        let entry_live = if covered { std::cell::OnceCell::new() } else { std::cell::OnceCell::from(Self::ALL_LIVE_AT_ENTRY) };
-        Self { covered, entry_live, solved: std::cell::RefCell::new(None) }
+        let entry_live = if covered {
+            std::cell::OnceCell::new()
+        } else {
+            std::cell::OnceCell::from(Self::ALL_LIVE_AT_ENTRY)
+        };
+        Self {
+            covered,
+            entry_live,
+            solved: std::cell::RefCell::new(None),
+        }
     }
 
     /// Covered, every register live at entry below `entry_live`, with the masks `solved` that
     /// derived it kept for the first mask ask (see `solved`).
-    pub(crate) fn with_solved(entry_live: u16, solved: Option<crate::compile::liveness::RegisterMasks>) -> Self {
-        Self { covered: true, entry_live: std::cell::OnceCell::from(entry_live), solved: std::cell::RefCell::new(solved) }
+    pub(crate) fn with_solved(
+        entry_live: u16,
+        solved: Option<crate::compile::liveness::RegisterMasks>,
+    ) -> Self {
+        Self {
+            covered: true,
+            entry_live: std::cell::OnceCell::from(entry_live),
+            solved: std::cell::RefCell::new(solved),
+        }
     }
 
     /// Keeps `masks`, which a derivation of `entry_live` solved, for the first mask ask.
@@ -2082,7 +2192,11 @@ pub(crate) fn dynamic_scope_access_in(
 
 #[inline]
 pub(crate) fn widen(packed: Instr, wide: &[WideInstruction]) -> WideInstruction {
-    if packed.is_wide() { wide[packed.wide_index()] } else { packed.as_wide() }
+    if packed.is_wide() {
+        wide[packed.wide_index()]
+    } else {
+        packed.as_wide()
+    }
 }
 
 /// The wide-table entry that the wide packed instruction `packed` names, for a writer of the entry.
@@ -2108,58 +2222,89 @@ impl Function {
 
     /// The class constructor's instance initializer (`FunctionRare::instance_initializer`).
     pub fn instance_initializer(&self) -> Option<u32> {
-        self.rare.as_deref().and_then(|rare| rare.instance_initializer)
+        self.rare
+            .as_deref()
+            .and_then(|rare| rare.instance_initializer)
     }
 
     /// Sets the TypeScript parameter types, boxing the rare parts on first use.
     pub(crate) fn set_declared_parameters(&mut self, languages: crate::heap::ThinBoxSlice<u16>) {
-        self.rare.get_or_insert_with(Default::default).declared_parameters = languages;
+        self.rare
+            .get_or_insert_with(Default::default)
+            .declared_parameters = languages;
     }
 
     /// Sets the instance initializer, boxing the rare parts on first use.
     pub(crate) fn set_instance_initializer(&mut self, initializer: u32) {
-        self.rare.get_or_insert_with(Default::default).instance_initializer = Some(initializer);
+        self.rare
+            .get_or_insert_with(Default::default)
+            .instance_initializer = Some(initializer);
     }
 
     /// Sets what a Script or eval body declares globally (`FunctionRare::global_declarations`).
-    pub(crate) fn set_global_declarations(&mut self, declarations: Option<Box<GlobalDeclarations>>) {
+    pub(crate) fn set_global_declarations(
+        &mut self,
+        declarations: Option<Box<GlobalDeclarations>>,
+    ) {
         if declarations.is_some() || self.rare.is_some() {
-            self.rare.get_or_insert_with(Default::default).global_declarations = declarations;
+            self.rare
+                .get_or_insert_with(Default::default)
+                .global_declarations = declarations;
         }
     }
 
     fn global_declarations_or_none(&self) -> Option<&GlobalDeclarations> {
-        self.rare.as_deref().and_then(|rare| rare.global_declarations.as_deref())
+        self.rare
+            .as_deref()
+            .and_then(|rare| rare.global_declarations.as_deref())
     }
 
     pub fn global_lexical_atoms(&self) -> &[Atom] {
-        self.global_declarations_or_none().map_or(&[], |declarations| &declarations.lexical)
+        self.global_declarations_or_none()
+            .map_or(&[], |declarations| &declarations.lexical)
     }
 
     /// Each declared global lexical with its realm index slot (`GlobalDeclarations::slots`).
-    pub(crate) fn global_lexical_slots(&self) -> impl Iterator<Item = (Atom, &std::cell::Cell<u16>)> {
-        self.global_declarations_or_none().into_iter().flat_map(|declarations| {
-            declarations.lexical.iter().copied().zip(declarations.slots.iter())
-        })
+    pub(crate) fn global_lexical_slots(
+        &self,
+    ) -> impl Iterator<Item = (Atom, &std::cell::Cell<u16>)> {
+        self.global_declarations_or_none()
+            .into_iter()
+            .flat_map(|declarations| {
+                declarations
+                    .lexical
+                    .iter()
+                    .copied()
+                    .zip(declarations.slots.iter())
+            })
     }
 
     /// The atom and realm index slot of the global lexical declaration `index`.
-    pub(crate) fn global_lexical_declaration(&self, index: u32) -> Option<(Atom, &std::cell::Cell<u16>)> {
+    pub(crate) fn global_lexical_declaration(
+        &self,
+        index: u32,
+    ) -> Option<(Atom, &std::cell::Cell<u16>)> {
         let declarations = self.global_declarations_or_none()?;
         let index = index as usize;
-        Some((*declarations.lexical.get(index)?, declarations.slots.get(index)?))
+        Some((
+            *declarations.lexical.get(index)?,
+            declarations.slots.get(index)?,
+        ))
     }
 
     pub fn global_var_atoms(&self) -> &[Atom] {
-        self.global_declarations_or_none().map_or(&[], |declarations| &declarations.var)
+        self.global_declarations_or_none()
+            .map_or(&[], |declarations| &declarations.var)
     }
 
     pub fn global_function_atoms(&self) -> &[Atom] {
-        self.global_declarations_or_none().map_or(&[], |declarations| &declarations.function)
+        self.global_declarations_or_none()
+            .map_or(&[], |declarations| &declarations.function)
     }
 
     pub fn global_annex_b_var_atoms(&self) -> &[Atom] {
-        self.global_declarations_or_none().map_or(&[], |declarations| &declarations.annex_b_var)
+        self.global_declarations_or_none()
+            .map_or(&[], |declarations| &declarations.annex_b_var)
     }
 
     /// The slots a module body's environment holds for its importers and linker: its imports
@@ -2175,7 +2320,13 @@ impl Function {
         let linked: rustc_hash::FxHashSet<&str> = imports
             .iter()
             .map(|import| import.local.as_str())
-            .chain(link_plan.locals.iter().chain(&link_plan.hoisted_functions).map(|(local, _)| local.as_str()))
+            .chain(
+                link_plan
+                    .locals
+                    .iter()
+                    .chain(&link_plan.hoisted_functions)
+                    .map(|(local, _)| local.as_str()),
+            )
             .collect();
         self.local_atoms
             .iter()
@@ -2197,7 +2348,8 @@ impl Function {
             .flat_map(|declarations| {
                 let lexical: &[Atom] = if eval { &[] } else { &declarations.lexical };
                 let immutable: &[Atom] = if eval { &[] } else { &declarations.immutable };
-                lexical.iter()
+                lexical
+                    .iter()
                     .chain(&declarations.var)
                     .chain(&declarations.function)
                     .chain(&declarations.annex_b_var)
@@ -2213,7 +2365,8 @@ impl Function {
     }
 
     pub fn global_immutable_atoms(&self) -> &[Atom] {
-        self.global_declarations_or_none().map_or(&[], |declarations| &declarations.immutable)
+        self.global_declarations_or_none()
+            .map_or(&[], |declarations| &declarations.immutable)
     }
 
     /// Reusing an activation is observable while its call is protected by a handler.
@@ -2244,13 +2397,21 @@ impl Function {
     /// An environment activation fills those registers as a call fills a plain activation's
     /// (`call_environment::EnvironmentPassed::in_registers`). 0 for any other layout.
     pub fn parameters_promoted_in_place(&self) -> u16 {
-        let in_place = self.local_registers.iter().enumerate().all(|(index, entry)| {
-            usize::from(entry.local) == index
-                && usize::from(entry.register) == index
-                && entry.local < self.params
-                && !(self.rest && entry.local + 1 == self.params)
-        });
-        if in_place { u16::try_from(self.local_registers.len()).unwrap_or(0) } else { 0 }
+        let in_place = self
+            .local_registers
+            .iter()
+            .enumerate()
+            .all(|(index, entry)| {
+                usize::from(entry.local) == index
+                    && usize::from(entry.register) == index
+                    && entry.local < self.params
+                    && !(self.rest && entry.local + 1 == self.params)
+            });
+        if in_place {
+            u16::try_from(self.local_registers.len()).unwrap_or(0)
+        } else {
+            0
+        }
     }
 
     /// Whether the instruction at `pc` returns `register`. A call is in tail position only
@@ -2261,9 +2422,12 @@ impl Function {
     /// Derived once (`LazyFlag::RestView`): every frame entry of a rest function asks.
     #[inline]
     pub fn rest_view(&self) -> bool {
-        self.rest && self.lazy_flag(LazyFlag::RestView, || {
-            self.instructions_of(|op| matches!(op, Op::RestGet | Op::RestLength | Op::CallRest)).next().is_some()
-        })
+        self.rest
+            && self.lazy_flag(LazyFlag::RestView, || {
+                self.instructions_of(|op| matches!(op, Op::RestGet | Op::RestLength | Op::CallRest))
+                    .next()
+                    .is_some()
+            })
     }
 
     pub(crate) fn has_restricted_legacy_caller_access(&self) -> bool {
@@ -2312,8 +2476,14 @@ impl Function {
         if has_legacy_environment_access {
             return Some(PlainLocalContextIneligibility::LegacyCaptureLayout);
         }
-        let has_dynamic_name_resolution = self.code.iter().any(|instruction| self.widened(*instruction).resolves_dynamic_scope())
-            || self.wide.iter().any(|instruction| instruction.resolves_dynamic_scope());
+        let has_dynamic_name_resolution = self
+            .code
+            .iter()
+            .any(|instruction| self.widened(*instruction).resolves_dynamic_scope())
+            || self
+                .wide
+                .iter()
+                .any(|instruction| instruction.resolves_dynamic_scope());
         has_dynamic_name_resolution.then_some(PlainLocalContextIneligibility::DynamicNameResolution)
     }
 
@@ -2322,25 +2492,38 @@ impl Function {
     /// temporal dead zone (`initialization`). Compilation specializes these slots'
     /// operations, validation re-derives the same proof, and the interpreter memoizes it in
     /// `plain_locals` to read plain local operands directly.
-    pub(crate) fn plain_local_slots(&self, superinstructions: &[Superinstruction]) -> crate::bitset::BitSet {
+    pub(crate) fn plain_local_slots(
+        &self,
+        superinstructions: &[Superinstruction],
+    ) -> crate::bitset::BitSet {
         self.plain_local_slots_in(superinstructions, &initialization::FlowCell::new())
     }
 
     /// `plain_local_slots` over the shared control-flow blocks `flow` (`initialization::FlowCell`).
-    pub(crate) fn plain_local_slots_in(&self, superinstructions: &[Superinstruction], flow: &initialization::FlowCell) -> crate::bitset::BitSet {
+    pub(crate) fn plain_local_slots_in(
+        &self,
+        superinstructions: &[Superinstruction],
+        flow: &initialization::FlowCell,
+    ) -> crate::bitset::BitSet {
         let locals = usize::from(self.locals);
         if !self.plain_local_context_is_safe() {
             return crate::bitset::BitSet::new(locals);
         }
-        let plain = crate::bitset::BitSet::from_fn(locals, |slot| self.plain_local_slot_is_safe(slot));
+        let plain =
+            crate::bitset::BitSet::from_fn(locals, |slot| self.plain_local_slot_is_safe(slot));
         let mut dead_zone = crate::bitset::BitSet::new(locals);
         for instruction in self.instructions_of(|op| op == Op::InitializeTdz) {
             if plain.contains(instruction.local_slot()) {
                 dead_zone.insert(instruction.local_slot());
             }
         }
-        let initialized =
-            initialization::initialized_before_reads(self, superinstructions, &dead_zone, &Default::default(), flow);
+        let initialized = initialization::initialized_before_reads(
+            self,
+            superinstructions,
+            &dead_zone,
+            &Default::default(),
+            flow,
+        );
         crate::bitset::BitSet::from_fn(locals, |slot| {
             plain.contains(slot) && (!dead_zone.contains(slot) || initialized.contains(slot))
         })
@@ -2381,19 +2564,29 @@ impl Function {
     /// scan per global write made a script of N declarations cost N^2.
     pub(crate) fn local_slot(&self, atom: Atom) -> Option<usize> {
         if self.local_atoms.len() <= LOCAL_SLOT_SCAN {
-            return self.local_atoms.iter().position(|candidate| *candidate == atom);
+            return self
+                .local_atoms
+                .iter()
+                .position(|candidate| *candidate == atom);
         }
-        self.declared_atoms().local_slots.as_ref()?.get(&atom).map(|slot| *slot as usize)
+        self.declared_atoms()
+            .local_slots
+            .as_ref()?
+            .get(&atom)
+            .map(|slot| *slot as usize)
     }
 
     /// The declaration kinds of local `slot`'s name (none for a slot outside the function).
     pub(crate) fn slot_declaration(&self, slot: usize) -> SlotDeclaration {
         let (var, lexical) = (self.global_var_atoms(), self.global_lexical_atoms());
         if var.len() <= LOCAL_SLOT_SCAN && lexical.len() <= LOCAL_SLOT_SCAN {
-            return self.local_atoms.get(slot).map_or_else(SlotDeclaration::default, |atom| SlotDeclaration {
-                global_var: var.contains(atom),
-                global_lexical: lexical.contains(atom),
-            });
+            return self
+                .local_atoms
+                .get(slot)
+                .map_or_else(SlotDeclaration::default, |atom| SlotDeclaration {
+                    global_var: var.contains(atom),
+                    global_lexical: lexical.contains(atom),
+                });
         }
         self.declared_atoms()
             .slots
@@ -2450,7 +2643,9 @@ impl Function {
     /// which inherits them. Any other closure has its own. `functions` is the owning
     /// program's table.
     pub fn activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
-        self.lazy_flag(LazyFlag::ActivationBindings, || self.derive_activation_bindings_observable(tables))
+        self.lazy_flag(LazyFlag::ActivationBindings, || {
+            self.derive_activation_bindings_observable(tables)
+        })
     }
 
     /// Whether the activation's own reads or the arrows it makes read its implicit bindings
@@ -2459,27 +2654,34 @@ impl Function {
     /// `this` kept for it.
     /// `arrow_chain_reads_implicit_bindings` of this function, `id` of `code`, cached.
     pub fn arrow_reads_implicit_bindings(&self, code: &ResidualProgram, id: u32) -> bool {
-        self.lazy_flag(LazyFlag::ArrowReads, || arrow_chain_reads_implicit_bindings(code, id))
+        self.lazy_flag(LazyFlag::ArrowReads, || {
+            arrow_chain_reads_implicit_bindings(code, id)
+        })
     }
 
     pub fn maker_bindings_read(&self, code: &ResidualProgram) -> bool {
         self.lazy_flag(LazyFlag::MakerBindings, || {
             self.activation_binding_reads(code)
-                || self.instructions_of(|op| op == Op::MakeClosure).any(|instruction| {
-                    let id = instruction.closure_function_index();
-                    code.function_is_arrow(id as usize).is_none_or(|is_arrow| is_arrow)
-                        && arrow_chain_reads_implicit_bindings(code, id)
-                })
+                || self
+                    .instructions_of(|op| op == Op::MakeClosure)
+                    .any(|instruction| {
+                        let id = instruction.closure_function_index();
+                        code.function_is_arrow(id as usize)
+                            .is_none_or(|is_arrow| is_arrow)
+                            && arrow_chain_reads_implicit_bindings(code, id)
+                    })
         })
     }
 
     fn derive_activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
         self.activation_binding_reads(tables)
-            || self.instructions_of(|op| op == Op::MakeClosure).any(|instruction| {
-                tables
+            || self
+                .instructions_of(|op| op == Op::MakeClosure)
+                .any(|instruction| {
+                    tables
                         .function_is_arrow(instruction.closure_function_index() as usize)
                         .is_none_or(|is_arrow| is_arrow)
-            })
+                })
     }
 
     /// Whether the activation itself may read its implicit bindings through a name or scope
@@ -2500,7 +2702,10 @@ impl Function {
     /// (`CallPlan::settles_in_loop`), its promise held by its call.
     fn body_binding_reads(&self, tables: &impl FactTables) -> bool {
         self.body_binding_reads_beside_clones(tables)
-            || self.instructions_of(|op| op == Op::CloneEnv).next().is_some()
+            || self
+                .instructions_of(|op| op == Op::CloneEnv)
+                .next()
+                .is_some()
     }
 
     /// `body_binding_reads` but for the iteration copies of its environment (`CloneEnv`),
@@ -2520,7 +2725,9 @@ impl Function {
 
     fn derive_evals_in_scope(&self) -> bool {
         !self.binding_sites.is_empty()
-            || self.instructions_of(Op::is_call_with_eval_flags).any(|instruction| instruction.direct_eval() || instruction.parameter_eval())
+            || self
+                .instructions_of(Op::is_call_with_eval_flags)
+                .any(|instruction| instruction.direct_eval() || instruction.parameter_eval())
     }
 
     /// The implicit bindings (`new.target`, `super`, the home object, a derived constructor's
@@ -2549,9 +2756,20 @@ impl Function {
     /// inlining unit (N7, `lane_unit::Unit`), whose records a lane view derives as its own. Every
     /// other fact is the function's: its per-PC tables stay the original's, which the unit's
     /// origins map to. `None` where the unit is too long to index.
-    pub fn with_unit_code(&self, instructions: &[WideInstruction], registers: u16) -> Option<Function> {
-        let code = (0..instructions.len()).map(Instr::wide).collect::<Option<Vec<_>>>()?;
-        Some(Function { code, wide: instructions.to_vec(), registers, ..self.clone() })
+    pub fn with_unit_code(
+        &self,
+        instructions: &[WideInstruction],
+        registers: u16,
+    ) -> Option<Function> {
+        let code = (0..instructions.len())
+            .map(Instr::wide)
+            .collect::<Option<Vec<_>>>()?;
+        Some(Function {
+            code,
+            wide: instructions.to_vec(),
+            registers,
+            ..self.clone()
+        })
     }
 
     /// Every instruction in fixed-width form.
@@ -2581,7 +2799,11 @@ impl Function {
     /// operands.
     #[inline(always)]
     pub fn op_of(&self, packed: Instr) -> Op {
-        if packed.is_wide() { self.wide[packed.wide_index()].op() } else { packed.op() }
+        if packed.is_wide() {
+            self.wide[packed.wide_index()].op()
+        } else {
+            packed.op()
+        }
     }
 
     /// The fixed-width form of the packed instruction `packed` of this function: the one
@@ -2600,7 +2822,9 @@ impl Function {
                 u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
             }
             None => self
-                .instructions_of(|op| matches!(op, Op::MakeClosure | Op::LoadEnvLocal | Op::StoreEnvLocal))
+                .instructions_of(|op| {
+                    matches!(op, Op::MakeClosure | Op::LoadEnvLocal | Op::StoreEnvLocal)
+                })
                 .next()
                 .is_some(),
         }
@@ -2611,7 +2835,9 @@ impl Function {
     /// binding, the parameters are simple, and each is a plain or register-promoted local.
     /// Otherwise the arguments are reflected as passed.
     pub(crate) fn reflects_live_parameters(&self, tables: &impl FactTables) -> bool {
-        self.lazy_flag(LazyFlag::LiveParameters, || self.derive_reflects_live_parameters(tables))
+        self.lazy_flag(LazyFlag::LiveParameters, || {
+            self.derive_reflects_live_parameters(tables)
+        })
     }
 
     fn derive_reflects_live_parameters(&self, tables: &impl FactTables) -> bool {
@@ -2656,14 +2882,22 @@ impl Function {
     fn parameters_bind_directly<'n>(&self, name: impl Fn(usize) -> Option<&'n str>) -> bool {
         self.local_atoms[..usize::from(self.params).min(self.local_atoms.len())]
             .iter()
-            .all(|atom| usize::try_from(*atom).ok().and_then(&name).is_some_and(|name| !name.starts_with('\0')))
+            .all(|atom| {
+                usize::try_from(*atom)
+                    .ok()
+                    .and_then(&name)
+                    .is_some_and(|name| !name.starts_with('\0'))
+            })
     }
 
     /// Whether each parameter lives in its own named slot: a simple list, or a rest list that
     /// binds directly (`parameters_bind_directly`). Selective capture layouts, environment
     /// activations and promoted locals all require it, and the compiler and the validator
     /// read this one rule.
-    pub(crate) fn parameters_own_their_slots<'n>(&self, name: impl Fn(usize) -> Option<&'n str>) -> bool {
+    pub(crate) fn parameters_own_their_slots<'n>(
+        &self,
+        name: impl Fn(usize) -> Option<&'n str>,
+    ) -> bool {
         self.simple_parameters || self.rest && self.parameters_bind_directly(name)
     }
 
@@ -2671,15 +2905,20 @@ impl Function {
     /// loads and stores reach: `parameters_own_their_slots`, or a list without a rest
     /// parameter whose patterns or defaults bind its names apart, each argument then in its
     /// hidden parameter slot (`HIDDEN_PARAMETER_PREFIX`). Promoted locals require it.
-    pub(crate) fn arguments_own_their_slots<'n>(&self, name: impl Fn(usize) -> Option<&'n str>) -> bool {
+    pub(crate) fn arguments_own_their_slots<'n>(
+        &self,
+        name: impl Fn(usize) -> Option<&'n str>,
+    ) -> bool {
         self.parameters_own_their_slots(&name)
             || !self.rest
-                && self.local_atoms[..usize::from(self.params).min(self.local_atoms.len())].iter().all(|atom| {
-                    usize::try_from(*atom)
-                        .ok()
-                        .and_then(&name)
-                        .is_some_and(|name| name.starts_with(HIDDEN_PARAMETER_PREFIX))
-                })
+                && self.local_atoms[..usize::from(self.params).min(self.local_atoms.len())]
+                    .iter()
+                    .all(|atom| {
+                        usize::try_from(*atom)
+                            .ok()
+                            .and_then(&name)
+                            .is_some_and(|name| name.starts_with(HIDDEN_PARAMETER_PREFIX))
+                    })
     }
 
     /// The body's back edges, as (source pc, target pc), in source order (`back_edges_of`).
@@ -2696,7 +2935,11 @@ impl Function {
     pub fn suspends(&self) -> bool {
         // By opcode alone: a wide record's opcode is in the side table.
         self.code.iter().any(|packed| {
-            if packed.is_wide() { self.wide[packed.wide_index()].op().suspends() } else { packed.op().suspends() }
+            if packed.is_wide() {
+                self.wide[packed.wide_index()].op().suspends()
+            } else {
+                packed.op().suspends()
+            }
         })
     }
 
@@ -2743,11 +2986,21 @@ impl Function {
         let op = instruction.op();
         instruction.addressed_local_slots().next().is_none()
             || match op {
-                Op::LoadLocal | Op::LoadLocalPlain | Op::LoadEnvLocal | Op::StoreLocal | Op::StoreLocalPlain | Op::StoreEnvLocal | Op::InitializeTdz => true,
+                Op::LoadLocal
+                | Op::LoadLocalPlain
+                | Op::LoadEnvLocal
+                | Op::StoreLocal
+                | Op::StoreLocalPlain
+                | Op::StoreEnvLocal
+                | Op::InitializeTdz => true,
                 Op::StoreVarBinding => self.parent.is_some(),
-                Op::GetField => instruction.addressed_local_slots().eq(instruction.local_field_base()),
+                Op::GetField => instruction
+                    .addressed_local_slots()
+                    .eq(instruction.local_field_base()),
                 Op::Binary | Op::NumericAdd | Op::NumericMultiply if self.suspends_in_record() => {
-                    instruction.addressed_local_slots().all(|slot| self.plain_local(tables, usize::from(slot)))
+                    instruction
+                        .addressed_local_slots()
+                        .all(|slot| self.plain_local(tables, usize::from(slot)))
                 }
                 _ => op.reads_arguments(),
             }
@@ -2756,7 +3009,9 @@ impl Function {
     /// Whether every name of the function resolves by slot, which an environment window answers: none
     /// goes through a `with` object, a binding site or a dynamic binding (`has_dynamic_scope_access`).
     fn names_resolve_in_window(&self) -> bool {
-        !self.inherited_with_scope && self.binding_sites.is_empty() && !self.has_dynamic_scope_access()
+        !self.inherited_with_scope
+            && self.binding_sites.is_empty()
+            && !self.has_dynamic_scope_access()
     }
 
     /// Whether a function may lay out an environment window though it resolves names through `with`
@@ -2764,7 +3019,9 @@ impl Function {
     /// function that suspends, its record carry: one that makes no iteration copy of its environment
     /// (`CloneEnv`), which would have to share them (`Vm::iteration_environment`).
     fn holds_scope(&self) -> bool {
-        self.instructions_of(|op| op == Op::CloneEnv).next().is_none()
+        self.instructions_of(|op| op == Op::CloneEnv)
+            .next()
+            .is_none()
     }
 
     /// Whether the `arguments` object a suspending function made on entry rides its window as
@@ -2781,8 +3038,12 @@ impl Function {
     }
 
     /// The function's `CallPlan`, derived on first use.
-    #[inline(always)] pub fn call_plan(&self, tables: &impl FactTables) -> CallPlan {
-        CallPlan::from_bits(u32::from(*self.call_plan.get_or_init(|| u16::try_from(self.derive_call_plan(tables).to_bits()).expect("the plan's flags fit 16 bits"))))
+    #[inline(always)]
+    pub fn call_plan(&self, tables: &impl FactTables) -> CallPlan {
+        CallPlan::from_bits(u32::from(*self.call_plan.get_or_init(|| {
+            u16::try_from(self.derive_call_plan(tables).to_bits())
+                .expect("the plan's flags fit 16 bits")
+        })))
     }
 
     /// Whether an async body settles its call's promise from its activation: one that never
@@ -2799,7 +3060,11 @@ impl Function {
 
     fn derive_call_plan(&self, tables: &impl FactTables) -> CallPlan {
         {
-            let promoted_parameters = self.local_registers.iter().filter(|entry| entry.local < self.params).count();
+            let promoted_parameters = self
+                .local_registers
+                .iter()
+                .filter(|entry| entry.local < self.params)
+                .count();
             // Laid out as its registers whatever kind of function it is: an ordinary
             // body's layout, or a non-suspending async body's (`settles_registers_only`).
             let registers_layout_of_any_kind = self.parent.is_some()
@@ -2809,7 +3074,8 @@ impl Function {
                 && promoted_parameters == usize::from(self.params)
                 // A plain activation makes no closure, whichever bindings it would see.
                 && self.instructions_of(|op| op == Op::MakeClosure).next().is_none();
-            let registers_layout = registers_layout_of_any_kind && !self.is_generator && !self.is_async;
+            let registers_layout =
+                registers_layout_of_any_kind && !self.is_generator && !self.is_async;
             // Plain but for an `arguments` binding.
             // An arrow's `this` is its environment's, which its activation binds
             // (`Vm::lexical_activation_this`). One that reaches `super` reads a hidden name
@@ -2886,7 +3152,8 @@ impl Function {
                 environment_activation,
                 suspended_registers,
                 suspended_environment,
-                admits_direct_eval: self.evals_in_scope() && (environment_activation || suspended_environment),
+                admits_direct_eval: self.evals_in_scope()
+                    && (environment_activation || suspended_environment),
                 plain: ordinary && self.arguments_slot.is_none(),
                 in_loop,
                 settles_in_loop,
@@ -2896,7 +3163,9 @@ impl Function {
                 forwards_arguments,
                 keeps_arguments: kept_arguments.is_some(),
                 reads_passed_arguments: self.reads_passed_arguments_only(),
-                registers_only: (ordinary_with_rest && in_loop || constructs_frameless || settles_in_loop && settles_with_registers)
+                registers_only: (ordinary_with_rest && in_loop
+                    || constructs_frameless
+                    || settles_in_loop && settles_with_registers)
                     && self.initial_register == InitialRegister::Undefined
                     && if self.arguments_slot.is_none() {
                         // A rest body's activation keeps every value passed
@@ -2905,7 +3174,6 @@ impl Function {
                     } else {
                         reaches_only_forwarded_arguments
                     },
-
             }
         }
     }
@@ -2916,25 +3184,52 @@ impl Function {
     /// `names_resolve_statically` is given: the one fact that reads the enclosing functions,
     /// which a compiler finishing this function early has not finished yet
     /// (`binary::LoadEncoding`).
-    pub(crate) fn derived_facts(&self, tables: &impl FactTables, names_resolve_statically: bool) -> u32 {
+    pub(crate) fn derived_facts(
+        &self,
+        tables: &impl FactTables,
+        names_resolve_statically: bool,
+    ) -> u32 {
         let facts = [
-            (DerivedFact::ActivationBindings, self.activation_bindings_observable(tables)),
-            (DerivedFact::LiveParameters, self.reflects_live_parameters(tables)),
+            (
+                DerivedFact::ActivationBindings,
+                self.activation_bindings_observable(tables),
+            ),
+            (
+                DerivedFact::LiveParameters,
+                self.reflects_live_parameters(tables),
+            ),
             (DerivedFact::StaticNameScope, names_resolve_statically),
-            (DerivedFact::DynamicScopeAccess, self.has_dynamic_scope_access()),
+            (
+                DerivedFact::DynamicScopeAccess,
+                self.has_dynamic_scope_access(),
+            ),
         ];
-        let flags = facts.iter().fold(0, |bits, &(fact, holds)| if holds { bits | fact.bit() } else { bits });
+        let flags = facts.iter().fold(
+            0,
+            |bits, &(fact, holds)| if holds { bits | fact.bit() } else { bits },
+        );
         flags | (self.call_plan(tables).to_bits() << DERIVED_FACT_COUNT)
     }
 
     /// Seeds the facts `derived_facts` packed; a fact already derived keeps its value.
     pub(crate) fn seed_derived_facts(&self, bits: u32) {
         let fact = |fact: DerivedFact| bits & fact.bit() != 0;
-        self.seed_lazy_flag(LazyFlag::ActivationBindings, fact(DerivedFact::ActivationBindings));
+        self.seed_lazy_flag(
+            LazyFlag::ActivationBindings,
+            fact(DerivedFact::ActivationBindings),
+        );
         self.seed_lazy_flag(LazyFlag::LiveParameters, fact(DerivedFact::LiveParameters));
-        self.seed_lazy_flag(LazyFlag::StaticNameScope, fact(DerivedFact::StaticNameScope));
-        self.seed_lazy_flag(LazyFlag::DynamicScopeAccess, fact(DerivedFact::DynamicScopeAccess));
-        let _ = self.call_plan.set(u16::try_from(bits >> DERIVED_FACT_COUNT).expect("the plan's flags fit 16 bits"));
+        self.seed_lazy_flag(
+            LazyFlag::StaticNameScope,
+            fact(DerivedFact::StaticNameScope),
+        );
+        self.seed_lazy_flag(
+            LazyFlag::DynamicScopeAccess,
+            fact(DerivedFact::DynamicScopeAccess),
+        );
+        let _ = self
+            .call_plan
+            .set(u16::try_from(bits >> DERIVED_FACT_COUNT).expect("the plan's flags fit 16 bits"));
     }
 
     /// Whether each fact `derived_facts` packs is this function's own derivation, whether it
@@ -2942,8 +3237,10 @@ impl Function {
     pub(crate) fn derived_facts_hold(&self, program: &ResidualProgram) -> bool {
         self.activation_bindings_observable(program)
             == self.derive_activation_bindings_observable(program)
-            && self.reflects_live_parameters(program) == self.derive_reflects_live_parameters(program)
-            && self.names_resolve_statically(program) == self.derive_names_resolve_statically(program)
+            && self.reflects_live_parameters(program)
+                == self.derive_reflects_live_parameters(program)
+            && self.names_resolve_statically(program)
+                == self.derive_names_resolve_statically(program)
             && self.has_dynamic_scope_access() == self.derive_dynamic_scope_access()
             && self.call_plan(program).to_bits() == self.derive_call_plan(program).to_bits()
     }
@@ -2956,7 +3253,8 @@ impl Function {
     }
 
     /// The function's `initializer_stores`, derived on first use.
-    #[inline(always)] pub fn initializer_stores(&self, constants: &[Constant]) -> Option<&[InitializerStore]> {
+    #[inline(always)]
+    pub fn initializer_stores(&self, constants: &[Constant]) -> Option<&[InitializerStore]> {
         self.caches()
             .initializer
             .get_or_init(|| self.derive_initializer_stores(constants).map(Into::into))
@@ -2985,7 +3283,8 @@ impl Function {
             _ => None,
         };
         let parameter = |register: Register| (register < self.params).then_some(register);
-        let mut fallbacks: SmallVec<[Option<f64>; 4]> = smallvec::smallvec![None; usize::from(self.params)];
+        let mut fallbacks: SmallVec<[Option<f64>; 4]> =
+            smallvec::smallvec![None; usize::from(self.params)];
         let mut stores = Vec::new();
         let mut temporaries = initializer_stores::Temporaries::default();
         let mut pc = 0;
@@ -3002,7 +3301,9 @@ impl Function {
                     && load.result_register() == p
                     && let Some(k) = number(load)
                     && fallbacks[usize::from(p)].is_none()
-                    && !stores.iter().any(|stored: &InitializerStore| stored.parameter() == Some(p)) =>
+                    && !stores
+                        .iter()
+                        .any(|stored: &InitializerStore| stored.parameter() == Some(p)) =>
                 {
                     fallbacks[usize::from(p)] = Some(k);
                     pc += 2;
@@ -3011,7 +3312,8 @@ impl Function {
                 jump if jump.op() == Op::JumpFalse
                     && let Some(p) = parameter(jump.register_a())
                     && jump.jump_target() == target(3)
-                    && let (Some(copy), Some(skip), Some(load), Some(set)) = (at(1), at(2), at(3), at(4))
+                    && let (Some(copy), Some(skip), Some(load), Some(set)) =
+                        (at(1), at(2), at(3), at(4))
                     && copy.op() == Op::Move
                     && copy.register_b() == p
                     && copy.result_register() >= self.params
@@ -3026,29 +3328,55 @@ impl Function {
                     stores.push(InitializerStore {
                         atom: set.imm(),
                         site: set.c(),
-                        value: InitializerValue::Parameter { parameter: p, fallback: Some(k) },
+                        value: InitializerValue::Parameter {
+                            parameter: p,
+                            fallback: Some(k),
+                        },
                     });
                     pc += 5;
                 }
-                set if store(set).is_some() && let Some(p) = parameter(set.register_a()) => {
+                set if store(set).is_some()
+                    && let Some(p) = parameter(set.register_a()) =>
+                {
                     stores.push(InitializerStore {
                         atom: set.imm(),
                         site: set.c(),
-                        value: InitializerValue::Parameter { parameter: p, fallback: fallbacks[usize::from(p)] },
+                        value: InitializerValue::Parameter {
+                            parameter: p,
+                            fallback: fallbacks[usize::from(p)],
+                        },
                     });
                     pc += 1;
                 }
                 // `this.f = k` or `this.f = p op k` of a temporary (`Temporaries::value`).
-                set if store(set).is_some() && let Some(value) = temporaries.value(set.register_a()) => {
-                    stores.push(InitializerStore { atom: set.imm(), site: set.c(), value });
+                set if store(set).is_some()
+                    && let Some(value) = temporaries.value(set.register_a()) =>
+                {
+                    stores.push(InitializerStore {
+                        atom: set.imm(),
+                        site: set.c(),
+                        value,
+                    });
                     pc += 1;
                 }
-                _ if let Some(length) = temporaries.consume(&instructions, pc, (self.params, &fallbacks, constants), &mut stores) => pc += length,
+                _ if let Some(length) = temporaries.consume(
+                    &instructions,
+                    pc,
+                    (self.params, &fallbacks, constants),
+                    &mut stores,
+                ) =>
+                {
+                    pc += length
+                }
                 _ => break,
             }
         }
         let undefined_load = |load: &WideInstruction| {
-            load.op() == Op::LoadConst && matches!(constants.get(load.constant_index()), Some(Constant::Undefined))
+            load.op() == Op::LoadConst
+                && matches!(
+                    constants.get(load.constant_index()),
+                    Some(Constant::Undefined)
+                )
         };
         let completes = match &instructions[pc..] {
             [completion] => {
@@ -3056,7 +3384,9 @@ impl Function {
                     || (completion.op() == Op::Return
                         && completion.register_a() >= self.params
                         && match temporaries.value(completion.register_a()) {
-                            Some(value) => value == InitializerValue::Constant(InitializerConstant::Undefined),
+                            Some(value) => {
+                                value == InitializerValue::Constant(InitializerConstant::Undefined)
+                            }
                             None => self.initial_register == InitialRegister::Undefined,
                         })
             }
@@ -3070,7 +3400,10 @@ impl Function {
         };
         // A defaulted parameter none of the stores reads is a store the model leaves out.
         let all_read = fallbacks.iter().enumerate().all(|(p, fallback)| {
-            fallback.is_none() || stores.iter().any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
+            fallback.is_none()
+                || stores
+                    .iter()
+                    .any(|stored: &InitializerStore| stored.parameter().map(usize::from) == Some(p))
         });
         (completes && all_read && !stores.is_empty()).then(|| stores.into_boxed_slice())
     }
@@ -3088,7 +3421,8 @@ impl Function {
         !self.is_generator
             && !self.is_async
             && (!self.arguments_alias_parameters()
-                || (0..usize::from(self.params)).all(|parameter| !self.local_slot_uses_environment(parameter)))
+                || (0..usize::from(self.params))
+                    .all(|parameter| !self.local_slot_uses_environment(parameter)))
             && !self.local_slot_uses_environment(usize::from(slot))
             && !self.has_dynamic_scope_access()
             && self.instructions().all(|instruction| {
@@ -3106,7 +3440,11 @@ impl Function {
     /// `\0quench:super` binding) and makes the `super` construction, then binds the
     /// receiver. Without fields or private elements of its own (`instance_initializer`), its
     /// construction is the parent's with the class as `new.target`.
-    pub fn super_forwarding(&self, atoms: &AtomTable, constants: &[Constant]) -> Option<SuperForwarded> {
+    pub fn super_forwarding(
+        &self,
+        atoms: &AtomTable,
+        constants: &[Constant],
+    ) -> Option<SuperForwarded> {
         if !self.derived_constructor
             || !self.handlers.is_empty()
             || self.arguments_slot.is_some()
@@ -3137,15 +3475,21 @@ impl Function {
         if !fits(self.code.len()) {
             return None;
         }
-        let mut records = self.instructions().take(shaped_records + FORWARDED_WINDOW_COPY).collect::<SmallVec<[WideInstruction; 16]>>();
+        let mut records = self
+            .instructions()
+            .take(shaped_records + FORWARDED_WINDOW_COPY)
+            .collect::<SmallVec<[WideInstruction; 16]>>();
         // The copy, dropped here: the call's window is that copy.
-        let copied = records.iter().position(|record| record.op() == Op::Call).and_then(|call| {
-            let moved = *records.get(call.checked_sub(1)?)?;
-            (moved.op() == Op::Move && moved.result_flags() == 0).then(|| {
-                records.remove(call - 1);
-                (moved.register_b(), moved.result_register())
-            })
-        });
+        let copied = records
+            .iter()
+            .position(|record| record.op() == Op::Call)
+            .and_then(|call| {
+                let moved = *records.get(call.checked_sub(1)?)?;
+                (moved.op() == Op::Move && moved.result_flags() == 0).then(|| {
+                    records.remove(call - 1);
+                    (moved.register_b(), moved.result_register())
+                })
+            });
         // A parameter form's every record is read: one longer only by the dropped copy.
         let read = self.code.len() - usize::from(copied.is_some());
         if records.len() < shaped_records || (!self.rest && read != shaped_records) {
@@ -3156,8 +3500,16 @@ impl Function {
             None => Some(active.result_register()),
             Some((source, window)) => (source == active.result_register()).then_some(window),
         };
-        let parent_of = |active: &WideInstruction, base: &WideInstruction, receiver: &WideInstruction, call: &WideInstruction| {
-            super_initializer::calls_super_base(atoms, constants, [active, base, receiver, call], window_of(active))
+        let parent_of = |active: &WideInstruction,
+                         base: &WideInstruction,
+                         receiver: &WideInstruction,
+                         call: &WideInstruction| {
+            super_initializer::calls_super_base(
+                atoms,
+                constants,
+                [active, base, receiver, call],
+                window_of(active),
+            )
         };
         if self.rest {
             let shaped = self.rest_forwarding_shaped(&records, &parent_of);
@@ -3175,9 +3527,25 @@ impl Function {
     fn rest_forwarding_shaped(
         &self,
         records: &[WideInstruction],
-        parent_of: &impl Fn(&WideInstruction, &WideInstruction, &WideInstruction, &WideInstruction) -> bool,
+        parent_of: &impl Fn(
+            &WideInstruction,
+            &WideInstruction,
+            &WideInstruction,
+            &WideInstruction,
+        ) -> bool,
     ) -> bool {
-        let [list, active, base, receiver, call, construct, binds, completion, ..] = records else {
+        let [
+            list,
+            active,
+            base,
+            receiver,
+            call,
+            construct,
+            binds,
+            completion,
+            ..,
+        ] = records
+        else {
             return false;
         };
         let shaped = self.params == 1
@@ -3205,7 +3573,12 @@ impl Function {
         &self,
         records: &[WideInstruction],
         constants: &[Constant],
-        parent_of: &impl Fn(&WideInstruction, &WideInstruction, &WideInstruction, &WideInstruction) -> bool,
+        parent_of: &impl Fn(
+            &WideInstruction,
+            &WideInstruction,
+            &WideInstruction,
+            &WideInstruction,
+        ) -> bool,
     ) -> bool {
         let count = usize::from(self.params);
         let Some((head, tail)) = records.split_at_checked(5) else {
@@ -3214,20 +3587,27 @@ impl Function {
         let Some((loads, tail)) = tail.split_at_checked(count) else {
             return false;
         };
-        let ([active, base, receiver, parent, spare], [construct, check, binds, undefined, completion]) =
-            (head, tail)
+        let (
+            [active, base, receiver, parent, spare],
+            [construct, check, binds, undefined, completion],
+        ) = (head, tail)
         else {
             return false;
         };
         let undefined_load = |load: &WideInstruction| {
             load.op() == Op::LoadConst
                 && load.result_flags() == 0
-                && matches!(constants.get(load.constant_index()), Some(Constant::Undefined))
+                && matches!(
+                    constants.get(load.constant_index()),
+                    Some(Constant::Undefined)
+                )
         };
         if construct.op() != Op::Construct {
             return false;
         }
-        let crate::bytecode::ConstructArguments::Registers(window) = construct.construct_arguments() else {
+        let crate::bytecode::ConstructArguments::Registers(window) =
+            construct.construct_arguments()
+        else {
             return false;
         };
         let forwards_parameters = usize::from(window.count) == count
@@ -3262,8 +3642,11 @@ impl Function {
             return None;
         }
         let arguments_slot = self.arguments_slot?;
-        let records = self.instructions().collect::<SmallVec<[WideInstruction; 8]>>();
-        let [method, apply, this, arguments, call, undefined, completion] = records.as_slice() else {
+        let records = self
+            .instructions()
+            .collect::<SmallVec<[WideInstruction; 8]>>();
+        let [method, apply, this, arguments, call, undefined, completion] = records.as_slice()
+        else {
             return None;
         };
         let window = ImmediateLayout::call_window_base(call.imm());
@@ -3288,7 +3671,10 @@ impl Function {
             && plain_result(call)
             && undefined.op() == Op::LoadConst
             && plain_result(undefined)
-            && matches!(constants.get(undefined.constant_index()), Some(Constant::Undefined))
+            && matches!(
+                constants.get(undefined.constant_index()),
+                Some(Constant::Undefined)
+            )
             && completion.op() == Op::Return
             && completion.register_a() == undefined.result_register();
         shaped.then(|| ForwardedThisMethod {
@@ -3314,7 +3700,9 @@ impl Function {
         // that reads only `arguments.length` cannot observe the mapping.
         let reads_only_length = instructions.iter().all(|instruction| {
             instruction.op() == Op::ArgumentsLength
-                || !instruction.addressed_local_slots().any(|addressed| addressed == slot)
+                || !instruction
+                    .addressed_local_slots()
+                    .any(|addressed| addressed == slot)
         });
         if self.is_generator
             || self.is_async
@@ -3342,8 +3730,7 @@ impl Function {
                     next.op() == Op::CallForwardingArguments
                         && next.call_window().last() == Some(instruction.result_register())
                 });
-            let reads_kept_values =
-                instruction.op().reads_arguments();
+            let reads_kept_values = instruction.op().reads_arguments();
             if feeds_forwarding_call || reads_kept_values {
                 forwarded = true;
             } else if loads {
@@ -3355,7 +3742,8 @@ impl Function {
         if passes.is_empty() {
             return forwarded.then_some(KeptArguments::Forwards);
         }
-        self.arguments_passed_last(&instructions, slot, &passes).then_some(KeptArguments::Passes)
+        self.arguments_passed_last(&instructions, slot, &passes)
+            .then_some(KeptArguments::Passes)
     }
 
     /// Whether no read of the `arguments` binding in local `slot`, `passes` among them, can
@@ -3365,11 +3753,18 @@ impl Function {
     /// read in a `catch` or `finally` that may run after a pass answers `false`; one that
     /// runs only before any pass reads the object a materialized frame made on entry, from
     /// the same kept values (one-frame-one-call.md F6 (d)).
-    fn arguments_passed_last(&self, instructions: &[WideInstruction], slot: u16, passes: &[usize]) -> bool {
+    fn arguments_passed_last(
+        &self,
+        instructions: &[WideInstruction],
+        slot: u16,
+        passes: &[usize],
+    ) -> bool {
         let successors = (!self.handlers.is_empty()).then(|| Successors::of(self, instructions));
         let successors_of = |pc: usize, work: &mut Vec<usize>| match &successors {
             Some(successors) => work.extend(successors.at(pc).map(|(next, _)| next)),
-            None => crate::bytecode::for_each_instruction_successor(pc, instructions[pc], |next| work.push(next)),
+            None => crate::bytecode::for_each_instruction_successor(pc, instructions[pc], |next| {
+                work.push(next)
+            }),
         };
         let mut reached = crate::bitset::BitSet::new(instructions.len());
         let mut work = Vec::new();
@@ -3383,7 +3778,10 @@ impl Function {
             if !reached.insert(pc) {
                 continue;
             }
-            if instruction.addressed_local_slots().any(|addressed| addressed == slot) {
+            if instruction
+                .addressed_local_slots()
+                .any(|addressed| addressed == slot)
+            {
                 return false;
             }
             successors_of(pc, &mut work);
@@ -3397,7 +3795,9 @@ impl Function {
     /// Derived once per function: lane views, capture layouts and name resolution each ask,
     /// and the instruction scan had cost 1.3% of the axios npm scenario's instructions.
     pub fn has_dynamic_scope_access(&self) -> bool {
-        self.lazy_flag(LazyFlag::DynamicScopeAccess, || self.derive_dynamic_scope_access())
+        self.lazy_flag(LazyFlag::DynamicScopeAccess, || {
+            self.derive_dynamic_scope_access()
+        })
     }
 
     fn derive_dynamic_scope_access(&self) -> bool {
@@ -3412,7 +3812,8 @@ impl Function {
     /// any enclosing function's binding. `is_with_enter` recognizes the atom id of
     /// [`WITH_ENTER_BINDING`] in the owning program's atom table.
     pub(crate) fn contains_with_statement(&self, is_with_enter: impl Fn(usize) -> bool) -> bool {
-        self.instructions_of(Op::is_throwing_name_load).any(|instruction| usize::try_from(instruction.atom_index()).is_ok_and(&is_with_enter))
+        self.instructions_of(Op::is_throwing_name_load)
+            .any(|instruction| usize::try_from(instruction.atom_index()).is_ok_and(&is_with_enter))
     }
 
     /// Whether neither this function nor any enclosing one has dynamic scope access or
@@ -3421,7 +3822,9 @@ impl Function {
     /// `program` holds this function; an enclosing function whose record it has not read yet
     /// is read here.
     pub fn names_resolve_statically(&self, program: &ResidualProgram) -> bool {
-        self.lazy_flag(LazyFlag::StaticNameScope, || self.derive_names_resolve_statically(program))
+        self.lazy_flag(LazyFlag::StaticNameScope, || {
+            self.derive_names_resolve_statically(program)
+        })
     }
 
     fn derive_names_resolve_statically(&self, program: &ResidualProgram) -> bool {
@@ -3437,13 +3840,19 @@ impl Function {
     /// no dynamic scope access and contains no `with` statement.
     pub fn own_names_resolve_statically(&self, tables: &impl FactTables) -> bool {
         !self.has_dynamic_scope_access()
-            && !self.contains_with_statement(|atom| tables.atom_name(atom) == Some(WITH_ENTER_BINDING))
+            && !self
+                .contains_with_statement(|atom| tables.atom_name(atom) == Some(WITH_ENTER_BINDING))
     }
 
     /// The memoized `plain_local_slots` projection for this residual's atoms.
-    #[inline(always)] pub fn plain_local(&self, tables: &impl FactTables, slot: usize) -> bool {
-        let words =
-            self.plain_locals.get_or_init(|| self.plain_local_slots(tables.superinstructions()).words().to_vec().into());
+    #[inline(always)]
+    pub fn plain_local(&self, tables: &impl FactTables, slot: usize) -> bool {
+        let words = self.plain_locals.get_or_init(|| {
+            self.plain_local_slots(tables.superinstructions())
+                .words()
+                .to_vec()
+                .into()
+        });
         crate::bitset::words_contain(words, slot)
     }
 
@@ -3493,7 +3902,9 @@ impl Function {
 
     pub fn local_slot_uses_environment(&self, slot: usize) -> bool {
         match self.selective_capture_slots.as_ref() {
-            Some(captured) => u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok()),
+            Some(captured) => {
+                u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
+            }
             None => self.locals_use_environment(),
         }
     }
@@ -3508,7 +3919,12 @@ impl Function {
                 || self.is_generator
                 || self.is_async
                 || self.has_dynamic_scope_access()
-                || self.instructions_of(|op| op.captures_environment() || op.addresses_env_local() || op.makes_closure()).next().is_some()
+                || self
+                    .instructions_of(|op| {
+                        op.captures_environment() || op.addresses_env_local() || op.makes_closure()
+                    })
+                    .next()
+                    .is_some()
         })
     }
 }
@@ -3627,7 +4043,13 @@ impl MethodSite {
     /// A site whose receiver is its own register (no receiver path): `atom` read through `cache`,
     /// with `argument_count` arguments from `argument_start` of the call's window.
     pub const fn plain(atom: Atom, cache: u16, argument_start: u32, argument_count: u16) -> Self {
-        Self { atom, cache, argument_start, argument_count, receiver_path: ReceiverPath::NONE }
+        Self {
+            atom,
+            cache,
+            argument_start,
+            argument_count,
+            receiver_path: ReceiverPath::NONE,
+        }
     }
 }
 
@@ -3678,8 +4100,13 @@ pub struct Superinstruction {
 
 impl Superinstruction {
     pub(crate) fn new(code: [Instr; 4]) -> Self {
-        assert!(code.iter().all(|part| !part.is_wide()), "a superinstruction's parts are narrow");
-        Self { wide: code.map(Instr::as_wide) }
+        assert!(
+            code.iter().all(|part| !part.is_wide()),
+            "a superinstruction's parts are narrow"
+        );
+        Self {
+            wide: code.map(Instr::as_wide),
+        }
     }
 }
 
@@ -3750,7 +4177,8 @@ impl FieldSite {
     }
 
     pub(crate) fn source_offsets(self) -> [Option<u32>; 3] {
-        self.sources.map(|word| (word != Self::NO_SOURCE).then_some(word))
+        self.sources
+            .map(|word| (word != Self::NO_SOURCE).then_some(word))
     }
 
     pub(crate) fn source(self, part: FieldPart) -> Option<u32> {
@@ -3764,7 +4192,11 @@ impl FieldSite {
     /// The part whose read comes last (the second field's where it has one): the read whose
     /// getter a call from the site's record makes (`Vm::resolve_field`).
     pub(crate) fn last_read_part(self) -> FieldPart {
-        if self.second.is_some() { FieldPart::Second } else { FieldPart::First }
+        if self.second.is_some() {
+            FieldPart::Second
+        } else {
+            FieldPart::First
+        }
     }
 }
 
@@ -3817,7 +4249,10 @@ impl RopeText {
 
     /// `string`'s text kept as its rope, when it is an unflattened rope of ASCII text.
     pub(crate) fn of(string: &crate::vm::wtf16::JsString) -> Option<Self> {
-        string.is_unflattened_ascii_rope().then(|| Self { string: string.clone(), flat: Default::default() })
+        string.is_unflattened_ascii_rope().then(|| Self {
+            string: string.clone(),
+            flat: Default::default(),
+        })
     }
 }
 
@@ -3827,14 +4262,22 @@ impl std::ops::Deref for RopeText {
     fn deref(&self) -> &str {
         self.flat.get_or_init(|| {
             let units = self.string.flat_unkept();
-            std::rc::Rc::from(units.ascii_str().expect("an ASCII rope flattens to ASCII text"))
+            std::rc::Rc::from(
+                units
+                    .ascii_str()
+                    .expect("an ASCII rope flattens to ASCII text"),
+            )
         })
     }
 }
 
 impl std::fmt::Debug for RopeText {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("RopeText").field("len", &self.string.len()).field("flat", &self.flat.get().is_some()).finish()
+        formatter
+            .debug_struct("RopeText")
+            .field("len", &self.string.len())
+            .field("flat", &self.flat.get().is_some())
+            .finish()
     }
 }
 
@@ -3864,7 +4307,10 @@ impl std::ops::Deref for KeptText {
 
 impl std::fmt::Debug for KeptText {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("KeptText").field("len", &self.range.len()).finish()
+        formatter
+            .debug_struct("KeptText")
+            .field("len", &self.range.len())
+            .finish()
     }
 }
 
@@ -3905,14 +4351,22 @@ pub fn set_record_built(action: fn()) {
 /// A compile-cache entry split into its encoding and the source text
 /// `binary::append_kept_source` kept after it, when it keeps `source_len` bytes of text whose
 /// checksum holds; the entry itself otherwise.
-pub(crate) fn split_kept_source(entry: KeptBytes, source_len: usize) -> Result<(KeptBytes, SourceText), KeptBytes> {
-    let Some(range) = binary::kept_source_range((*entry).as_ref()).filter(|range| range.len() == source_len) else {
+pub(crate) fn split_kept_source(
+    entry: KeptBytes,
+    source_len: usize,
+) -> Result<(KeptBytes, SourceText), KeptBytes> {
+    let Some(range) =
+        binary::kept_source_range((*entry).as_ref()).filter(|range| range.len() == source_len)
+    else {
         return Err(entry);
     };
     let Some(text) = KeptText::new(entry.clone(), range.clone()) else {
         return Err(entry);
     };
-    let encoding: KeptBytes = std::rc::Rc::new(KeptPrefix { bytes: entry, len: range.start });
+    let encoding: KeptBytes = std::rc::Rc::new(KeptPrefix {
+        bytes: entry,
+        len: range.start,
+    });
     Ok((encoding, SourceText::Kept(text)))
 }
 
@@ -3968,7 +4422,9 @@ pub(crate) struct SourceLayout {
 impl SourceLayout {
     pub(crate) fn of(text: &str) -> Self {
         Self {
-            line_starts: source_line_starts(text).map(|start| u32::try_from(start).unwrap_or(u32::MAX)).collect(),
+            line_starts: source_line_starts(text)
+                .map(|start| u32::try_from(start).unwrap_or(u32::MAX))
+                .collect(),
             utf16_excess: source_utf16_excess(text).into(),
         }
     }
@@ -3977,7 +4433,9 @@ impl SourceLayout {
     /// column counted in UTF-16 units from the line start.
     pub(crate) fn line_column(&self, offset: usize) -> SourcePosition {
         let starts = &self.line_starts;
-        let line_index = starts.partition_point(|start| *start as usize <= offset).saturating_sub(1);
+        let line_index = starts
+            .partition_point(|start| *start as usize <= offset)
+            .saturating_sub(1);
         let line_start = starts[line_index] as usize;
         let excess_before = |offset: usize| {
             self.utf16_excess
@@ -4002,7 +4460,10 @@ pub(crate) fn source_utf16_excess(text: &str) -> Vec<(usize, usize)> {
     let mut offset = 0;
     while let Some(skipped) = ascii_prefix_len(&bytes[offset..]) {
         offset += skipped;
-        let character = text[offset..].chars().next().expect("a non-ASCII byte starts a character");
+        let character = text[offset..]
+            .chars()
+            .next()
+            .expect("a non-ASCII byte starts a character");
         excess += character.len_utf8() - character.len_utf16();
         table.push((offset, excess));
         offset += character.len_utf8();
@@ -4023,7 +4484,10 @@ fn ascii_prefix_len(bytes: &[u8]) -> Option<usize> {
         }
         offset += WORD;
     }
-    bytes[offset..].iter().position(|byte| !byte.is_ascii()).map(|position| offset + position)
+    bytes[offset..]
+        .iter()
+        .position(|byte| !byte.is_ascii())
+        .map(|position| offset + position)
 }
 
 /// Compiler source snapshot and wrapper origin, retained for diagnostics.
@@ -4053,14 +4517,32 @@ impl ProgramSource {
         self.base = base;
         self.layout.take();
         if let Some(sites) = self.call_sites.take() {
-            self.call_sites = std::cell::OnceCell::from(std::sync::Arc::from(sites.iter().filter_map(|site| {
-                let offset = site.offset.checked_sub(base)?;
-                if offset as usize >= self.text.len() { return None; }
-                let expression = site.expression.and_then(|span| Some(SourceSpan {
-                    start: span.start.checked_sub(base)?, end: span.end.checked_sub(base)?,
-                })).filter(|span| span.end as usize <= self.text.len());
-                Some(CallSiteDescription { offset, construct: site.construct, callee: site.callee.clone(), expression })
-            }).collect::<Vec<_>>()));
+            self.call_sites = std::cell::OnceCell::from(std::sync::Arc::from(
+                sites
+                    .iter()
+                    .filter_map(|site| {
+                        let offset = site.offset.checked_sub(base)?;
+                        if offset as usize >= self.text.len() {
+                            return None;
+                        }
+                        let expression = site
+                            .expression
+                            .and_then(|span| {
+                                Some(SourceSpan {
+                                    start: span.start.checked_sub(base)?,
+                                    end: span.end.checked_sub(base)?,
+                                })
+                            })
+                            .filter(|span| span.end as usize <= self.text.len());
+                        Some(CallSiteDescription {
+                            offset,
+                            construct: site.construct,
+                            callee: site.callee.clone(),
+                            expression,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            ));
         }
     }
 
@@ -4070,7 +4552,15 @@ impl ProgramSource {
         if let Some(routes) = crate::compile::source_routes::routes() {
             (routes.freeze_call_sites)(self);
         }
-        let Self { text, typescript, base, line_offset, column_offset, layout: _, call_sites } = self;
+        let Self {
+            text,
+            typescript,
+            base,
+            line_offset,
+            column_offset,
+            layout: _,
+            call_sites,
+        } = self;
         text.write_snapshot(writer);
         writer.bool(*typescript);
         writer.u32(*base);
@@ -4092,7 +4582,9 @@ impl ProgramSource {
         }
     }
 
-    pub(crate) fn read_snapshot(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut crate::snapshot::Reader<'_>,
+    ) -> crate::snapshot::SnapshotResult<Self> {
         let mut source = Self {
             text: SourceText::read_snapshot(reader)?,
             typescript: reader.bool()?,
@@ -4107,14 +4599,23 @@ impl ProgramSource {
             let mut sites = Vec::with_capacity(count);
             for _ in 0..count {
                 sites.push(CallSiteDescription {
-                    offset: reader.u32()?, construct: reader.bool()?, callee: reader.str()?.into(),
+                    offset: reader.u32()?,
+                    construct: reader.bool()?,
+                    callee: reader.str()?.into(),
                     expression: if reader.bool()? {
-                        Some(SourceSpan { start: reader.u32()?, end: reader.u32()? })
-                    } else { None },
+                        Some(SourceSpan {
+                            start: reader.u32()?,
+                            end: reader.u32()?,
+                        })
+                    } else {
+                        None
+                    },
                 });
             }
             source.call_sites = std::cell::OnceCell::from(std::sync::Arc::from(sites));
-            source.validate_call_sites().map_err(crate::snapshot::SnapshotError)?;
+            source
+                .validate_call_sites()
+                .map_err(crate::snapshot::SnapshotError)?;
         }
         Ok(source)
     }
@@ -4124,15 +4625,23 @@ impl ProgramSource {
             let mut previous = None;
             for site in sites.iter() {
                 let key = (site.offset, site.construct);
-                if previous.is_some_and(|old| old >= key) || !self.text.is_char_boundary(site.offset as usize) || site.callee.is_empty() {
+                if previous.is_some_and(|old| old >= key)
+                    || !self.text.is_char_boundary(site.offset as usize)
+                    || site.callee.is_empty()
+                {
                     return Err("invalid frozen call-site descriptions".into());
                 }
                 if let Some(span) = site.expression
-                    && (span.start > site.offset || span.end < site.offset || span.start >= span.end
+                    && (span.start > site.offset
+                        || span.end < site.offset
+                        || span.start >= span.end
                         || !self.text.is_char_boundary(span.start as usize)
                         || !self.text.is_char_boundary(span.end as usize)
-                        || self.text[span.start as usize..span.end as usize].contains(['\r', '\n', '\u{2028}', '\u{2029}']))
-                    { return Err("invalid frozen call-site expression".into()); }
+                        || self.text[span.start as usize..span.end as usize]
+                            .contains(['\r', '\n', '\u{2028}', '\u{2029}']))
+                {
+                    return Err("invalid frozen call-site expression".into());
+                }
                 previous = Some(key);
             }
         }
@@ -4145,10 +4654,14 @@ impl ProgramSource {
         let line_start = line.as_ptr() as usize - self.text.as_ptr() as usize;
         let mut units = 0;
         for (byte, character) in line.char_indices() {
-            if units == column { return u32::try_from(line_start + byte).ok(); }
+            if units == column {
+                return u32::try_from(line_start + byte).ok();
+            }
             units += character.len_utf16() as u32;
         }
-        (units == column).then(|| u32::try_from(line_start + line.len()).ok()).flatten()
+        (units == column)
+            .then(|| u32::try_from(line_start + line.len()).ok())
+            .flatten()
     }
 }
 
@@ -4181,7 +4694,8 @@ pub(crate) fn source_line_starts(text: &str) -> impl Iterator<Item = usize> + '_
 impl ProgramSource {
     /// The line and UTF-16 layout of the kept text.
     pub(crate) fn layout(&self) -> &SourceLayout {
-        self.layout.get_or_init(|| std::sync::Arc::new(SourceLayout::of(&self.text)))
+        self.layout
+            .get_or_init(|| std::sync::Arc::new(SourceLayout::of(&self.text)))
     }
 
     /// The position of compiled-source byte `offset` (a `SourceOffset`'s), in the coordinates
@@ -4193,9 +4707,15 @@ impl ProgramSource {
         if self.base != 0 {
             return Some(position);
         }
-        let line = position.line.checked_sub(self.line_offset).filter(|line| *line > 0)?;
+        let line = position
+            .line
+            .checked_sub(self.line_offset)
+            .filter(|line| *line > 0)?;
         let column = if line == 1 {
-            position.column.checked_sub(self.column_offset).filter(|column| *column > 0)?
+            position
+                .column
+                .checked_sub(self.column_offset)
+                .filter(|column| *column > 0)?
         } else {
             position.column
         };
@@ -4204,7 +4724,9 @@ impl ProgramSource {
 
     /// The byte offset in the kept text of compiled-source byte `offset`, if the text holds it.
     pub(crate) fn text_offset(&self, offset: u32) -> Option<u32> {
-        offset.checked_sub(self.base).filter(|offset| *offset as usize <= self.text.len())
+        offset
+            .checked_sub(self.base)
+            .filter(|offset| *offset as usize <= self.text.len())
     }
 
     /// The retained text of compiled source bytes `start..end`, if it holds them.
@@ -4224,8 +4746,12 @@ impl ProgramSource {
         let compiled_line = line.checked_add(line_offset)?.checked_sub(1)? as usize;
         let starts = &self.layout().line_starts;
         let start = *starts.get(compiled_line)? as usize;
-        let end = starts.get(compiled_line + 1).map_or(self.text.len(), |&end| end as usize);
-        let text = self.text.get(start..end)?
+        let end = starts
+            .get(compiled_line + 1)
+            .map_or(self.text.len(), |&end| end as usize);
+        let text = self
+            .text
+            .get(start..end)?
             .trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
         if line != 1 {
             return Some(text);
@@ -4253,7 +4779,9 @@ pub(crate) struct CacheSiteCounts {
 impl CacheSiteCounts {
     /// Whether caches laid out for `layout` hold every site of these counts.
     pub(crate) fn fits_within(self, layout: Self) -> bool {
-        self.fields <= layout.fields && self.methods <= layout.methods && self.objects <= layout.objects
+        self.fields <= layout.fields
+            && self.methods <= layout.methods
+            && self.objects <= layout.objects
     }
 }
 
@@ -4318,7 +4846,10 @@ pub(crate) struct EncodedRecords {
 
 impl std::fmt::Debug for EncodedRecords {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("EncodedRecords").field("ranges", &self.ranges.len()).finish_non_exhaustive()
+        formatter
+            .debug_struct("EncodedRecords")
+            .field("ranges", &self.ranges.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -4378,7 +4909,8 @@ impl ResidualProgram {
     }
     /// The record of function `index`, compiled again from source on its first read when
     /// the program released it.
-    #[inline(always)] pub fn function(&self, index: usize) -> &Function {
+    #[inline(always)]
+    pub fn function(&self, index: usize) -> &Function {
         let slot = &self.functions[index];
         match slot.record() {
             Some(function) => function,
@@ -4387,14 +4919,19 @@ impl ResidualProgram {
     }
 
     /// `function`, for an index that may lie outside the table.
-    #[inline(always)] pub fn function_get(&self, index: usize) -> Option<&Function> {
+    #[inline(always)]
+    pub fn function_get(&self, index: usize) -> Option<&Function> {
         (index < self.functions.len()).then(|| self.function(index))
     }
 
     #[cold]
     #[inline(never)]
     fn recompile_function(&self, index: usize) -> &Function {
-        let lowered = || &**self.functions[index].record.get_or_init(|| std::rc::Rc::new(self.built_record(index, RecordUse::Kept)));
+        let lowered = || {
+            &**self.functions[index]
+                .record
+                .get_or_init(|| std::rc::Rc::new(self.built_record(index, RecordUse::Kept)))
+        };
         self.tier0_record(index).unwrap_or_else(lowered)
     }
 
@@ -4425,7 +4962,10 @@ impl ResidualProgram {
         let unlowered = self.take_unlowered(index, purpose);
         if let Some(unlowered) = unlowered {
             if !crate::DYNAMIC_EXECUTION_ENABLED {
-                panic!("native function {index} of {} was not lowered before linking", self.source_name);
+                panic!(
+                    "native function {index} of {} was not lowered before linking",
+                    self.source_name
+                );
             }
             let rewrites_pending = self.rewrite_ranges.defers(index);
             let function = self.lower_unlowered(index, unlowered, rewrites_pending);
@@ -4442,9 +4982,15 @@ impl ResidualProgram {
         }
         #[cfg(not(feature = "jit"))]
         if self.wasm_lazy.is_some() {
-            panic!("native Wasm function {index} of {} was not lowered before linking", self.source_name);
+            panic!(
+                "native Wasm function {index} of {} was not lowered before linking",
+                self.source_name
+            );
         }
-        let deferred = self.encoded_records.as_deref().and_then(|records| binary::decode_deferred_function(records, index));
+        let deferred = self
+            .encoded_records
+            .as_deref()
+            .and_then(|records| binary::decode_deferred_function(records, index));
         let function = match deferred {
             Some(decoded) => self.archived_record(index, decoded),
             None => self.recompile_record(index),
@@ -4460,23 +5006,39 @@ impl ResidualProgram {
         let slot = &self.functions[index].unlowered;
         match purpose {
             RecordUse::Kept => slot.take().map(|unlowered| unlowered.into_function(header)),
-            RecordUse::Transient => slot.with(|unlowered| unlowered.map(|unlowered| unlowered.function(header))),
+            RecordUse::Transient => {
+                slot.with(|unlowered| unlowered.map(|unlowered| unlowered.function(header)))
+            }
         }
     }
 
     /// The archived record `index`, decoded: lowered again when its load deferred lowering.
-    fn archived_record<E: std::fmt::Display>(&self, index: usize, decoded: Result<Function, E>) -> Function {
+    fn archived_record<E: std::fmt::Display>(
+        &self,
+        index: usize,
+        decoded: Result<Function, E>,
+    ) -> Function {
         let function = decoded.unwrap_or_else(|error| {
-            panic!("function {index} of {} does not decode: {error}", self.source_name)
+            panic!(
+                "function {index} of {} does not decode: {error}",
+                self.source_name
+            )
         });
-        let entry = self.encoded_records.as_deref().and_then(|records| records.ranges.get(index).copied().flatten());
+        let entry = self
+            .encoded_records
+            .as_deref()
+            .and_then(|records| records.ranges.get(index).copied().flatten());
         let function = match entry {
-            Some(record) if record.unlowered() => self.lower_unlowered(index, function, record.rewrites_pending()),
+            Some(record) if record.unlowered() => {
+                self.lower_unlowered(index, function, record.rewrites_pending())
+            }
             _ => function,
         };
         if let (Some(action), Some(bytes)) = (
             RECORD_READ.get(),
-            self.encoded_records.as_deref().and_then(|records| binary::deferred_record_bytes(records, index)),
+            self.encoded_records
+                .as_deref()
+                .and_then(|records| binary::deferred_record_bytes(records, index)),
         ) {
             action(bytes);
         }
@@ -4487,17 +5049,26 @@ impl ResidualProgram {
     /// with `jit` carries.
     fn recompile_record(&self, index: usize) -> Function {
         #[cfg(not(feature = "jit"))]
-        panic!("native function {index} of {} has no archived record and this build compiles no source", self.source_name);
+        panic!(
+            "native function {index} of {} has no archived record and this build compiles no source",
+            self.source_name
+        );
         #[cfg(feature = "jit")]
         {
             if !crate::DYNAMIC_EXECUTION_ENABLED {
-                panic!("native function {index} of {} has no archived record", self.source_name);
+                panic!(
+                    "native function {index} of {} has no archived record",
+                    self.source_name
+                );
             }
             crate::compile::replay::recompile(self, index as u32)
-            .unwrap_or_else(|error| {
-                panic!("function {index} of {} does not compile again: {error}", self.source_name)
-            })
-            .function
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "function {index} of {} does not compile again: {error}",
+                        self.source_name
+                    )
+                })
+                .function
         }
     }
 
@@ -4508,10 +5079,20 @@ impl ResidualProgram {
     /// own order has them.
     #[cold]
     #[inline(never)]
-    fn lower_unlowered(&self, index: usize, mut function: Function, rewrites_pending: bool) -> Function {
-        if rewrites_pending { crate::compile::settle_deferred_rewrite(self, index as u32, &mut function); }
+    fn lower_unlowered(
+        &self,
+        index: usize,
+        mut function: Function,
+        rewrites_pending: bool,
+    ) -> Function {
+        if rewrites_pending {
+            crate::compile::settle_deferred_rewrite(self, index as u32, &mut function);
+        }
         let undefined_constant = *self.undefined_constant.get_or_init(|| {
-            let index = self.constants.iter().position(|constant| matches!(constant, Constant::Undefined))
+            let index = self
+                .constants
+                .iter()
+                .position(|constant| matches!(constant, Constant::Undefined))
                 .expect("a program with an unlowered record holds the `undefined` constant");
             u32::try_from(index).expect("constant index fits u32")
         });
@@ -4528,7 +5109,13 @@ impl ResidualProgram {
             |atom| self.atoms.get(atom),
             &mut crate::compile::CompileScratch::default(),
         );
-        function.register_roots = crate::compile::liveness::register_roots_from(&function, self, &self.field_sites, &self.superinstructions, solved);
+        function.register_roots = crate::compile::liveness::register_roots_from(
+            &function,
+            self,
+            &self.field_sites,
+            &self.superinstructions,
+            solved,
+        );
         function.shrink_to_fit();
         function
     }
@@ -4557,7 +5144,11 @@ impl ResidualProgram {
 
     /// The registers live at `pc` in `function`, when liveness covers it.
     #[allow(dead_code)]
-    pub(crate) fn register_root_mask(&self, function: u32, pc: usize) -> Option<crate::compile::liveness::RegisterSet> {
+    pub(crate) fn register_root_mask(
+        &self,
+        function: u32,
+        pc: usize,
+    ) -> Option<crate::compile::liveness::RegisterSet> {
         self.register_root_masks(function)?.get(pc)
     }
 
@@ -4567,14 +5158,25 @@ impl ResidualProgram {
     pub fn entry_fill(&self, function: &Function) -> u16 {
         function
             .register_roots
-            .entry_live_with(|| crate::compile::liveness::derive_entry_live_keeping(function, self, &self.field_sites, &self.superinstructions))
+            .entry_live_with(|| {
+                crate::compile::liveness::derive_entry_live_keeping(
+                    function,
+                    self,
+                    &self.field_sites,
+                    &self.superinstructions,
+                )
+            })
             .min(function.registers)
     }
 
     /// `function`'s live register masks by pc, one past its last instruction included, when
     /// liveness covers it.
-    pub fn register_root_masks(&self, function: u32) -> Option<&crate::compile::liveness::RegisterMasks> {
-        self.shared_register_root_masks(function).map(|masks| &**masks)
+    pub fn register_root_masks(
+        &self,
+        function: u32,
+    ) -> Option<&crate::compile::liveness::RegisterMasks> {
+        self.shared_register_root_masks(function)
+            .map(|masks| &**masks)
     }
 
     /// `register_root_masks`, as the shared derivation the loop tier's regions hold.
@@ -4586,29 +5188,37 @@ impl ResidualProgram {
         if !function.register_roots.covered {
             return None;
         }
-        let masks = function
-            .caches()
-            .register_masks
-            .get_or_init(|| {
-                // The masks the lowering or the entry bound's derivation solved, when kept, else a solve.
-                let masks = function.register_roots.take_solved().unwrap_or_else(|| {
-                    crate::compile::liveness::RegisterMasks::of(function, self, &self.field_sites, &self.superinstructions)
-                        .expect("a covered function's liveness is derivable")
-                });
-                std::rc::Rc::new(masks)
+        let masks = function.caches().register_masks.get_or_init(|| {
+            // The masks the lowering or the entry bound's derivation solved, when kept, else a solve.
+            let masks = function.register_roots.take_solved().unwrap_or_else(|| {
+                crate::compile::liveness::RegisterMasks::of(
+                    function,
+                    self,
+                    &self.field_sites,
+                    &self.superinstructions,
+                )
+                .expect("a covered function's liveness is derivable")
             });
+            std::rc::Rc::new(masks)
+        });
         Some(masks)
     }
 
     /// The byte offset in the kept source text of the entry in effect at `pc` of `function`.
     pub(crate) fn source_offset(&self, function: u32, pc: u32) -> Option<u32> {
-        let offset = self.function_get(function as usize)?.source_positions.at(pc)?;
+        let offset = self
+            .function_get(function as usize)?
+            .source_positions
+            .at(pc)?;
         self.source.as_ref()?.text_offset(offset)
     }
 
     /// The line and column of the entry in effect at `pc` of `function`.
     pub(crate) fn source_position(&self, function: u32, pc: u32) -> Option<SourcePosition> {
-        let offset = self.function_get(function as usize)?.source_positions.at(pc)?;
+        let offset = self
+            .function_get(function as usize)?
+            .source_positions
+            .at(pc)?;
         self.offset_position(offset)
     }
 
@@ -4692,7 +5302,10 @@ impl ResidualProgram {
     /// Decodes `encode_trusted`'s bytes into a program proven valid: this build's compiler
     /// output, which the host keys by build and whose checksum held.
     /// `decode_trusted`, with the program's atoms named by `intern`'s ids.
-    pub(crate) fn decode_trusted_interned(bytes: KeptBytes, intern: &mut dyn FnMut(&str) -> u32) -> Result<Self, String> {
+    pub(crate) fn decode_trusted_interned(
+        bytes: KeptBytes,
+        intern: &mut dyn FnMut(&str) -> u32,
+    ) -> Result<Self, String> {
         binary::decode_trusted_program_interned(bytes, intern)
     }
 
@@ -4758,8 +5371,8 @@ impl ResidualProgram {
     }
 }
 mod binary;
-mod tier0;
 mod detached;
+mod tier0;
 #[allow(unused_imports)]
 pub use detached::DetachedProgram;
 #[cfg(feature = "native-execution")]
@@ -4767,19 +5380,24 @@ mod native_metadata;
 #[cfg(feature = "native-execution")]
 pub use native_metadata::NativeProgramNamespace;
 mod chunk_append;
-pub(crate) use chunk_append::{SiteCount, ChunkDelta, TableLengths};
+pub(crate) use chunk_append::{ChunkDelta, SiteCount, TableLengths};
 mod closure_reads;
+pub(crate) use binary::{
+    LoadEncoding, LoadRecords, decode_static_module_analysis, encode_static_module_analysis,
+};
 pub(crate) use closure_reads::{ClosureReads, EnvironmentDemand, FunctionReadFacts, MakerReads};
-pub(crate) use binary::{decode_static_module_analysis, encode_static_module_analysis, LoadEncoding, LoadRecords};
 mod disassemble;
 mod flow_view;
-pub use flow_view::{FlowFunction, FlowInstruction};
 pub(crate) use flow_view::used_registers;
+pub use flow_view::{FlowFunction, FlowInstruction};
+mod operands;
 #[cfg(test)]
 mod tests;
 mod validate;
-mod operands;
-pub use operands::{ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, RegisterWindow, REGISTER_MASK, SET_THIS_REGISTER};
+pub use operands::{
+    ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
+    RegisterWindow, SET_THIS_REGISTER,
+};
 mod this_reads;
 pub mod unfold;
 #[allow(unused_imports)]
@@ -4796,8 +5414,12 @@ const ARROW_CHAIN_DEPTH: u8 = 8;
 
 pub fn arrow_chain_reads_implicit_bindings(code: &ResidualProgram, id: u32) -> bool {
     fn reads(code: &ResidualProgram, id: u32, depth: u8) -> bool {
-        let Some(depth) = depth.checked_sub(1) else { return true };
-        let Some(function) = code.function_get(id as usize) else { return true };
+        let Some(depth) = depth.checked_sub(1) else {
+            return true;
+        };
+        let Some(function) = code.function_get(id as usize) else {
+            return true;
+        };
         if !function.is_arrow {
             return false;
         }
@@ -4806,10 +5428,21 @@ pub fn arrow_chain_reads_implicit_bindings(code: &ResidualProgram, id: u32) -> b
             op.immediate_role() == ImmediateRole::SuperinstructionIndex
                 || op.reads_arguments()
                 || match op {
-                    Op::LoadThis | Op::InitializeThis | Op::SuperCallCheck | Op::LoadCallee | Op::LoadName
-                    | Op::LoadNameCall | Op::LoadNameTypeof | Op::ResolveName | Op::LoadResolvedName | Op::DeleteName
-                    | Op::StoreName | Op::StoreResolvedName | Op::StoreVarBinding
-                    | Op::LoadGlobalLexical | Op::StoreGlobalLexical => true,
+                    Op::LoadThis
+                    | Op::InitializeThis
+                    | Op::SuperCallCheck
+                    | Op::LoadCallee
+                    | Op::LoadName
+                    | Op::LoadNameCall
+                    | Op::LoadNameTypeof
+                    | Op::ResolveName
+                    | Op::LoadResolvedName
+                    | Op::DeleteName
+                    | Op::StoreName
+                    | Op::StoreResolvedName
+                    | Op::StoreVarBinding
+                    | Op::LoadGlobalLexical
+                    | Op::StoreGlobalLexical => true,
                     Op::MakeClosure => reads(code, instruction.closure_function_index(), depth),
                     _ => reads_this_field(code, instruction),
                 }
@@ -4824,7 +5457,11 @@ pub fn arrow_chain_reads_implicit_bindings(code: &ResidualProgram, id: u32) -> b
 /// is no operand but decodes as one only answers `true`, which keeps the closure on its
 /// maker's environment.
 fn reads_this_field(code: &ResidualProgram, instruction: WideInstruction) -> bool {
-    let site_base_is_this = |index: usize| code.field_sites.get(index).is_some_and(|site| site.base == FieldBase::THIS);
+    let site_base_is_this = |index: usize| {
+        code.field_sites
+            .get(index)
+            .is_some_and(|site| site.base == FieldBase::THIS)
+    };
     let lookup_reads_this = instruction.op().immediate_role() == ImmediateRole::FieldLookup
         && match instruction.field_lookup() {
             Some(FieldLookup::Atom { base, .. }) => base == FieldBase::THIS,
@@ -4832,8 +5469,11 @@ fn reads_this_field(code: &ResidualProgram, instruction: WideInstruction) -> boo
             None => false,
         };
     lookup_reads_this
-        || [instruction.a(), instruction.b(), instruction.c()].into_iter().any(|value| {
-            let operand = Operand(value);
-            operand.kind() == Some(OperandKind::Field) && site_base_is_this(usize::from(operand.payload()))
-        })
+        || [instruction.a(), instruction.b(), instruction.c()]
+            .into_iter()
+            .any(|value| {
+                let operand = Operand(value);
+                operand.kind() == Some(OperandKind::Field)
+                    && site_base_is_this(usize::from(operand.payload()))
+            })
 }

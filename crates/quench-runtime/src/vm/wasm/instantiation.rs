@@ -19,7 +19,10 @@ impl Vm {
         module: &crate::WasmModule,
         imports: &[RootId],
     ) -> Result<crate::WasmInstance, JsError> {
-        module.program.validate_unless_proven().map_err(JsError::validation)?;
+        module
+            .program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         if imports.len() != module.imports().len() {
             return Err(JsError::wasm_link("Wasm import count mismatch"));
         }
@@ -28,7 +31,12 @@ impl Vm {
         let globals = self.link_wasm_global_imports(module, imports)?;
         let functions = self.link_wasm_function_imports(module, imports)?;
         let tags = self.link_wasm_tag_imports(module, imports)?;
-        let linked = WasmLinkedImports { globals, memories, tables, tags };
+        let linked = WasmLinkedImports {
+            globals,
+            memories,
+            tables,
+            tags,
+        };
         let id = self.register_wasm_program(module)?;
         // A host-driven sequence of instantiations need not enter dispatch.
         // Collect only before constructing the new, not-yet-rooted bindings.
@@ -51,7 +59,10 @@ impl Vm {
             self.release_root(root);
             return Err(error);
         }
-        Ok(crate::WasmInstance { module: module.clone(), environment: root })
+        Ok(crate::WasmInstance {
+            module: module.clone(),
+            environment: root,
+        })
     }
 
     /// The value of one environment slot of a new instance: the linked import, or the fresh cell
@@ -73,12 +84,20 @@ impl Vm {
             crate::WasmBinding::Data(index) => self.alloc_wasm_data_segment(module, index),
             crate::WasmBinding::Table(index) => match linked.tables[index] {
                 Some(value) => value,
-                None => self.alloc_wasm_table(module.tables[index].ty, module.signatures.declarations.clone(), Value::NULL)?,
+                None => self.alloc_wasm_table(
+                    module.tables[index].ty,
+                    module.signatures.declarations.clone(),
+                    Value::NULL,
+                )?,
             },
             crate::WasmBinding::Element(_) => Value::UNDEFINED,
             crate::WasmBinding::Tag(index) => linked.tags[index].unwrap_or_else(|| {
                 let object = Box::new(Self::empty_object(self.wasm_js.tag));
-                self.heap.alloc(Cell::WasmTag { object, declarations: module.signatures.declarations.clone(), ty: module.tags[index].ty })
+                self.heap.alloc(Cell::WasmTag {
+                    object,
+                    declarations: module.signatures.declarations.clone(),
+                    ty: module.tags[index].ty,
+                })
             }),
             // The instance's record (`install_wasm_instance`) takes the slot before the imported
             // function slots, which end the resource layout; ref.func derives their base.
@@ -102,23 +121,30 @@ impl Vm {
 
     /// The environment of a new instance of program `id`, whose slots hold `values`.
     fn alloc_wasm_instance_environment(&mut self, id: ProgramId, values: Vec<Value>) -> Value {
-        self.heap.alloc_environment(
-            Value::NULL,
-            0,
-            values.into(),
-            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: Some(id.raw()),
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: crate::heap::EnvironmentBindings::Owned(vec![]),
-                with_objects: Box::default(),
-            }),
-        ).0
+        self.heap
+            .alloc_environment(
+                Value::NULL,
+                0,
+                values.into(),
+                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                    program: Some(id.raw()),
+                    root_eval_scope: false,
+                    binding_site_pc: None,
+                    dynamic_bindings: crate::heap::EnvironmentBindings::Owned(vec![]),
+                    with_objects: Box::default(),
+                }),
+            )
+            .0
     }
 
     /// Initializes the instance `environment` of program `id` (the active program while it runs):
     /// its instance record and bindings, its references, data and globals, then its start function.
-    fn initialize_wasm_instance(&mut self, module: &crate::WasmModule, environment: Value, id: ProgramId) -> Result<(), JsError> {
+    fn initialize_wasm_instance(
+        &mut self,
+        module: &crate::WasmModule,
+        environment: Value,
+        id: ProgramId,
+    ) -> Result<(), JsError> {
         let previous = self.replace_active_program(id);
         let missing = || JsError::validation("invalid Wasm instance environment".into());
         let initialized = self
@@ -144,7 +170,12 @@ impl Vm {
 
     /// Fills each table that has a reference initializer with its value, the tables' slots in
     /// `environment` starting at `table_base`.
-    pub(super) fn fill_wasm_reference_tables(&mut self, module: &crate::WasmModule, environment: Value, table_base: usize) -> Result<(), JsError> {
+    pub(super) fn fill_wasm_reference_tables(
+        &mut self,
+        module: &crate::WasmModule,
+        environment: Value,
+        table_base: usize,
+    ) -> Result<(), JsError> {
         for (index, definition) in module.tables.iter().enumerate() {
             let crate::WasmTableInitializer::Reference(initializer) = &definition.initializer
             else {
@@ -204,7 +235,12 @@ impl Vm {
             };
             let memory = self
                 .heap
-                .environment_slot(environment, module.layout().slot(crate::WasmBinding::Memory(*memory as usize)))
+                .environment_slot(
+                    environment,
+                    module
+                        .layout()
+                        .slot(crate::WasmBinding::Memory(*memory as usize)),
+                )
                 .unwrap();
             let source = self
                 .heap
@@ -243,13 +279,14 @@ impl Vm {
     }
 
     pub(crate) fn create_wasm_host_reference(&mut self) -> crate::RootId {
-        let value = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let value = self.heap.alloc_object(Self::empty_object(Value::NULL));
         self.root(value)
     }
 
-    pub(super) fn register_wasm_program(&mut self, module: &crate::WasmModule) -> Result<ProgramId, JsError> {
+    pub(super) fn register_wasm_program(
+        &mut self,
+        module: &crate::WasmModule,
+    ) -> Result<ProgramId, JsError> {
         let program = &module.program;
         if self.programs.len() == 0 {
             self.initialize_shared(program, super::super::builtins::RealmScope::Core)?;
@@ -273,7 +310,14 @@ impl Vm {
             ));
         }
         // A Wasm module lowers through the one image driver as any program does, planned from its declarations.
-        if fresh { crate::vm::engine_types::AheadImages::record_wasm(self, id, program, &module.binding_types()); }
+        if fresh {
+            crate::vm::engine_types::AheadImages::record_wasm(
+                self,
+                id,
+                program,
+                &module.binding_types(),
+            );
+        }
         Ok(id)
     }
 }

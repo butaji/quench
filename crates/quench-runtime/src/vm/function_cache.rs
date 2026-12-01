@@ -33,7 +33,13 @@ impl Vm {
     /// Records `value`, the closure of `p`'s function `function` that a lane made from a recorded
     /// template, where `records_closure` says it must be findable: a closure nested deeper is never
     /// looked up, and recording each one a loop makes grows its entry until a collection.
-    pub fn record_lane_closure(&mut self, p: &ResidualProgram, program: ProgramId, function: u32, value: Value) {
+    pub fn record_lane_closure(
+        &mut self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        function: u32,
+        value: Value,
+    ) {
         if let Some(slot) = p.functions.get(function as usize)
             && self.records_closure_of(p, program, &slot.header(), function)
         {
@@ -42,8 +48,12 @@ impl Vm {
     }
 
     fn record_closure_handle(&mut self, program: ProgramId, function: u32, value: Value) {
-        if self.heap.function(value).is_none() { return; }
-        if let Some(handle) = self.heap.weak_handle(value) { self.function_values.record((program, function), [handle]); }
+        if self.heap.function(value).is_none() {
+            return;
+        }
+        if let Some(handle) = self.heap.weak_handle(value) {
+            self.function_values.record((program, function), [handle]);
+        }
     }
 
     /// Drops the cache's handles a collection freed, before their slots are reused. A minor
@@ -63,12 +73,17 @@ impl Vm {
         young.sort_unstable_by_key(|(program, id)| (program.raw(), *id));
         young.dedup();
         young.retain(|key| {
-            let Some(entry) = entries.get_mut(key) else { return false };
+            let Some(entry) = entries.get_mut(key) else {
+                return false;
+            };
             if !live(entry) {
                 entries.remove(key);
                 return false;
             }
-            entry.iter().any(|handle| heap.weak_value(*handle).is_some_and(|value| !heap.is_old(value)))
+            entry.iter().any(|handle| {
+                heap.weak_value(*handle)
+                    .is_some_and(|value| !heap.is_old(value))
+            })
         });
     }
 }
@@ -87,13 +102,20 @@ pub(super) struct FunctionValues {
 
 impl FunctionValues {
     /// Records `handles`, new closures of `key`, which are young until a collection promotes them.
-    pub(super) fn record(&mut self, key: (ProgramId, u32), handles: impl IntoIterator<Item = WeakHandle>) {
+    pub(super) fn record(
+        &mut self,
+        key: (ProgramId, u32),
+        handles: impl IntoIterator<Item = WeakHandle>,
+    ) {
         let entry = self.entries.entry(key).or_default();
         // Two paths can record the same closure, one right after the other (a lane's make-closure
         // over `Vm::closure`), so only the last handle is checked: a loop that makes a closure each
         // iteration must not scan every closure it made before (quadratic until a collection).
         for handle in handles {
-            if entry.last() != Some(&handle) { entry.push(handle); self.young.push(key); }
+            if entry.last() != Some(&handle) {
+                entry.push(handle);
+                self.young.push(key);
+            }
         }
     }
 }
@@ -113,18 +135,25 @@ impl ModuleFunctions {
     }
 
     pub(super) fn contains(&self, program: ProgramId, id: u32) -> bool {
-        self.instances.get(&program).is_some_and(|functions| functions.contains_key(&id))
+        self.instances
+            .get(&program)
+            .is_some_and(|functions| functions.contains_key(&id))
     }
 
     pub(super) fn set(&mut self, program: ProgramId, id: u32, handle: WeakHandle) {
-        self.instances.entry(program).or_default().insert(id, handle);
+        self.instances
+            .entry(program)
+            .or_default()
+            .insert(id, handle);
     }
 
     /// Every recorded function of every instance, by its handle.
     pub(super) fn iter(&self) -> impl Iterator<Item = (ProgramId, u32, WeakHandle)> + '_ {
-        self.instances
-            .iter()
-            .flat_map(|(program, functions)| functions.iter().map(move |(id, handle)| (*program, *id, *handle)))
+        self.instances.iter().flat_map(|(program, functions)| {
+            functions
+                .iter()
+                .map(move |(id, handle)| (*program, *id, *handle))
+        })
     }
 
     /// Keeps the functions `keep` accepts, and drops an instance left with none.
@@ -137,7 +166,8 @@ impl ModuleFunctions {
 
     /// Drops the instances of programs the VM reclaimed.
     pub(super) fn drop_programs(&mut self, reclaimed: &FxHashSet<ProgramId>) {
-        self.instances.retain(|program, _| !reclaimed.contains(program));
+        self.instances
+            .retain(|program, _| !reclaimed.contains(program));
     }
 
     pub(super) fn clear(&mut self) {
@@ -149,7 +179,9 @@ impl Vm {
     /// The hoisted function `id` of module instance `program`, if its instance made one that is
     /// still live.
     pub(super) fn module_function(&self, program: ProgramId, id: u32) -> Option<Value> {
-        self.module_functions.get(program, id).and_then(|handle| self.heap.weak_value(handle))
+        self.module_functions
+            .get(program, id)
+            .and_then(|handle| self.heap.weak_value(handle))
     }
 
     /// Whether module instance `program` made hoisted function `id` at instantiation.
@@ -159,7 +191,12 @@ impl Vm {
 
     /// Whether the make-closure row of function `id` in frame `frame` is a module's hoisted
     /// declaration, which the frame's instance made at instantiation.
-    pub(super) fn is_module_root_hoisted(&self, p: &ResidualProgram, frame: usize, id: u32) -> bool {
+    pub(super) fn is_module_root_hoisted(
+        &self,
+        p: &ResidualProgram,
+        frame: usize,
+        id: u32,
+    ) -> bool {
         p.is_module()
             && self.frames[frame].function == crate::vm::ROOT_FUNCTION_ID
             && self.is_module_function(self.frames[frame].program, id)
@@ -167,14 +204,18 @@ impl Vm {
 
     /// Records `function`, the hoisted function `id` that module instance `program` made.
     pub(super) fn record_module_function(&mut self, program: ProgramId, id: u32, function: Value) {
-        let handle = self.heap.weak_handle(function).expect("new closure is live");
+        let handle = self
+            .heap
+            .weak_handle(function)
+            .expect("new closure is live");
         self.module_functions.set(program, id, handle);
     }
 
     /// Drops the module functions' handles a collection freed, before their slots are reused.
     pub(super) fn prune_module_functions(&mut self) {
         let heap = &self.heap;
-        self.module_functions.retain(|handle| heap.weak_value(handle).is_some());
+        self.module_functions
+            .retain(|handle| heap.weak_value(handle).is_some());
     }
 }
 

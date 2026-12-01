@@ -7,7 +7,12 @@ const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
 
 impl Vm {
     /// IsConcatSpreadable of `item`, `symbol` being `@@isConcatSpreadable`.
-    pub(super) fn concat_item_spreadable(&mut self, p: &ResidualProgram, item: Value, symbol: Value) -> Result<bool, JsError> {
+    pub(super) fn concat_item_spreadable(
+        &mut self,
+        p: &ResidualProgram,
+        item: Value,
+        symbol: Value,
+    ) -> Result<bool, JsError> {
         if self.concat_spreadable_absent(item, symbol) {
             // An Array no `@@isConcatSpreadable` reaches: the Get reads `undefined` and
             // IsArray holds.
@@ -17,7 +22,11 @@ impl Vm {
             return Ok(false);
         }
         let value = self.get_index(p, item, symbol)?;
-        if value.is_undefined() { self.is_array(p, item) } else { Ok(self.truthy(value)) }
+        if value.is_undefined() {
+            self.is_array(p, item)
+        } else {
+            Ok(self.truthy(value))
+        }
     }
 
     /// `Array.prototype.slice` in place: an array receiver whose species is this realm's
@@ -26,7 +35,10 @@ impl Vm {
     /// of those values; `None` leaves every other call to `array_slice_native`.
     pub fn plain_array_slice(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let length = self.own_array_length(receiver)?;
-        let (start, end) = (slice_bound(args.first().copied(), 0, length)?, slice_bound(args.get(1).copied(), length, length)?);
+        let (start, end) = (
+            slice_bound(args.first().copied(), 0, length)?,
+            slice_bound(args.get(1).copied(), length, length)?,
+        );
         if !self.array_species_is_array_create(receiver) {
             return None;
         }
@@ -36,11 +48,17 @@ impl Vm {
     /// A new array of the elements `range` of the dense array `source`, copied from its
     /// backing straight into the new array's: `None` where an index in `range` is not a present
     /// own data element.
-    pub(super) fn array_of_dense_range(&mut self, source: Value, range: std::ops::Range<usize>) -> Option<Value> {
+    pub(super) fn array_of_dense_range(
+        &mut self,
+        source: Value,
+        range: std::ops::Range<usize>,
+    ) -> Option<Value> {
         if range.is_empty() {
             return Some(self.array_of(&[]));
         }
-        let elements = self.array_search_elements(source).filter(|elements| range.end <= elements.len())?;
+        let elements = self
+            .array_search_elements(source)
+            .filter(|elements| range.end <= elements.len())?;
         if let Some(values) = elements.wide_values() {
             let values = &values[range];
             // A backing whose every value is an int32 holds no hole: the count proves it.
@@ -52,16 +70,25 @@ impl Vm {
             // cursor; making the new array's run bumps the cursor past it and frees, moves and
             // writes nothing of it, and no collection runs before the copy ends.
             let part = unsafe { std::slice::from_raw_parts(base, len) };
-            return Some(self.heap.alloc_literal_array_from_parts(self.array_proto, &[part]));
+            return Some(
+                self.heap
+                    .alloc_literal_array_from_parts(self.array_proto, &[part]),
+            );
         }
         if let Some(words) = elements.narrow_words() {
             let words = &words[range];
             let (base, len) = (words.as_ptr(), words.len());
             // SAFETY: as for a wide backing.
-            return Some(self.heap.alloc_literal_array(self.array_proto, len, |index| Value::from_narrow(unsafe { *base.add(index) })));
+            return Some(
+                self.heap
+                    .alloc_literal_array(self.array_proto, len, |index| {
+                        Value::from_narrow(unsafe { *base.add(index) })
+                    }),
+            );
         }
         let mut values = smallvec::SmallVec::<[Value; 16]>::new();
-        self.extend_present_dense(source, range, &mut values).then(|| self.array_of(&values))
+        self.extend_present_dense(source, range, &mut values)
+            .then(|| self.array_of(&values))
     }
 
     /// `concat` when no step of it can be observed: ArraySpeciesCreate is this realm's
@@ -73,7 +100,9 @@ impl Vm {
         if !self.array_species_is_array_create(source) {
             return None;
         }
-        let symbol = self.well_known_symbols.get(WellKnownSymbol::IsConcatSpreadable)?;
+        let symbol = self
+            .well_known_symbols
+            .get(WellKnownSymbol::IsConcatSpreadable)?;
         // Each item as one segment: a primitive is itself, an array its wide or narrow
         // backing, read in place when the result is made (`ConcatSegment`).
         let mut segments = smallvec::SmallVec::<[ConcatSegment; 4]>::new();
@@ -96,10 +125,17 @@ impl Vm {
         if segments.iter().all(|segment| segment.values().is_some()) {
             let mut parts = smallvec::SmallVec::<[&[Value]; CONCAT_INLINE_PARTS]>::new();
             parts.extend(segments.iter().filter_map(|segment| segment.values()));
-            return self.heap.alloc_literal_array_from_parts(self.array_proto, &parts);
+            return self
+                .heap
+                .alloc_literal_array_from_parts(self.array_proto, &parts);
         }
-        let mut reader = ConcatReader { segments, segment: 0, offset: 0 };
-        self.heap.alloc_literal_array(self.array_proto, total, |_| reader.next_value())
+        let mut reader = ConcatReader {
+            segments,
+            segment: 0,
+            offset: 0,
+        };
+        self.heap
+            .alloc_literal_array(self.array_proto, total, |_| reader.next_value())
     }
 
     /// `item`'s segment of a `concat` result in one look at its record: an ordinary Array of
@@ -110,7 +146,12 @@ impl Vm {
     #[inline(always)]
     fn concat_segment(&mut self, item: Value, symbol: Value) -> Option<ConcatSegment> {
         let array = self.heap.array(item)?;
-        if array.has_extras() || array.is_arguments_object() || array.has_indexed_descriptors() || array.has_side_descriptors() || array.proto() != self.array_proto {
+        if array.has_extras()
+            || array.is_arguments_object()
+            || array.has_indexed_descriptors()
+            || array.has_side_descriptors()
+            || array.proto() != self.array_proto
+        {
             return None;
         }
         let shape = array.shape();
@@ -124,14 +165,20 @@ impl Vm {
             let words = elements.narrow_words()?;
             ConcatSegment::Narrow(words.as_ptr(), words.len())
         };
-        self.concat_spreadable_absent_shape(shape, symbol).then_some(segment)
+        self.concat_spreadable_absent_shape(shape, symbol)
+            .then_some(segment)
     }
 
     /// `array_concat_dense` where an item's backing is neither wide nor narrow (doubles):
     /// every item decoded into one buffer, then copied into the result.
     #[cold]
     #[inline(never)]
-    fn array_concat_decoded(&mut self, source: Value, args: &[Value], symbol: Value) -> Option<Value> {
+    fn array_concat_decoded(
+        &mut self,
+        source: Value,
+        args: &[Value],
+        symbol: Value,
+    ) -> Option<Value> {
         let mut values = smallvec::SmallVec::<[Value; 16]>::new();
         for item in std::iter::once(source).chain(args.iter().copied()) {
             if !self.is_object_like(item) {
@@ -152,11 +199,19 @@ impl Vm {
     /// `present_dense_elements` of `range` appended to `out`, decoded from the backing in place
     /// rather than copied into a vector first; `false` (with `out` partly grown) where an index
     /// in `range` is not a present own data element.
-    pub(super) fn extend_present_dense<const N: usize>(&self, this: Value, range: std::ops::Range<usize>, out: &mut smallvec::SmallVec<[Value; N]>) -> bool {
+    pub(super) fn extend_present_dense<const N: usize>(
+        &self,
+        this: Value,
+        range: std::ops::Range<usize>,
+        out: &mut smallvec::SmallVec<[Value; N]>,
+    ) -> bool {
         if range.start >= range.end {
             return true;
         }
-        let Some(elements) = self.array_search_elements(this).filter(|elements| range.end <= elements.len()) else {
+        let Some(elements) = self
+            .array_search_elements(this)
+            .filter(|elements| range.end <= elements.len())
+        else {
             return false;
         };
         // A wide backing is copied and a narrow one decoded word by word, which holds no
@@ -185,7 +240,10 @@ impl Vm {
         let Some(array) = self.heap.array(item) else {
             return false;
         };
-        if array.is_arguments_object() || array.has_side_descriptors() || array.proto() != self.array_proto {
+        if array.is_arguments_object()
+            || array.has_side_descriptors()
+            || array.proto() != self.array_proto
+        {
             return false;
         }
         let shape = array.shape();
@@ -196,7 +254,8 @@ impl Vm {
     /// shape (`concat_spreadable_proof`) answers while its cell holds, else the proof is made.
     #[inline(always)]
     fn concat_spreadable_absent_shape(&mut self, shape: u32, symbol: Value) -> bool {
-        self.concat_spreadable_proof.is_some_and(|(proved, cell)| proved == shape && cell.holds())
+        self.concat_spreadable_proof
+            .is_some_and(|(proved, cell)| proved == shape && cell.holds())
             || self.prove_concat_spreadable_absent(shape, symbol)
     }
 
@@ -210,7 +269,9 @@ impl Vm {
         let (array_proto, object_proto) = (self.array_proto, self.object_proto);
         let lacks = |vm: &Self, holder: Value, parent: Value| {
             vm.object_data(holder).is_some_and(|data| {
-                data.proto() == parent && !vm.shape_is_dictionary(data.shape()) && vm.property_shape_slot(data.shape(), key).is_none()
+                data.proto() == parent
+                    && !vm.shape_is_dictionary(data.shape())
+                    && vm.property_shape_slot(data.shape(), key).is_none()
             })
         };
         if !lacks(self, array_proto, object_proto) || !lacks(self, object_proto, Value::NULL) {
@@ -237,7 +298,11 @@ impl Vm {
 /// Appends the `len` values `value` gives for each index to `out`, after one reservation:
 /// SmallVec's `extend` and `extend_from_slice` check capacity or shift per call.
 #[inline(always)]
-fn append_values<const N: usize>(out: &mut smallvec::SmallVec<[Value; N]>, len: usize, value: impl Fn(usize) -> Value) {
+fn append_values<const N: usize>(
+    out: &mut smallvec::SmallVec<[Value; N]>,
+    len: usize,
+    value: impl Fn(usize) -> Value,
+) {
     out.reserve(len);
     let start = out.len();
     // SAFETY: the reservation holds `len` values past `start`, each written before `set_len`
@@ -260,8 +325,14 @@ fn slice_bound(value: Option<Value>, default: usize, length: usize) -> Option<us
         return Some(default);
     };
     match value.as_int() {
-        Some(index) => Some(crate::staged::string_search::relative_bound(i64::from(index), length)),
-        None => Some(crate::units::relative_index(value.immediate_number()?, length)),
+        Some(index) => Some(crate::staged::string_search::relative_bound(
+            i64::from(index),
+            length,
+        )),
+        None => Some(crate::units::relative_index(
+            value.immediate_number()?,
+            length,
+        )),
     }
 }
 

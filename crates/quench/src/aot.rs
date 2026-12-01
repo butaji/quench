@@ -1,27 +1,32 @@
 //! Linked native execution and build-time Node source inputs.
 
 use crate::NodeHost;
-use quench_runtime::{Runtime, NativeImageSupport};
+use quench_runtime::{NativeImageSupport, Runtime};
 
 pub const BOOTSTRAP_ABI: u64 = crate::host::shared_vm::BOOTSTRAP_ABI;
 
 mod assets;
-pub use assets::{EmbeddedModuleFile, EmbeddedModuleResolution, EmbeddedSourceView, EmbeddedModules, EmbeddedImportResolution, EmbeddedModuleSource, ModuleAssets, ModuleFile, PreparedModuleSource};
 pub(crate) use assets::ModuleAssetState;
+pub use assets::{
+    EmbeddedImportResolution, EmbeddedModuleFile, EmbeddedModuleResolution, EmbeddedModuleSource,
+    EmbeddedModules, EmbeddedSourceView, ModuleAssets, ModuleFile, PreparedModuleSource,
+};
 mod graph;
 mod host_operations;
 pub(crate) mod image;
 pub use graph::{DependencyGraph, GraphRequirement};
-mod variant;
-mod compiler;
 mod builtin_families;
+mod compiler;
 pub(crate) mod prefix;
-mod strict;
 mod replay;
 mod residual;
+mod strict;
+mod variant;
 pub(crate) use residual::run as run_residual;
 pub(crate) mod image_dump;
-pub use compiler::{ImageHost, SourceManifest, CompiledSource, CompiledSources, DeferredSourceSyntaxError};
+pub use compiler::{
+    CompiledSource, CompiledSources, DeferredSourceSyntaxError, ImageHost, SourceManifest,
+};
 pub use quench_runtime::native_link::NativeImageInputs;
 
 /// One compiler-owned source pool, shared by all embedding hosts.
@@ -86,37 +91,69 @@ macro_rules! linked_module_assets {
 
 /// Execute linked code with the same Node jobs, exit status and errors as the CLI.
 pub fn execute_native(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram,
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
-    execute_native_with_teardown(host, program, crate::shared_run::Teardown::Free, NativeImageSupport::Static, None)
+    execute_native_with_teardown(
+        host,
+        program,
+        crate::shared_run::Teardown::Free,
+        NativeImageSupport::Static,
+        None,
+    )
 }
 
 /// Execute a linked entry from canonical bootstrap state and release the runtime
 /// afterward, so an embedding process can run another independent entry.
 pub fn execute_native_with_bootstrap(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram,
-    support: NativeImageSupport, bootstrap: &'static [u8],
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
+    support: NativeImageSupport,
+    bootstrap: &'static [u8],
 ) -> Result<crate::shared_run::SharedCompletion, String> {
-    execute_native_with_teardown(host, program, crate::shared_run::Teardown::Free, support, Some(bootstrap))
+    execute_native_with_teardown(
+        host,
+        program,
+        crate::shared_run::Teardown::Free,
+        support,
+        Some(bootstrap),
+    )
 }
 
 pub fn execute_native_process_entry(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram,
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
     execute_native_process_entry_with_support(host, program, NativeImageSupport::Static)
 }
 
 pub fn execute_native_process_entry_with_support(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram, support: NativeImageSupport,
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
+    support: NativeImageSupport,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
-    execute_native_with_teardown(host, program, crate::shared_run::Teardown::ProcessExit, support, None)
+    execute_native_with_teardown(
+        host,
+        program,
+        crate::shared_run::Teardown::ProcessExit,
+        support,
+        None,
+    )
 }
 
 pub fn execute_native_process_entry_with_bootstrap(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram, support: NativeImageSupport,
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
+    support: NativeImageSupport,
     bootstrap: &'static [u8],
 ) -> Result<crate::shared_run::SharedCompletion, String> {
-    execute_native_with_teardown(host, program, crate::shared_run::Teardown::ProcessExit, support, Some(bootstrap))
+    execute_native_with_teardown(
+        host,
+        program,
+        crate::shared_run::Teardown::ProcessExit,
+        support,
+        Some(bootstrap),
+    )
 }
 
 /// Runs a linked entry from the image's startup snapshot `bootstrap` in a runtime that never
@@ -124,13 +161,22 @@ pub fn execute_native_process_entry_with_bootstrap(
 /// input as it starts. As a resumed saved run does, it restores whatever configuration the
 /// environment names (`NODE_OPTIONS`), which the snapshot settled.
 pub fn execute_native_process_entry_restored(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram, support: NativeImageSupport,
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
+    support: NativeImageSupport,
     bootstrap: &'static [u8],
 ) -> Result<crate::shared_run::SharedCompletion, String> {
-    let mut runtime = crate::shared_run::EntryRuntime::new(Runtime::new_restored(host), crate::shared_run::Teardown::ProcessExit);
+    let mut runtime = crate::shared_run::EntryRuntime::new(
+        Runtime::new_restored(host),
+        crate::shared_run::Teardown::ProcessExit,
+    );
     runtime.set_execution_mode(support.execution_mode());
     runtime.set_memory_policy(crate::shared_run::select_memory_policy());
-    let execution = runtime.execute_native_from_snapshot(std::rc::Rc::new(bootstrap), program, |host, reader| host.read_snapshot(reader));
+    let execution = runtime.execute_native_from_snapshot(
+        std::rc::Rc::new(bootstrap),
+        program,
+        |host, reader| host.read_snapshot(reader),
+    );
     finish_native(runtime, program, execution)
 }
 
@@ -149,7 +195,11 @@ pub fn saved_wait(saved: &'static [SavedWait]) -> Option<(usize, &'static SavedW
     if let Some(index) = image_dump::requested_wait() {
         return saved.get(index).map(|wait| (index, wait));
     }
-    saved.iter().enumerate().find(|(_, wait)| wait.answers.iter().all(|&(key, answer)| prefix::Question::of_key(key).is_ok_and(|question| question.holds() == answer)))
+    saved.iter().enumerate().find(|(_, wait)| {
+        wait.answers.iter().all(|&(key, answer)| {
+            prefix::Question::of_key(key).is_ok_and(|question| question.holds() == answer)
+        })
+    })
 }
 
 /// Runs an image's process, which its driver's C `main` calls in place of std's runtime start,
@@ -162,8 +212,18 @@ pub fn saved_wait(saved: &'static [SavedWait]) -> Option<(usize, &'static SavedW
 pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'static) -> ! {
     // SAFETY: plain system calls on the standard descriptors, before any thread starts.
     unsafe {
-        let mut descriptors = [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO].map(|fd| libc::pollfd { fd, events: 0, revents: 0 });
-        if libc::poll(descriptors.as_mut_ptr(), descriptors.len() as libc::nfds_t, 0) >= 0 {
+        let mut descriptors =
+            [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO].map(|fd| libc::pollfd {
+                fd,
+                events: 0,
+                revents: 0,
+            });
+        if libc::poll(
+            descriptors.as_mut_ptr(),
+            descriptors.len() as libc::nfds_t,
+            0,
+        ) >= 0
+        {
             for descriptor in descriptors {
                 if descriptor.revents & libc::POLLNVAL != 0 {
                     libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);
@@ -173,7 +233,9 @@ pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'stat
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
     image_dump::begin();
-    let status = match crate::host::process_start::begin_main().and_then(|()| crate::shared_run::run_node_worker(run)) {
+    let status = match crate::host::process_start::begin_main()
+        .and_then(|()| crate::shared_run::run_node_worker(run))
+    {
         Ok(status) => status,
         Err(error) => {
             eprintln!("quench: {error}");
@@ -188,12 +250,19 @@ pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'stat
 /// The runtime at rest is mapped from the image's dump of it where it can be
 /// (`image_dump::adopt`), else decoded from the saved run.
 pub fn resume_native_process_entry(
-    host: NodeHost, program: quench_runtime::NativeJsProgram, support: NativeImageSupport, index: usize, wait: &'static SavedWait,
+    host: NodeHost,
+    program: quench_runtime::NativeJsProgram,
+    support: NativeImageSupport,
+    index: usize,
+    wait: &'static SavedWait,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
     for &(descriptor, bytes) in wait.effects {
         prefix::replay(descriptor, bytes);
     }
-    type Rest = (crate::shared_run::EntryRuntime, quench_runtime::NativeJsProgram);
+    type Rest = (
+        crate::shared_run::EntryRuntime,
+        quench_runtime::NativeJsProgram,
+    );
     if let Some(root) = image_dump::adopt(index) {
         // SAFETY: the dump's root is the `Rest` its run leaked, mapped back at its address.
         // Kept in place: moving the runtime out of its box would copy it whole.
@@ -207,11 +276,17 @@ pub fn resume_native_process_entry(
         crate::host::resident_pages::phase_peak("saved wait resumed");
         return crate::shared_run::finish_shared_execution(runtime, entry.residual(), execution);
     }
-    let mut runtime = crate::shared_run::EntryRuntime::new(Runtime::new_at_rest(host), crate::shared_run::Teardown::ProcessExit);
+    let mut runtime = crate::shared_run::EntryRuntime::new(
+        Runtime::new_at_rest(host),
+        crate::shared_run::Teardown::ProcessExit,
+    );
     runtime.set_execution_mode(support.execution_mode());
     runtime.set_memory_policy(crate::shared_run::select_memory_policy());
     crate::host::resident_pages::phase_peak("saved wait runtime made");
-    let restored = runtime.restore_native_at_rest(std::rc::Rc::new(wait.rest), &program, |host, reader| host.read_snapshot(reader));
+    let restored =
+        runtime.restore_native_at_rest(std::rc::Rc::new(wait.rest), &program, |host, reader| {
+            host.read_snapshot(reader)
+        });
     if restored.is_ok() && image_dump::requested_wait().is_some() {
         image_dump::write(index, Box::into_raw(Box::new((runtime, program))).cast());
     }
@@ -221,7 +296,10 @@ pub fn resume_native_process_entry(
 }
 
 fn execute_native_with_teardown(
-    host: NodeHost, program: &quench_runtime::NativeJsProgram, teardown: crate::shared_run::Teardown, support: NativeImageSupport,
+    host: NodeHost,
+    program: &quench_runtime::NativeJsProgram,
+    teardown: crate::shared_run::Teardown,
+    support: NativeImageSupport,
     bootstrap: Option<&'static [u8]>,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
     let bootstrap = bootstrap.filter(|_| host.accepts_native_bootstrap());
@@ -229,7 +307,11 @@ fn execute_native_with_teardown(
     runtime.set_execution_mode(support.execution_mode());
     runtime.set_memory_policy(crate::shared_run::select_memory_policy());
     let execution = match bootstrap {
-        Some(bytes) => runtime.execute_native_from_snapshot(std::rc::Rc::new(bytes), program, |host, reader| host.read_snapshot(reader)),
+        Some(bytes) => runtime.execute_native_from_snapshot(
+            std::rc::Rc::new(bytes),
+            program,
+            |host, reader| host.read_snapshot(reader),
+        ),
         None => runtime.execute_native_deferred_jobs(program),
     };
     finish_native(runtime, program, execution)
@@ -237,15 +319,23 @@ fn execute_native_with_teardown(
 
 /// The completion of a native entry's run, or why the image failed it.
 fn finish_native(
-    mut runtime: crate::shared_run::EntryRuntime, program: &quench_runtime::NativeJsProgram, execution: Result<(), quench_runtime::JsError>,
+    mut runtime: crate::shared_run::EntryRuntime,
+    program: &quench_runtime::NativeJsProgram,
+    execution: Result<(), quench_runtime::JsError>,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
-    let completion = crate::shared_run::finish_shared_execution(&mut runtime, program.residual(), execution)?;
+    let completion =
+        crate::shared_run::finish_shared_execution(&mut runtime, program.residual(), execution)?;
     let rejected = runtime.native_execution_rejections();
     if rejected != 0 {
-        return Err(format!("native AOT execution rejected {rejected} unsupported operation(s)"));
+        return Err(format!(
+            "native AOT execution rejected {rejected} unsupported operation(s)"
+        ));
     }
     if let Some(path) = runtime.host_mut().missing_frozen_source() {
-        return Err(format!("native AOT image omitted required module source: {}", path.display()));
+        return Err(format!(
+            "native AOT image omitted required module source: {}",
+            path.display()
+        ));
     }
     Ok(completion)
 }
@@ -260,6 +350,6 @@ pub extern "C" fn export_lane_helper_symbols() {
 }
 
 mod link;
+pub use link::{NativeLinkAudit, NativeSupport};
 pub use quench_runtime::native_link::{DynamicInterface, ExportPolicy};
-pub use link::{NativeSupport, NativeLinkAudit};
 pub mod cli;

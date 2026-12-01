@@ -60,7 +60,10 @@ impl Vm {
 
     /// The kind, backing buffer, byte offset, byte length, and element length of the buffer, typed
     /// array, or DataView `value`; `None` for any other value.
-    fn embedding_storage_extent(&mut self, value: Value) -> Option<(crate::BuiltinBrand, Value, usize, usize, usize)> {
+    fn embedding_storage_extent(
+        &mut self,
+        value: Value,
+    ) -> Option<(crate::BuiltinBrand, Value, usize, usize, usize)> {
         use crate::BuiltinBrand as B;
         Some(match self.heap.get(value) {
             Some(Cell::ArrayBuffer { shared, .. }) => {
@@ -121,7 +124,9 @@ impl Vm {
             .heap
             .root_value(root)
             .ok_or_else(|| self.type_error(&program, "buffer root expired".into()))?;
-        let Some((kind, buffer, byte_offset, byte_length, length)) = self.embedding_storage_extent(value) else {
+        let Some((kind, buffer, byte_offset, byte_length, length)) =
+            self.embedding_storage_extent(value)
+        else {
             return Ok(None);
         };
         // A naked pointer cannot carry the synchronized shared store's guard.
@@ -164,7 +169,9 @@ impl Vm {
         if self.array_buffer_detached(*buffer) {
             return 0;
         }
-        length.within(object.offset, 1, self.array_buffer_byte_length(*buffer)).unwrap_or(0)
+        length
+            .within(object.offset, 1, self.array_buffer_byte_length(*buffer))
+            .unwrap_or(0)
     }
 
     pub(crate) fn embedding_uint8_array(&mut self, bytes: &[u8]) -> Result<Value, JsError> {
@@ -209,13 +216,23 @@ impl Vm {
     }
 
     /// The backing buffer of an ArrayBuffer or view and the byte range it currently covers.
-    pub(in crate::vm) fn embedding_buffer_range(&self, value: Value) -> Option<(Value, std::ops::Range<usize>)> {
+    pub(in crate::vm) fn embedding_buffer_range(
+        &self,
+        value: Value,
+    ) -> Option<(Value, std::ops::Range<usize>)> {
         let (buffer, offset, byte_length) = match self.heap.get(value)? {
             Cell::ArrayBuffer { bytes, .. } => (value, 0, bytes.len()),
-            Cell::TypedArray { object, buffer, .. } => {
-                (*buffer, object.offset, self.typed_array_length(value)?.checked_mul(object.native.kind().width())?)
-            }
-            Cell::DataView { object, buffer, .. } => (*buffer, object.offset, self.embedding_view_bytes_length(value)),
+            Cell::TypedArray { object, buffer, .. } => (
+                *buffer,
+                object.offset,
+                self.typed_array_length(value)?
+                    .checked_mul(object.native.kind().width())?,
+            ),
+            Cell::DataView { object, buffer, .. } => (
+                *buffer,
+                object.offset,
+                self.embedding_view_bytes_length(value),
+            ),
             _ => return None,
         };
         Some((buffer, offset..offset.checked_add(byte_length)?))
@@ -223,9 +240,16 @@ impl Vm {
 
     /// Run `f` over an ArrayBuffer's or view's current bytes without copying them;
     /// empty once detached.
-    pub(crate) fn embedding_with_buffer_bytes<T>(&self, value: Value, f: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_buffer_bytes<T>(
+        &self,
+        value: Value,
+        f: impl FnOnce(&[u8]) -> T,
+    ) -> Option<T> {
         let (buffer, range) = self.embedding_buffer_range(value)?;
-        let Cell::ArrayBuffer { bytes, detached, .. } = self.heap.get(buffer)? else {
+        let Cell::ArrayBuffer {
+            bytes, detached, ..
+        } = self.heap.get(buffer)?
+        else {
             return None;
         };
         if *detached {
@@ -237,22 +261,40 @@ impl Vm {
 
     /// Run `f` over an ArrayBuffer's or view's current bytes for writing. `None` for
     /// another value, or a detached or immutable buffer, which accept no writes.
-    pub(crate) fn embedding_with_buffer_bytes_mut<T>(&mut self, value: Value, f: impl FnOnce(&mut [u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_buffer_bytes_mut<T>(
+        &mut self,
+        value: Value,
+        f: impl FnOnce(&mut [u8]) -> T,
+    ) -> Option<T> {
         let (buffer, range) = self.embedding_buffer_range(value)?;
-        let Cell::ArrayBuffer { bytes, detached: false, immutable: false, .. } = self.heap.buffer_bytes_mut(buffer)? else {
+        let Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            immutable: false,
+            ..
+        } = self.heap.buffer_bytes_mut(buffer)?
+        else {
             return None;
         };
         let mut bytes = bytes.make_mut();
         Some(f(bytes.get_mut(range)?))
     }
 
-    pub(super) fn embedding_view_bytes_prefix(&self, value: Value, maximum: usize) -> Option<Vec<u8>> {
+    pub(super) fn embedding_view_bytes_prefix(
+        &self,
+        value: Value,
+        maximum: usize,
+    ) -> Option<Vec<u8>> {
         self.embedding_with_view_bytes(value, |bytes| bytes[..bytes.len().min(maximum)].to_vec())
     }
 
     /// Run `f` over the bytes a typed array or DataView currently views, without copying
     /// them; empty once detached.
-    pub(crate) fn embedding_with_view_bytes<T>(&self, value: Value, f: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_view_bytes<T>(
+        &self,
+        value: Value,
+        f: impl FnOnce(&[u8]) -> T,
+    ) -> Option<T> {
         if matches!(self.heap.get(value)?, Cell::ArrayBuffer { .. }) {
             return None;
         }
@@ -261,12 +303,23 @@ impl Vm {
 
     /// Run `f` over the bytes `within` a view and a writable buffer's bytes at once: the input read
     /// in place unless a write to the output could reach it; `None` past the view's end.
-    pub(crate) fn embedding_with_view_and_buffer_bytes_mut<T>(&mut self, input: Value, within: std::ops::Range<usize>, output: Value, f: impl FnOnce(&[u8], &mut [u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_view_and_buffer_bytes_mut<T>(
+        &mut self,
+        input: Value,
+        within: std::ops::Range<usize>,
+        output: Value,
+        f: impl FnOnce(&[u8], &mut [u8]) -> T,
+    ) -> Option<T> {
         if matches!(self.heap.get(input)?, Cell::ArrayBuffer { .. }) {
             return None;
         }
         let (buffer, range) = self.embedding_buffer_range(input)?;
-        let Cell::ArrayBuffer { bytes, detached, .. } = self.heap.get(buffer)? else { return None };
+        let Cell::ArrayBuffer {
+            bytes, detached, ..
+        } = self.heap.get(buffer)?
+        else {
+            return None;
+        };
         let length = if *detached { 0 } else { range.len() };
         if within.start > within.end || within.end > length {
             return None;

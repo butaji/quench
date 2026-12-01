@@ -1,13 +1,13 @@
-use super::*;
 use super::native_rows::Holder;
+use super::*;
 
-mod virtual_fields;
-mod weak_collections;
+mod brand_checks;
 mod collection_construction;
+mod entry_index_hashing;
 mod installation;
 mod method_calls;
-mod entry_index_hashing;
-mod brand_checks;
+mod virtual_fields;
+mod weak_collections;
 
 pub(super) const MAP_ENTRY_KEY_INDEX: usize = 0;
 pub(super) const MAP_ENTRY_VALUE_INDEX: usize = 1;
@@ -39,5 +39,9 @@ pub(super) fn canonicalize_keyed_collection_key(key: Value) -> Value {
 
 /// CanonicalizeKeyedCollectionKey: a Map key or Set value of -0 is stored as +0.
 fn canonical_collection_key(key: Value) -> Value {
-    if key.as_number() == Some(0.0) { Value::integer(0) } else { key }
+    if key.as_number() == Some(0.0) {
+        Value::integer(0)
+    } else {
+        key
+    }
 }

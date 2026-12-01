@@ -25,25 +25,29 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
             vm.mark_object_dictionary(namespace, super::super::DictionaryTrigger::ModuleNamespace);
             let atom = vm.intern_atom("answer");
             vm.set_property(namespace, atom, Value::UNDEFINED).unwrap();
-            let slot = program.function(0)
+            let slot = program
+                .function(0)
                 .local_atoms
                 .iter()
                 .position(|candidate| *candidate == atom)
                 .unwrap();
-            let environment = vm.heap.alloc_environment(
-                Value::NULL,
-                super::super::ROOT_FUNCTION_ID,
-                vec![Value::DELETED; program.function(0).local_atoms.len()]
-                    .into_boxed_slice()
-                    .into(),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: Some(super::super::program_store::ProgramId::MAIN.raw()),
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: vec![].into(),
-                    with_objects: Box::default(),
-                }),
-            ).0;
+            let environment = vm
+                .heap
+                .alloc_environment(
+                    Value::NULL,
+                    super::super::ROOT_FUNCTION_ID,
+                    vec![Value::DELETED; program.function(0).local_atoms.len()]
+                        .into_boxed_slice()
+                        .into(),
+                    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                        program: Some(super::super::program_store::ProgramId::MAIN.raw()),
+                        root_eval_scope: false,
+                        binding_site_pc: None,
+                        dynamic_bindings: vec![].into(),
+                        with_objects: Box::default(),
+                    }),
+                )
+                .0;
             vm.programs
                 .set_module_environment(super::super::program_store::ProgramId::MAIN, environment);
             let attributes = super::super::PropertyAttributes {
@@ -75,9 +79,9 @@ fn module_namespace_operations_share_uninitialized_export_errors() {
                         &program,
                         namespace,
                         key,
-                        super::super::object_descriptors::PropertyDescriptorRecord::data(Value::number(
-                            42.0,
-                        )),
+                        super::super::object_descriptors::PropertyDescriptorRecord::data(
+                            Value::number(42.0),
+                        ),
                     )
                     .map(Vm::integrity_bool),
                 "seal" | "freeze" => {

@@ -14,7 +14,9 @@ fn total(text: &str) -> Result<u64, String> {
         .filter(|line| !line.is_empty() && !line.starts_with(COMMENT))
         .map(|line| {
             let count = line.split_whitespace().next().unwrap_or_default();
-            count.parse::<u64>().map_err(|_| format!("`{line}`: no count"))
+            count
+                .parse::<u64>()
+                .map_err(|_| format!("`{line}`: no count"))
         })
         .sum()
 }
@@ -22,10 +24,13 @@ fn total(text: &str) -> Result<u64, String> {
 /// The budget's report line, or its failure when `--strict` finds records left.
 pub fn check(config: &Config) -> Result<String, String> {
     let path = config.root.join(BUDGET);
-    let text = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let records = total(&text)?;
     if config.strict && records != 0 {
-        return Err(format!("{records} generic-row records have no ahead lane body (--strict requires 0)"));
+        return Err(format!(
+            "{records} generic-row records have no ahead lane body (--strict requires 0)"
+        ));
     }
     Ok(format!("generic-row budget: {records} records"))
 }

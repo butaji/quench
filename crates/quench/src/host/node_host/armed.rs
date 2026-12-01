@@ -39,7 +39,11 @@ pub(crate) struct Armed<T: Teardown> {
 
 impl<T: Teardown> Default for Armed<T> {
     fn default() -> Self {
-        Self { value: ManuallyDrop::new(T::default()), drop: None, hooks: None }
+        Self {
+            value: ManuallyDrop::new(T::default()),
+            drop: None,
+            hooks: None,
+        }
     }
 }
 
@@ -74,7 +78,11 @@ impl<T: Teardown> Deref for Armed<T> {
 impl<T: Teardown> DerefMut for Armed<T> {
     fn deref_mut(&mut self) -> &mut T {
         self.drop = Some(ManuallyDrop::drop);
-        self.hooks = Some(Hooks { teardown: T::teardown, prune: T::prune, prune_at_collection: T::prune_at_collection });
+        self.hooks = Some(Hooks {
+            teardown: T::teardown,
+            prune: T::prune,
+            prune_at_collection: T::prune_at_collection,
+        });
         &mut self.value
     }
 }

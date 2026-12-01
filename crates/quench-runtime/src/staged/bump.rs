@@ -10,8 +10,16 @@ use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, NATIVE_RECORD_CURSOR_LAYOUT as
 /// The cursor at `cursor`'s next id and whether its run still has it.
 #[inline]
 fn cursor_next<S: Stage>(stage: &mut S, cursor: S::Word) -> (S::Word, S::Cond) {
-    let next = stage.load_u32(Region::HeapMeta.mutable(), cursor, CURSOR.next_offset as i32);
-    let limit = stage.load_u32(Region::HeapMeta.mutable(), cursor, CURSOR.limit_offset as i32);
+    let next = stage.load_u32(
+        Region::HeapMeta.mutable(),
+        cursor,
+        CURSOR.next_offset as i32,
+    );
+    let limit = stage.load_u32(
+        Region::HeapMeta.mutable(),
+        cursor,
+        CURSOR.limit_offset as i32,
+    );
     let room = stage.ult(next, limit);
     (next, room)
 }
@@ -20,7 +28,12 @@ fn cursor_next<S: Stage>(stage: &mut S, cursor: S::Word) -> (S::Word, S::Cond) {
 #[inline]
 fn cursor_bump<S: Stage>(stage: &mut S, cursor: S::Word, next: S::Word) {
     let bumped = stage.add_imm(next, 1u64);
-    stage.store_u32(Region::HeapMeta.mutable(), cursor, CURSOR.next_offset as i32, bumped);
+    stage.store_u32(
+        Region::HeapMeta.mutable(),
+        cursor,
+        CURSOR.next_offset as i32,
+        bumped,
+    );
 }
 
 /// The next id of the cursor run at `cursor`, bumped; a spent run leaves at `miss` (the refill is
@@ -47,7 +60,12 @@ pub struct Template<W> {
 /// A templated object record from the cursor run at `cursor`: its payload word and layout written,
 /// answered as the tagged value. A spent run or a site with no template leaves at `miss`.
 #[inline(always)]
-pub fn bump_record<S: Stage>(stage: &mut S, cursor: S::Word, template: Template<S::Word>, miss: S::Miss) -> Option<S::Word> {
+pub fn bump_record<S: Stage>(
+    stage: &mut S,
+    cursor: S::Word,
+    template: Template<S::Word>,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let (next, room) = cursor_next(stage, cursor);
     let templated = stage.ne_imm(template.layout, 0u64);
     let inline = stage.all(room, templated);
@@ -55,7 +73,17 @@ pub fn bump_record<S: Stage>(stage: &mut S, cursor: S::Word, template: Template<
     cursor_bump(stage, cursor, next);
     let stride = stage.mul_imm(next, template.record_size);
     let record = stage.add(template.records, stride);
-    stage.store_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32, template.words);
-    stage.store_u32(Region::ShapeWord.mutable(), record, OBJECT.layout_offset as i32, template.layout);
+    stage.store_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+        template.words,
+    );
+    stage.store_u32(
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.layout_offset as i32,
+        template.layout,
+    );
     Some(stage.or_imm(next, template.tag))
 }

@@ -1,54 +1,58 @@
 //! `Request` (undici's `lib/web/fetch/request.js`).
 
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
-use super::{private_slot, required, type_error, usv_or_byte_string, usv_string, Slot};
+use super::{Slot, private_slot, required, type_error, usv_or_byte_string, usv_string};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
-use crate::modules::webstreams_shared_vm::{custom_inspect, install, literal, record, ClassMember};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::webstreams_shared_vm::{ClassMember, custom_inspect, install, literal, record};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "fetchRequest", [
-    Construct,
-    Method,
-    Url,
-    Headers,
-    Destination,
-    Referrer,
-    ReferrerPolicy,
-    Mode,
-    Credentials,
-    Cache,
-    Redirect,
-    Integrity,
-    Keepalive,
-    IsReloadNavigation,
-    IsHistoryNavigation,
-    Signal,
-    Body,
-    BodyUsed,
-    Duplex,
-    Clone,
-    Blob,
-    ArrayBuffer,
-    Text,
-    Json,
-    FormData,
-    Bytes,
-    Inspect,
-    FollowAbort,
-]);
+members!(
+    Member,
+    "fetchRequest",
+    [
+        Construct,
+        Method,
+        Url,
+        Headers,
+        Destination,
+        Referrer,
+        ReferrerPolicy,
+        Mode,
+        Credentials,
+        Cache,
+        Redirect,
+        Integrity,
+        Keepalive,
+        IsReloadNavigation,
+        IsHistoryNavigation,
+        Signal,
+        Body,
+        BodyUsed,
+        Duplex,
+        Clone,
+        Blob,
+        ArrayBuffer,
+        Text,
+        Json,
+        FormData,
+        Bytes,
+        Inspect,
+        FollowAbort,
+    ]
+);
 
 /// A request's fields.
 pub(crate) mod field {
-    pub(crate) use crate::modules::keys::METHOD;
-    pub(crate) use crate::modules::keys::URL;
+    pub(crate) use crate::modules::keys::BODY;
     pub(crate) use crate::modules::keys::HEADERS;
     pub(crate) use crate::modules::keys::HEADERS_STATE;
-    pub(crate) use crate::modules::keys::BODY;
-    pub(crate) use crate::modules::keys::SIGNAL;
+    pub(crate) use crate::modules::keys::METHOD;
     pub(crate) use crate::modules::keys::REDIRECT;
+    pub(crate) use crate::modules::keys::SIGNAL;
+    pub(crate) use crate::modules::keys::URL;
     pub(crate) const MODE: &str = "mode";
     pub(crate) const CREDENTIALS: &str = "credentials";
     pub(crate) const CACHE: &str = "cache";
@@ -62,14 +66,43 @@ use field::*;
 
 /// The enumerations a RequestInit member must be one of, with their defaults.
 const ENUMS: [(&str, &[&str], &str); 6] = [
-    (CACHE, &["default", "no-store", "reload", "no-cache", "force-cache", "only-if-cached"], "default"),
-    (CREDENTIALS, &["omit", "same-origin", "include"], "same-origin"),
+    (
+        CACHE,
+        &[
+            "default",
+            "no-store",
+            "reload",
+            "no-cache",
+            "force-cache",
+            "only-if-cached",
+        ],
+        "default",
+    ),
+    (
+        CREDENTIALS,
+        &["omit", "same-origin", "include"],
+        "same-origin",
+    ),
     (DUPLEX, &["half"], "half"),
-    (MODE, &["same-origin", "no-cors", "cors", "navigate", "websocket"], "cors"),
+    (
+        MODE,
+        &["same-origin", "no-cors", "cors", "navigate", "websocket"],
+        "cors",
+    ),
     (REDIRECT, &["follow", "manual", "error"], "follow"),
     (
         REFERRER_POLICY,
-        &["", "no-referrer", "no-referrer-when-downgrade", "same-origin", "origin", "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin", "unsafe-url"],
+        &[
+            "",
+            "no-referrer",
+            "no-referrer-when-downgrade",
+            "same-origin",
+            "origin",
+            "strict-origin",
+            "origin-when-cross-origin",
+            "strict-origin-when-cross-origin",
+            "unsafe-url",
+        ],
         "",
     ),
 ];
@@ -151,7 +184,12 @@ fn follow_signal(c: &mut Context<'_>, parent: RootId) -> Outcome {
     Ok(signal)
 }
 
-fn enum_member(c: &mut Context<'_>, init: RootId, name: &str, allowed: &[&str]) -> Result<Option<String>, RootedError> {
+fn enum_member(
+    c: &mut Context<'_>,
+    init: RootId,
+    name: &str,
+    allowed: &[&str],
+) -> Result<Option<String>, RootedError> {
     if is_nullish(c, init) {
         return Ok(None);
     }
@@ -161,7 +199,13 @@ fn enum_member(c: &mut Context<'_>, init: RootId, name: &str, allowed: &[&str]) 
     }
     let text = usv_string(c, value)?;
     if !allowed.contains(&text.as_str()) {
-        return Err(type_error(c, &format!("Request constructor: {text} is not an accepted type. Expected one of {}.", allowed.join(", "))));
+        return Err(type_error(
+            c,
+            &format!(
+                "Request constructor: {text} is not an accepted type. Expected one of {}.",
+                allowed.join(", ")
+            ),
+        ));
     }
     Ok(Some(text))
 }
@@ -169,14 +213,22 @@ fn enum_member(c: &mut Context<'_>, init: RootId, name: &str, allowed: &[&str]) 
 /// The request's URL: an absolute URL without credentials.
 fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
     let Ok(url) = url::Url::parse(input) else {
-        let cause = plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_URL, "Invalid URL")?;
+        let cause = plain_coded(
+            c,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_URL,
+            "Invalid URL",
+        )?;
         let error = c.type_error_rooted(&format!("Failed to parse URL from {input}"))?;
         let key = c.string_rooted("cause");
         c.define_data_property_rooted(error, key, cause, true, false, true)?;
         return Err(c.throw(error));
     };
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(type_error(c, &format!("Request cannot be constructed from a URL that includes credentials: {input}")));
+        return Err(type_error(
+            c,
+            &format!("Request cannot be constructed from a URL that includes credentials: {input}"),
+        ));
     }
     Ok(url.into())
 }
@@ -188,31 +240,66 @@ fn method(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         let warning = c.string_rooted(PATCH_WARNING);
         let code = c.string_rooted(PATCH_WARNING_CODE);
         let options = literal(c, &["code"], &[code])?;
-        let process = node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("fetch has no process"))?;
+        let process = node_state(c)
+            .borrow()
+            .process_module
+            .ok_or_else(|| RootedError::host("fetch has no process"))?;
         let emit = get(c, process, "emitWarning")?;
         c.call_rooted(emit, process, &[warning, options])?;
     }
-    let token = !method.is_empty() && method.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
+    let token = !method.is_empty()
+        && method
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
     if !token {
-        return Err(type_error(c, &format!("'{method}' is not a valid HTTP method.")));
+        return Err(type_error(
+            c,
+            &format!("'{method}' is not a valid HTTP method."),
+        ));
     }
     let upper = method.to_ascii_uppercase();
     if FORBIDDEN_METHODS.contains(&upper.as_str()) {
-        return Err(type_error(c, &format!("'{method}' HTTP method is unsupported.")));
+        return Err(type_error(
+            c,
+            &format!("'{method}' HTTP method is unsupported."),
+        ));
     }
-    Ok(if NORMALIZED_METHODS.contains(&upper.as_str()) { upper } else { method })
+    Ok(if NORMALIZED_METHODS.contains(&upper.as_str()) {
+        upper
+    } else {
+        method
+    })
 }
 
 /// `new Request(input, init)` on `this`.
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, input: RootId, init: RootId) -> Result<RootId, RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    input: RootId,
+    init: RootId,
+) -> Result<RootId, RootedError> {
     if !is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
-        return Err(type_error(c, "Request constructor: Expected init (\"Argument 2\") to be an object."));
+        return Err(type_error(
+            c,
+            "Request constructor: Expected init (\"Argument 2\") to be an object.",
+        ));
     }
     let input_state = private_slot::read(c, input, Slot::Request)?;
     let state = record(c, &[], &[])?;
     let (url, parent_signal) = match input_state {
         Some(source) => {
-            for name in [METHOD, REDIRECT, MODE, CREDENTIALS, CACHE, REFERRER, REFERRER_POLICY, INTEGRITY, KEEPALIVE, DUPLEX] {
+            for name in [
+                METHOD,
+                REDIRECT,
+                MODE,
+                CREDENTIALS,
+                CACHE,
+                REFERRER,
+                REFERRER_POLICY,
+                INTEGRITY,
+                KEEPALIVE,
+                DUPLEX,
+            ] {
                 let value = get(c, source, name)?;
                 put(c, state, name, value)?;
             }
@@ -243,7 +330,13 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, input: RootId, init: 
             put(c, state, name, value)?;
         }
     }
-    let member = |c: &mut Context<'_>, name: &str| -> Outcome { if is_nullish(c, init) { Ok(c.undefined()) } else { get(c, init, name) } };
+    let member = |c: &mut Context<'_>, name: &str| -> Outcome {
+        if is_nullish(c, init) {
+            Ok(c.undefined())
+        } else {
+            get(c, init, name)
+        }
+    };
     let integrity = member(c, INTEGRITY)?;
     if !is_undefined(c, integrity) {
         let text = usv_string(c, integrity)?;
@@ -259,7 +352,11 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, input: RootId, init: 
     let referrer = member(c, REFERRER)?;
     if !is_undefined(c, referrer) {
         let text = usv_string(c, referrer)?;
-        let value = if text.is_empty() { String::new() } else { parse_url(c, &text)? };
+        let value = if text.is_empty() {
+            String::new()
+        } else {
+            parse_url(c, &text)?
+        };
         let value = c.string_rooted(&value);
         put(c, state, REFERRER, value)?;
     }
@@ -276,7 +373,10 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, input: RootId, init: 
         c.undefined()
     } else {
         if !crate::modules::abort_controller_shared_vm::is_abort_signal(c, signal)? {
-            return Err(type_error(c, "Request constructor: Expected signal (\"init.signal\") to be an instance of AbortSignal."));
+            return Err(type_error(
+                c,
+                "Request constructor: Expected signal (\"init.signal\") to be an instance of AbortSignal.",
+            ));
         }
         signal
     };
@@ -302,8 +402,13 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, input: RootId, init: 
     let method_text = get(c, state, METHOD)?;
     let method_text = c.to_string(method_text)?;
     let has_init_body = !is_nullish(c, init_body);
-    if (has_init_body || !is_nullish(c, input_body)) && BODYLESS_METHODS.contains(&method_text.as_str()) {
-        return Err(type_error(c, "Request with GET/HEAD method cannot have body."));
+    if (has_init_body || !is_nullish(c, input_body))
+        && BODYLESS_METHODS.contains(&method_text.as_str())
+    {
+        return Err(type_error(
+            c,
+            "Request with GET/HEAD method cannot have body.",
+        ));
     }
     let final_body = if has_init_body {
         let (extracted, kind) = body::extract(c, init_body)?;
@@ -315,13 +420,19 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, input: RootId, init: 
         if body::is_stream_init(c, init_body)? {
             let duplex = member(c, DUPLEX)?;
             if is_undefined(c, duplex) {
-                return Err(type_error(c, "RequestInit: duplex option is required when sending a body."));
+                return Err(type_error(
+                    c,
+                    "RequestInit: duplex option is required when sending a body.",
+                ));
             }
         }
         extracted
     } else if !is_nullish(c, input_body) {
         if body::unusable(c, input_body)? {
-            return Err(type_error(c, "Cannot construct a Request with a Request object that has already been used."));
+            return Err(type_error(
+                c,
+                "Cannot construct a Request with a Request object that has already been used.",
+            ));
         }
         body::pipe_through_identity(c, input_body)?
     } else {
@@ -357,11 +468,26 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
     let state = slots(c, this)?;
     let body = get(c, state, BODY)?;
     if body::unusable(c, body)? {
-        return Err(type_error(c, "Request.clone: Body has already been consumed."));
+        return Err(type_error(
+            c,
+            "Request.clone: Body has already been consumed.",
+        ));
     }
     let object = super::bare_instance(c, super::table::REQUEST)?;
     let copy = record(c, &[], &[])?;
-    for name in [METHOD, URL, REDIRECT, MODE, CREDENTIALS, CACHE, REFERRER, REFERRER_POLICY, INTEGRITY, KEEPALIVE, DUPLEX] {
+    for name in [
+        METHOD,
+        URL,
+        REDIRECT,
+        MODE,
+        CREDENTIALS,
+        CACHE,
+        REFERRER,
+        REFERRER_POLICY,
+        INTEGRITY,
+        KEEPALIVE,
+        DUPLEX,
+    ] {
         let value = get(c, state, name)?;
         put(c, copy, name, value)?;
     }
@@ -375,7 +501,11 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
     let signal = get(c, state, SIGNAL)?;
     let signal = follow_signal(c, signal)?;
     put(c, copy, SIGNAL, signal)?;
-    let body = if is_nullish(c, body) { c.null() } else { body::clone(c, body)? };
+    let body = if is_nullish(c, body) {
+        c.null()
+    } else {
+        body::clone(c, body)?
+    };
     put(c, copy, BODY, body)?;
     private_slot::write(c, object, Slot::Request, copy)?;
     Ok(object)
@@ -456,7 +586,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let state = slots(c, this)?;
             let mut fields = Vec::new();
             for entry in &MEMBERS[..15] {
-                let ClassMember::Getter(name, member) = *entry else { continue };
+                let ClassMember::Getter(name, member) = *entry else {
+                    continue;
+                };
                 let value = match member {
                     Member::Destination => c.string_rooted(""),
                     Member::IsReloadNavigation | Member::IsHistoryNavigation => c.boolean(false),

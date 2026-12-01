@@ -16,10 +16,14 @@ impl Vm {
             return Ok(None);
         }
         if largest == DURATION_DAYS_FIELD && smallest == DURATION_DAYS_FIELD {
-            return self.round_zoned_whole_days(p, fields, increment, mode, relative).map(Some);
+            return self
+                .round_zoned_whole_days(p, fields, increment, mode, relative)
+                .map(Some);
         }
         if smallest == DURATION_MONTHS_FIELD {
-            return self.round_zoned_months(p, fields, largest, increment, mode, relative).map(Some);
+            return self
+                .round_zoned_months(p, fields, largest, increment, mode, relative)
+                .map(Some);
         }
         if let Some(value) =
             self.round_zoned_date_fields(p, fields, largest, smallest, increment, mode, relative)?
@@ -27,12 +31,18 @@ impl Vm {
             return Ok(Some(value));
         }
         if largest == DURATION_DAYS_FIELD {
-            return self.round_zoned_day_balance(p, fields, smallest, increment, mode, relative).map(Some);
+            return self
+                .round_zoned_day_balance(p, fields, smallest, increment, mode, relative)
+                .map(Some);
         }
-        let time_only = fields[..=DURATION_DAYS_FIELD].iter().all(|value| *value == 0.0);
+        let time_only = fields[..=DURATION_DAYS_FIELD]
+            .iter()
+            .all(|value| *value == 0.0);
         if largest < DURATION_DAYS_FIELD && smallest >= DURATION_HOURS_FIELD && time_only {
             return self
-                .temporal_duration_round_zoned_time_as_days(p, fields, largest, smallest, increment, mode, relative)
+                .temporal_duration_round_zoned_time_as_days(
+                    p, fields, largest, smallest, increment, mode, relative,
+                )
                 .map(Some);
         }
         Ok(None)
@@ -54,7 +64,8 @@ impl Vm {
         }
         let toward = days / increment * increment;
         let away = toward + actual.signum() * increment;
-        let toward_ns = self.relative_duration_nanoseconds(p, relative, &day_field_duration(toward))?;
+        let toward_ns =
+            self.relative_duration_nanoseconds(p, relative, &day_field_duration(toward))?;
         let away_ns = self.relative_duration_nanoseconds(p, relative, &day_field_duration(away))?;
         let quantum = (away_ns - toward_ns).abs();
         let scaled = (toward / increment)
@@ -105,7 +116,9 @@ impl Vm {
             return Ok(None);
         };
         if largest > DURATION_DAYS_FIELD
-            || !fields[..=DURATION_DAYS_FIELD].iter().any(|value| *value != 0.0)
+            || !fields[..=DURATION_DAYS_FIELD]
+                .iter()
+                .any(|value| *value != 0.0)
         {
             return Ok(None);
         }
@@ -215,9 +228,10 @@ impl Vm {
         else {
             return Err(self.range_error(p, "Invalid relativeTo".into()));
         };
-        Ok(instant.epoch_nanoseconds.abs_diff(endpoint.epoch_nanoseconds))
+        Ok(instant
+            .epoch_nanoseconds
+            .abs_diff(endpoint.epoch_nanoseconds))
     }
-
 
     /// Rounds a zoned duration whose largest unit is days, carrying whole days out of the remainder.
     pub(super) fn round_zoned_day_balance(
@@ -231,7 +245,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (mut days, mut remainder, mut day_length) =
             self.zoned_relative_day_balance(p, relative, fields)?;
-        let quantum = self.checked_quantum(p, duration_round_unit_nanoseconds(smallest), increment)?;
+        let quantum =
+            self.checked_quantum(p, duration_round_unit_nanoseconds(smallest), increment)?;
         remainder = self.round_to_quantum(p, remainder, quantum, mode)?;
         let direction = remainder.signum();
         while direction != 0 && remainder.unsigned_abs() >= day_length as u128 {
@@ -261,7 +276,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (mut days, mut remainder, day_length) =
             self.zoned_relative_day_balance(p, relative_date, fields)?;
-        let quantum = self.checked_quantum(p, duration_round_unit_nanoseconds(smallest), increment)?;
+        let quantum =
+            self.checked_quantum(p, duration_round_unit_nanoseconds(smallest), increment)?;
         remainder = self.round_to_quantum(p, remainder, quantum, mode)?;
         let direction = remainder.signum();
         if direction != 0 && remainder.unsigned_abs() >= day_length as u128 {

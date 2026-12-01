@@ -43,7 +43,10 @@ pub(crate) fn retire_running_lane_context() {
 pub(super) unsafe fn resume_lane_binding(context: *mut ()) {
     let cx = context.cast::<LaneContext>();
     // SAFETY: the prefix's callback was installed for this context's Host.
-    let base = unsafe { vm(cx) }.heap_reads().object_record_base().unwrap_or(std::ptr::null());
+    let base = unsafe { vm(cx) }
+        .heap_reads()
+        .object_record_base()
+        .unwrap_or(std::ptr::null());
     unsafe { (*cx).binding.object_base = base };
 }
 
@@ -51,7 +54,9 @@ pub(super) unsafe fn resume_lane_binding(context: *mut ()) {
 /// for a frame run of a function other than the root whose frame holds one; `None` leaves
 /// the access to the heap.
 #[inline(always)]
-pub(super) fn frame_storage_in_lane(cx: *mut LaneContext) -> Option<&'static mut quench_runtime::tier_surface::EnvironmentSlots> {
+pub(super) fn frame_storage_in_lane(
+    cx: *mut LaneContext,
+) -> Option<&'static mut quench_runtime::tier_surface::EnvironmentSlots> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
     let frame = &vm.frames[index];
@@ -78,7 +83,9 @@ pub(super) fn find_frame_storage_in_lane(
 ) -> *mut quench_runtime::tier_surface::EnvironmentSlots {
     let vm = unsafe { vm(cx) };
     let slots = match vm.environment_mut(env) {
-        Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) => std::ptr::from_mut(slots),
+        Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) => {
+            std::ptr::from_mut(slots)
+        }
         _ => std::ptr::null_mut(),
     };
     unsafe { (*cx).frame_storage = FrameStorage { frame, env, slots } };
@@ -101,7 +108,12 @@ pub(super) unsafe fn frame_locals(cx: *mut ()) -> (*mut Value, usize) {
         // SAFETY: the caller's contract; the VM and its frame outlive the lane run.
         let (frames, root) = unsafe { (&mut vm(cx.as_ptr()).frames, (*cx.as_ptr()).root) };
         // A job's activations run in no frame (`LaneRoot::Job`).
-        root.frame().map_or((std::ptr::null_mut(), 0), |frame| (frames[frame].locals.as_mut_ptr(), frames[frame].locals.len()))
+        root.frame().map_or((std::ptr::null_mut(), 0), |frame| {
+            (
+                frames[frame].locals.as_mut_ptr(),
+                frames[frame].locals.len(),
+            )
+        })
     })
 }
 
@@ -122,7 +134,10 @@ pub(crate) unsafe fn numeric_local_slot(cx: *mut LaneContext, local: u16) -> Opt
     if frame.function == ROOT_FUNCTION_ID {
         return None;
     }
-    frame.locals.get_mut(usize::from(local)).map(std::ptr::from_mut)
+    frame
+        .locals
+        .get_mut(usize::from(local))
+        .map(std::ptr::from_mut)
 }
 
 /// The slots a `LaneContext::capture` tagged `CAPTURE_STORES` lets a store write.
@@ -139,7 +154,14 @@ pub(crate) fn capture_stores(capture: *const usize) -> Option<*const usize> {
 #[inline(always)]
 pub(crate) unsafe fn capture_view(capture: *const usize) -> (Option<(*const Value, usize)>, bool) {
     // SAFETY: as the caller promises.
-    (unsafe { quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(capture)) }, capture_stores(capture).is_some())
+    (
+        unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
+                capture,
+            ))
+        },
+        capture_stores(capture).is_some(),
+    )
 }
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
@@ -147,7 +169,9 @@ pub(crate) unsafe fn capture_view(capture: *const usize) -> (Option<(*const Valu
 pub(super) fn tls_lane_context() -> *mut () {
     let value: *mut ();
     // SAFETY: the executable's own TLS block; local-exec offset fixed at link time.
-    unsafe { std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_CONTEXT, options(pure, nostack, readonly, preserves_flags)) };
+    unsafe {
+        std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_CONTEXT, options(pure, nostack, readonly, preserves_flags))
+    };
     value
 }
 
@@ -162,7 +186,9 @@ pub(super) fn tls_lane_context() -> *mut () {
 pub(super) fn tls_lane_fuel() -> *mut u32 {
     let value: *mut u32;
     // SAFETY: as `tls_lane_context`.
-    unsafe { std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_FUEL, options(pure, nostack, readonly, preserves_flags)) };
+    unsafe {
+        std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_FUEL, options(pure, nostack, readonly, preserves_flags))
+    };
     value
 }
 
@@ -190,7 +216,9 @@ pub(super) fn script_fuel_out(cx: *mut LaneContext) -> bool {
 pub(super) fn tls_lane_floor() -> *const std::sync::atomic::AtomicUsize {
     let value: *const std::sync::atomic::AtomicUsize;
     // SAFETY: as `tls_lane_context`.
-    unsafe { std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_FLOOR, options(pure, nostack, readonly, preserves_flags)) };
+    unsafe {
+        std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_FLOOR, options(pure, nostack, readonly, preserves_flags))
+    };
     value
 }
 
@@ -292,7 +320,10 @@ pub(super) fn exit(ip: Ip) -> Ip {
 /// The record a handler's result names, and whether the result leaves the lane there (`exit`).
 #[inline(always)]
 pub(super) fn exited(ip: Ip) -> (Ip, bool) {
-    (ip.map_addr(|address| address & !EXIT_TAG), ip.addr() & EXIT_TAG != 0)
+    (
+        ip.map_addr(|address| address & !EXIT_TAG),
+        ip.addr() & EXIT_TAG != 0,
+    )
 }
 
 /// SAFETY: the context outlives the lane run and no other reference to the
@@ -314,12 +345,10 @@ pub(super) fn profile_script_call_target(
     target: &ScriptCallTarget,
 ) {
     let vm = unsafe { vm(cx) };
-    let caller = vm
-        .lane_stack
-        .top_frame()
-        .map_or_else(|| vm.frames[unsafe { (*cx).frame() }].function, |activation| {
-            activation.function()
-        });
+    let caller = vm.lane_stack.top_frame().map_or_else(
+        || vm.frames[unsafe { (*cx).frame() }].function,
+        |activation| activation.function(),
+    );
     let pc = unsafe { record_pc(cx, ip) } as u32;
     quench_runtime::vm::lane_exits::call_target(
         unsafe { (*cx).program.raw() },
@@ -345,10 +374,16 @@ pub(super) fn handler(ip: Ip) -> Handler {
 /// no context (`Traits::WASM_OPCODE`). A JavaScript view's bytes are the assertion.
 #[inline(always)]
 pub(super) fn row_context<const OP: u16>(view: *mut LaneContext) -> *mut LaneContext {
-    if const { matches!(Op::from_index(OP as usize), Some(op) if op.traits().has(quench_runtime::bytecode::Traits::WASM_OPCODE)) } {
+    if const {
+        matches!(Op::from_index(OP as usize), Some(op) if op.traits().has(quench_runtime::bytecode::Traits::WASM_OPCODE))
+    } {
         context_in_lane()
     } else {
-        debug_assert_eq!(view, context_in_lane(), "a JavaScript view carries its context");
+        debug_assert_eq!(
+            view,
+            context_in_lane(),
+            "a JavaScript view carries its context"
+        );
         view
     }
 }
@@ -359,10 +394,16 @@ pub(crate) const fn handler_shard(params: &[u64], numeric: bool) -> usize {
     let mut hash = 0u64;
     let mut index = 0;
     while index < params.len() {
-        hash = hash.wrapping_mul(SHARD_HASH_MULTIPLIER).wrapping_add(params[index]);
+        hash = hash
+            .wrapping_mul(SHARD_HASH_MULTIPLIER)
+            .wrapping_add(params[index]);
         index += 1;
     }
-    if numeric { NUMERIC_FIRST_SHARD + (hash % NUMERIC_SHARDS) as usize } else { (hash % PLAIN_SHARDS) as usize }
+    if numeric {
+        NUMERIC_FIRST_SHARD + (hash % NUMERIC_SHARDS) as usize
+    } else {
+        (hash % PLAIN_SHARDS) as usize
+    }
 }
 
 /// Whether a row of opcodes `ops` runs the Number step (`staged::row_step`: Number, Arith, or Generic, whose
@@ -373,7 +414,10 @@ pub(crate) const fn numeric_row(ops: &[u16]) -> bool {
     let mut index = 0;
     while index < ops.len() {
         if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize) {
-            if matches!(quench_runtime::staged::row_step(op), RowStep::Number | RowStep::Arith | RowStep::Generic) {
+            if matches!(
+                quench_runtime::staged::row_step(op),
+                RowStep::Number | RowStep::Arith | RowStep::Generic
+            ) {
                 return true;
             }
         }
@@ -385,7 +429,11 @@ pub(crate) const fn numeric_row(ops: &[u16]) -> bool {
 /// The value of register field `FIELD` of a record whose accumulator field
 /// is `ACC`.
 #[inline(always)]
-pub(super) fn read<const ACC: u8, const FIELD: u8>(r: Registers, register: u16, view: Carried) -> Value {
+pub(super) fn read<const ACC: u8, const FIELD: u8>(
+    r: Registers,
+    register: u16,
+    view: Carried,
+) -> Value {
     if ACC == FIELD {
         // SAFETY: the view selects an accumulator-reading record only after the producer
         // that set it.

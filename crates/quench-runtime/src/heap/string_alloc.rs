@@ -31,7 +31,10 @@ impl Heap {
     /// general string's representation dispatch (an exec's captures: ~230 Ir each before).
     #[inline]
     pub(crate) fn alloc_ascii_run(&mut self, bytes: &[u8]) -> Value {
-        if bytes.len() == 1 || bytes.len() > crate::vm::wtf16::SHORT_ASCII_CAPACITY || cfg!(feature = "profile-aggregate") {
+        if bytes.len() == 1
+            || bytes.len() > crate::vm::wtf16::SHORT_ASCII_CAPACITY
+            || cfg!(feature = "profile-aggregate")
+        {
             return self.alloc_unit_run(crate::vm::wtf16::Units::Ascii(bytes));
         }
         self.charge_materialized_text();
@@ -74,7 +77,11 @@ impl Heap {
     /// small string. The heap is only read while `build` runs: it makes no record, so nothing
     /// moves or is freed under the bytes. `None`, before `build` runs, when a source is not flat
     /// ASCII.
-    pub(crate) fn with_ascii_sources<const N: usize, R>(&self, sources: [Value; N], build: impl FnOnce([&[u8]; N]) -> R) -> Option<R> {
+    pub(crate) fn with_ascii_sources<const N: usize, R>(
+        &self,
+        sources: [Value; N],
+        build: impl FnOnce([&[u8]; N]) -> R,
+    ) -> Option<R> {
         let texts = sources.map(|source| self.flat_text(source));
         let mut bytes: [&[u8]; N] = [&[]; N];
         for (slot, text) in bytes.iter_mut().zip(&texts) {
@@ -99,14 +106,17 @@ impl Heap {
             return Some(strings[index]);
         }
         let value = self.alloc_string_record(JsString::from_units(&[unit]));
-        self.ascii_unit_strings.get_or_insert_with(|| Box::new([Value::UNDEFINED; UNIT_STRINGS]))[index] = value;
+        self.ascii_unit_strings
+            .get_or_insert_with(|| Box::new([Value::UNDEFINED; UNIT_STRINGS]))[index] = value;
         Some(value)
     }
 
     /// `alloc_string` of a one-unit ASCII string: the one record of that unit.
     #[inline(never)]
     fn alloc_ascii_unit_string(&mut self, string: JsString, unit: u8) -> Value {
-        let strings = self.ascii_unit_strings.get_or_insert_with(|| Box::new([Value::UNDEFINED; UNIT_STRINGS]));
+        let strings = self
+            .ascii_unit_strings
+            .get_or_insert_with(|| Box::new([Value::UNDEFINED; UNIT_STRINGS]));
         let cached = strings[usize::from(unit)];
         if !cached.is_undefined() {
             return cached;

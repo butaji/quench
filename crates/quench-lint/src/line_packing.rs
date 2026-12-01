@@ -29,7 +29,12 @@ pub fn scan(file: &str, source: &str, syntax: &syn::File, measures: &mut Measure
     let packed = begun
         .0
         .chunk_by(|first, second| first == second)
-        .filter(|line| line.len() >= MIN_BEGUN && lines.get(line[0] - 1).is_some_and(|text| text.chars().count() > MAX_LINE_CHARS))
+        .filter(|line| {
+            line.len() >= MIN_BEGUN
+                && lines
+                    .get(line[0] - 1)
+                    .is_some_and(|text| text.chars().count() > MAX_LINE_CHARS)
+        })
         .count();
     if packed > 0 {
         measures.insert(format!("{MEASURE} {file}"), packed);
@@ -39,7 +44,9 @@ pub fn scan(file: &str, source: &str, syntax: &syn::File, measures: &mut Measure
 /// The line (1-based) each statement and function begins on.
 /// Prints each file's count and the total.
 pub fn report(packed: &Measures) {
-    packed.iter().for_each(|(subject, count)| println!("{subject} {count}"));
+    packed
+        .iter()
+        .for_each(|(subject, count)| println!("{subject} {count}"));
     println!("{MEASURE} total {}", packed.values().sum::<usize>());
 }
 
@@ -90,27 +97,50 @@ mod tests {
 
     fn packed(source: &str) -> usize {
         let mut measures = Measures::new();
-        scan("a.rs", source, &syn::parse_file(source).expect("test source parses"), &mut measures);
+        scan(
+            "a.rs",
+            source,
+            &syn::parse_file(source).expect("test source parses"),
+            &mut measures,
+        );
         measures.get("line-packing a.rs").copied().unwrap_or(0)
     }
 
     #[test]
     fn a_long_line_beginning_several_statements_is_packed() {
         let tail = "x".repeat(MAX_LINE_CHARS);
-        assert_eq!(packed(&format!("fn f() {{ let a = \"{tail}\"; let b = a; }}\n")), 1);
-        assert_eq!(packed(&format!("fn f() {{\n    let a = \"{tail}\"; let b = a;\n}}\n")), 1);
+        assert_eq!(
+            packed(&format!("fn f() {{ let a = \"{tail}\"; let b = a; }}\n")),
+            1
+        );
+        assert_eq!(
+            packed(&format!(
+                "fn f() {{\n    let a = \"{tail}\"; let b = a;\n}}\n"
+            )),
+            1
+        );
     }
 
     #[test]
     fn short_lines_and_one_statement_per_line_are_not_packed() {
         let tail = "x".repeat(MAX_LINE_CHARS);
         assert_eq!(packed("fn f() { let a = 1; let b = a; }\n"), 0);
-        assert_eq!(packed(&format!("fn f() {{\n    let a = \"{tail}\";\n    let b = a;\n}}\n")), 0);
+        assert_eq!(
+            packed(&format!(
+                "fn f() {{\n    let a = \"{tail}\";\n    let b = a;\n}}\n"
+            )),
+            0
+        );
     }
 
     #[test]
     fn test_modules_are_left_out() {
         let tail = "x".repeat(MAX_LINE_CHARS);
-        assert_eq!(packed(&format!("#[cfg(test)]\nmod tests {{ fn f() {{ let a = \"{tail}\"; let b = a; }} }}\n")), 0);
+        assert_eq!(
+            packed(&format!(
+                "#[cfg(test)]\nmod tests {{ fn f() {{ let a = \"{tail}\"; let b = a; }} }}\n"
+            )),
+            0
+        );
     }
 }

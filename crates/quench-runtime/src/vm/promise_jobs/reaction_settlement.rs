@@ -30,17 +30,30 @@ impl Vm {
     /// The body of the reaction job `reaction`, which runs in its realm and job context
     /// (`Vm::run_promise_job`): an await's resumes its activation, any other calls its handler,
     /// and the reaction's derived promise settles with the outcome.
-    pub(in crate::vm) fn promise_reaction_body(&mut self, p: &ResidualProgram, reaction: PromiseJob) -> Result<(), JsError> {
+    pub(in crate::vm) fn promise_reaction_body(
+        &mut self,
+        p: &ResidualProgram,
+        reaction: PromiseJob,
+    ) -> Result<(), JsError> {
         let value = reaction.value;
         // One look at the handler's await state both tells an await's reaction and gives
         // what it resumes.
-        let awaited = self.heap.await_state(reaction.handler).map(|state| state.pending());
+        let awaited = self
+            .heap
+            .await_state(reaction.handler)
+            .map(|state| state.pending());
         if awaited.is_none() && !self.is_function(reaction.handler) {
-            let state = if reaction.rejected { PromiseState::Rejected } else { PromiseState::Fulfilled };
+            let state = if reaction.rejected {
+                PromiseState::Rejected
+            } else {
+                PromiseState::Fulfilled
+            };
             return self.settle_reaction(p, reaction.next, state, value);
         }
         let called = match awaited {
-            Some(pending) => self.resume_queued_await(p, (reaction.handler, pending), reaction.rejected, value),
+            Some(pending) => {
+                self.resume_queued_await(p, (reaction.handler, pending), reaction.rejected, value)
+            }
             // The job's call roots hold the handler and its argument (`Vm::run_pending_job`).
             None => self.call_value_from_frame(p, reaction.handler, Value::UNDEFINED, &[value]),
         };
@@ -77,7 +90,11 @@ impl Vm {
         }
         // Only a species other than %Promise% leaves a capability (`promise_then`).
         let capabilities = &mut self.realm.promise.reaction_capabilities;
-        let capability = if capabilities.is_empty() { None } else { capabilities.remove(&next) };
+        let capability = if capabilities.is_empty() {
+            None
+        } else {
+            capabilities.remove(&next)
+        };
         if let Some((resolve, reject)) = capability {
             let settler = if state == PromiseState::Fulfilled {
                 resolve

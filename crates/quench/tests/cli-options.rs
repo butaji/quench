@@ -22,8 +22,13 @@ fn gc_startup_options_match_node_at_environment_and_invocation_edges() {
             .arg("--expose-internals")
             .args(&arguments)
             .args(["-e", source])
-            .output().unwrap();
-        assert!(expected.status.success(), "{environment} {arguments:?}: {}", String::from_utf8_lossy(&expected.stderr));
+            .output()
+            .unwrap();
+        assert!(
+            expected.status.success(),
+            "{environment} {arguments:?}: {}",
+            String::from_utf8_lossy(&expected.stderr)
+        );
         for mode in [Some("--no-jit"), None] {
             let actual = Command::new(env!("CARGO_BIN_EXE_quench"))
                 .env_clear()
@@ -32,9 +37,18 @@ fn gc_startup_options_match_node_at_environment_and_invocation_edges() {
                 .arg("--expose-internals")
                 .args(&arguments)
                 .args(["-e", source])
-                .output().unwrap();
-            assert_eq!(actual.status.code(), expected.status.code(), "{mode:?}: {}", String::from_utf8_lossy(&actual.stderr));
-            assert_eq!(actual.stdout, expected.stdout, "{mode:?} {environment} {arguments:?}");
+                .output()
+                .unwrap();
+            assert_eq!(
+                actual.status.code(),
+                expected.status.code(),
+                "{mode:?}: {}",
+                String::from_utf8_lossy(&actual.stderr)
+            );
+            assert_eq!(
+                actual.stdout, expected.stdout,
+                "{mode:?} {environment} {arguments:?}"
+            );
             assert_eq!(actual.stderr, expected.stderr);
         }
     }
@@ -126,12 +140,7 @@ fn internal_options_esm_exports_match_node() {
         .unwrap();
     let actual = Command::new(env!("CARGO_BIN_EXE_quench"))
         .env_clear()
-        .args([
-            "--expose-internals",
-            "--input-type=module",
-            "-e",
-            source,
-        ])
+        .args(["--expose-internals", "--input-type=module", "-e", source])
         .output()
         .unwrap();
     assert!(
@@ -222,7 +231,11 @@ fn internal_options_match_node_without_source_in_native_js_and_ts() {
         let inputs = manifest
             .compile()
             .unwrap()
-            .emit(&directory.join(extension), &quench_runtime::NativeTarget::default(), quench::aot::ImageHost::Node)
+            .emit(
+                &directory.join(extension),
+                &quench_runtime::NativeTarget::default(),
+                quench::aot::ImageHost::Node,
+            )
             .unwrap();
         let binary = directory.join(format!("native-{extension}"));
         support

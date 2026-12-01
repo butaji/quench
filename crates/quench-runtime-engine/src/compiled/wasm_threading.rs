@@ -49,20 +49,22 @@ pub(super) struct UnrolledLoop {
 /// Whether `op` may sit in an unrolled body: no call, and no operation that calls out to the
 /// VM or ends the body other than by a branch out of the loop.
 fn unrollable_op(op: Op) -> bool {
-    !op.traits().has(quench_runtime::bytecode::Traits::UNROLL_EXCLUDED)
+    !op.traits()
+        .has(quench_runtime::bytecode::Traits::UNROLL_EXCLUDED)
 }
 
 /// The innermost loops to unroll, by latch: a back edge from `latch` to `header` whose body
 /// `header..=latch` runs straight through but for branches that leave the loop, has no other
 /// entry, and fits the budget at least twice.
-pub(super) fn unrollable_loops(instructions: &[WideInstruction], plan: &Plan) -> Vec<Option<UnrolledLoop>> {
+pub(super) fn unrollable_loops(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+) -> Vec<Option<UnrolledLoop>> {
     let entered = entered_targets(instructions, plan);
     let mut loops = vec![None; instructions.len()];
     for (latch, instruction) in instructions.iter().enumerate() {
         let layout = instruction.op().control_flow_layout();
-        if !plan.reachable(latch)
-            || !layout.jumps()
-        {
+        if !plan.reachable(latch) || !layout.jumps() {
             continue;
         }
         let header = instruction.jump_target() as usize;
@@ -74,7 +76,9 @@ pub(super) fn unrollable_loops(instructions: &[WideInstruction], plan: &Plan) ->
         if factor < MIN_UNROLL_FACTOR {
             continue;
         }
-        if straight_body(instructions, plan, header, latch) && !entered[header + 1..=latch].iter().any(|&entered| entered) {
+        if straight_body(instructions, plan, header, latch)
+            && !entered[header + 1..=latch].iter().any(|&entered| entered)
+        {
             loops[latch] = Some(UnrolledLoop { header, factor });
         }
     }
@@ -105,7 +109,12 @@ fn entered_targets(instructions: &[WideInstruction], plan: &Plan) -> Vec<bool> {
 
 /// Whether the body `header..latch` runs straight through: each instruction is unrollable, not a
 /// tail call, and falls through or branches out past the latch.
-fn straight_body(instructions: &[WideInstruction], plan: &Plan, header: usize, latch: usize) -> bool {
+fn straight_body(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    header: usize,
+    latch: usize,
+) -> bool {
     (header..latch).all(|pc| {
         let body = instructions[pc];
         plan.reachable(pc)
@@ -157,7 +166,11 @@ fn writes_register(instruction: WideInstruction, register: u16) -> bool {
 
 /// Whether conditional jump `instruction` is taken when `register` holds
 /// `value`, if that alone decides it.
-pub(super) fn decided_branch(instruction: WideInstruction, register: u16, value: i32) -> Option<bool> {
+pub(super) fn decided_branch(
+    instruction: WideInstruction,
+    register: u16,
+    value: i32,
+) -> Option<bool> {
     if instruction.a() != register {
         return None;
     }
@@ -227,7 +240,14 @@ fn thread_walk(
         ControlFlowLayout::Fallthrough => {
             thread_walk(instructions, plan, pc + 1, selector, value, path)
         }
-        ControlFlowLayout::Jump => thread_walk(instructions, plan, instruction.jump_target() as usize, selector, value, path),
+        ControlFlowLayout::Jump => thread_walk(
+            instructions,
+            plan,
+            instruction.jump_target() as usize,
+            selector,
+            value,
+            path,
+        ),
         ControlFlowLayout::ConditionalJump => {
             conditional_end(instructions, plan, pc, instruction, selector, value, path)
         }
@@ -241,7 +261,12 @@ fn thread_walk(
 
 /// The end of a threaded copy at the branch table `instruction` at `pc`, on a selector holding
 /// `value`: the case it takes, or its default.
-fn branch_table_end(instructions: &[WideInstruction], pc: usize, instruction: WideInstruction, value: i32) -> Option<ThreadEnd> {
+fn branch_table_end(
+    instructions: &[WideInstruction],
+    pc: usize,
+    instruction: WideInstruction,
+    value: i32,
+) -> Option<ThreadEnd> {
     let entries: Vec<usize> = quench_runtime::bytecode::branch_table_entries(pc, instruction)
         .map(|entry| instructions[entry].jump_target() as usize)
         .collect();
@@ -286,7 +311,11 @@ fn conditional_end(
 /// The straight-line copy from jump target `start` to the branch table it
 /// reaches, within the threading budget; the table is the path's last
 /// instruction.
-pub(super) fn dispatch_path(instructions: &[WideInstruction], plan: &Plan, start: usize) -> Option<Thread> {
+pub(super) fn dispatch_path(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    start: usize,
+) -> Option<Thread> {
     let mut path = Vec::new();
     let mut pc = start;
     loop {

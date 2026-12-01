@@ -27,7 +27,10 @@ impl Vm {
     #[inline(always)]
     pub(super) fn inherited_receiver(&self, value: Value) -> Option<(&Object, InheritedReceiver)> {
         if let Some(record_id) = value.direct_object_index() {
-            return Some((self.heap.object_record_by_id(record_id), InheritedReceiver::Record));
+            return Some((
+                self.heap.object_record_by_id(record_id),
+                InheritedReceiver::Record,
+            ));
         }
         if let Some(function) = self.heap.function(value) {
             return Some((&function.object, InheritedReceiver::Function));
@@ -53,19 +56,40 @@ impl Vm {
     #[inline(always)]
     pub(super) fn inherited_entry_answers(&self, kind: InheritedReceiver, index: u32) -> bool {
         kind != InheritedReceiver::Builtin
-            || self.heap.dependencies().inherited_get(index).is_some_and(|cache| {
-                !self.atom_class(cache.atom).intersects(AtomClass::PRIVATE | AtomClass::VIRTUAL_FIELD | AtomClass::ARRAY_INDEX | AtomClass::TYPED_ARRAY_INDEX)
-            })
+            || self
+                .heap
+                .dependencies()
+                .inherited_get(index)
+                .is_some_and(|cache| {
+                    !self.atom_class(cache.atom).intersects(
+                        AtomClass::PRIVATE
+                            | AtomClass::VIRTUAL_FIELD
+                            | AtomClass::ARRAY_INDEX
+                            | AtomClass::TYPED_ARRAY_INDEX,
+                    )
+                })
     }
 
     /// A global name read as the lane takes it (`dispatch_fast::global_name_refresh_miss`):
     /// an initialized global lexical binding of the name, else the global object's own data
     /// field with the hint that names it, else the site's cached field.
-    pub fn global_name_read(&mut self, code: &ResidualProgram, atom: Atom, site: u16) -> GlobalNameRead {
+    pub fn global_name_read(
+        &mut self,
+        code: &ResidualProgram,
+        atom: Atom,
+        site: u16,
+    ) -> GlobalNameRead {
         let globals = self.realm.globals;
         if self.realm.global_lexical_declarations.contains(&atom) {
-            return self.realm.global_lexical_bindings.get(&atom).copied().filter(|value| !value.is_deleted())
-                .map_or(GlobalNameRead::Uninitialized, |value| GlobalNameRead::Value(value, None));
+            return self
+                .realm
+                .global_lexical_bindings
+                .get(&atom)
+                .copied()
+                .filter(|value| !value.is_deleted())
+                .map_or(GlobalNameRead::Uninitialized, |value| {
+                    GlobalNameRead::Value(value, None)
+                });
         }
         if self.global_name_hintable(atom)
             && let Some(hint) = self.own_data_field_hint::<false>(globals, atom)
@@ -101,7 +125,10 @@ impl Vm {
         let Some((bound, current)) = self.realm.global_lexical_bindings.get_index(index) else {
             return false;
         };
-        if *bound != atom || current.is_deleted() || self.realm.immutable_global_lexical_bindings.contains(&atom) {
+        if *bound != atom
+            || current.is_deleted()
+            || self.realm.immutable_global_lexical_bindings.contains(&atom)
+        {
             return false;
         }
         self.assign_global_lexical_at(index, value);
@@ -175,7 +202,8 @@ impl Vm {
     /// Whether `atom` names an element of `object` as a typed array's numeric key, which no
     /// shape stores: the generic [[Set]] converts and writes it.
     pub(super) fn is_typed_array_element(&self, object: Value, atom: Atom) -> bool {
-        matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) && self.atom_class(atom).contains(AtomClass::TYPED_ARRAY_INDEX)
+        matches!(self.heap.get(object), Some(Cell::TypedArray { .. }))
+            && self.atom_class(atom).contains(AtomClass::TYPED_ARRAY_INDEX)
     }
 
     pub(super) fn shape_property_lookup_cell<'a>(
@@ -234,7 +262,6 @@ pub enum FieldCacheProbe {
     Ineligible,
 }
 
-
 impl Vm {
     /// The data field a receiver any heap cell holds (a function's `f.call`) inherits from its
     /// immediate prototype, among its site's recorded entries (`megamorphic_field_cache`): the
@@ -243,15 +270,23 @@ impl Vm {
     pub fn cell_polymorphic_holder_hit(&self, object: Value, site: u16) -> Option<Value> {
         let receiver = self.heap.object(object)?;
         let holder = self.heap.object(receiver.proto())?;
-        let entry = self.megamorphic_field_cache(self.field_cache_index(site), receiver.exact_shape(), holder.exact_shape())?;
-        (entry.holder != NO_FIELD_HOLDER).then(|| self.heap.property_get(holder, usize::from(entry.slot)))?
+        let entry = self.megamorphic_field_cache(
+            self.field_cache_index(site),
+            receiver.exact_shape(),
+            holder.exact_shape(),
+        )?;
+        (entry.holder != NO_FIELD_HOLDER)
+            .then(|| self.heap.property_get(holder, usize::from(entry.slot)))?
     }
 
     /// Whether the field cache site `site`'s primary entry holds a receiver: a plan-time admission fact for a
     /// field row's direct arm. The arm checks the entry at run time, so a stale answer costs only a decline.
     pub fn field_cache_filled(&self, site: u16) -> bool {
         // SAFETY: the active layout reserves every compiler-emitted site, as `cached_field_store_hit` reads it.
-        let cache = unsafe { self.field_caches.get_unchecked(self.field_cache_index(site)) };
+        let cache = unsafe {
+            self.field_caches
+                .get_unchecked(self.field_cache_index(site))
+        };
         cache.receiver != EMPTY_CACHE.receiver
     }
 }

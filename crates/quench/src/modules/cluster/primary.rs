@@ -1,15 +1,18 @@
 //! The primary side (Node's `internal/cluster/primary`): `fork`, the workers map, worker
 //! lifecycle events, and the servers it listens on for its workers.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use super::{
-    assign, function, next_tick, number, process, route, send, text, with_state, Pending,
-    SharedServer, SCHED_NONE, SCHED_RR,
+    Pending, SCHED_NONE, SCHED_RR, SharedServer, assign, function, next_tick, number, process,
+    route, send, text, with_state,
 };
-use crate::modules::js::{call_method, emit, get, set, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, call_method, emit, get, set};
 use quench_runtime::{RootId, RootedError};
 
 pub(super) const WORKER_METHODS: [(&str, MarkedOperation); 2] = [
-    ("disconnect", marked_operation!("clusterPrimaryWorkerDisconnect")),
+    (
+        "disconnect",
+        marked_operation!("clusterPrimaryWorkerDisconnect"),
+    ),
     ("destroy", marked_operation!("clusterPrimaryWorkerDestroy")),
 ];
 const DEFAULT_SIGNAL: &str = "SIGTERM";
@@ -33,10 +36,18 @@ pub(super) fn install(c: &mut Context<'_>, cluster: RootId) -> Result<(), Rooted
     let policy = c.number(super::default_policy());
     set(c, cluster, "schedulingPolicy", policy)?;
     let undefined = c.undefined();
-    let setup = function(c, crate::host::shared_vm::operation!("clusterSetupPrimary"), "setupPrimary", undefined)?;
+    let setup = function(
+        c,
+        crate::host::shared_vm::operation!("clusterSetupPrimary"),
+        "setupPrimary",
+        undefined,
+    )?;
     set(c, cluster, "setupPrimary", setup)?;
     set(c, cluster, "setupMaster", setup)?;
-    for (name, operation) in [("fork", marked_operation!("clusterFork")), ("disconnect", marked_operation!("clusterDisconnect"))] {
+    for (name, operation) in [
+        ("fork", marked_operation!("clusterFork")),
+        ("disconnect", marked_operation!("clusterDisconnect")),
+    ] {
         let method = function(c, operation.id(), name, undefined)?;
         set(c, cluster, name, method)?;
     }
@@ -48,7 +59,11 @@ fn cluster(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// `cluster.setupPrimary([settings])`.
-pub(crate) fn setup_primary(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn setup_primary(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let cluster = cluster(c)?;
     let process = process(c)?;
     let settings = c.object_rooted()?;
@@ -67,7 +82,11 @@ pub(crate) fn setup_primary(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     set(c, settings, "silent", silent)?;
     let current = get(c, cluster, "settings")?;
     assign(c, settings, current)?;
-    if let Some(options) = args.first().copied().filter(|options| c.is_object_rooted(*options).unwrap_or(false)) {
+    if let Some(options) = args
+        .first()
+        .copied()
+        .filter(|options| c.is_object_rooted(*options).unwrap_or(false))
+    {
         assign(c, settings, options)?;
     }
     set(c, cluster, "settings", settings)?;
@@ -96,14 +115,26 @@ pub(crate) fn fork(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     let environment = c.object_rooted()?;
     let parent_environment = get(c, process, "env")?;
     assign(c, environment, parent_environment)?;
-    if let Some(extra) = args.first().copied().filter(|extra| c.is_object_rooted(*extra).unwrap_or(false)) {
+    if let Some(extra) = args
+        .first()
+        .copied()
+        .filter(|extra| c.is_object_rooted(*extra).unwrap_or(false))
+    {
         assign(c, environment, extra)?;
     }
     let unique = c.string_rooted(&id.to_string());
     set(c, environment, super::WORKER_ID_VARIABLE, unique)?;
     let settings = get(c, cluster, "settings")?;
     let options = c.object_rooted()?;
-    for name in ["cwd", "serialization", "silent", "windowsHide", "stdio", "gid", "uid"] {
+    for name in [
+        "cwd",
+        "serialization",
+        "silent",
+        "windowsHide",
+        "stdio",
+        "gid",
+        "uid",
+    ] {
         let value = get(c, settings, name)?;
         set(c, options, name, value)?;
     }
@@ -122,10 +153,30 @@ pub(crate) fn fork(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     set(c, worker_options, "process", child)?;
     let worker = c.construct_rooted(constructor, constructor, &[worker_options])?;
     for (target, event, operation, method) in [
-        (worker, "message", marked_operation!("clusterPrimaryWorkerMessage"), "on"),
-        (child, "exit", marked_operation!("clusterPrimaryWorkerExit"), "once"),
-        (child, "disconnect", marked_operation!("clusterPrimaryWorkerDisconnected"), "once"),
-        (child, "internalMessage", marked_operation!("clusterPrimaryInternalMessage"), "on"),
+        (
+            worker,
+            "message",
+            marked_operation!("clusterPrimaryWorkerMessage"),
+            "on",
+        ),
+        (
+            child,
+            "exit",
+            marked_operation!("clusterPrimaryWorkerExit"),
+            "once",
+        ),
+        (
+            child,
+            "disconnect",
+            marked_operation!("clusterPrimaryWorkerDisconnected"),
+            "once",
+        ),
+        (
+            child,
+            "internalMessage",
+            marked_operation!("clusterPrimaryInternalMessage"),
+            "on",
+        ),
     ] {
         let listener = function(c, operation.id(), "", worker)?;
         let event = c.string_rooted(event);
@@ -150,7 +201,11 @@ fn worker(c: &mut Context<'_>) -> Result<(u32, RootId), RootedError> {
 }
 
 /// A worker's `message`, re-emitted on the cluster with the worker first.
-pub(crate) fn worker_message(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_message(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (_, worker) = worker(c)?;
     let cluster = cluster(c)?;
     let mut arguments = vec![worker];
@@ -171,7 +226,11 @@ fn connected(c: &mut Context<'_>, worker: RootId) -> Result<bool, RootedError> {
     c.truthy_rooted(connected)
 }
 
-pub(crate) fn worker_exit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_exit(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (id, worker) = worker(c)?;
     if !connected(c, worker)? {
         remove_handles(c, id)?;
@@ -189,7 +248,11 @@ pub(crate) fn worker_exit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
     Ok(undefined)
 }
 
-pub(crate) fn worker_disconnected(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_disconnected(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let (id, worker) = worker(c)?;
     remove_handles(c, id)?;
     let dead = call_method(c, worker, "isDead", &[])?;
@@ -211,7 +274,9 @@ fn remove_worker(c: &mut Context<'_>, id: u32) -> Result<(), RootedError> {
     let workers = get(c, cluster, "workers")?;
     let key = c.string_rooted(&id.to_string());
     c.delete_property_rooted(workers, key)?;
-    let (removed, empty) = with_state(c, |state| (state.workers.remove(&id), state.workers.is_empty()));
+    let (removed, empty) = with_state(c, |state| {
+        (state.workers.remove(&id), state.workers.is_empty())
+    });
     if let Some(removed) = removed {
         c.release_root(removed);
     }
@@ -232,15 +297,30 @@ fn disconnected_all(c: &mut Context<'_>) -> Result<(), RootedError> {
 }
 
 /// `cluster.disconnect([callback])`.
-pub(crate) fn disconnect(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    if let Some(callback) = args.first().copied().filter(|callback| c.is_callable_rooted(*callback).unwrap_or(false)) {
+pub(crate) fn disconnect(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    if let Some(callback) = args
+        .first()
+        .copied()
+        .filter(|callback| c.is_callable_rooted(*callback).unwrap_or(false))
+    {
         let callback = c.retain(callback)?;
         with_state(c, |state| state.disconnect_callbacks.push(callback));
     }
-    let workers = with_state(c, |state| state.workers.values().copied().collect::<Vec<_>>());
+    let workers = with_state(c, |state| {
+        state.workers.values().copied().collect::<Vec<_>>()
+    });
     let undefined = c.undefined();
     if workers.is_empty() {
-        let fire = function(c, crate::host::shared_vm::operation!("clusterDisconnectedAll"), "", undefined)?;
+        let fire = function(
+            c,
+            crate::host::shared_vm::operation!("clusterDisconnectedAll"),
+            "",
+            undefined,
+        )?;
         next_tick(c, fire, undefined, &[])?;
     }
     for worker in workers {
@@ -251,13 +331,21 @@ pub(crate) fn disconnect(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Res
     Ok(undefined)
 }
 
-pub(crate) fn disconnected_all_tick(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn disconnected_all_tick(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     disconnected_all(c)?;
     Ok(c.undefined())
 }
 
 /// `worker.disconnect()` in the primary: ask the worker to close its servers and leave.
-pub(crate) fn worker_disconnect(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_disconnect(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let yes = c.boolean(true);
     set(c, this, "exitedAfterDisconnect", yes)?;
     let process = get(c, this, "process")?;
@@ -270,7 +358,11 @@ pub(crate) fn worker_disconnect(c: &mut Context<'_>, this: RootId, _: &[RootId])
     Ok(this)
 }
 
-pub(crate) fn worker_destroy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn worker_destroy(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let process = get(c, this, "process")?;
     let signal = match args.first().copied() {
         Some(signal) if c.truthy_rooted(signal)? => signal,
@@ -281,13 +373,22 @@ pub(crate) fn worker_destroy(c: &mut Context<'_>, this: RootId, args: &[RootId])
 }
 
 /// A worker's internal message: an acknowledgement, or one of Node's acts.
-pub(crate) fn internal_message(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn internal_message(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (id, worker) = worker(c)?;
     let undefined = c.undefined();
     let Some((message, _, pending)) = route(c, args)? else {
         return Ok(undefined);
     };
-    if let Some(Pending::Handoff { key, worker: target, socket }) = pending {
+    if let Some(Pending::Handoff {
+        key,
+        worker: target,
+        socket,
+    }) = pending
+    {
         let accepted = get(c, message, "accepted")?;
         if c.truthy_rooted(accepted)? {
             call_method(c, socket, "destroy", &[])?;
@@ -354,13 +455,23 @@ fn server_key(c: &mut Context<'_>, message: RootId) -> Result<String, RootedErro
     Ok(key)
 }
 
-fn query_server(c: &mut Context<'_>, id: u32, worker: RootId, message: RootId) -> Result<(), RootedError> {
+fn query_server(
+    c: &mut Context<'_>,
+    id: u32,
+    worker: RootId,
+    message: RootId,
+) -> Result<(), RootedError> {
     let exited = get(c, worker, "exitedAfterDisconnect")?;
     if c.truthy_rooted(exited)? {
         return Ok(());
     }
     let key = server_key(c, message)?;
-    let known = with_state(c, |state| state.servers.get(&key).map(|server| server.workers.contains(&id)));
+    let known = with_state(c, |state| {
+        state
+            .servers
+            .get(&key)
+            .map(|server| server.workers.contains(&id))
+    });
     if known == Some(true) {
         return Ok(());
     }
@@ -368,7 +479,11 @@ fn query_server(c: &mut Context<'_>, id: u32, worker: RootId, message: RootId) -
         let policy = with_state(c, |state| state.policy_frozen).unwrap_or(SCHED_RR);
         let address_type = text(c, message, "addressType")?.unwrap_or_default();
         let round_robin = policy == SCHED_RR && !address_type.starts_with("udp");
-        let owner = if round_robin { listen_round_robin(c, &key, message)? } else { shared_handle(c, message)? };
+        let owner = if round_robin {
+            listen_round_robin(c, &key, message)?
+        } else {
+            shared_handle(c, message)?
+        };
         let owner = c.retain(owner)?;
         let listening = !round_robin;
         with_state(c, |state| {
@@ -402,13 +517,22 @@ fn query_server(c: &mut Context<'_>, id: u32, worker: RootId, message: RootId) -
 }
 
 /// `RoundRobinHandle`: the primary's own paused-on-connect server.
-fn listen_round_robin(c: &mut Context<'_>, key: &str, message: RootId) -> Result<RootId, RootedError> {
+fn listen_round_robin(
+    c: &mut Context<'_>,
+    key: &str,
+    message: RootId,
+) -> Result<RootId, RootedError> {
     let net = crate::host::shared_vm::commonjs::net_module(c)?;
     let options = c.object_rooted()?;
     let yes = c.boolean(true);
     set(c, options, "pauseOnConnect", yes)?;
     let data = c.string_rooted(key);
-    let on_connection = function(c, crate::host::shared_vm::operation!("clusterRoundRobinConnection"), "", data)?;
+    let on_connection = function(
+        c,
+        crate::host::shared_vm::operation!("clusterRoundRobinConnection"),
+        "",
+        data,
+    )?;
     let server = call_method(c, net, "createServer", &[options, on_connection])?;
     let listen = c.object_rooted()?;
     let port = get(c, message, "port")?;
@@ -420,10 +544,14 @@ fn listen_round_robin(c: &mut Context<'_>, key: &str, message: RootId) -> Result
     let backlog = get(c, message, "backlog")?;
     set(c, listen, "backlog", backlog)?;
     let flags = get(c, message, "flags")?;
-    let ipv6_only = number(c, flags).is_some_and(|flags| (flags as u32) & (TCP_IPV6_ONLY as u32) != 0);
+    let ipv6_only =
+        number(c, flags).is_some_and(|flags| (flags as u32) & (TCP_IPV6_ONLY as u32) != 0);
     let ipv6_only = c.boolean(ipv6_only);
     set(c, listen, "ipv6Only", ipv6_only)?;
-    for (event, operation) in [("listening", marked_operation!("clusterRoundRobinListening")), ("error", marked_operation!("clusterRoundRobinError"))] {
+    for (event, operation) in [
+        ("listening", marked_operation!("clusterRoundRobinListening")),
+        ("error", marked_operation!("clusterRoundRobinError")),
+    ] {
         let listener = function(c, operation.id(), "", data)?;
         let event = c.string_rooted(event);
         call_method(c, server, "once", &[event, listener])?;
@@ -441,9 +569,18 @@ fn shared_handle(c: &mut Context<'_>, message: RootId) -> Result<RootId, RootedE
     let handle = c.construct_rooted(constructor, constructor, &[server])?;
     let address = get(c, message, "address")?;
     let port = get(c, message, "port")?;
-    let host = if c.truthy_rooted(address)? { address } else { c.string_rooted("::") };
-    let ipv6 = text(c, message, "addressType")?.as_deref() != Some("4") || !c.truthy_rooted(address)?;
-    let status = if ipv6 { call_method(c, handle, "bind6", &[host, port])? } else { call_method(c, handle, "bind", &[host, port])? };
+    let host = if c.truthy_rooted(address)? {
+        address
+    } else {
+        c.string_rooted("::")
+    };
+    let ipv6 =
+        text(c, message, "addressType")?.as_deref() != Some("4") || !c.truthy_rooted(address)?;
+    let status = if ipv6 {
+        call_method(c, handle, "bind6", &[host, port])?
+    } else {
+        call_method(c, handle, "bind", &[host, port])?
+    };
     if number(c, status).is_some_and(|status| status < 0.0) && !c.truthy_rooted(address)? {
         let any = c.string_rooted("0.0.0.0");
         call_method(c, handle, "bind", &[any, port])?;
@@ -451,7 +588,11 @@ fn shared_handle(c: &mut Context<'_>, message: RootId) -> Result<RootId, RootedE
     Ok(handle)
 }
 
-pub(crate) fn round_robin_listening(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn round_robin_listening(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let key = c.host_function_data()?;
     let key = c.to_string(key)?;
     let waiting = with_state(c, |state| match state.servers.get_mut(&key) {
@@ -468,7 +609,11 @@ pub(crate) fn round_robin_listening(c: &mut Context<'_>, _: RootId, _: &[RootId]
     Ok(c.undefined())
 }
 
-pub(crate) fn round_robin_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn round_robin_error(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let key = c.host_function_data()?;
     let key = c.to_string(key)?;
     let error = args.first().copied().unwrap_or_else(|| c.undefined());
@@ -486,11 +631,22 @@ pub(crate) fn round_robin_error(c: &mut Context<'_>, _: RootId, args: &[RootId])
 
 /// The primary's answer to `queryServer`: the key, errno, and the round-robin server's
 /// address or the shared listening handle.
-fn reply(c: &mut Context<'_>, key: &str, id: u32, message: RootId, errno: Option<RootId>) -> Result<(), RootedError> {
+fn reply(
+    c: &mut Context<'_>,
+    key: &str,
+    id: u32,
+    message: RootId,
+    errno: Option<RootId>,
+) -> Result<(), RootedError> {
     let Some(worker) = with_state(c, |state| state.workers.get(&id).copied()) else {
         return Ok(());
     };
-    let (owner, round_robin) = match with_state(c, |state| state.servers.get(key).map(|server| (server.owner, server.round_robin))) {
+    let (owner, round_robin) = match with_state(c, |state| {
+        state
+            .servers
+            .get(key)
+            .map(|server| (server.owner, server.round_robin))
+    }) {
         Some(server) => server,
         None => (c.undefined(), true),
     };
@@ -499,7 +655,12 @@ fn reply(c: &mut Context<'_>, key: &str, id: u32, message: RootId, errno: Option
     let key_value = c.string_rooted(key);
     let sequence = get(c, message, "seq")?;
     let data = get(c, message, "data")?;
-    let mut fields = vec![("errno", errno), ("key", key_value), ("ack", sequence), ("data", data)];
+    let mut fields = vec![
+        ("errno", errno),
+        ("key", key_value),
+        ("ack", sequence),
+        ("data", data),
+    ];
     let process = get(c, worker, "process")?;
     let handle = if round_robin {
         if c.rooted_value(errno).is_some_and(|errno| errno.is_null()) {
@@ -518,7 +679,11 @@ fn reply(c: &mut Context<'_>, key: &str, id: u32, message: RootId, errno: Option
 }
 
 /// A connection accepted by a round-robin server: queue it and wake a free worker.
-pub(crate) fn round_robin_connection(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn round_robin_connection(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let key = c.host_function_data()?;
     let key = c.to_string(key)?;
     let socket = args.first().copied().unwrap_or_else(|| c.undefined());
@@ -566,8 +731,18 @@ fn handoff(c: &mut Context<'_>, key: &str, id: u32) -> Result<(), RootedError> {
     let process = get(c, worker, "process")?;
     let act = c.string_rooted("newconn");
     let key_value = c.string_rooted(key);
-    let pending = Pending::Handoff { key: key.to_owned(), worker: id, socket };
-    send(c, process, &[("act", act), ("key", key_value)], Some(socket), Some(pending))?;
+    let pending = Pending::Handoff {
+        key: key.to_owned(),
+        worker: id,
+        socket,
+    };
+    send(
+        c,
+        process,
+        &[("act", act), ("key", key_value)],
+        Some(socket),
+        Some(pending),
+    )?;
     Ok(())
 }
 

@@ -16,15 +16,23 @@ impl Vm {
         {
             let native = match self.resolve_native_program(
                 crate::GLOBAL_SCRIPT_SOURCE_NAME,
-                &[self.specialization_part(), crate::GLOBAL_SCRIPT_GOAL, source],
+                &[
+                    self.specialization_part(),
+                    crate::GLOBAL_SCRIPT_GOAL,
+                    source,
+                ],
             ) {
                 Ok(native) => native,
-                Err(crate::NativeSourceError::Syntax(message)) => return self.syntax_error_result(p, &message),
+                Err(crate::NativeSourceError::Syntax(message)) => {
+                    return self.syntax_error_result(p, &message);
+                }
                 Err(error) => return Err(JsError::validation(error.to_string())),
             };
             if let Some(native) = native {
                 if native.residual().kind != crate::bytecode::ProgramKind::Script {
-                    return Err(JsError::validation("native global Script has a different parse goal".into()));
+                    return Err(JsError::validation(
+                        "native global Script has a different parse goal".into(),
+                    ));
                 }
                 let mut prepared = self.prepare_native_script(native)?;
                 if only_trivia(source) {
@@ -41,35 +49,40 @@ impl Vm {
         if only_trivia(source) {
             return Ok(Value::UNDEFINED);
         }
-        let residual =
-            match crate::Engine::specialize_script_with_atom_prefix(
-                source,
-                source_name,
-                &*self,
-                crate::compile::ReleasedRecords::Dropped,
-            ) {
-                Ok(residual) => residual,
-                Err(diagnostics) => {
-                    if diagnostics
-                        .iter()
-                        .any(crate::compile::Diagnostic::is_stack_exhausted)
-                    {
-                        return Err(self.stack_exhaustion_error());
-                    }
-                    let message = diagnostics
-                        .first()
-                        .map_or_else(|| "invalid script source".to_owned(), |diagnostic| diagnostic.syntax_message().to_owned());
-                    return self.syntax_error_result(p, &message);
+        let residual = match crate::Engine::specialize_script_with_atom_prefix(
+            source,
+            source_name,
+            &*self,
+            crate::compile::ReleasedRecords::Dropped,
+        ) {
+            Ok(residual) => residual,
+            Err(diagnostics) => {
+                if diagnostics
+                    .iter()
+                    .any(crate::compile::Diagnostic::is_stack_exhausted)
+                {
+                    return Err(self.stack_exhaustion_error());
                 }
-            };
+                let message = diagnostics.first().map_or_else(
+                    || "invalid script source".to_owned(),
+                    |diagnostic| diagnostic.syntax_message().to_owned(),
+                );
+                return self.syntax_error_result(p, &message);
+            }
+        };
         let Some(program_id) = self.store_dynamic_program(residual) else {
             return Err(self.type_error(p, "dynamic program store is full".into()));
         };
         self.run_global_script_program(program_id)
     }
 
-    pub(super) fn run_global_script_program(&mut self, program_id: super::super::ProgramId) -> Result<Value, JsError> {
-        let residual = self.programs.get(program_id)
+    pub(super) fn run_global_script_program(
+        &mut self,
+        program_id: super::super::ProgramId,
+    ) -> Result<Value, JsError> {
+        let residual = self
+            .programs
+            .get(program_id)
             .ok_or_else(|| JsError::validation("global Script program is unavailable".into()))?;
         let eval_script_context = std::mem::replace(&mut self.eval_script_context, true);
         let active_program = self.replace_active_program(program_id);
@@ -108,8 +121,7 @@ impl Vm {
         p: &ResidualProgram,
         source: &str,
         strict: bool,
-        #[cfg_attr(not(feature = "jit"), allow(unused_variables))]
-        source_name: &str,
+        #[cfg_attr(not(feature = "jit"), allow(unused_variables))] source_name: &str,
         mut cache_source: Option<eval_source::EvalSource>,
         shared_text: Option<eval_source::SharedText>,
     ) -> Result<Value, JsError> {
@@ -117,7 +129,9 @@ impl Vm {
         let mut facts = self.eval_caller_facts(p, source, strict, cache_source.as_ref())?;
         let cached = match &facts.key {
             Some(key) => self.programs.cached_direct_eval(key),
-            None => cache_source.as_ref().and_then(|source| self.programs.cached_global_eval(source)),
+            None => cache_source
+                .as_ref()
+                .and_then(|source| self.programs.cached_global_eval(source)),
         };
         if let Some(program) = cached {
             return self.run_global_eval_program(p, program);
@@ -139,7 +153,10 @@ impl Vm {
         // The eval string's own ASCII storage, which the program keeps when it compiled exactly
         // that text, so no copy of the text is made for it.
         #[cfg_attr(not(feature = "jit"), allow(unused_variables))]
-        let provided_text = shared_text.as_ref().and_then(eval_source::SharedText::whole_ascii).map(crate::bytecode::SourceText::Local);
+        let provided_text = shared_text
+            .as_ref()
+            .and_then(eval_source::SharedText::whole_ascii)
+            .map(crate::bytecode::SourceText::Local);
         #[cfg(feature = "jit")]
         let residual = crate::Engine::specialize_eval_with_context(
             source,
@@ -153,24 +170,34 @@ impl Vm {
         );
         // An execution-only build (no `jit`) compiles no source at run time.
         #[cfg(not(feature = "jit"))]
-        let residual: Result<crate::ResidualProgram, Vec<crate::compile::Diagnostic>> = Err(Vec::new());
-        let mut residual = residual
-        .map_err(|diagnostics| {
+        let residual: Result<crate::ResidualProgram, Vec<crate::compile::Diagnostic>> =
+            Err(Vec::new());
+        let mut residual = residual.map_err(|diagnostics| {
             if diagnostics
                 .iter()
                 .any(crate::compile::Diagnostic::is_stack_exhausted)
             {
                 return self.stack_exhaustion_error();
             }
-            let message = diagnostics
-                .first()
-                .map_or_else(|| "invalid eval source".to_owned(), |diagnostic| diagnostic.syntax_message().to_owned());
+            let message = diagnostics.first().map_or_else(
+                || "invalid eval source".to_owned(),
+                |diagnostic| diagnostic.syntax_message().to_owned(),
+            );
             self.syntax_error_result(p, &message)
                 .expect_err("dynamic eval syntax errors must throw")
         })?;
-        self.keep_eval_text(&mut residual, shared_text, facts.key.as_mut(), cache_source.as_mut());
+        self.keep_eval_text(
+            &mut residual,
+            shared_text,
+            facts.key.as_mut(),
+            cache_source.as_mut(),
+        );
         let cacheable = eval_source::is_cacheable(&residual, source);
-        let strict_code_key = facts.key.as_ref().filter(|_| eval_source::is_strict_code_cacheable(&residual)).cloned();
+        let strict_code_key = facts
+            .key
+            .as_ref()
+            .filter(|_| eval_source::is_strict_code_cacheable(&residual))
+            .cloned();
         let cache_source = cache_source.filter(|_| cacheable && facts.key.is_none());
         let direct_key = facts.key.take().filter(|_| cacheable);
         let caller = direct_key.as_ref().map(|key| key.caller.clone());
@@ -189,17 +216,28 @@ impl Vm {
     /// Install the caller/source identity once for either a compiled or native
     /// eval instance, then enter the same global declaration/evaluation path.
     pub(super) fn run_global_eval_instance(
-        &mut self, p: &ResidualProgram, program_id: ProgramId, cache_source: Option<eval_source::EvalSource>,
+        &mut self,
+        p: &ResidualProgram,
+        program_id: ProgramId,
+        cache_source: Option<eval_source::EvalSource>,
         caller: Option<eval_source::EvalCaller>,
     ) -> Result<Value, JsError> {
         let caller = match caller {
             Some(caller) => caller,
             None => self.eval_caller_identity(p)?,
         };
-        self.programs.set_origin(program_id, super::super::program_store::CompilationOrigin::Eval { caller: Some(caller.origin) });
+        self.programs.set_origin(
+            program_id,
+            super::super::program_store::CompilationOrigin::Eval {
+                caller: Some(caller.origin),
+            },
+        );
         // Eval code belongs to its caller's Script or Module (PerformEval).
-        self.programs.set_script_or_module(program_id, caller.script_or_module);
-        if let Some(source) = cache_source { self.programs.cache_global_eval(source, program_id); }
+        self.programs
+            .set_script_or_module(program_id, caller.script_or_module);
+        if let Some(source) = cache_source {
+            self.programs.cache_global_eval(source, program_id);
+        }
         self.run_global_eval_program(p, program_id)
     }
 
@@ -225,7 +263,9 @@ impl Vm {
         if !direct_eval {
             self.programs.mark_global_scope(program_id);
         }
-        let root_function = residual.function(super::super::ROOT_FUNCTION_ID as usize).clone();
+        let root_function = residual
+            .function(super::super::ROOT_FUNCTION_ID as usize)
+            .clone();
         let root_scope = self.running_global_code();
         let caller_scope = direct_eval && !root_scope && !root_function.strict;
         if direct_eval && !root_function.strict {
@@ -243,7 +283,8 @@ impl Vm {
         );
         let result = (|| {
             if !root_function.strict {
-                let global_function_atoms = residual.function(super::super::ROOT_FUNCTION_ID as usize)
+                let global_function_atoms = residual
+                    .function(super::super::ROOT_FUNCTION_ID as usize)
                     .global_function_atoms()
                     .to_vec();
                 for atom in &global_function_atoms {
@@ -265,7 +306,8 @@ impl Vm {
                     let name = self.atom_name(*atom).to_owned();
                     self.check_global_eval_declaration(p, globals, &name, true)?;
                 }
-                for atom in residual.function(super::super::ROOT_FUNCTION_ID as usize)
+                for atom in residual
+                    .function(super::super::ROOT_FUNCTION_ID as usize)
                     .global_var_atoms()
                     .iter()
                     .copied()
@@ -355,7 +397,8 @@ impl Vm {
                         (self.runtime_atoms.new_target, Value::UNDEFINED),
                         (
                             self.runtime_atoms.lexical_this,
-                            self.eval_caller().map_or(self.realm.globals, |caller| caller.this()),
+                            self.eval_caller()
+                                .map_or(self.realm.globals, |caller| caller.this()),
                         ),
                     ]
                 } else {
@@ -379,7 +422,8 @@ impl Vm {
                 parent
             };
             let this = if direct_eval {
-                self.eval_caller().map_or(self.realm.globals, |caller| caller.this())
+                self.eval_caller()
+                    .map_or(self.realm.globals, |caller| caller.this())
             } else {
                 self.realm.globals
             };

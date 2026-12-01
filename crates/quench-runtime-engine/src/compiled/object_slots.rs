@@ -4,12 +4,12 @@
 //! that separate obligation and the complete slot range once, then use fixed
 //! displacements. Layout proofs never freeze writable property contents.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::compiled::regions;
-use quench_runtime::tier_surface::PlainPropertyStorage;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::staged::machine::{Binary, Lane, MachineFlow, MachineScalar, Relation, Unary};
+use quench_runtime::tier_surface::PlainPropertyStorage;
 
 /// A non-null table reservation admitted for this native run. This proves no
 /// receiver identity, ID range, record liveness or property-storage lifetime.
@@ -17,13 +17,19 @@ use quench_runtime::staged::machine::{Binary, Lane, MachineFlow, MachineScalar, 
 pub(crate) struct CheckedObjectTable(ir::Value);
 
 impl CheckedObjectTable {
-    pub(crate) fn prove(builder: &mut FunctionBuilder<'_>, base: ir::Value, miss: ir::Block) -> Self {
+    pub(crate) fn prove(
+        builder: &mut FunctionBuilder<'_>,
+        base: ir::Value,
+        miss: ir::Block,
+    ) -> Self {
         let present = emit(builder).raw_compare_imm(Relation::NotEqual, base, 0);
         emit_js_guard(builder, present, miss);
         Self(base)
     }
 
-    pub(crate) fn base(self) -> ir::Value { self.0 }
+    pub(crate) fn base(self) -> ir::Value {
+        self.0
+    }
 }
 
 /// Legacy operation-local admission and region-entry admission use the same
@@ -35,11 +41,15 @@ pub(crate) enum ObjectTable {
 }
 
 impl From<ir::Value> for ObjectTable {
-    fn from(base: ir::Value) -> Self { Self::Unchecked(base) }
+    fn from(base: ir::Value) -> Self {
+        Self::Unchecked(base)
+    }
 }
 
 impl From<CheckedObjectTable> for ObjectTable {
-    fn from(table: CheckedObjectTable) -> Self { Self::Checked(table) }
+    fn from(table: CheckedObjectTable) -> Self {
+        Self::Checked(table)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,12 +75,20 @@ pub(crate) struct ObjectHeader {
 pub(crate) enum ObjectRecord {
     /// A record address already admitted by the region's receiver entry.
     Address(ir::Value),
-    Indexed { base: ir::Value, offset: ir::Value },
+    Indexed {
+        base: ir::Value,
+        offset: ir::Value,
+    },
 }
 
 impl ObjectRecord {
-    pub(crate) fn prove(builder: &mut FunctionBuilder<'_>, bits: ir::Value,
-        records: impl Into<ObjectTable>, known: Option<typed_ir::VerifiedFact>, miss: ir::Block) -> Self {
+    pub(crate) fn prove(
+        builder: &mut FunctionBuilder<'_>,
+        bits: ir::Value,
+        records: impl Into<ObjectTable>,
+        known: Option<typed_ir::VerifiedFact>,
+        miss: ir::Block,
+    ) -> Self {
         let records = match records.into() {
             ObjectTable::Unchecked(base) => base,
             ObjectTable::Checked(table) => table.base(),
@@ -87,7 +105,10 @@ impl ObjectRecord {
         // entry and allocating callout reads (`JsStepDispatch::refresh_allocation_bases`).
         let id = emit(builder).raw_unary(Unary::ZeroExtend(Lane::I64), id);
         let offset = emit(builder).raw_binary_imm(Binary::Mul, id, layout.record_size as i64);
-        Self::Indexed { base: records, offset }
+        Self::Indexed {
+            base: records,
+            offset,
+        }
     }
 
     pub(crate) fn address(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
@@ -99,39 +120,76 @@ impl ObjectRecord {
 
     /// Combine the slot displacement with the record index before projecting
     /// an address, so the record's summed pointer need not span the guards.
-    pub(crate) fn offset_address(self, builder: &mut FunctionBuilder<'_>, displacement: ir::Value) -> ir::Value {
+    pub(crate) fn offset_address(
+        self,
+        builder: &mut FunctionBuilder<'_>,
+        displacement: ir::Value,
+    ) -> ir::Value {
         let (base, offset) = match self {
             Self::Address(address) => (address, displacement),
-            Self::Indexed { base, offset } => (base, emit(builder).raw_binary(Binary::Add, offset, displacement)),
+            Self::Indexed { base, offset } => (
+                base,
+                emit(builder).raw_binary(Binary::Add, offset, displacement),
+            ),
         };
         emit(builder).raw_binary(Binary::Add, base, offset)
     }
 
-    pub(crate) fn header(self, builder: &mut FunctionBuilder<'_>, known: Option<typed_ir::VerifiedFact>) -> ObjectHeader {
+    pub(crate) fn header(
+        self,
+        builder: &mut FunctionBuilder<'_>,
+        known: Option<typed_ir::VerifiedFact>,
+    ) -> ObjectHeader {
         let address = self.address(builder);
         let (loaded, word, inline, auxiliary) = shape_and_inline(builder, address);
         let (shape, word, shape_fact) = match known.and_then(|fact| ShapeFact::of_type(fact.ty)) {
-            Some((shape, fact)) => (emit(builder).raw_const(Lane::I32, i64::from(shape)), None, Some(fact)),
+            Some((shape, fact)) => (
+                emit(builder).raw_const(Lane::I32, i64::from(shape)),
+                None,
+                Some(fact),
+            ),
             None => (loaded, Some(word), None),
         };
-        ObjectHeader { record: self, shape, inline, address, word, auxiliary: Some(auxiliary), shape_fact }
+        ObjectHeader {
+            record: self,
+            shape,
+            inline,
+            address,
+            word,
+            auxiliary: Some(auxiliary),
+            shape_fact,
+        }
     }
 }
 
 impl ObjectHeader {
-    pub(crate) fn prove(builder: &mut FunctionBuilder<'_>, bits: ir::Value,
-        records: impl Into<ObjectTable>, known: Option<typed_ir::VerifiedFact>, miss: ir::Block) -> Self {
+    pub(crate) fn prove(
+        builder: &mut FunctionBuilder<'_>,
+        bits: ir::Value,
+        records: impl Into<ObjectTable>,
+        known: Option<typed_ir::VerifiedFact>,
+        miss: ir::Block,
+    ) -> Self {
         ObjectRecord::prove(builder, bits, records, known, miss).header(builder, known)
     }
 
     /// `prove` for a read, which a function's own fields answer too: a direct function's
     /// record holds its `Object` at `NATIVE_FUNCTION_LAYOUT.object_offset`, of the same words.
     /// A store must not take this proof: its barrier reads object record marks.
-    pub(crate) fn prove_readable(builder: &mut FunctionBuilder<'_>, bits: ir::Value,
-        records: ir::Value, functions: ir::Value, miss: ir::Block) -> Self {
+    pub(crate) fn prove_readable(
+        builder: &mut FunctionBuilder<'_>,
+        bits: ir::Value,
+        records: ir::Value,
+        functions: ir::Value,
+        miss: ir::Block,
+    ) -> Self {
         let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
         let function = quench_runtime::tier_surface::NATIVE_FUNCTION_LAYOUT;
-        let (object_block, function_block, join) = (builder.create_block(), builder.create_block(), builder.create_block());
+        let (object_block, function_block, join) = (
+            builder.create_block(),
+            builder.create_block(),
+            builder.create_block(),
+        );
         // A function's own read is the rare one; the object path stays the straight line.
         builder.set_cold_block(function_block);
         let record = builder.append_block_param(join, types::I64);
@@ -144,62 +202,116 @@ impl ObjectHeader {
         let object_record = emit(builder).raw_binary(Binary::Add, records, offset);
         emit(builder).goto(join, &[object_record]);
         builder.switch_to_block(function_block);
-        let is_function = quench_runtime::staged::value::is_direct_function(&mut emit(builder), bits);
+        let is_function =
+            quench_runtime::staged::value::is_direct_function(&mut emit(builder), bits);
         let reserved = emit(builder).raw_compare_imm(Relation::NotEqual, functions, 0);
         let readable = emit(builder).raw_binary(Binary::And, is_function, reserved);
         emit_js_guard(builder, readable, miss);
         let offset = emit(builder).raw_binary_imm(Binary::Mul, id, function.record_size as i64);
         let function_record = emit(builder).raw_binary(Binary::Add, functions, offset);
-        let function_object = emit(builder).raw_binary_imm(Binary::Add, function_record, function.object_offset as i64);
+        let function_object = emit(builder).raw_binary_imm(
+            Binary::Add,
+            function_record,
+            function.object_offset as i64,
+        );
         emit(builder).goto(join, &[function_object]);
         builder.switch_to_block(join);
         let (shape, word, inline, auxiliary) = shape_and_inline(builder, record);
-        Self { record: ObjectRecord::Address(record), shape, inline, address: record, word: Some(word), auxiliary: Some(auxiliary), shape_fact: None }
+        Self {
+            record: ObjectRecord::Address(record),
+            shape,
+            inline,
+            address: record,
+            word: Some(word),
+            auxiliary: Some(auxiliary),
+            shape_fact: None,
+        }
     }
 }
 
 /// The stage whose residual `staged` operations that address no arena emit into `builder`.
 pub(crate) fn emit<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
-    Emit { builder, property_values: None, gate: None, payload: None }
+    Emit {
+        builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    }
 }
 
 /// The exact shape (`Object::exact_shape`) of the record at `address`, as an `I32`: its
 /// auxiliary word without the storage-form bits, which no recorded shape carries.
-pub(crate) fn exact_shape(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, address: ir::Value) -> ir::Value {
+pub(crate) fn exact_shape(
+    builder: &mut FunctionBuilder<'_>,
+    flags: ir::MemFlagsData,
+    address: ir::Value,
+) -> ir::Value {
     exact_shape_word(builder, flags, address).0
 }
 
 /// `exact_shape` with the record's layout id (`I32`), the word it was read through.
-pub(crate) fn exact_shape_word(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, address: ir::Value) -> (ir::Value, ir::Value) {
+pub(crate) fn exact_shape_word(
+    builder: &mut FunctionBuilder<'_>,
+    flags: ir::MemFlagsData,
+    address: ir::Value,
+) -> (ir::Value, ir::Value) {
     let (layout_id, word) = auxiliary_word(builder, flags, address);
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
-    (builder.ins().band_imm_u(word, i64::from(!(layout.inline_form | layout.extras_form | layout.narrow_form))), layout_id)
+    (
+        builder.ins().band_imm_u(
+            word,
+            i64::from(!(layout.inline_form | layout.extras_form | layout.narrow_form)),
+        ),
+        layout_id,
+    )
 }
 
 /// The layout id (`I32`) of the record at `address` and its layout's auxiliary word (shape and
 /// storage form, `I32`).
-fn auxiliary_word(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, address: ir::Value) -> (ir::Value, ir::Value) {
+fn auxiliary_word(
+    builder: &mut FunctionBuilder<'_>,
+    flags: ir::MemFlagsData,
+    address: ir::Value,
+) -> (ir::Value, ir::Value) {
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     // The id load is the one `staged::object::layout_entry` emits, so the two merge.
-    let id = builder.ins().uload32(flags, address, layout.layout_offset as i32);
+    let id = builder
+        .ins()
+        .uload32(flags, address, layout.layout_offset as i32);
     let layout_id = builder.ins().ireduce(types::I32, id);
     let offset = builder.ins().imul_imm_u(id, AUX_WORD_BYTES);
-    let base = builder.ins().iconst(types::I64, quench_runtime::tier_surface::layouts::table_base() as i64);
+    let base = builder.ins().iconst(
+        types::I64,
+        quench_runtime::tier_surface::layouts::table_base() as i64,
+    );
     let entry = builder.ins().iadd(base, offset);
     // The table entry is read-only memory that hoists and merges like any immutable read.
     let table = regions::flags(quench_runtime::staged::region::Region::HeapMeta.readonly());
-    (layout_id, builder.ins().load(types::I32, table, entry, layout.auxiliary_offset as i32))
+    (
+        layout_id,
+        builder
+            .ins()
+            .load(types::I32, table, entry, layout.auxiliary_offset as i32),
+    )
 }
 
 /// The record's exact shape, its layout id, its inline-storage flag and the auxiliary word they
 /// came from, from one layout read:
 /// the auxiliary word's storage-form bits carry the header's inline flag
 /// (`Object::storage_form`), so the flag needs no second header word.
-pub(crate) fn shape_and_inline(builder: &mut FunctionBuilder<'_>, address: ir::Value) -> (ir::Value, ir::Value, ir::Value, ir::Value) {
+pub(crate) fn shape_and_inline(
+    builder: &mut FunctionBuilder<'_>,
+    address: ir::Value,
+) -> (ir::Value, ir::Value, ir::Value, ir::Value) {
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     let (layout_id, word) = auxiliary_word(builder, regions::shape_word(), address);
-    let shape = builder.ins().band_imm_u(word, i64::from(!(layout.inline_form | layout.extras_form | layout.narrow_form)));
-    let form = builder.ins().band_imm_u(word, i64::from(layout.inline_form));
+    let shape = builder.ins().band_imm_u(
+        word,
+        i64::from(!(layout.inline_form | layout.extras_form | layout.narrow_form)),
+    );
+    let form = builder
+        .ins()
+        .band_imm_u(word, i64::from(layout.inline_form));
     let inline = emit(builder).raw_compare_imm(Relation::NotEqual, form, 0);
     (shape, layout_id, inline, word)
 }
@@ -226,15 +338,24 @@ const SHAPE_SET_WORD_BITS: u32 = u64::BITS;
 /// GuardMultipleShapes do. A prototype-held load keeps its own group. Each group's shapes
 /// come sorted; its load is the family's shortest. `None` for no loads, or more groups than
 /// one read lowers (`FIELD_LOAD_GROUPS`): the read then takes the field cache.
-pub(crate) fn field_load_groups(loads: &[NativeFieldLoad]) -> Option<Vec<(NativeFieldLoad, Vec<u32>)>> {
+pub(crate) fn field_load_groups(
+    loads: &[NativeFieldLoad],
+) -> Option<Vec<(NativeFieldLoad, Vec<u32>)>> {
     let mut groups: Vec<(NativeFieldLoad, Vec<u32>)> = Vec::new();
     for load in loads {
-        let family = groups.iter_mut().find(|(known, _)| load.holder.is_none() && known.holder.is_none()
-            && known.slot == load.slot && known.storage == load.storage && known.raw_double == load.raw_double);
+        let family = groups.iter_mut().find(|(known, _)| {
+            load.holder.is_none()
+                && known.holder.is_none()
+                && known.slot == load.slot
+                && known.storage == load.storage
+                && known.raw_double == load.raw_double
+        });
         match family {
             Some((known, shapes)) => {
                 shapes.push(load.shape);
-                if load.storage_len < known.storage_len { *known = *load; }
+                if load.storage_len < known.storage_len {
+                    *known = *load;
+                }
             }
             None => groups.push((*load, vec![load.shape])),
         }
@@ -249,14 +370,22 @@ pub(crate) fn field_load_groups(loads: &[NativeFieldLoad]) -> Option<Vec<(Native
 /// compare for one shape, a range check and a bit of a constant bitset over the span the
 /// shapes cover, else a compare per shape. Flag bits above the shape id put a header outside
 /// every span.
-pub(crate) fn shape_in_set(builder: &mut FunctionBuilder<'_>, shape: ir::Value, shapes: &[u32]) -> ir::Value {
+pub(crate) fn shape_in_set(
+    builder: &mut FunctionBuilder<'_>,
+    shape: ir::Value,
+    shapes: &[u32],
+) -> ir::Value {
     let (low, high) = (shapes[0], shapes[shapes.len() - 1]);
     let span = u64::from(high - low) + 1;
     if shapes.len() == 1 || span > SHAPE_SET_WORDS as u64 * u64::from(SHAPE_SET_WORD_BITS) {
-        let mut tests = shapes.iter().map(|&known| emit(builder).raw_compare_imm(Relation::Equal, shape, i64::from(known)));
+        let mut tests = shapes
+            .iter()
+            .map(|&known| emit(builder).raw_compare_imm(Relation::Equal, shape, i64::from(known)));
         let first = tests.next().expect("a shape set is non-empty");
         let rest: Vec<_> = tests.collect();
-        return rest.into_iter().fold(first, |any, test| emit(builder).raw_binary(Binary::Or, any, test));
+        return rest.into_iter().fold(first, |any, test| {
+            emit(builder).raw_binary(Binary::Or, any, test)
+        });
     }
     let mut words = [0_u64; SHAPE_SET_WORDS];
     for &known in shapes {
@@ -267,7 +396,11 @@ pub(crate) fn shape_in_set(builder: &mut FunctionBuilder<'_>, shape: ir::Value, 
     let offset = emit(builder).raw_binary_imm(Binary::Add, shape, -i64::from(low));
     let in_span = emit(builder).raw_compare_imm(Relation::UnsignedLess, offset, span as i64);
     let offset = emit(builder).raw_unary(Unary::ZeroExtend(Lane::I64), offset);
-    let index = emit(builder).raw_binary_imm(Binary::ShiftRightUnsigned, offset, i64::from(SHAPE_SET_WORD_BITS.trailing_zeros()));
+    let index = emit(builder).raw_binary_imm(
+        Binary::ShiftRightUnsigned,
+        offset,
+        i64::from(SHAPE_SET_WORD_BITS.trailing_zeros()),
+    );
     let mut word = emit(builder).raw_const(Lane::I64, words[used - 1] as i64);
     for (position, &bits) in words[..used - 1].iter().enumerate().rev() {
         let here = emit(builder).raw_compare_imm(Relation::Equal, index, position as i64);
@@ -281,14 +414,23 @@ pub(crate) fn shape_in_set(builder: &mut FunctionBuilder<'_>, shape: ir::Value, 
     emit(builder).raw_binary(Binary::And, in_span, member)
 }
 
-
 pub(crate) use quench_runtime::vm::engine_types::InheritedConstant;
 
 #[quench_macros::ext(InheritedConstantOps1)]
 impl InheritedConstant {
     /// The chains the values were read through, one per value.
-    pub(crate) fn chains(&self) -> impl Iterator<Item = quench_runtime::code_dependencies::PrototypeChain> + '_ {
-        self.values().iter().zip(self.depths).map(|((link, _), depth)| quench_runtime::code_dependencies::PrototypeChain { link: *link, depth })
+    pub(crate) fn chains(
+        &self,
+    ) -> impl Iterator<Item = quench_runtime::code_dependencies::PrototypeChain> + '_ {
+        self.values()
+            .iter()
+            .zip(self.depths)
+            .map(
+                |((link, _), depth)| quench_runtime::code_dependencies::PrototypeChain {
+                    link: *link,
+                    depth,
+                },
+            )
     }
 }
 
@@ -311,8 +453,12 @@ impl NativeFieldLoad {
     /// in a plain arena run (more fields than inline storage holds): its guard compares the record's
     /// layout id with the one the loader resolves (`ImageWord::Layout`, `symbols::guarded_layout`).
     pub(crate) fn image_layout(self) -> bool {
-        self.guessed() && self.holder.is_none() && self.storage.is_none() && !self.raw_double
-            && self.storage_len > quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count
+        self.guessed()
+            && self.holder.is_none()
+            && self.storage.is_none()
+            && !self.raw_double
+            && self.storage_len
+                > quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count
     }
 
     /// Whether this is an ahead image's guess that reads its slot as one class, the class every store
@@ -321,11 +467,17 @@ impl NativeFieldLoad {
         self.guessed() && self.holder.is_none() && self.ty != quench_runtime::typed_ir::Type::ANY
     }
 
-    pub(crate) fn slot_dependency(self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
+    pub(crate) fn slot_dependency(
+        self,
+    ) -> Option<quench_runtime::code_dependencies::SlotDependency> {
         use quench_runtime::typed_ir::Type;
-        (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(quench_runtime::code_dependencies::SlotDependency {
-            shape: self.holder.unwrap_or(self.shape), slot: self.slot, ty: self.ty,
-        })
+        (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(
+            quench_runtime::code_dependencies::SlotDependency {
+                shape: self.holder.unwrap_or(self.shape),
+                slot: self.slot,
+                ty: self.ty,
+            },
+        )
     }
 
     /// Whether a miss of a site's `loads` asks the VM's caches before it leaves: a slot held
@@ -336,7 +488,12 @@ impl NativeFieldLoad {
     /// asks the caches, so a wrong guess costs a compare, never a leave, unless the guess reads its
     /// slot as one class (`closed_typed`), whose miss leaves so the value keeps the class.
     pub(crate) fn probes_misses(loads: &[Self]) -> bool {
-        if loads.iter().any(|load| load.guessed() && !load.closed_typed() && !load.image_layout()) { return true; }
+        if loads
+            .iter()
+            .any(|load| load.guessed() && !load.closed_typed() && !load.image_layout())
+        {
+            return true;
+        }
         match loads {
             [load] => load.holder.is_some() && load.inherited.is_none(),
             loads => loads.iter().any(|load| load.holder.is_some()),
@@ -346,7 +503,8 @@ impl NativeFieldLoad {
         self.shape & quench_runtime::value_vec::DICTIONARY_STORAGE == 0
             && usize::from(self.slot) < self.storage_len
             && (self.storage != Some(PlainPropertyStorage::PackedInline)
-                || self.storage_len <= quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count)
+                || self.storage_len
+                    <= quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count)
     }
 }
 
@@ -366,14 +524,23 @@ pub(crate) struct CheckedObject(Layout<ir::Value, ir::Value>, ShapeFact);
 
 impl CheckedObject {
     /// The proof of a layout a staged read established, under the shape fact its guard made.
-    pub(crate) fn of(layout: Layout<ir::Value, ir::Value>, fact: ShapeFact) -> Self { Self(layout, fact) }
+    pub(crate) fn of(layout: Layout<ir::Value, ir::Value>, fact: ShapeFact) -> Self {
+        Self(layout, fact)
+    }
 
     /// The shape fact the layout's guard made.
-    pub(crate) fn fact(self) -> ShapeFact { self.1 }
+    pub(crate) fn fact(self) -> ShapeFact {
+        self.1
+    }
 
     /// A flat store can reuse the range proof; packed writes use the VM's
     /// narrow-value encoder and layout-preserving barrier helper instead.
-    pub(crate) fn arena_address(self, builder: &mut FunctionBuilder<'_>, slot: u16, miss: ir::Block) -> Option<ir::Value> {
+    pub(crate) fn arena_address(
+        self,
+        builder: &mut FunctionBuilder<'_>,
+        slot: u16,
+        miss: ir::Block,
+    ) -> Option<ir::Value> {
         debug_assert!(usize::from(slot) < self.0.storage_len);
         let base = match self.0.slots {
             Slots::Packed(_) | Slots::Narrow(_) => return None,
@@ -384,19 +551,37 @@ impl CheckedObject {
                 flat
             }
         };
-        Some(emit(builder).raw_binary_imm(Binary::Add, base, i64::from(slot) * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as i64))
+        Some(emit(builder).raw_binary_imm(
+            Binary::Add,
+            base,
+            i64::from(slot)
+                * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as i64,
+        ))
     }
 
     /// The projection of the record `record` whose `storage_len` values the arena at `base` holds
     /// behind its extras (`staged::arena_extras_layout`), as a global object by name does: its
     /// shape is held by a dependency (`fact`, `HeldLayouts::hold`), so only the representation is tested.
-    pub(crate) fn prove_arena_extras(builder: &mut FunctionBuilder<'_>, (record, fact): (ir::Value, ShapeFact), inline: ir::Value,
-        base: ir::Value, storage_len: usize, miss: ir::Block) -> Option<Self> {
-        let mut stage = Emit { builder, property_values: Some(base), gate: None, payload: None };
+    pub(crate) fn prove_arena_extras(
+        builder: &mut FunctionBuilder<'_>,
+        (record, fact): (ir::Value, ShapeFact),
+        inline: ir::Value,
+        base: ir::Value,
+        storage_len: usize,
+        miss: ir::Block,
+    ) -> Option<Self> {
+        let mut stage = Emit {
+            builder,
+            property_values: Some(base),
+            gate: None,
+            payload: None,
+        };
         quench_runtime::staged::arena_extras_layout(&mut stage, record, inline, storage_len, miss)
             .map(|layout| Self(layout, fact))
     }
 
     /// The layout this proof carries, for a staged read of fresh contents through it.
-    pub(crate) fn layout(self) -> Layout<ir::Value, ir::Value> { self.0 }
+    pub(crate) fn layout(self) -> Layout<ir::Value, ir::Value> {
+        self.0
+    }
 }

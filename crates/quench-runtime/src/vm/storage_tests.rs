@@ -5,7 +5,8 @@ use crate::test_host::TestHost;
 
 /// Runs `source` (one expression) and returns its value with the VM that holds it.
 fn evaluate(source: &str) -> (Vm, Value) {
-    let program = crate::Engine::specialize(&format!("globalThis.result = {source};"), "storage.js").unwrap();
+    let program =
+        crate::Engine::specialize(&format!("globalThis.result = {source};"), "storage.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let result = vm.intern_atom("result");
@@ -33,10 +34,18 @@ fn zeroed_buffers_charge_their_logical_length() {
 #[test]
 fn strided_writes_stay_sparse_and_keep_their_elements() {
     // Dense storage stops at the hole budget (131072 slots), far short of the length.
-    let (vm, array) = evaluate("(function () { const a = []; for (let i = 0; i < 3000; i++) a[i * 1000] = i; return a; })()");
+    let (vm, array) = evaluate(
+        "(function () { const a = []; for (let i = 0; i < 3000; i++) a[i * 1000] = i; return a; })()",
+    );
     assert_eq!(vm.heap.sparse_length(array), Some(2_999_001));
-    assert!(vm.heap.array_elements(array).is_none_or(|dense| dense.len() < 140_000));
-    let (_, count) = evaluate("(function () { const a = []; for (let i = 0; i < 3000; i++) a[i * 1000] = i; return Object.keys(a).length + a[2999000]; })()");
+    assert!(
+        vm.heap
+            .array_elements(array)
+            .is_none_or(|dense| dense.len() < 140_000)
+    );
+    let (_, count) = evaluate(
+        "(function () { const a = []; for (let i = 0; i < 3000; i++) a[i * 1000] = i; return Object.keys(a).length + a[2999000]; })()",
+    );
     assert_eq!(count.as_number(), Some(3000.0 + 2999.0));
 }
 
@@ -50,10 +59,17 @@ fn dense_write_gap_allows_a_wide_gap_only_within_the_hole_budget() {
 
 #[test]
 fn fill_over_a_sparse_tail_builds_dense_storage_at_once() {
-    let (vm, array) = evaluate("(function () { const a = [1, 2, 3]; a.length = 200000; a.fill(7, 1); return a; })()");
+    let (vm, array) = evaluate(
+        "(function () { const a = [1, 2, 3]; a.length = 200000; a.fill(7, 1); return a; })()",
+    );
     assert_eq!(vm.heap.sparse_length(array), None);
-    assert_eq!(vm.heap.array_elements(array).map(|dense| dense.len()), Some(200_000));
-    let (_, sum) = evaluate("(function () { const a = [1, 2, 3]; a.length = 200000; a.fill(7, 1); return a[0] + a[1] + a[199999] + a.length; })()");
+    assert_eq!(
+        vm.heap.array_elements(array).map(|dense| dense.len()),
+        Some(200_000)
+    );
+    let (_, sum) = evaluate(
+        "(function () { const a = [1, 2, 3]; a.length = 200000; a.fill(7, 1); return a[0] + a[1] + a[199999] + a.length; })()",
+    );
     assert_eq!(sum.as_number(), Some(1.0 + 7.0 + 7.0 + 200_000.0));
 }
 
@@ -71,15 +87,33 @@ let frozenError = "none";
 try { frozen.fill(7, 1); } catch (error) { frozenError = error.constructor.name; }
 print([Object.keys(partial).length, partial[149999], 150000 in partial, frozenError, setters, accessor[199999]].join());
 "#;
-    assert_eq!(crate::subset_tests::output(source), ["150000,7,false,TypeError,1,7"]);
+    assert_eq!(
+        crate::subset_tests::output(source),
+        ["150000,7,false,TypeError,1,7"]
+    );
 }
 
 #[test]
 fn packed_scope_names_iterate_as_given() {
     use crate::compile::first_call::nested::ScopeNames;
-    let names: ScopeNames = [("a", 0, 1), ("", 1, 2), ("é\u{1F600}", 0, 3), ("longer", 2, 4)].into_iter().collect();
+    let names: ScopeNames = [
+        ("a", 0, 1),
+        ("", 1, 2),
+        ("é\u{1F600}", 0, 3),
+        ("longer", 2, 4),
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(names.len(), 4);
-    assert_eq!(names.iter().collect::<Vec<_>>(), [("a", 0, 1), ("", 1, 2), ("é\u{1F600}", 0, 3), ("longer", 2, 4)]);
+    assert_eq!(
+        names.iter().collect::<Vec<_>>(),
+        [
+            ("a", 0, 1),
+            ("", 1, 2),
+            ("é\u{1F600}", 0, 3),
+            ("longer", 2, 4)
+        ]
+    );
     assert_eq!(ScopeNames::from_iter([]).iter().count(), 0);
 }
 

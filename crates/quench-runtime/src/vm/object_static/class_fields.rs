@@ -3,7 +3,7 @@
 use super::*;
 
 impl Vm {
-/// CreateDataPropertyOrThrow of a class field adds an ordinary data property and nothing
+    /// CreateDataPropertyOrThrow of a class field adds an ordinary data property and nothing
     /// else when the target is an extensible ordinary object (not a Proxy, array, arguments
     /// or other exotic object) that lacks the key and the key is no array index.
     pub(in crate::vm) fn class_field_is_plain_add(&self, target: Value, key: PropertyKey) -> bool {

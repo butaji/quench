@@ -8,9 +8,9 @@
 //! general step, which runs the Wasm operator.
 
 use super::{NumericFrame, NumericStage, Stage, Step};
-use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::wasm::integer::I32BinaryOperator;
 
@@ -71,13 +71,21 @@ pub(crate) enum WasmRight {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WasmJump {
     /// Jumps where `left` relates to `right` (`WasmJumpI32*`, and their immediate forms).
-    Compare { relation: WasmRelation, left: Register, right: WasmRight },
+    Compare {
+        relation: WasmRelation,
+        left: Register,
+        right: WasmRight,
+    },
     /// Jumps where register `register` is nonzero, or where it is zero when not `nonzero`
     /// (`WasmJumpI32NonZero`, `WasmJumpI32Zero`).
     Test { register: Register, nonzero: bool },
     /// Defines `destination` with `source` plus `addend`, then jumps where the sum is nonzero
     /// (`WasmI32AddImmediateJumpNonZero`).
-    AddNonZero { destination: Register, source: Register, addend: i32 },
+    AddNonZero {
+        destination: Register,
+        source: Register,
+        addend: i32,
+    },
 }
 
 impl WasmJump {
@@ -102,8 +110,14 @@ impl WasmJump {
             });
         }
         Some(match op {
-            Op::WasmJumpI32Zero => Self::Test { register: instruction.a(), nonzero: false },
-            Op::WasmJumpI32NonZero => Self::Test { register: instruction.a(), nonzero: true },
+            Op::WasmJumpI32Zero => Self::Test {
+                register: instruction.a(),
+                nonzero: false,
+            },
+            Op::WasmJumpI32NonZero => Self::Test {
+                register: instruction.a(),
+                nonzero: true,
+            },
             Op::WasmI32AddImmediateJumpNonZero => Self::AddNonZero {
                 destination: instruction.a(),
                 source: instruction.b(),
@@ -124,7 +138,12 @@ fn signed_key<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
 
 /// The two words an order compares: as they are, or with their sign bits flipped where `signed`.
 #[inline(always)]
-fn order_keys<S: Stage>(stage: &mut S, signed: bool, left: S::Word, right: S::Word) -> (S::Word, S::Word) {
+fn order_keys<S: Stage>(
+    stage: &mut S,
+    signed: bool,
+    left: S::Word,
+    right: S::Word,
+) -> (S::Word, S::Word) {
     if signed {
         let left = signed_key(stage, left);
         let right = signed_key(stage, right);
@@ -145,7 +164,12 @@ fn equal<S: Stage>(stage: &mut S, left: S::Word, right: S::Word) -> S::Cond {
 
 /// `left relation right` on zero-extended int32 words, as a condition.
 #[inline(always)]
-fn relate<S: Stage>(stage: &mut S, relation: WasmRelation, left: S::Word, right: S::Word) -> S::Cond {
+fn relate<S: Stage>(
+    stage: &mut S,
+    relation: WasmRelation,
+    left: S::Word,
+    right: S::Word,
+) -> S::Cond {
     match relation {
         WasmRelation::Equal => equal(stage, left, right),
         WasmRelation::NotEqual => {
@@ -176,16 +200,30 @@ fn relate<S: Stage>(stage: &mut S, relation: WasmRelation, left: S::Word, right:
 /// `jump` on `frame`: its operands read as int32s, its result written where it defines one, and
 /// its edge taken from the condition. An operand the frame cannot read as an int32 leaves the row.
 #[inline(always)]
-pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, jump: WasmJump) -> Step<S::Word, F::Control> {
+pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    jump: WasmJump,
+) -> Step<S::Word, F::Control> {
     match jump {
-        WasmJump::Compare { relation, left, right } => {
+        WasmJump::Compare {
+            relation,
+            left,
+            right,
+        } => {
             let miss = frame.miss();
-            let Some(left) = frame.int_operand(stage, Operand::register(left), miss).map(super::Int32::word) else {
+            let Some(left) = frame
+                .int_operand(stage, Operand::register(left), miss)
+                .map(super::Int32::word)
+            else {
                 return Step::Unresolved;
             };
             let right = match right {
                 WasmRight::Register(register) => {
-                    let Some(right) = frame.int_operand(stage, Operand::register(register), miss).map(super::Int32::word) else {
+                    let Some(right) = frame
+                        .int_operand(stage, Operand::register(register), miss)
+                        .map(super::Int32::word)
+                    else {
                         return Step::Unresolved;
                     };
                     right
@@ -197,16 +235,26 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &m
         }
         WasmJump::Test { register, nonzero } => {
             let miss = frame.miss();
-            let Some(word) = frame.int_operand(stage, Operand::register(register), miss).map(super::Int32::word) else {
+            let Some(word) = frame
+                .int_operand(stage, Operand::register(register), miss)
+                .map(super::Int32::word)
+            else {
                 return Step::Unresolved;
             };
             let zero = stage.eq_imm(word, 0u64);
             let taken = if nonzero { stage.not(zero) } else { zero };
             Step::Control(frame.branch(stage, taken))
         }
-        WasmJump::AddNonZero { destination, source, addend } => {
+        WasmJump::AddNonZero {
+            destination,
+            source,
+            addend,
+        } => {
             let miss = frame.miss();
-            let Some(word) = frame.int_operand(stage, Operand::register(source), miss).map(super::Int32::word) else {
+            let Some(word) = frame
+                .int_operand(stage, Operand::register(source), miss)
+                .map(super::Int32::word)
+            else {
                 return Step::Unresolved;
             };
             let addend = stage.constant(u64::from(addend as u32));
@@ -240,16 +288,26 @@ impl BranchTable {
         if instruction.op() != Op::WasmBranchTable {
             return None;
         }
-        Some(Self { index: instruction.a(), entries: instruction.imm().checked_add(1)? })
+        Some(Self {
+            index: instruction.a(),
+            entries: instruction.imm().checked_add(1)?,
+        })
     }
 }
 
 /// `table` on `frame`: its selector read as an int32, and the entry it picks (`Frame::branch_table`,
 /// which clamps it to the default). A selector the frame cannot read as an int32 leaves the row.
 #[inline(always)]
-pub(crate) fn branch_table<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, table: BranchTable) -> Step<S::Word, F::Control> {
+pub(crate) fn branch_table<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    table: BranchTable,
+) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
-    let Some(index) = frame.int_operand(stage, Operand::register(table.index), miss).map(super::Int32::word) else {
+    let Some(index) = frame
+        .int_operand(stage, Operand::register(table.index), miss)
+        .map(super::Int32::word)
+    else {
         return Step::Unresolved;
     };
     match frame.branch_table(stage, index, table.entries) {

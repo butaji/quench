@@ -23,10 +23,12 @@ fn rest_list_closure_layouts_are_validated() {
     .unwrap();
     // Validation compiles every released function first.
     assert_eq!(program.validate(), Ok(()));
-    assert!(program
-        .functions
-        .iter()
-        .any(|function| function.rest && function.selective_capture_slots.is_some()));
+    assert!(
+        program
+            .functions
+            .iter()
+            .any(|function| function.rest && function.selective_capture_slots.is_some())
+    );
 }
 
 #[test]
@@ -48,15 +50,23 @@ fn async_promoted_locals_are_validated() {
         program.functions.iter().any(|function| {
             function.is_async
                 && !function.local_registers.is_empty()
-                && function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)
+                && function
+                    .header()
+                    .name
+                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
     };
     assert!(promoted("trailing"));
     assert!(
-        program.functions.iter().any(|function| function.is_async && function.is_arrow && !function.local_registers.is_empty()),
+        program.functions.iter().any(|function| function.is_async
+            && function.is_arrow
+            && !function.local_registers.is_empty()),
         "a non-suspending async arrow with defaults and a trailing comma promotes its locals"
     );
-    assert!(promoted("waits"), "an awaiting body promotes its locals too");
+    assert!(
+        promoted("waits"),
+        "an awaiting body promotes its locals too"
+    );
 }
 
 #[test]
@@ -255,8 +265,10 @@ fn program(function: Function) -> ResidualProgram {
         object_sites: vec![].into(),
         regexp_literal_sites: vec![].into(),
         literal_templates: Vec::new().into(),
-        superinstructions: vec![].into(), rewrite_ranges: Default::default(),
-        replay: None, first_call_scopes: Default::default(),
+        superinstructions: vec![].into(),
+        rewrite_ranges: Default::default(),
+        replay: None,
+        first_call_scopes: Default::default(),
         encoded_records: None,
         validated: Default::default(),
         undefined_constant: Default::default(),
@@ -293,15 +305,14 @@ fn wasm_constructor_counts_are_checked() {
         ),
     ] {
         for count in [0, minimum] {
-            let constructor = program(
-                function(
-                    vec![
-                        Instr::new(op, 0, 0, count, 0),
-                        Instr::new(Op::Return, 0, 0, 0, 0),
-                    ],
-                    1,
-                    u32::MAX,
-                ));
+            let constructor = program(function(
+                vec![
+                    Instr::new(op, 0, 0, count, 0),
+                    Instr::new(Op::Return, 0, 0, 0, 0),
+                ],
+                1,
+                u32::MAX,
+            ));
             assert_eq!(constructor.validate().is_ok(), count != 0);
         }
     }
@@ -320,15 +331,14 @@ fn atomic_access_counts_are_checked() {
     ] {
         let expected = operator.input_count();
         for count in [0, expected - 1, expected, expected + 1] {
-            let access = program(
-                function(
-                    vec![
-                        Instr::new(Op::WasmAtomicAccess, 0, 0, count, operator as u32),
-                        Instr::new(Op::Return, 0, 0, 0, 0),
-                    ],
-                    expected + 1,
-                    u32::MAX,
-                ));
+            let access = program(function(
+                vec![
+                    Instr::new(Op::WasmAtomicAccess, 0, 0, count, operator as u32),
+                    Instr::new(Op::Return, 0, 0, 0, 0),
+                ],
+                expected + 1,
+                u32::MAX,
+            ));
             assert_eq!(access.validate().is_ok(), count == expected);
         }
     }
@@ -336,57 +346,55 @@ fn atomic_access_counts_are_checked() {
 
 /// An unknown atomic operator and a constant that the function does not have are rejected.
 fn invalid_atomic_and_constant_references_are_rejected() {
-    let invalid_atomic = program(
-        function(
-            vec![
-                Instr::new(Op::WasmAtomicAccess, 0, 0, 2, u32::from(u8::MAX)),
-                Instr::new(Op::Return, 0, 0, 0, 0),
-            ],
-            4,
-            u32::MAX,
-        ));
+    let invalid_atomic = program(function(
+        vec![
+            Instr::new(Op::WasmAtomicAccess, 0, 0, 2, u32::from(u8::MAX)),
+            Instr::new(Op::Return, 0, 0, 0, 0),
+        ],
+        4,
+        u32::MAX,
+    ));
     assert!(invalid_atomic.validate().is_err());
-    let invalid_constant = program(
-        function(vec![Instr::new(Op::LoadConst, 0, 0, 0, 0)], 1, u32::MAX));
+    let invalid_constant = program(function(
+        vec![Instr::new(Op::LoadConst, 0, 0, 0, 0)],
+        1,
+        u32::MAX,
+    ));
     assert!(invalid_constant.validate().is_err());
 }
 
 /// A shuffle's v128 constant is checked against the constant table.
 fn invalid_shuffle_constants_are_checked() {
-    let mut invalid_shuffle = program(
-        function(
-            vec![
-                Instr::new(Op::WasmSimdShuffle, 0, 0, 0, 0),
-                Instr::new(Op::Return, 0, 0, 0, 0),
-            ],
-            1,
-            u32::MAX,
-        ));
+    let mut invalid_shuffle = program(function(
+        vec![
+            Instr::new(Op::WasmSimdShuffle, 0, 0, 0, 0),
+            Instr::new(Op::Return, 0, 0, 0, 0),
+        ],
+        1,
+        u32::MAX,
+    ));
     invalid_shuffle
         .constants
         .push(super::super::Constant::WasmV128(
             [u8::MAX; crate::wasm::V128_BYTES],
         ));
     assert!(invalid_shuffle.validate().is_err());
-    invalid_shuffle.constants[0] =
-        super::super::Constant::WasmV128([0; crate::wasm::V128_BYTES]);
+    invalid_shuffle.constants[0] = super::super::Constant::WasmV128([0; crate::wasm::V128_BYTES]);
     assert!(invalid_shuffle.validate().is_ok());
 }
 
 /// Each selector operand is checked: an unknown selector is rejected, a known one validates.
 fn invalid_selector_operands_are_checked() {
-    let mut invalid_selector = program(
-        function(
-            vec![
-                Instr::new(Op::WasmSimd, 0, 0, 0, u32::from(u8::MAX)),
-                Instr::new(Op::Return, 0, 0, 0, 0),
-            ],
-            1,
-            u32::MAX,
-        ));
+    let mut invalid_selector = program(function(
+        vec![
+            Instr::new(Op::WasmSimd, 0, 0, 0, u32::from(u8::MAX)),
+            Instr::new(Op::Return, 0, 0, 0, 0),
+        ],
+        1,
+        u32::MAX,
+    ));
     assert!(invalid_selector.validate().is_err());
-    invalid_selector.functions[0].code[0] =
-        Instr::new(Op::WasmI31, 0, 0, 0, u32::from(u8::MAX));
+    invalid_selector.functions[0].code[0] = Instr::new(Op::WasmI31, 0, 0, 0, u32::from(u8::MAX));
     assert!(invalid_selector.validate().is_err());
     invalid_selector.functions[0].code[0] = Instr::new(
         Op::WasmI31,
@@ -431,36 +439,43 @@ fn reference_selectors_are_checked(invalid_selector: &mut ResidualProgram) {
 
 /// A field read and a call whose immediates do not name a valid target are rejected.
 fn invalid_field_and_call_references_are_rejected() {
-    let invalid_field = program(
-        function(vec![Instr::new(Op::GetField, 0, 0, 0, 0)], 1, u32::MAX));
+    let invalid_field = program(function(
+        vec![Instr::new(Op::GetField, 0, 0, 0, 0)],
+        1,
+        u32::MAX,
+    ));
     assert!(invalid_field.validate().is_err());
 
-    let invalid_call = program(
-        function(
-            vec![Instr::new(
-                Op::Call,
-                0,
-                0,
-                0,
-                super::super::ImmediateLayout::call_immediate(1, 1, false, false),
-            )],
-            1,
-            u32::MAX,
-        ));
+    let invalid_call = program(function(
+        vec![Instr::new(
+            Op::Call,
+            0,
+            0,
+            0,
+            super::super::ImmediateLayout::call_immediate(1, 1, false, false),
+        )],
+        1,
+        u32::MAX,
+    ));
     assert!(invalid_call.validate().is_err());
 }
 
 #[test]
 fn reachable_control_flow_cannot_fall_off_code() {
-    let fallthrough = program(
-        function(vec![Instr::new(Op::Nop, 0, 0, 0, 0)], 1, u32::MAX));
+    let fallthrough = program(function(vec![Instr::new(Op::Nop, 0, 0, 0, 0)], 1, u32::MAX));
     assert!(fallthrough.validate().is_err());
 
-    let branch_fallthrough = program(
-        function(vec![Instr::new(Op::JumpFalse, 0, 0, 0, 0)], 1, u32::MAX));
+    let branch_fallthrough = program(function(
+        vec![Instr::new(Op::JumpFalse, 0, 0, 0, 0)],
+        1,
+        u32::MAX,
+    ));
     assert!(branch_fallthrough.validate().is_err());
 
-    let loop_forever = program(
-        function(vec![Instr::new(Op::Jump, 0, 0, 0, 0)], 1, u32::MAX));
+    let loop_forever = program(function(
+        vec![Instr::new(Op::Jump, 0, 0, 0, 0)],
+        1,
+        u32::MAX,
+    ));
     assert!(loop_forever.validate().is_ok());
 }

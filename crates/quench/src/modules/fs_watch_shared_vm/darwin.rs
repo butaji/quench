@@ -5,7 +5,7 @@ use super::{EventKind, KernelEvent, WatchDescriptor};
 mod ffi;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_void};
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -125,14 +125,10 @@ impl Kernel {
         {
             return Ok(Some(event));
         }
-        if let Some(api) = self
-            .subscriptions
-            .values()
-            .find_map(|entry| match entry {
-                Subscription::Directory { _stream } => Some(_stream.api),
-                Subscription::File(_) => None,
-            })
-        {
+        if let Some(api) = self.subscriptions.values().find_map(|entry| match entry {
+            Subscription::Directory { _stream } => Some(_stream.api),
+            Subscription::File(_) => None,
+        }) {
             // SAFETY: streams are scheduled only on the VM's current thread.
             // Apple specifies seconds=0 as one nonblocking pass through ready sources.
             unsafe {
@@ -271,17 +267,11 @@ impl Directory {
         // SAFETY: terminated canonical filesystem path; CF objects are released on
         // all branches. The array retains its strings through the canonical CF type callbacks.
         let stream = unsafe {
-            let string =
-                (api.string_create)(ptr::null(), c_path.as_ptr());
+            let string = (api.string_create)(ptr::null(), c_path.as_ptr());
             if string.is_null() {
                 return Err(io::Error::from_raw_os_error(libc::ENOMEM));
             }
-            let paths = (api.array_create)(
-                ptr::null(),
-                &string,
-                1,
-                api.array_callbacks.cast(),
-            );
+            let paths = (api.array_create)(ptr::null(), &string, 1, api.array_callbacks.cast());
             if paths.is_null() {
                 (api.cf_release)(string);
                 return Err(io::Error::from_raw_os_error(libc::ENOMEM));
@@ -300,11 +290,7 @@ impl Directory {
             if stream.is_null() {
                 return Err(io::Error::from_raw_os_error(libc::ENOMEM));
             }
-            (api.schedule)(
-                stream,
-                (api.run_loop_current)(),
-                api.default_mode,
-            );
+            (api.schedule)(stream, (api.run_loop_current)(), api.default_mode);
             if (api.start)(stream) == 0 {
                 (api.invalidate)(stream);
                 (api.release)(stream);

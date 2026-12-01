@@ -1,26 +1,37 @@
 //! The flow family of the machine: `MachineFlow` as Cranelift control transfers.
 
+use super::{Builds, machine_type};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{Builds, machine_type};
-use quench_runtime::staged::machine::{Lane, MachineFlow, MachineVariables};
-use quench_runtime::staged::machine::MachineTail;
 use cranelift_codegen::ir::{self, InstBuilder};
+use quench_runtime::staged::machine::MachineTail;
+use quench_runtime::staged::machine::{Lane, MachineFlow, MachineVariables};
 
 /// The arguments of a block call.
 /// Whether `flag` is a constant, or a comparison of two constants, and which.
 fn known_flag(dfg: &ir::DataFlowGraph, flag: ir::Value) -> Option<bool> {
     let constant = |value: ir::Value| match dfg.value_def(dfg.resolve_aliases(value)) {
         ir::ValueDef::Result(inst, 0) => match dfg.insts[inst] {
-            ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } => Some(imm.bits()),
+            ir::InstructionData::UnaryImm {
+                opcode: ir::Opcode::Iconst,
+                imm,
+            } => Some(imm.bits()),
             _ => None,
         },
         _ => None,
     };
-    if let Some(bits) = constant(flag) { return Some(bits != 0); }
-    let ir::ValueDef::Result(inst, 0) = dfg.value_def(dfg.resolve_aliases(flag)) else { return None };
+    if let Some(bits) = constant(flag) {
+        return Some(bits != 0);
+    }
+    let ir::ValueDef::Result(inst, 0) = dfg.value_def(dfg.resolve_aliases(flag)) else {
+        return None;
+    };
     match dfg.insts[inst] {
-        ir::InstructionData::IntCompare { opcode: ir::Opcode::Icmp, cond, args: [left, right] } => {
+        ir::InstructionData::IntCompare {
+            opcode: ir::Opcode::Icmp,
+            cond,
+            args: [left, right],
+        } => {
             let (left, right) = (constant(left)?, constant(right)?);
             match cond {
                 ir::condcodes::IntCC::Equal => Some(left == right),

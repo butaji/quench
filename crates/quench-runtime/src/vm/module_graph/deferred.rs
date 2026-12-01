@@ -69,8 +69,19 @@ impl Vm {
 
     /// The namespace answer for a module that has already settled: `Some` when the namespace
     /// is answered, `None` when the module still has to be evaluated.
-    fn settled_deferred_namespace(&mut self, p: &ResidualProgram, namespace: Value, cache_key: &str) -> Result<Option<Value>, JsError> {
-        match self.realm.promise.modules.get(cache_key).map(|record| record.outcome) {
+    fn settled_deferred_namespace(
+        &mut self,
+        p: &ResidualProgram,
+        namespace: Value,
+        cache_key: &str,
+    ) -> Result<Option<Value>, JsError> {
+        match self
+            .realm
+            .promise
+            .modules
+            .get(cache_key)
+            .map(|record| record.outcome)
+        {
             Some(ModuleOutcome::Errored(reason)) => Err(JsError::thrown(
                 reason,
                 "deferred module evaluation failed".into(),
@@ -89,7 +100,14 @@ impl Vm {
 
     /// Settles a deferred module's own evaluation: the namespace takes the exports on success,
     /// and the record settles either way.
-    fn finish_deferred_evaluation(&mut self, p: &ResidualProgram, namespace: Value, cache_key: String, module: ModuleSource, result: Result<Value, JsError>) -> Result<Value, JsError> {
+    fn finish_deferred_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        namespace: Value,
+        cache_key: String,
+        module: ModuleSource,
+        result: Result<Value, JsError>,
+    ) -> Result<Value, JsError> {
         match result {
             Ok(evaluated) => {
                 self.copy_module_namespace(evaluated, namespace, p)?;
@@ -153,10 +171,10 @@ impl Vm {
         if record.and_then(ModuleRecord::deferred_namespace).is_some() {
             return Ok(());
         }
-        if record.is_none() && let Some(message) = self.static_module_early_error(module) {
-            return self
-                .syntax_error_result(p, &message)
-                .map(|_| ());
+        if record.is_none()
+            && let Some(message) = self.static_module_early_error(module)
+        {
+            return self.syntax_error_result(p, &message).map(|_| ());
         }
         let namespace = self.deferred_module_namespace(p, module)?;
         self.realm

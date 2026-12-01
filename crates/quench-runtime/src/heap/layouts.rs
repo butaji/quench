@@ -17,9 +17,12 @@
 //! common case.
 
 use rustc_hash::FxHashMap;
-use std::sync::Mutex;
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 use std::cell::UnsafeCell;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Distinct headers the table holds: 32 MiB of address space, resident only where written.
@@ -99,16 +102,25 @@ extern "C" fn map_fixed_table() {
 #[unsafe(link_section = ".init_array")]
 static MAP_FIXED_TABLE: extern "C" fn() = map_fixed_table;
 
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 #[repr(C, align(4096))]
 struct Table(UnsafeCell<[u64; LAYOUT_CAPACITY]>);
 // SAFETY: an entry is written once, under `MAP`'s lock, before its id exists anywhere; every
 // read of it follows the id's publication, and no entry is written twice.
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 unsafe impl Sync for Table {}
 
 // SAFETY: all-zero bits are a valid table; the zeroed static lands in .bss.
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 static TABLE: Table = unsafe { std::mem::zeroed() };
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static MAP: Mutex<Option<FxHashMap<u64, u32>>> = Mutex::new(None);
@@ -121,9 +133,15 @@ static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << 
 /// The base address of the table, entry `id` at `id * 8` past it.
 #[inline(always)]
 pub fn table_base() -> *const u64 {
-    #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple")))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_vendor = "apple")
+    ))]
     return FIXED_TABLE as *const u64;
-    #[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+    #[cfg(not(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_vendor = "apple")
+    )))]
     return TABLE.0.get().cast();
 }
 
@@ -194,7 +212,9 @@ mod tests {
         assert_eq!(intern(0x1234_5678_9abc_def0), a);
         assert_eq!(word(a), 0x1234_5678_9abc_def0);
         assert_eq!(word(b), 0x0fed_cba9_8765_4321);
-        let other = std::thread::spawn(|| intern(0x1234_5678_9abc_def0)).join().unwrap();
+        let other = std::thread::spawn(|| intern(0x1234_5678_9abc_def0))
+            .join()
+            .unwrap();
         assert_eq!(other, a);
     }
 }

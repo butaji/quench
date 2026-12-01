@@ -6,7 +6,7 @@
 //! waiting `next()` or is counted; counted ticks are yielded before an abort is observed. An
 //! abort clears the interval and rejects the waiting `next()` with an `AbortError`; `return`
 //! and `throw` finish the generator.
-use crate::modules::js::{get, is_undefined, put, Context};
+use crate::modules::js::{Context, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 /// The generator's lifecycle: not yet run, waiting for ticks, or finished.
@@ -21,7 +21,10 @@ impl Phase {
     const ALL: [Phase; 3] = [Phase::Fresh, Phase::Running, Phase::Done];
 
     fn code(self) -> f64 {
-        Self::ALL.iter().position(|phase| *phase == self).unwrap_or_default() as f64
+        Self::ALL
+            .iter()
+            .position(|phase| *phase == self)
+            .unwrap_or_default() as f64
     }
 
     fn of(code: f64) -> Phase {
@@ -34,11 +37,11 @@ const DELAY: &str = "delay";
 pub(crate) use crate::modules::keys::VALUE;
 const OPTIONS: &str = "options";
 const TICKS: &str = "ticks";
-pub(crate) use crate::modules::keys::WAITERS;
-pub(crate) use crate::modules::keys::HANDLE;
-pub(crate) use crate::modules::keys::SIGNAL;
-pub(crate) use crate::modules::keys::LISTENER;
 use crate::modules::keys::ABORT_EVENT;
+pub(crate) use crate::modules::keys::HANDLE;
+pub(crate) use crate::modules::keys::LISTENER;
+pub(crate) use crate::modules::keys::SIGNAL;
+pub(crate) use crate::modules::keys::WAITERS;
 
 fn phase(c: &mut Context<'_>, state: RootId) -> Result<Phase, RootedError> {
     let code = get(c, state, PHASE)?;
@@ -59,13 +62,22 @@ fn iteration_result(c: &mut Context<'_>, value: RootId, done: bool) -> Result<Ro
     Ok(result)
 }
 
-fn settle(c: &mut Context<'_>, promise: RootId, value: RootId, done: bool) -> Result<(), RootedError> {
+fn settle(
+    c: &mut Context<'_>,
+    promise: RootId,
+    value: RootId,
+    done: bool,
+) -> Result<(), RootedError> {
     let result = iteration_result(c, value, done)?;
     c.resolve_promise_rooted(promise, result)
 }
 
 /// `setInterval(delay, value, options)`.
-pub(crate) fn set_interval(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_interval(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     for (index, name) in [DELAY, VALUE, OPTIONS].into_iter().enumerate() {
         let value = args.get(index).copied().unwrap_or_else(|| c.undefined());
@@ -78,9 +90,18 @@ pub(crate) fn set_interval(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
     put(c, state, WAITERS, waiters)?;
     let iterator = c.object_rooted()?;
     for (name, operation) in [
-        ("next", crate::host::shared_vm::marked_operation!("timersIntervalNext")),
-        ("return", crate::host::shared_vm::marked_operation!("timersIntervalReturn")),
-        ("throw", crate::host::shared_vm::marked_operation!("timersIntervalThrow")),
+        (
+            "next",
+            crate::host::shared_vm::marked_operation!("timersIntervalNext"),
+        ),
+        (
+            "return",
+            crate::host::shared_vm::marked_operation!("timersIntervalReturn"),
+        ),
+        (
+            "throw",
+            crate::host::shared_vm::marked_operation!("timersIntervalThrow"),
+        ),
     ] {
         let method = c.host_function_named_with_data(operation.id(), name, state)?;
         c.define_named_data_property_rooted(iterator, name, method, true, false, true)?;
@@ -88,14 +109,20 @@ pub(crate) fn set_interval(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let key = get(c, symbol, "asyncIterator")?;
-    let identity =
-        c.host_function_named(crate::host::shared_vm::operation!("timersIntervalIterator"), "[Symbol.asyncIterator]")?;
+    let identity = c.host_function_named(
+        crate::host::shared_vm::operation!("timersIntervalIterator"),
+        "[Symbol.asyncIterator]",
+    )?;
     c.define_data_property_rooted(iterator, key, identity, true, false, true)?;
     Ok(iterator)
 }
 
 /// `[Symbol.asyncIterator]()`: the iterator itself.
-pub(crate) fn iterator(_: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn iterator(
+    _: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(receiver)
 }
 
@@ -112,10 +139,14 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
             && !c.is_array_rooted(options)?
             && !c.rooted_value(options).is_some_and(|value| value.is_null());
         if !valid {
-            return thrown(super::util_shared_vm::argument_type_error(c, options, "options", "Object"));
+            return thrown(super::util_shared_vm::argument_type_error(
+                c, options, "options", "Object",
+            ));
         }
         let signal = get(c, options, SIGNAL)?;
-        if let Err(error) = super::util_shared_vm::validate_abort_signal(c, signal, "options.signal") {
+        if let Err(error) =
+            super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")
+        {
             return thrown(Ok(error));
         }
         let referenced = get(c, options, "ref")?;
@@ -124,7 +155,12 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
         } else if let Some(flag) = c.rooted_value(referenced).and_then(|value| value.as_bool()) {
             flag
         } else {
-            return thrown(super::util_shared_vm::argument_type_error(c, referenced, "options.ref", "boolean"));
+            return thrown(super::util_shared_vm::argument_type_error(
+                c,
+                referenced,
+                "options.ref",
+                "boolean",
+            ));
         };
         (signal, referenced)
     };
@@ -132,12 +168,18 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
     if !is_undefined(c, signal) && aborted(c, signal)? {
         return super::timers_shared_vm::abort_error(c, signal).map(Some);
     }
-    let tick = c.host_function_with_data(crate::host::shared_vm::operation!("timersIntervalTick"), state)?;
+    let tick = c.host_function_with_data(
+        crate::host::shared_vm::operation!("timersIntervalTick"),
+        state,
+    )?;
     let delay = get(c, state, DELAY)?;
     let handle = super::timers_shared_vm::schedule_timer(c, &[tick, delay], true, referenced)?;
     put(c, state, HANDLE, handle)?;
     if !is_undefined(c, signal) {
-        let listener = c.host_function_with_data(crate::host::shared_vm::operation!("timersIntervalAbort"), state)?;
+        let listener = c.host_function_with_data(
+            crate::host::shared_vm::operation!("timersIntervalAbort"),
+            state,
+        )?;
         put(c, state, LISTENER, listener)?;
         let add = get(c, signal, "addEventListener")?;
         let event = c.string_rooted(ABORT_EVENT);
@@ -269,7 +311,11 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Root
 }
 
 /// `return(value)`: the generator finishes with `value`.
-pub(crate) fn finish_with_return(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn finish_with_return(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let value = args.first().copied().unwrap_or_else(|| c.undefined());
     let promise = c.pending_promise_rooted()?;
@@ -285,7 +331,11 @@ pub(crate) fn finish_with_return(c: &mut Context<'_>, _: RootId, args: &[RootId]
 }
 
 /// `throw(error)`: the generator finishes by throwing `error`.
-pub(crate) fn finish_with_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn finish_with_throw(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let error = args.first().copied().unwrap_or_else(|| c.undefined());
     let promise = c.pending_promise_rooted()?;

@@ -63,13 +63,16 @@ impl Analysis<'_> {
         match state.get(register, function.registers)? {
             Slot::Memory if Some(register) == memory_register => {}
             Slot::Binding(slot)
-                if self.binds_direct_memory(slot) && memory_slot.is_none_or(|known| known == slot) =>
+                if self.binds_direct_memory(slot)
+                    && memory_slot.is_none_or(|known| known == slot) =>
             {
                 *memory_slot = Some(slot);
             }
             _ => return None,
         }
-        memory_slot.is_some_and(|slot| self.supports_compiled_memory(slot)).then_some(())
+        memory_slot
+            .is_some_and(|slot| self.supports_compiled_memory(slot))
+            .then_some(())
     }
 
     /// The byte offset a vector access adds to its address (`WasmMemoryAddress`).
@@ -79,7 +82,10 @@ impl Analysis<'_> {
     }
 
     /// A shuffle's lane selectors: sixteen byte indices into its two operands.
-    pub(super) fn shuffle_lanes(&self, index: usize) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
+    pub(super) fn shuffle_lanes(
+        &self,
+        index: usize,
+    ) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         self.vm.heap_reads().v128(self.constant(index)?)
     }
 
@@ -97,11 +103,22 @@ impl Analysis<'_> {
     /// (`declared`, an image's), else the instance's cell.
     fn binding(&self, slot: u32) -> quench_runtime::WasmBindingType {
         use quench_runtime::WasmBindingType as Binding;
-        if let Some(declared) = self.declared { return declared.get(slot as usize).copied().unwrap_or(Binding::Other); }
+        if let Some(declared) = self.declared {
+            return declared
+                .get(slot as usize)
+                .copied()
+                .unwrap_or(Binding::Other);
+        }
         let heap = self.vm.heap_reads();
-        match heap.environment_slot(self.env, slot as usize).and_then(|binding| heap.get(binding)) {
+        match heap
+            .environment_slot(self.env, slot as usize)
+            .and_then(|binding| heap.get(binding))
+        {
             Some(Cell::WasmGlobal { ty, .. }) => Binding::Global(*ty),
-            Some(Cell::WasmMemory { bytes, header, .. }) => Binding::Memory { ty: header.ty, direct: bytes.is_direct() },
+            Some(Cell::WasmMemory { bytes, header, .. }) => Binding::Memory {
+                ty: header.ty,
+                direct: bytes.is_direct(),
+            },
             Some(Cell::WasmTable { table64, .. }) => Binding::Table { table64: *table64 },
             _ => Binding::Other,
         }
@@ -109,12 +126,18 @@ impl Analysis<'_> {
 
     /// The type of the global bound at environment slot `slot`.
     pub(super) fn global_type(&self, slot: u32) -> Option<quench_runtime::WasmType> {
-        match self.binding(slot) { quench_runtime::WasmBindingType::Global(ty) => Some(ty), _ => None }
+        match self.binding(slot) {
+            quench_runtime::WasmBindingType::Global(ty) => Some(ty),
+            _ => None,
+        }
     }
 
     /// Whether `slot` binds a memory compiled code can view (`MemoryStorage::is_direct`).
     pub(super) fn binds_direct_memory(&self, slot: u32) -> bool {
-        matches!(self.binding(slot), quench_runtime::WasmBindingType::Memory { direct: true, .. })
+        matches!(
+            self.binding(slot),
+            quench_runtime::WasmBindingType::Memory { direct: true, .. }
+        )
     }
 
     /// Whether a bound memory has the representation supported by native
@@ -125,7 +148,10 @@ impl Analysis<'_> {
     }
 
     pub(super) fn binds_table32(&self, slot: u32) -> bool {
-        matches!(self.binding(slot), quench_runtime::WasmBindingType::Table { table64: false })
+        matches!(
+            self.binding(slot),
+            quench_runtime::WasmBindingType::Table { table64: false }
+        )
     }
 
     pub(super) fn signature(&self, index: u32) -> Option<&quench_runtime::WasmSignature> {
@@ -151,7 +177,12 @@ impl Analysis<'_> {
     }
 
     /// The function's plan, assuming every function in `callable` compiles.
-    pub(super) fn plan(&self, index: usize, callable: &quench_runtime::bitset::BitSet, memory_slot: &mut Option<u32>) -> Option<Plan> {
+    pub(super) fn plan(
+        &self,
+        index: usize,
+        callable: &quench_runtime::bitset::BitSet,
+        memory_slot: &mut Option<u32>,
+    ) -> Option<Plan> {
         let plan_started = self
             .compile_rejections
             .as_ref()
@@ -162,13 +193,28 @@ impl Analysis<'_> {
         let memory_register = crate::dispatch_fast::memory_register(function);
         let instructions = Self::widened_instructions(function);
         let entry = Self::entry_state(function, &params, parameter_base)?;
-        let (states, catches, bound) = self.settle_states(index, function, &instructions, callable, (memory_register, memory_slot), result, entry)?;
+        let (states, catches, bound) = self.settle_states(
+            index,
+            function,
+            &instructions,
+            callable,
+            (memory_register, memory_slot),
+            result,
+            entry,
+        )?;
         let operands = Self::operand_facts(&states, &instructions, function, bound);
         let seconds = Self::second_binding_facts(&states, &instructions, function);
         let references = Self::reference_registers(&states);
         let gc_reads = Self::gc_read_kinds(&states, &instructions, function);
         if let Some(started) = plan_started {
-            plan_report::report(index, started, memory_before, instructions.len(), usize::from(function.registers), &states);
+            plan_report::report(
+                index,
+                started,
+                memory_before,
+                instructions.len(),
+                usize::from(function.registers),
+                &states,
+            );
         }
         Some(Plan {
             params,
@@ -184,12 +230,24 @@ impl Analysis<'_> {
 
     /// The function's instructions, widened, in order.
     fn widened_instructions(function: &Function) -> Vec<WideInstruction> {
-        function.code.iter().map(|packed| function.widened(*packed)).collect()
+        function
+            .code
+            .iter()
+            .map(|packed| function.widened(*packed))
+            .collect()
     }
 
     /// The signature a plan admits for function `index`, with its parameter register base; a
     /// function outside it is rejected with its reason.
-    fn checked_signature(&self, index: usize, function: &Function) -> Option<(Vec<quench_runtime::WasmType>, Option<quench_runtime::WasmType>, usize)> {
+    fn checked_signature(
+        &self,
+        index: usize,
+        function: &Function,
+    ) -> Option<(
+        Vec<quench_runtime::WasmType>,
+        Option<quench_runtime::WasmType>,
+        usize,
+    )> {
         let Some(signature) = self.signature(index as u32) else {
             self.reject(index, || "missing-signature".into());
             return None;
@@ -226,7 +284,11 @@ impl Analysis<'_> {
     }
 
     /// The state at entry: each parameter's kind in its register.
-    fn entry_state(function: &Function, params: &[quench_runtime::WasmType], parameter_base: usize) -> Option<AnalysisState> {
+    fn entry_state(
+        function: &Function,
+        params: &[quench_runtime::WasmType],
+        parameter_base: usize,
+    ) -> Option<AnalysisState> {
         let mut entry = AnalysisState::new();
         for (offset, ty) in params.iter().enumerate() {
             entry.set(
@@ -249,7 +311,11 @@ impl Analysis<'_> {
         memory: (Option<u16>, &mut Option<u32>),
         result: Option<quench_runtime::WasmType>,
         entry: AnalysisState,
-    ) -> Option<(Vec<Option<AnalysisState>>, Vec<Option<wasm_catch::Catch>>, u16)> {
+    ) -> Option<(
+        Vec<Option<AnalysisState>>,
+        Vec<Option<wasm_catch::Catch>>,
+        u16,
+    )> {
         let mut states: Vec<Option<AnalysisState>> = vec![None; instructions.len()];
         states[0] = Some(entry);
         let mut work = vec![0usize];
@@ -262,22 +328,43 @@ impl Analysis<'_> {
             self.check_callee(index, pc, instruction, callable)?;
             wasm_catch::raise_edge(&mut states, &mut work, catches[pc], &state, bound)?;
             if self
-                .transfer(function, instruction, &mut state, callable, (memory.0, &mut *memory.1), result)
+                .transfer(
+                    function,
+                    instruction,
+                    &mut state,
+                    callable,
+                    (memory.0, &mut *memory.1),
+                    result,
+                )
                 .is_none()
             {
                 let op = instruction.op();
                 self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
                 return None;
             }
-            self.join_successors(index, function, pc, instruction, &state, &mut states, &mut work)?;
+            self.join_successors(
+                index,
+                function,
+                pc,
+                instruction,
+                &state,
+                &mut states,
+                &mut work,
+            )?;
         }
         Some((states, catches, bound))
     }
 
     /// Rejects the function where the instruction at `pc` calls a callee it does not compile.
-    fn check_callee(&self, index: usize, pc: usize, instruction: WideInstruction, callable: &quench_runtime::bitset::BitSet) -> Option<()> {
-        if let Some(callee) = Step::of(instruction.op(), instruction.imm())
-            .and_then(|step| step.callee(instruction))
+    fn check_callee(
+        &self,
+        index: usize,
+        pc: usize,
+        instruction: WideInstruction,
+        callable: &quench_runtime::bitset::BitSet,
+    ) -> Option<()> {
+        if let Some(callee) =
+            Step::of(instruction.op(), instruction.imm()).and_then(|step| step.callee(instruction))
             && !callable.contains(callee)
             && !self.experimental_root_compilation
         {
@@ -331,7 +418,9 @@ impl Analysis<'_> {
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
                 let operand = Step::of(instruction.op(), instruction.imm())
-                    .map_or(instruction.b(), |step| step.operand(*instruction, function.registers));
+                    .map_or(instruction.b(), |step| {
+                        step.operand(*instruction, function.registers)
+                    });
                 Some(state.get(operand, bound).unwrap_or(Slot::Conflict))
             })
             .collect()
@@ -348,7 +437,8 @@ impl Analysis<'_> {
             .zip(instructions)
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
-                let register = Step::of(instruction.op(), instruction.imm())?.second_binding(*instruction)?;
+                let register =
+                    Step::of(instruction.op(), instruction.imm())?.second_binding(*instruction)?;
                 state.get(register, function.registers)
             })
             .collect()
@@ -381,7 +471,11 @@ impl Analysis<'_> {
             .iter()
             .zip(instructions)
             .map(|(state, instruction)| {
-                let (Some(state), Some(reads)) = (state.as_ref(), allocating_reads(*instruction).or_else(|| wasm_exception_stage::reads(*instruction))) else {
+                let (Some(state), Some(reads)) = (
+                    state.as_ref(),
+                    allocating_reads(*instruction)
+                        .or_else(|| wasm_exception_stage::reads(*instruction)),
+                ) else {
                     return Vec::new();
                 };
                 // Every operand is checked as a value at analysis, so none is dropped here.
@@ -418,22 +512,38 @@ impl Analysis<'_> {
                 };
                 wasm_stage::transfer(state, function.registers, instruction, operation, &value)
             }
-            Step::Instance(step) => {
-                self.transfer_instance(function, instruction, state, step, (memory_register, memory_slot))
-            }
-            Step::Memory(step) => {
-                self.transfer_memory(function, instruction, state, step, (memory_register, *memory_slot))
-            }
-            Step::Table(op) => {
-                self.transfer_table(function, instruction, state, op, (memory_register, *memory_slot))
-            }
+            Step::Instance(step) => self.transfer_instance(
+                function,
+                instruction,
+                state,
+                step,
+                (memory_register, memory_slot),
+            ),
+            Step::Memory(step) => self.transfer_memory(
+                function,
+                instruction,
+                state,
+                step,
+                (memory_register, *memory_slot),
+            ),
+            Step::Table(op) => self.transfer_table(
+                function,
+                instruction,
+                state,
+                op,
+                (memory_register, *memory_slot),
+            ),
             Step::Gc(op) => self.transfer_gc(function, instruction, state, op),
             Step::Exception(op) => self.transfer_exception(function, instruction, state, op),
             Step::Flow(flow) => self.transfer_flow(function, instruction, state, flow, result),
             Step::Call(call) => self.transfer_call(function, instruction, state, call, callable),
-            Step::Simd(step) => {
-                self.transfer_simd(function, instruction, state, step, (memory_register, memory_slot))
-            }
+            Step::Simd(step) => self.transfer_simd(
+                function,
+                instruction,
+                state,
+                step,
+                (memory_register, memory_slot),
+            ),
             Step::Atomic(_) => None,
         }
     }

@@ -14,19 +14,18 @@ pub(super) const ATOMIC_TIMEOUT_ARGUMENT: usize = 3;
 /// make cannot overflow.
 const WAIT_TIMEOUT_CAP_DIVISOR: f64 = 2.0;
 
-
 /// The operands an `Atomics` access reads from its arguments, converted by `atomic_operands`.
 pub(super) struct AtomicOperands {
     /// The converted value, or the expected value of a compare-exchange.
-    pub(super)first: u64,
+    pub(super) first: u64,
     /// The converted replacement of a compare-exchange.
-    pub(super)replacement: u64,
+    pub(super) replacement: u64,
     /// The value `Atomics.store` returns: the converted value as a Number or BigInt.
-    pub(super)stored: Option<Value>,
+    pub(super) stored: Option<Value>,
     /// How many waiters `Atomics.notify` wakes.
-    pub(super)count: usize,
+    pub(super) count: usize,
     /// The wait timeout, `None` when the wait has none.
-    pub(super)timeout: Option<std::time::Duration>,
+    pub(super) timeout: Option<std::time::Duration>,
 }
 
 /// The number of waiters `Atomics.notify` wakes for a count argument `n`: none for NaN or a
@@ -64,7 +63,9 @@ impl Vm {
             let (first, stored) = self.atomic_operand(
                 p,
                 kind,
-                args.get(ATOMIC_VALUE_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
+                args.get(ATOMIC_VALUE_ARGUMENT)
+                    .copied()
+                    .unwrap_or(Value::UNDEFINED),
             )?;
             operands.first = first;
             operands.stored = Some(stored);
@@ -72,7 +73,9 @@ impl Vm {
                 let (replacement, _) = self.atomic_operand(
                     p,
                     kind,
-                    args.get(ATOMIC_REPLACEMENT_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
+                    args.get(ATOMIC_REPLACEMENT_ARGUMENT)
+                        .copied()
+                        .unwrap_or(Value::UNDEFINED),
                 )?;
                 operands.replacement = replacement;
             }
@@ -85,7 +88,11 @@ impl Vm {
 
     /// The waiter count `Atomics.notify` reads from its count argument; every waiter when the
     /// argument is absent or undefined.
-    fn atomic_notify_count_arg(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<usize, JsError> {
+    fn atomic_notify_count_arg(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<usize, JsError> {
         match args.get(ATOMIC_NOTIFY_COUNT_ARGUMENT).copied() {
             Some(v) if !v.is_undefined() => Ok(notify_count(self.to_number(p, v)?)),
             _ => Ok(usize::MAX),
@@ -127,7 +134,9 @@ impl Vm {
     ) -> Result<Option<std::time::Duration>, JsError> {
         let n = self.to_number(
             p,
-            args.get(ATOMIC_TIMEOUT_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
+            args.get(ATOMIC_TIMEOUT_ARGUMENT)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
         )?;
         Ok(if n.is_nan() || n == f64::INFINITY {
             None

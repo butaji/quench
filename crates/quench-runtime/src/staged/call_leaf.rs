@@ -19,10 +19,10 @@
 //! - the frame push: replaced by the leaf record (`enter_leaf`), the one family-specific step;
 //! - completion: the leaf record's caller (`complete_leaf`) in place of `protocol::pop_plain`'s.
 
+use super::Stage;
 use super::frame;
 use super::protocol::bind_this;
 use super::region::Region;
-use super::Stage;
 use crate::Value;
 
 /// What a leaf's records read of the context its call runs them in: which of the receiver and
@@ -63,7 +63,9 @@ pub const LEAF_FORM_AT: i32 = 34;
 
 /// The byte offset of context word `word` below a window's register 0.
 #[inline(always)]
-const fn context_at(word: usize) -> i32 { -((word * frame::VALUE_WORD_BYTES) as i32) }
+const fn context_at(word: usize) -> i32 {
+    -((word * frame::VALUE_WORD_BYTES) as i32)
+}
 
 /// What a leaf call records in place of its activation (`enter_leaf`).
 #[derive(Clone, Copy)]
@@ -104,7 +106,12 @@ pub struct LeafCaller<W> {
 /// family or `null` (`protocol::bind_this`'s guard). Any other receiver (a primitive to box)
 /// leaves at `miss`. Reads and writes no memory.
 #[inline(always)]
-pub fn guard_receiver_binds<S: Stage>(stage: &mut S, receiver: S::Word, sloppy: bool, miss: S::Miss) -> Option<()> {
+pub fn guard_receiver_binds<S: Stage>(
+    stage: &mut S,
+    receiver: S::Word,
+    sloppy: bool,
+    miss: S::Miss,
+) -> Option<()> {
     if !sloppy {
         return Some(());
     }
@@ -124,14 +131,25 @@ pub fn guard_receiver_binds<S: Stage>(stage: &mut S, receiver: S::Word, sloppy: 
 /// Reads nothing. The tier fills the window and moves its own registers and records to the
 /// callee's; the stack's top stays where it is until the leaf materializes.
 #[inline(always)]
-pub fn enter_leaf<S: Stage>(stage: &mut S, leaf: S::Word, window: S::Word, entry: LeafEntry<S::Word>, context: LeafContext<S::Word>) {
+pub fn enter_leaf<S: Stage>(
+    stage: &mut S,
+    leaf: S::Word,
+    window: S::Word,
+    entry: LeafEntry<S::Word>,
+    context: LeafContext<S::Word>,
+) {
     let frame = Region::Frame.mutable();
     if binds_this(entry.form) {
         stage.store_u64(frame, window, context_at(frame::CONTEXT_THIS), context.this);
     }
     let record = Region::Dispatch.mutable();
     stage.store_u64(record, leaf, LEAF_CALL_AT, entry.call);
-    stage.store_u64(record, leaf, LEAF_CALLER_REGISTERS_AT, entry.caller_registers);
+    stage.store_u64(
+        record,
+        leaf,
+        LEAF_CALLER_REGISTERS_AT,
+        entry.caller_registers,
+    );
     stage.store_u64(record, leaf, LEAF_CALLER_BASE_AT, entry.caller_base);
     stage.store_u64(record, leaf, LEAF_TARGET_AT, entry.target);
     stage.store_u16(record, leaf, LEAF_ARGC_AT, entry.argc);
@@ -139,7 +157,12 @@ pub fn enter_leaf<S: Stage>(stage: &mut S, leaf: S::Word, window: S::Word, entry
     stage.store_u8(record, leaf, LEAF_FORM_AT, form);
     if swaps_env(entry.form) {
         stage.store_u64(frame, window, context_at(frame::CONTEXT_ENV), context.env);
-        stage.store_u64(frame, window, context_at(frame::CONTEXT_CAPTURE), context.capture);
+        stage.store_u64(
+            frame,
+            window,
+            context_at(frame::CONTEXT_CAPTURE),
+            context.capture,
+        );
     }
 }
 
@@ -150,7 +173,11 @@ pub fn enter_leaf<S: Stage>(stage: &mut S, leaf: S::Word, window: S::Word, entry
 /// the call's value to the record's result register and continues past the call record; a
 /// crossing leaf's tier enters the caller's program again.
 #[inline(always)]
-pub fn complete_leaf<S: Stage>(stage: &mut S, leaf: S::Word, miss: S::Miss) -> Option<LeafCaller<S::Word>> {
+pub fn complete_leaf<S: Stage>(
+    stage: &mut S,
+    leaf: S::Word,
+    miss: S::Miss,
+) -> Option<LeafCaller<S::Word>> {
     let record = Region::Dispatch.mutable();
     let call = stage.load_u64(record, leaf, LEAF_CALL_AT);
     let running = stage.ne_imm(call, 0u64);
@@ -159,7 +186,11 @@ pub fn complete_leaf<S: Stage>(stage: &mut S, leaf: S::Word, miss: S::Miss) -> O
     stage.store_u64(record, leaf, LEAF_CALL_AT, none);
     let registers = stage.load_u64(record, leaf, LEAF_CALLER_REGISTERS_AT);
     let base = stage.load_u64(record, leaf, LEAF_CALLER_BASE_AT);
-    Some(LeafCaller { call, registers, base })
+    Some(LeafCaller {
+        call,
+        registers,
+        base,
+    })
 }
 
 /// A tier's fill of a leaf call's window: the values the call passed, then `undefined` up to the
@@ -174,8 +205,14 @@ pub trait LeafWindow<S: Stage> {
 /// call records of a leaf target, a crossing leaf's, a getter's leaf and a cell body's leaf
 /// run it. The tier moves its registers and records to the callee's.
 #[inline(always)]
-pub fn step_leaf_call_of<S: Stage, F: LeafWindow<S>>(stage: &mut S, window_fill: &mut F, leaf: S::Word, window: S::Word,
-    entry: LeafEntry<S::Word>, context: LeafContext<S::Word>) {
+pub fn step_leaf_call_of<S: Stage, F: LeafWindow<S>>(
+    stage: &mut S,
+    window_fill: &mut F,
+    leaf: S::Word,
+    window: S::Word,
+    entry: LeafEntry<S::Word>,
+    context: LeafContext<S::Word>,
+) {
     window_fill.fill(stage, window);
     enter_leaf(stage, leaf, window, entry, context);
 }
@@ -184,8 +221,13 @@ pub fn step_leaf_call_of<S: Stage, F: LeafWindow<S>>(stage: &mut S, window_fill:
 /// the call's result register, at the byte offset `result_at` gives for the caller's call record.
 /// The one step of every leaf return. Leaves at `miss` where no leaf runs, changing nothing.
 #[inline(always)]
-pub fn step_leaf_return_of<S: Stage>(stage: &mut S, leaf: S::Word, value: S::Word,
-    result_at: impl FnOnce(&mut S, S::Word) -> S::Word, miss: S::Miss) -> Option<LeafCaller<S::Word>> {
+pub fn step_leaf_return_of<S: Stage>(
+    stage: &mut S,
+    leaf: S::Word,
+    value: S::Word,
+    result_at: impl FnOnce(&mut S, S::Word) -> S::Word,
+    miss: S::Miss,
+) -> Option<LeafCaller<S::Word>> {
     let caller = complete_leaf(stage, leaf, miss)?;
     let offset = result_at(stage, caller.call);
     let result = stage.add(caller.registers, offset);
@@ -201,8 +243,19 @@ pub fn step_leaf_return_of<S: Stage>(stage: &mut S, leaf: S::Word, value: S::Wor
 /// Reads nothing. The tier pushes the activation itself (`protocol::push_plain` for a plain
 /// completion).
 #[inline(always)]
-pub fn materialize_leaf_context<S: Stage>(stage: &mut S, window: S::Word, form: LeafForm, this: Option<S::Word>, env: S::Word, capture: S::Word) {
-    debug_assert_eq!(this.is_some(), !binds_this(form), "a form binding no receiver binds it at materialization");
+pub fn materialize_leaf_context<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    form: LeafForm,
+    this: Option<S::Word>,
+    env: S::Word,
+    capture: S::Word,
+) {
+    debug_assert_eq!(
+        this.is_some(),
+        !binds_this(form),
+        "a form binding no receiver binds it at materialization"
+    );
     let frame = Region::Frame.mutable();
     if let Some(this) = this {
         stage.store_u64(frame, window, context_at(frame::CONTEXT_THIS), this);

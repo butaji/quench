@@ -24,7 +24,10 @@ impl JsString {
     /// these may be dropped off the thread that owns the heap (`StoppedStringSweep`).
     #[inline]
     pub(crate) fn drop_is_local(&self) -> bool {
-        matches!(self.repr, Repr::Flat(FlatUnits::Short(_) | FlatUnits::Parts(_)))
+        matches!(
+            self.repr,
+            Repr::Flat(FlatUnits::Short(_) | FlatUnits::Parts(_))
+        )
     }
 
     /// Bytes of flat units this string holds; a rope owns only its node until it flattens.
@@ -49,7 +52,9 @@ impl JsString {
 impl Clone for JsString {
     #[inline(always)]
     fn clone(&self) -> Self {
-        Self { repr: self.repr.clone() }
+        Self {
+            repr: self.repr.clone(),
+        }
     }
 }
 

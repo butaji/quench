@@ -1,18 +1,27 @@
 use super::root::WeakHandle;
-use crate::staged::record_heads::ObjectHead;
+use super::{
+    ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts,
+    thin_slice,
+};
+use super::{WeakMapEntries, WeakSetEntries};
 use crate::bytecode::Atom;
+use crate::staged::record_heads::ObjectHead;
 use crate::value::{HeapReference, Value};
 use crate::value_vec::{
     INLINE_PROPERTY_COUNT, VALUE_VEC_INTEGRITY_BITS, VALUE_VEC_START_BITS, ValueArena, ValueVec,
 };
 use crate::vm::program_store::ProgramId;
 use crate::vm::wtf16::JsString;
-use super::{WeakMapEntries, WeakSetEntries};
-use super::{ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts, thin_slice};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod array_object;
+#[cfg(test)]
+mod array_record_tests;
 mod await_state;
+#[cfg(test)]
+mod cell_layout_tests;
+mod cell_variants;
 mod global_values;
 mod modes;
 mod prototype_values;
@@ -20,12 +29,6 @@ mod shape_id;
 mod snapshot;
 mod typed_array_kind;
 mod wasm_fields;
-mod array_object;
-#[cfg(test)]
-mod array_record_tests;
-#[cfg(test)]
-mod cell_layout_tests;
-mod cell_variants;
 pub use cell_variants::*;
 mod environment_slots;
 mod native_dispatch;
@@ -36,17 +39,23 @@ mod object_payload_tests;
 mod object_state;
 mod object_storage;
 pub use await_state::{AwaitKind, AwaitRole, AwaitState};
-pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};
-pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
-pub(crate) use typed_array_kind::for_each_typed_array;
-pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
-#[allow(unused_imports)]
-pub use prototype_values::{PrototypeValueWatch, hold_prototype_values, subscribe_prototype_layouts, subscribe_prototype_values, watch_prototype_values};
-#[allow(unused_imports)]
-pub use global_values::{GlobalCell, GlobalFact, GlobalLayoutFact, global_layout_fact, global_value_fact, note_global_shadowed, note_global_write, subscribe_global_layout, subscribe_global_value};
 #[cfg(any(test, feature = "test-support"))]
 #[quench_macros::test_visible]
 pub(crate) use global_values::new_table;
+#[allow(unused_imports)]
+pub use global_values::{
+    GlobalCell, GlobalFact, GlobalLayoutFact, global_layout_fact, global_value_fact,
+    note_global_shadowed, note_global_write, subscribe_global_layout, subscribe_global_value,
+};
+pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
+#[allow(unused_imports)]
+pub use prototype_values::{
+    PrototypeValueWatch, hold_prototype_values, subscribe_prototype_layouts,
+    subscribe_prototype_values, watch_prototype_values,
+};
+pub(crate) use typed_array_kind::for_each_typed_array;
+pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
+pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};
 
 /// Changes at the prototype-layout events no single prototype names: a collection frees a
 /// prototype whose record may then be reused (`Heap::retire_dead_prototypes`), shape
@@ -850,7 +859,8 @@ pub struct InlineObjectHeader {
 
 impl InlineObjectHeader {
     /// The inline shape this header stores.
-    #[inline] pub(crate) fn shape(self) -> u32 {
+    #[inline]
+    pub(crate) fn shape(self) -> u32 {
         ValueVec::from_parts(0, super::layouts::word(self.layout) as u32).auxiliary()
     }
 
@@ -871,8 +881,14 @@ impl InlineObjectHeader {
     fn of_storage(proto: Value, storage: ValueVec) -> Self {
         // Its inline values are `undefined`, which the payload word holds, so the object has
         // no extras and nothing to drop.
-        let object = std::mem::ManuallyDrop::new(Object::with_property_storage(proto, storage, [Value::UNDEFINED; INLINE_PROPERTY_COUNT]));
-        Self { layout: object.layout }
+        let object = std::mem::ManuallyDrop::new(Object::with_property_storage(
+            proto,
+            storage,
+            [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+        ));
+        Self {
+            layout: object.layout,
+        }
     }
 }
 
@@ -922,11 +938,13 @@ impl std::ops::DerefMut for Object {
 /// the null and undefined sentinels at the top.
 const PROTO_NULL: u32 = PROTO_INDEX_BITS;
 const PROTO_UNDEFINED: u32 = PROTO_INDEX_BITS - 1;
+use crate::staged::object_encoding::PROTO_RECORD_WINDOW;
 /// Cells a heap may hold so that any of them can be a prototype (`staged::object_encoding`), and
 /// the link layout generated code reads: the legacy slots, then the object window, then the array
 /// window, each `PROTO_RECORD_WINDOW` links and aligned to it.
-pub(crate) use crate::staged::object_encoding::{MAX_HEAP_CELLS, PROTO_ARRAY_RECORD_BASE, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE};
-use crate::staged::object_encoding::PROTO_RECORD_WINDOW;
+pub(crate) use crate::staged::object_encoding::{
+    MAX_HEAP_CELLS, PROTO_ARRAY_RECORD_BASE, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE,
+};
 /// The legacy slots a heap reserves, every one of which a window link names (`heap::slots`).
 pub(crate) const LEGACY_SLOT_CAPACITY: usize = MAX_HEAP_CELLS;
 /// Window sizes of the prototype link space, one per family. A record space may grow past its
@@ -943,7 +961,8 @@ const PROTO_PROMISE_RECORD_BASE: u32 = PROTO_FUNCTION_RECORD_BASE + FUNCTION_PRO
 const PROTO_ITERATOR_RECORD_BASE: u32 = PROTO_PROMISE_RECORD_BASE + PROMISE_PROTO_WINDOW as u32;
 const PROTO_COLLECTION_RECORD_BASE: u32 = PROTO_ITERATOR_RECORD_BASE + ITERATOR_PROTO_WINDOW as u32;
 const PROTO_RECORD_END: u32 = PROTO_COLLECTION_RECORD_BASE + COLLECTION_PROTO_WINDOW as u32;
-const _: () = assert!(PROTO_ARRAY_RECORD_BASE == PROTO_OBJECT_RECORD_BASE + OBJECT_PROTO_WINDOW as u32);
+const _: () =
+    assert!(PROTO_ARRAY_RECORD_BASE == PROTO_OBJECT_RECORD_BASE + OBJECT_PROTO_WINDOW as u32);
 const _: () = assert!(PROTO_RECORD_END < PROTO_UNDEFINED);
 const _: () = assert!(PROTO_OBJECT_RECORD_BASE.is_multiple_of(OBJECT_PROTO_WINDOW as u32));
 const _: () = assert!(PROTO_ARRAY_RECORD_BASE.is_multiple_of(ARRAY_PROTO_WINDOW as u32));
@@ -990,7 +1009,9 @@ impl ProtoLink {
     }
 
     /// The link whose encoding is `bits` (`bits`'s inverse).
-    pub(crate) fn from_bits(bits: u32) -> Self { Self(bits) }
+    pub(crate) fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
 
     /// The link as the object header encodes it (`OBJECT.proto_mask`).
     #[inline(always)]
@@ -1046,13 +1067,17 @@ impl ProtoLink {
             index if index < PROTO_COLLECTION_RECORD_BASE => {
                 Value::direct_iterator(index - PROTO_ITERATOR_RECORD_BASE)
             }
-            index if index < PROTO_RECORD_END => Value::direct_collection(index - PROTO_COLLECTION_RECORD_BASE),
+            index if index < PROTO_RECORD_END => {
+                Value::direct_collection(index - PROTO_COLLECTION_RECORD_BASE)
+            }
             index => Value::from_bits(super::prototypes::bits(index - PROTO_RECORD_END)),
         }
     }
 }
 
-use crate::staged::object_encoding::{EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY, OBJECT_INLINE_STORAGE};
+use crate::staged::object_encoding::{
+    EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY, OBJECT_INLINE_STORAGE,
+};
 const _: () = assert!(
     PROTO_INDEX_BITS & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE | VALUE_VEC_INTEGRITY_BITS) == 0
         && (OBJECT_ARRAY | OBJECT_INLINE_STORAGE) & VALUE_VEC_INTEGRITY_BITS == 0
@@ -1090,7 +1115,8 @@ pub(super) const NATIVE_OBJECT_RECORD_ALIGN: usize = std::mem::align_of::<Object
 /// Where a record keeps its layout id; the header words are in the layout's table entry
 /// (`heap::layouts::table_base`), `meta` at `NATIVE_OBJECT_META_OFFSET` and `auxiliary` at
 /// `NATIVE_OBJECT_AUXILIARY_OFFSET` within it.
-pub(super) const NATIVE_OBJECT_LAYOUT_OFFSET: usize = std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, layout);
+pub(super) const NATIVE_OBJECT_LAYOUT_OFFSET: usize =
+    std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, layout);
 pub(super) const NATIVE_OBJECT_META_OFFSET: usize = crate::staged::object_encoding::META_OFFSET;
 pub(super) const NATIVE_OBJECT_AUXILIARY_OFFSET: usize = 0;
 
@@ -1100,12 +1126,17 @@ pub(super) const NATIVE_OBJECT_AUXILIARY_OFFSET: usize = 0;
 const fn header_word(meta: u32, auxiliary: u32) -> u64 {
     auxiliary as u64 | (meta as u64) << u32::BITS
 }
-pub(super) const NATIVE_OBJECT_PAYLOAD_OFFSET: usize = std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, payload);
+pub(super) const NATIVE_OBJECT_PAYLOAD_OFFSET: usize =
+    std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, payload);
 /// Where the extras head's fields are: the head is the record's first field (`ObjectExtras::head`).
-pub(super) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize = std::mem::offset_of!(ObjectExtras, head)
-    + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, arena_start);
-pub(super) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize = std::mem::offset_of!(ObjectExtras, head)
-    + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, inline_properties)
+pub(super) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize = std::mem::offset_of!(
+    ObjectExtras,
+    head
+) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, arena_start);
+pub(super) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize = std::mem::offset_of!(
+    ObjectExtras,
+    head
+) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, inline_properties)
     + std::mem::offset_of!(DisplacedInline, 0);
 pub(super) const NATIVE_OBJECT_INLINE_STORAGE_MASK: u32 = OBJECT_INLINE_STORAGE;
 pub(super) const NATIVE_OBJECT_INLINE_FORM: u32 = crate::value_vec::INLINE_FORM;
@@ -1130,8 +1161,11 @@ const _: () = assert!(
         <= std::mem::size_of::<ObjectExtras>()
 );
 
-const _: () = assert!(NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET
-    + INLINE_PROPERTY_COUNT * std::mem::size_of::<Value>() <= std::mem::size_of::<ObjectExtras>());
+const _: () = assert!(
+    NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET
+        + INLINE_PROPERTY_COUNT * std::mem::size_of::<Value>()
+        <= std::mem::size_of::<ObjectExtras>()
+);
 
 impl Clone for Object {
     fn clone(&self) -> Self {
@@ -1143,7 +1177,12 @@ impl Clone for Object {
             None if self.meta() & OBJECT_ARRAY != 0 => u64::from(EMPTY_POSITION),
             None => self.payload,
         };
-        Self { head: ObjectHead { payload, layout: self.layout } }
+        Self {
+            head: ObjectHead {
+                payload,
+                layout: self.layout,
+            },
+        }
     }
 }
 
@@ -1175,14 +1214,17 @@ pub(super) const NATIVE_ARRAY_RECORD_ALIGN: usize = std::mem::align_of::<ArrayOb
 /// they hold it at `NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET`.
 pub(super) const NATIVE_ARRAY_ELEMENTS_OFFSET: usize =
     std::mem::offset_of!(ArrayObject, object) + NATIVE_OBJECT_PAYLOAD_OFFSET;
-pub(super) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize = std::mem::offset_of!(ObjectExtras, head)
-    + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, elements);
+pub(super) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize =
+    std::mem::offset_of!(ObjectExtras, head)
+        + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, elements);
 /// Where an array record's object part (`Object`: meta, auxiliary, payload) starts.
 pub(super) const NATIVE_ARRAY_OBJECT_OFFSET: usize = std::mem::offset_of!(ArrayObject, object);
 pub(super) const NATIVE_FUNCTION_RECORD_SIZE: usize = std::mem::size_of::<FunctionRecord>();
-pub(super) const NATIVE_FUNCTION_OBJECT_OFFSET: usize = std::mem::offset_of!(FunctionRecord, object);
+pub(super) const NATIVE_FUNCTION_OBJECT_OFFSET: usize =
+    std::mem::offset_of!(FunctionRecord, object);
 pub(super) const NATIVE_COLLECTION_RECORD_SIZE: usize = std::mem::size_of::<CollectionRecord>();
-pub(super) const NATIVE_COLLECTION_OBJECT_OFFSET: usize = std::mem::offset_of!(CollectionRecord, object);
+pub(super) const NATIVE_COLLECTION_OBJECT_OFFSET: usize =
+    std::mem::offset_of!(CollectionRecord, object);
 
 const _: () = assert!(
     NATIVE_ARRAY_ELEMENTS_OFFSET + std::mem::size_of::<super::ArrayElements>()
@@ -1190,7 +1232,9 @@ const _: () = assert!(
 );
 const _: () = assert!(std::mem::size_of::<ArrayObject>() == 12);
 const _: () = assert!(std::mem::size_of::<ArrayObject>() == std::mem::size_of::<Object>());
-const _: () = assert!(NATIVE_ARRAY_ELEMENTS_OFFSET == NATIVE_ARRAY_OBJECT_OFFSET + NATIVE_OBJECT_PAYLOAD_OFFSET);
+const _: () = assert!(
+    NATIVE_ARRAY_ELEMENTS_OFFSET == NATIVE_ARRAY_OBJECT_OFFSET + NATIVE_OBJECT_PAYLOAD_OFFSET
+);
 const _: () = assert!(
     NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET + std::mem::size_of::<super::ArrayElements>()
         <= std::mem::size_of::<ObjectExtras>()
@@ -1313,11 +1357,13 @@ struct RareExtras {
 }
 
 impl ObjectExtras {
-    #[inline] fn rare(&self) -> Option<&RareExtras> {
+    #[inline]
+    fn rare(&self) -> Option<&RareExtras> {
         self.rare.as_deref()
     }
 
-    #[inline] fn rare_mut_existing(&mut self) -> Option<&mut RareExtras> {
+    #[inline]
+    fn rare_mut_existing(&mut self) -> Option<&mut RareExtras> {
         self.rare.as_deref_mut()
     }
 
@@ -1355,7 +1401,10 @@ impl RareExtras {
             + self.deferred_module.as_ref().map_or(0, |module| {
                 module.name.capacity()
                     + module.source.len()
-                    + module.original_bytes.as_ref().map_or(0, |bytes| bytes.len())
+                    + module
+                        .original_bytes
+                        .as_ref()
+                        .map_or(0, |bytes| bytes.len())
             })
             + self
                 .stack_data
@@ -1467,7 +1516,10 @@ impl EnvironmentSlot {
 
     /// The owned value, for writing in place.
     pub(crate) fn owned_mut(&mut self) -> Option<&mut Value> {
-        self.0.shared_environment_owner().is_none().then_some(&mut self.0)
+        self.0
+            .shared_environment_owner()
+            .is_none()
+            .then_some(&mut self.0)
     }
 }
 
@@ -1550,7 +1602,9 @@ impl EnvironmentScopeRef {
     }
 
     fn inline(program: Option<u32>) -> Option<Self> {
-        let payload = program.map_or(Some(0), |program| usize::try_from(program).ok()?.checked_add(1))?;
+        let payload = program.map_or(Some(0), |program| {
+            usize::try_from(program).ok()?.checked_add(1)
+        })?;
         (payload.leading_zeros() >= INLINE_PROGRAM_SHIFT).then(|| {
             Self(
                 std::num::NonZeroUsize::new(payload << INLINE_PROGRAM_SHIFT | INLINE_SCOPE_TAG)
@@ -1590,7 +1644,8 @@ impl EnvironmentScopeRef {
     }
 
     pub(crate) fn dynamic_bindings(&self) -> &EnvironmentBindings {
-        self.scope().map_or(&NO_DYNAMIC_BINDINGS, |scope| &scope.dynamic_bindings)
+        self.scope()
+            .map_or(&NO_DYNAMIC_BINDINGS, |scope| &scope.dynamic_bindings)
     }
 
     pub(crate) fn with_objects(&self) -> &[Value] {
@@ -1651,7 +1706,9 @@ impl std::fmt::Debug for EnvironmentScopeRef {
 /// with the default owner, sorted by index; every other slot is shared with that owner. The
 /// slice header's mark tells the two apart, so a dense read tests one bit it loads anyway.
 #[repr(transparent)]
-pub struct EnvironmentSlots(pub(super) super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>);
+pub struct EnvironmentSlots(
+    pub(super) super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>,
+);
 
 /// Words an `EnvironmentSlots::lay_out_in_place` storage takes before its slots.
 pub const IN_PLACE_SLOTS_WORDS: usize =
@@ -1838,7 +1895,6 @@ impl std::ops::DerefMut for BufferViewObject {
         &mut self.object
     }
 }
-
 
 /// A PlainDateTime's ISO year, month and day with its hour-through-nanosecond fields, boxed
 /// together so the cell keeps four words.

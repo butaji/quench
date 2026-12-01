@@ -88,9 +88,13 @@ impl CryptoError<'_> {
         Some(match self {
             Self::InvalidDigest(_) => crate::modules::codes::CRYPTO_INVALID_DIGEST,
             Self::InvalidDigestUsed => crate::modules::codes::OSSL_EVP_INVALID_DIGEST,
-            Self::InvalidState(_) | Self::InvalidStateMessage(_) => crate::modules::codes::CRYPTO_INVALID_STATE,
+            Self::InvalidState(_) | Self::InvalidStateMessage(_) => {
+                crate::modules::codes::CRYPTO_INVALID_STATE
+            }
             Self::UnknownCipher => crate::modules::codes::CRYPTO_UNKNOWN_CIPHER,
-            Self::InvalidKeyLength | Self::InvalidKeyLengthMessage(_) => crate::modules::codes::CRYPTO_INVALID_KEYLEN,
+            Self::InvalidKeyLength | Self::InvalidKeyLengthMessage(_) => {
+                crate::modules::codes::CRYPTO_INVALID_KEYLEN
+            }
             Self::InvalidKeyType(_) => crate::modules::codes::CRYPTO_INVALID_KEYTYPE,
             Self::InvalidIv => crate::modules::codes::CRYPTO_INVALID_IV,
             Self::InvalidAuthTag(_) => crate::modules::codes::CRYPTO_INVALID_AUTH_TAG,
@@ -103,7 +107,9 @@ impl CryptoError<'_> {
             Self::EcdhInvalidPublicKey => crate::modules::codes::CRYPTO_ECDH_INVALID_PUBLIC_KEY,
             Self::OperationFailed(_) => crate::modules::codes::CRYPTO_OPERATION_FAILED,
             Self::InvalidKeyObjectType(..) => crate::modules::codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
-            Self::IncompatibleKeyOptions(..) => crate::modules::codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
+            Self::IncompatibleKeyOptions(..) => {
+                crate::modules::codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS
+            }
             Self::IncompatibleKey(..) => crate::modules::codes::CRYPTO_INCOMPATIBLE_KEY,
             Self::InvalidJwk => crate::modules::codes::CRYPTO_INVALID_JWK,
             Self::JwkUnsupportedKeyType => crate::modules::codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
@@ -165,21 +171,29 @@ impl CryptoError<'_> {
             Self::InvalidDigest(Some(name)) => format!("Invalid digest: {name}"),
             Self::InvalidDigest(None) => "Invalid digest".to_owned(),
             Self::InvalidDigestUsed => "Invalid digest used".to_owned(),
-            Self::InvalidState(Some(operation)) => format!("Invalid state for operation {operation}"),
+            Self::InvalidState(Some(operation)) => {
+                format!("Invalid state for operation {operation}")
+            }
             Self::InvalidState(None) => "Invalid state".to_owned(),
             Self::UnknownCipher => "Unknown cipher".to_owned(),
             Self::InvalidKeyLength => "Invalid key length".to_owned(),
             Self::InvalidIv => "Invalid initialization vector".to_owned(),
             Self::InvalidMessageLength => "Invalid message length".to_owned(),
-            Self::TimingSafeEqualLength => "Input buffers must have the same byte length".to_owned(),
+            Self::TimingSafeEqualLength => {
+                "Input buffers must have the same byte length".to_owned()
+            }
             Self::InvalidScryptParams(Some(reason)) => format!("Invalid scrypt params: {reason}"),
             Self::InvalidScryptParams(None) => "Invalid scrypt params".to_owned(),
             Self::ScryptInvalidParameter => "Invalid scrypt parameter".to_owned(),
             Self::InvalidCurve => "Invalid EC curve name".to_owned(),
             Self::EcdhInvalidFormat(format) => format!("Invalid ECDH format: {format}"),
             Self::EcdhInvalidPublicKey => "Public key is not valid for specified curve".to_owned(),
-            Self::InvalidKeyObjectType(actual, expected) => format!("Invalid key object type {actual}, expected {expected}."),
-            Self::IncompatibleKeyOptions(encoding, reason) => format!("The selected key encoding {encoding} {reason}."),
+            Self::InvalidKeyObjectType(actual, expected) => {
+                format!("Invalid key object type {actual}, expected {expected}.")
+            }
+            Self::IncompatibleKeyOptions(encoding, reason) => {
+                format!("The selected key encoding {encoding} {reason}.")
+            }
             Self::IncompatibleKey(what, how) => format!("Incompatible {what}: {how}"),
             Self::InvalidJwk => "Invalid JWK data".to_owned(),
             Self::JwkUnsupportedKeyType => "Unsupported JWK Key Type.".to_owned(),
@@ -188,7 +202,9 @@ impl CryptoError<'_> {
             Self::EngineUnknown(id) => format!("Engine \"{id}\" was not found"),
             Self::UnsupportedOperation => "Unsupported crypto operation".to_owned(),
             Self::MissingPassphrase => "Passphrase required for encrypted key".to_owned(),
-            Self::FeatureUnavailable(feature) => format!("{feature} is not available on this platform"),
+            Self::FeatureUnavailable(feature) => {
+                format!("{feature} is not available on this platform")
+            }
             Self::MissingOption(name) => format!("{name} is required"),
             Self::InvalidThis(class) => format!("Value of \"this\" must be of type {class}"),
             Self::IllegalConstructor => "Illegal constructor".to_owned(),
@@ -238,26 +254,42 @@ pub(crate) fn throw(c: &mut Context<'_>, error: CryptoError<'_>) -> RootedError 
 }
 
 /// `ERR_INVALID_ARG_TYPE` with Node's formatted list of accepted types.
-pub(crate) fn invalid_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {
+pub(crate) fn invalid_type(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    expected: &str,
+) -> RootedError {
     match util_shared_vm::argument_type_error_with_expected(c, value, name, expected) {
         Ok(error) | Err(error) => error,
     }
 }
 
 /// `ERR_INVALID_ARG_VALUE`: `The argument 'name' reason. Received <inspected>`.
-pub(crate) fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str, reason: &str) -> RootedError {
+pub(crate) fn invalid_value(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    reason: &str,
+) -> RootedError {
     match util_shared_vm::argument_value_error(c, value, name, reason) {
         Ok(error) | Err(error) => error,
     }
 }
 
 /// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be range. Received value`.
-pub(crate) fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> RootedError {
+pub(crate) fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    range: &str,
+    value: RootId,
+) -> RootedError {
     let received = match util_shared_vm::range_error_received(c, value) {
         Ok(received) => received,
         Err(error) => return error,
     };
-    let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
+    let message =
+        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
     throw(c, CryptoError::OutOfRange(message))
 }
 
@@ -269,7 +301,10 @@ pub(crate) fn openssl(c: &mut Context<'_>, stack: openssl::error::ErrorStack) ->
 /// The value a thrown error carries, for a callback or a rejection.
 pub(crate) fn caught(error: RootedError) -> Result<RootId, RootedError> {
     match error {
-        RootedError { exception: Some(exception), .. } => Ok(exception),
+        RootedError {
+            exception: Some(exception),
+            ..
+        } => Ok(exception),
         error => Err(error),
     }
 }

@@ -5,16 +5,17 @@
 //! builder: every instruction it wants is one of these or a row, so a hand-written handler does not compile.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use cranelift_codegen::ir::{condcodes::IntCC, InstBuilder};
+use cranelift_codegen::ir::{InstBuilder, condcodes::IntCC};
 use cranelift_frontend::FunctionBuilder;
 
 /// The code generator's entities a driver names: values, blocks, types, signatures, declarations.
 pub mod ir {
-    pub use cranelift_codegen::ir::{
-        types, AbiParam, Block, BlockArg, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue, GlobalValueData, Signature, StackSlot,
-        StackSlotData, StackSlotKind, Type, UserExternalName, UserFuncName, Value,
-    };
     pub use cranelift_codegen::ir::immediates::Imm64;
+    pub use cranelift_codegen::ir::{
+        AbiParam, Block, BlockArg, ExtFuncData, ExternalName, FuncRef, Function, GlobalValue,
+        GlobalValueData, Signature, StackSlot, StackSlotData, StackSlotKind, Type,
+        UserExternalName, UserFuncName, Value, types,
+    };
     pub use cranelift_codegen::isa::{CallConv, TargetFrontendConfig, TargetIsa};
 }
 /// The function builder a driver holds: its blocks and variables, and no instruction builder.
@@ -23,10 +24,14 @@ pub mod frontend {
 }
 
 /// The integer constant `bits` of type `ty` (an int32, a word, a byte).
-pub fn constant(builder: &mut FunctionBuilder<'_>, ty: ir::Type, bits: i64) -> ir::Value { builder.ins().iconst(ty, bits) }
+pub fn constant(builder: &mut FunctionBuilder<'_>, ty: ir::Type, bits: i64) -> ir::Value {
+    builder.ins().iconst(ty, bits)
+}
 
 /// The binary64 constant `number`.
-pub fn number(builder: &mut FunctionBuilder<'_>, number: f64) -> ir::Value { builder.ins().f64const(number) }
+pub fn number(builder: &mut FunctionBuilder<'_>, number: f64) -> ir::Value {
+    builder.ins().f64const(number)
+}
 
 /// An int32 widened to the binary64 that holds it exactly (the join of an int32 fact and a Number one).
 pub fn widen(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
@@ -34,7 +39,9 @@ pub fn widen(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
 }
 
 /// An int32 as the 64-bit integer an edge row's ABI takes.
-pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value { builder.ins().sextend(ir::types::I64, int32) }
+pub fn sign_extended(builder: &mut FunctionBuilder<'_>, int32: ir::Value) -> ir::Value {
+    builder.ins().sextend(ir::types::I64, int32)
+}
 
 /// Goes to `block` with `arguments`.
 pub fn jump(builder: &mut FunctionBuilder<'_>, block: ir::Block, arguments: &[ir::Value]) {
@@ -43,35 +50,65 @@ pub fn jump(builder: &mut FunctionBuilder<'_>, block: ir::Block, arguments: &[ir
 }
 
 /// Returns `values` from the function.
-pub fn ret(builder: &mut FunctionBuilder<'_>, values: &[ir::Value]) { builder.ins().return_(values); }
+pub fn ret(builder: &mut FunctionBuilder<'_>, values: &[ir::Value]) {
+    builder.ins().return_(values);
+}
 
 /// Calls `callee` with `arguments`: its results.
-pub fn call(builder: &mut FunctionBuilder<'_>, callee: ir::FuncRef, arguments: &[ir::Value]) -> Vec<ir::Value> {
+pub fn call(
+    builder: &mut FunctionBuilder<'_>,
+    callee: ir::FuncRef,
+    arguments: &[ir::Value],
+) -> Vec<ir::Value> {
     let call = builder.ins().call(callee, arguments);
     builder.inst_results(call).to_vec()
 }
 
 /// The address of the frame slot `slot`.
-pub fn slot_address(builder: &mut FunctionBuilder<'_>, pointer: ir::Type, slot: ir::StackSlot) -> ir::Value {
+pub fn slot_address(
+    builder: &mut FunctionBuilder<'_>,
+    pointer: ir::Type,
+    slot: ir::StackSlot,
+) -> ir::Value {
     builder.ins().stack_addr(pointer, slot, 0)
 }
 
 /// The word an edge row wrote at `address`, a frame slot's (an out parameter, trusted: the frame owns it).
-pub fn slot_word(builder: &mut FunctionBuilder<'_>, pointer: ir::Type, address: ir::Value) -> ir::Value {
-    builder.ins().load(pointer, cranelift_codegen::ir::MemFlagsData::trusted(), address, 0)
+pub fn slot_word(
+    builder: &mut FunctionBuilder<'_>,
+    pointer: ir::Type,
+    address: ir::Value,
+) -> ir::Value {
+    builder.ins().load(
+        pointer,
+        cranelift_codegen::ir::MemFlagsData::trusted(),
+        address,
+        0,
+    )
 }
 
 /// The address of the data symbol `symbol`.
-pub fn data_address(builder: &mut FunctionBuilder<'_>, pointer: ir::Type, symbol: ir::GlobalValue) -> ir::Value {
+pub fn data_address(
+    builder: &mut FunctionBuilder<'_>,
+    pointer: ir::Type,
+    symbol: ir::GlobalValue,
+) -> ir::Value {
     builder.ins().symbol_value(pointer, symbol)
 }
 
 /// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its
 /// class, else to `last` (the set is exact, so the last class needs no test).
-pub fn dispatch(builder: &mut FunctionBuilder<'_>, word: ir::Value, cases: &[(u32, ir::Block)], last: ir::Block) {
+pub fn dispatch(
+    builder: &mut FunctionBuilder<'_>,
+    word: ir::Value,
+    cases: &[(u32, ir::Block)],
+    last: ir::Block,
+) {
     for (class, arm) in cases {
         let next = builder.create_block();
-        let is = builder.ins().icmp_imm_s(IntCC::Equal, word, i64::from(*class));
+        let is = builder
+            .ins()
+            .icmp_imm_s(IntCC::Equal, word, i64::from(*class));
         builder.ins().brif(is, *arm, &[], next, &[]);
         builder.switch_to_block(next);
     }
@@ -79,8 +116,18 @@ pub fn dispatch(builder: &mut FunctionBuilder<'_>, word: ir::Value, cases: &[(u3
 }
 
 /// Goes on to `holds` where the edge's answer `asked` (0 or not) is `answer`, else to `differs`.
-pub fn branch_on_answer(builder: &mut FunctionBuilder<'_>, asked: ir::Value, answer: bool, holds: ir::Block, differs: ir::Block) {
-    let code = if answer { IntCC::Equal } else { IntCC::NotEqual };
+pub fn branch_on_answer(
+    builder: &mut FunctionBuilder<'_>,
+    asked: ir::Value,
+    answer: bool,
+    holds: ir::Block,
+    differs: ir::Block,
+) {
+    let code = if answer {
+        IntCC::Equal
+    } else {
+        IntCC::NotEqual
+    };
     let wrong = builder.ins().icmp_imm_s(code, asked, 0);
     builder.ins().brif(wrong, differs, &[], holds, &[]);
 }

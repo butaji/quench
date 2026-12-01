@@ -17,7 +17,10 @@
 
 use std::{collections::BTreeMap, fs};
 
-use crate::{config::Config, ir_budget::{SAME_COUNT, tolerance}};
+use crate::{
+    config::Config,
+    ir_budget::{SAME_COUNT, tolerance},
+};
 
 /// Every staged row and its twin, generated from the code.
 pub const ROWS: &str = "crates/quench-tier-corpus/c_twin_rows.txt";
@@ -47,23 +50,29 @@ pub enum Twin {
 
 /// The rows file: `row kernel` or `row - reason`, `#` lines a header.
 pub fn parse_rows(text: &str) -> Vec<(String, Twin)> {
-    text.lines().filter(|line| !line.starts_with('#')).filter_map(|line| {
-        let (row, twin) = line.split_once(' ')?;
-        let twin = match twin.split_once(' ') {
-            Some(("-", reason)) => Twin::None(reason.to_owned()),
-            _ => Twin::Kernel(twin.to_owned()),
-        };
-        Some((row.to_owned(), twin))
-    }).collect()
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let (row, twin) = line.split_once(' ')?;
+            let twin = match twin.split_once(' ') {
+                Some(("-", reason)) => Twin::None(reason.to_owned()),
+                _ => Twin::Kernel(twin.to_owned()),
+            };
+            Some((row.to_owned(), twin))
+        })
+        .collect()
 }
 
 /// A file of per-row counts, `#` lines its header: the allowance (`row measured bound`, the bound
 /// informational) and the predictions (`row insns facts`; a `row - reason` line has none).
 pub fn parse_counts(text: &str) -> BTreeMap<String, f64> {
-    text.lines().filter(|line| !line.starts_with('#')).filter_map(|line| {
-        let mut fields = line.split_whitespace();
-        Some((fields.next()?.to_owned(), fields.next()?.parse().ok()?))
-    }).collect()
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            Some((fields.next()?.to_owned(), fields.next()?.parse().ok()?))
+        })
+        .collect()
 }
 
 /// One row the bound judged: its kernel, the kernel's C, the bound and the default-mode count.
@@ -102,7 +111,14 @@ pub struct Judgement {
 /// Holds `rows` to the bound: `c` is each kernel's C count, `predicted` each row's static prediction,
 /// `measured` each op's default-mode count in this run, `allowed` the allowance file's counts. With `write`, a shrink lowers or removes its line and an empty
 /// allowance is seeded with the rows over the bound; nothing is ever added to an allowance with lines.
-pub fn judge(rows: &[(String, Twin)], c: &BTreeMap<String, f64>, predicted: &BTreeMap<String, f64>, measured: &BTreeMap<String, f64>, allowed: &BTreeMap<String, f64>, write: bool) -> Judgement {
+pub fn judge(
+    rows: &[(String, Twin)],
+    c: &BTreeMap<String, f64>,
+    predicted: &BTreeMap<String, f64>,
+    measured: &BTreeMap<String, f64>,
+    allowed: &BTreeMap<String, f64>,
+    write: bool,
+) -> Judgement {
     let mut judgement = Judgement::default();
     let seed = write && allowed.is_empty();
     for (row, twin) in rows {
@@ -117,14 +133,22 @@ pub fn judge(rows: &[(String, Twin)], c: &BTreeMap<String, f64>, predicted: &BTr
             }
             Err((why, bound)) => {
                 // A row this run could not measure keeps its line unjudged.
-                if let (Some(&allowance), Some(bound)) = (allowed.get(row), bound) { judgement.kept.insert(row.clone(), (allowance, bound)); }
+                if let (Some(&allowance), Some(bound)) = (allowed.get(row), bound) {
+                    judgement.kept.insert(row.clone(), (allowance, bound));
+                }
                 judgement.unmeasured.push((row.clone(), why));
             }
         }
     }
-    let known: std::collections::BTreeSet<&str> = rows.iter().map(|(row, _)| row.as_str()).collect();
-    for (row, &allowance) in allowed.iter().filter(|(row, _)| !write && !known.contains(row.as_str())) {
-        judgement.failures.push(format!("{row}: not a staged row ({ROWS}); remove it from {ALLOWANCE}"));
+    let known: std::collections::BTreeSet<&str> =
+        rows.iter().map(|(row, _)| row.as_str()).collect();
+    for (row, &allowance) in allowed
+        .iter()
+        .filter(|(row, _)| !write && !known.contains(row.as_str()))
+    {
+        judgement.failures.push(format!(
+            "{row}: not a staged row ({ROWS}); remove it from {ALLOWANCE}"
+        ));
         judgement.kept.insert(row.clone(), (allowance, f64::NAN));
     }
     judgement
@@ -132,23 +156,53 @@ pub fn judge(rows: &[(String, Twin)], c: &BTreeMap<String, f64>, predicted: &BTr
 
 /// The row joined to its kernel's C and default-mode counts (its `prediction` where the run did not measure
 /// the kernel), or why it cannot be (with its bound where C is known).
-fn checked(row: &str, twin: &Twin, c: &BTreeMap<String, f64>, measured: &BTreeMap<String, f64>, prediction: Option<f64>) -> Result<Checked, (String, Option<f64>)> {
+fn checked(
+    row: &str,
+    twin: &Twin,
+    c: &BTreeMap<String, f64>,
+    measured: &BTreeMap<String, f64>,
+    prediction: Option<f64>,
+) -> Result<Checked, (String, Option<f64>)> {
     let kernel = match twin {
         Twin::None(reason) => return Err((format!("no kernel: {reason}"), None)),
         Twin::Kernel(kernel) => kernel,
     };
-    let &c = c.get(kernel).ok_or_else(|| (format!("{kernel} has no C count"), None))?;
+    let &c = c
+        .get(kernel)
+        .ok_or_else(|| (format!("{kernel} has no C count"), None))?;
     let (count, predicted) = match measured.get(kernel).filter(|count| count.is_finite()) {
         Some(&count) => (count, false),
-        None => (prediction.ok_or_else(|| (format!("{kernel} not measured, no prediction"), Some(bound(c))))?, true),
+        None => (
+            prediction.ok_or_else(|| {
+                (
+                    format!("{kernel} not measured, no prediction"),
+                    Some(bound(c)),
+                )
+            })?,
+            true,
+        ),
     };
-    Ok(Checked { row: row.to_owned(), kernel: kernel.clone(), c, bound: bound(c), measured: count, predicted })
+    Ok(Checked {
+        row: row.to_owned(),
+        kernel: kernel.clone(),
+        c,
+        bound: bound(c),
+        measured: count,
+        predicted,
+    })
 }
 
 impl Judgement {
     /// Holds one predicted row: over the bound it fails unless listed; a listed line is kept unjudged.
     fn hold_predicted(&mut self, checked: &Checked, allowance: Option<f64>) {
-        let Checked { row, kernel, c, bound, measured: count, .. } = checked;
+        let Checked {
+            row,
+            kernel,
+            c,
+            bound,
+            measured: count,
+            ..
+        } = checked;
         match allowance {
             Some(allowance) => { self.kept.insert(row.clone(), (allowance, *bound)); }
             None if checked.over() => self.failures.push(format!("{row}: predicted fast path {count:.0} insns, over 3C+6 = {bound:.1} ({kernel}, C {c}; {PREDICTIONS}); not in {ALLOWANCE}")),
@@ -158,8 +212,17 @@ impl Judgement {
 
     /// Holds one measured row to its allowance (`None`: not listed).
     fn hold(&mut self, checked: &Checked, allowance: Option<f64>, write: bool, seed: bool) {
-        let Checked { row, kernel, c, bound, measured: count, .. } = checked;
-        let mut keep = |allowance: f64| { self.kept.insert(row.clone(), (allowance, *bound)); };
+        let Checked {
+            row,
+            kernel,
+            c,
+            bound,
+            measured: count,
+            ..
+        } = checked;
+        let mut keep = |allowance: f64| {
+            self.kept.insert(row.clone(), (allowance, *bound));
+        };
         match allowance {
             None if checked.over() && seed => keep(*count),
             None if checked.over() => self.failures.push(format!("{row}: {count:.1} Ir/iter default, over 3C+6 = {bound:.1} ({kernel}, C {c}); not in {ALLOWANCE}")),
@@ -183,42 +246,89 @@ impl Judgement {
 
 /// The section's report: the counts, the rows over the bound worst first, the shrinks and the unmeasured rows.
 pub fn report(judgement: &Judgement) -> String {
-    let mut over: Vec<&Checked> = judgement.checked.iter().filter(|checked| checked.over()).collect();
+    let mut over: Vec<&Checked> = judgement
+        .checked
+        .iter()
+        .filter(|checked| checked.over())
+        .collect();
     over.sort_by(|a, b| (b.measured / b.bound).total_cmp(&(a.measured / a.bound)));
-    let predicted = judgement.checked.iter().filter(|checked| checked.predicted).count();
+    let predicted = judgement
+        .checked
+        .iter()
+        .filter(|checked| checked.predicted)
+        .count();
     let mut lines = vec![format!(
         "c-bound: {} rows checked ({predicted} by static prediction), {} over 3C+6 (default Ir/iter), {} unmeasured",
-        judgement.checked.len(), over.len(), judgement.unmeasured.len()
+        judgement.checked.len(),
+        over.len(),
+        judgement.unmeasured.len()
     )];
-    lines.push(format!("{:<44}{:<20}{:>7}{:>9}{:>10}{:>7}", "row", "kernel", "C", "3C+6", "default", "x"));
-    lines.extend(over.iter().map(|checked| format!(
-        "{:<44}{:<20}{:>7.1}{:>9.1}{:>10.1}{:>6.1}x{}",
-        checked.row, checked.kernel, checked.c, checked.bound, checked.measured, checked.measured / checked.bound,
-        if checked.predicted { "  predicted" } else { "" }
-    )));
+    lines.push(format!(
+        "{:<44}{:<20}{:>7}{:>9}{:>10}{:>7}",
+        "row", "kernel", "C", "3C+6", "default", "x"
+    ));
+    lines.extend(over.iter().map(|checked| {
+        format!(
+            "{:<44}{:<20}{:>7.1}{:>9.1}{:>10.1}{:>6.1}x{}",
+            checked.row,
+            checked.kernel,
+            checked.c,
+            checked.bound,
+            checked.measured,
+            checked.measured / checked.bound,
+            if checked.predicted { "  predicted" } else { "" }
+        )
+    }));
     lines.extend(judgement.shrinks.iter().cloned());
-    lines.extend(judgement.unmeasured.iter().map(|(row, why)| format!("unmeasured {row}: {why}")));
+    lines.extend(
+        judgement
+            .unmeasured
+            .iter()
+            .map(|(row, why)| format!("unmeasured {row}: {why}")),
+    );
     lines.join("\n")
 }
 
 /// The allowance file's text: `header`, then `row measured bound` per kept line.
 pub fn render(header: &str, kept: &BTreeMap<String, (f64, f64)>) -> String {
-    let body: String = kept.iter().map(|(row, (measured, bound))| format!("{row} {measured:.1} {bound:.1}\n")).collect();
+    let body: String = kept
+        .iter()
+        .map(|(row, (measured, bound))| format!("{row} {measured:.1} {bound:.1}\n"))
+        .collect();
     format!("{header}{body}")
 }
 
 /// The section over this run's default-mode counts: the failures and the report. With `write` the
 /// allowance is rewritten when it changes.
-pub fn hold(config: &Config, c: &BTreeMap<String, f64>, measured: &BTreeMap<String, f64>, write: bool) -> Result<(Vec<String>, String), String> {
-    let read = |path: &str| fs::read_to_string(config.root.join(path)).map_err(|error| format!("{path}: {error}"));
+pub fn hold(
+    config: &Config,
+    c: &BTreeMap<String, f64>,
+    measured: &BTreeMap<String, f64>,
+    write: bool,
+) -> Result<(Vec<String>, String), String> {
+    let read = |path: &str| {
+        fs::read_to_string(config.root.join(path)).map_err(|error| format!("{path}: {error}"))
+    };
     let rows = parse_rows(&read(ROWS)?);
     let predicted = parse_counts(&read(PREDICTIONS)?);
     let before = read(ALLOWANCE)?;
-    let judgement = judge(&rows, c, &predicted, measured, &parse_counts(&before), write);
-    let header: String = before.lines().take_while(|line| line.starts_with('#')).map(|line| format!("{line}\n")).collect();
+    let judgement = judge(
+        &rows,
+        c,
+        &predicted,
+        measured,
+        &parse_counts(&before),
+        write,
+    );
+    let header: String = before
+        .lines()
+        .take_while(|line| line.starts_with('#'))
+        .map(|line| format!("{line}\n"))
+        .collect();
     let after = render(&header, &judgement.kept);
     if write && after != before {
-        fs::write(config.root.join(ALLOWANCE), &after).map_err(|error| format!("{ALLOWANCE}: {error}"))?;
+        fs::write(config.root.join(ALLOWANCE), &after)
+            .map_err(|error| format!("{ALLOWANCE}: {error}"))?;
     }
     Ok((judgement.failures.clone(), report(&judgement)))
 }
@@ -228,11 +338,16 @@ mod tests {
     use super::*;
 
     fn rows() -> Vec<(String, Twin)> {
-        parse_rows("# header\nOperation::GetField field_read\nheap::add_row int_add\nOperation::Move - register copy: none\nOperation::Call call_direct\nnumber::Odd no_c\n")
+        parse_rows(
+            "# header\nOperation::GetField field_read\nheap::add_row int_add\nOperation::Move - register copy: none\nOperation::Call call_direct\nnumber::Odd no_c\n",
+        )
     }
 
     fn map(entries: &[(&str, f64)]) -> BTreeMap<String, f64> {
-        entries.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect()
+        entries
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), *value))
+            .collect()
     }
 
     fn c() -> BTreeMap<String, f64> {
@@ -243,8 +358,20 @@ mod tests {
     fn rows_parse_kernels_and_reasons() {
         let rows = rows();
         assert_eq!(rows.len(), 5);
-        assert_eq!(rows[0], ("Operation::GetField".to_owned(), Twin::Kernel("field_read".to_owned())));
-        assert_eq!(rows[2], ("Operation::Move".to_owned(), Twin::None("register copy: none".to_owned())));
+        assert_eq!(
+            rows[0],
+            (
+                "Operation::GetField".to_owned(),
+                Twin::Kernel("field_read".to_owned())
+            )
+        );
+        assert_eq!(
+            rows[2],
+            (
+                "Operation::Move".to_owned(),
+                Twin::None("register copy: none".to_owned())
+            )
+        );
     }
 
     #[test]
@@ -255,27 +382,72 @@ mod tests {
 
     #[test]
     fn rows_within_the_bound_pass_and_unmeasured_rows_are_listed() {
-        let judgement = judge(&rows(), &c(), &BTreeMap::new(), &map(&[("field_read", 15.0), ("int_add", 18.4)]), &BTreeMap::new(), false);
+        let judgement = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &map(&[("field_read", 15.0), ("int_add", 18.4)]),
+            &BTreeMap::new(),
+            false,
+        );
         assert!(judgement.failures.is_empty(), "{:?}", judgement.failures);
         assert_eq!(judgement.checked.len(), 2);
-        let unmeasured: Vec<&str> = judgement.unmeasured.iter().map(|(row, _)| row.as_str()).collect();
-        assert_eq!(unmeasured, ["Operation::Move", "Operation::Call", "number::Odd"]);
-        assert!(judgement.unmeasured[1].1.contains("not measured") && judgement.unmeasured[2].1.contains("no C count"));
+        let unmeasured: Vec<&str> = judgement
+            .unmeasured
+            .iter()
+            .map(|(row, _)| row.as_str())
+            .collect();
+        assert_eq!(
+            unmeasured,
+            ["Operation::Move", "Operation::Call", "number::Odd"]
+        );
+        assert!(
+            judgement.unmeasured[1].1.contains("not measured")
+                && judgement.unmeasured[2].1.contains("no C count")
+        );
     }
 
     #[test]
     fn a_new_violation_fails() {
-        let judgement = judge(&rows(), &c(), &BTreeMap::new(), &map(&[("field_read", 30.0), ("int_add", 9.0)]), &BTreeMap::new(), false);
+        let judgement = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &map(&[("field_read", 30.0), ("int_add", 9.0)]),
+            &BTreeMap::new(),
+            false,
+        );
         assert_eq!(judgement.failures.len(), 1);
-        assert!(judgement.failures[0].starts_with("Operation::GetField: 30.0"), "{:?}", judgement.failures);
+        assert!(
+            judgement.failures[0].starts_with("Operation::GetField: 30.0"),
+            "{:?}",
+            judgement.failures
+        );
     }
 
     #[test]
     fn a_held_row_passes_at_its_allowance_and_fails_past_it() {
         let allowed = map(&[("Operation::GetField", 30.0)]);
-        let held = judge(&rows(), &c(), &BTreeMap::new(), &map(&[("field_read", 30.2)]), &allowed, false);
-        assert!(held.failures.is_empty() && held.shrinks.is_empty(), "{held:?}");
-        let grown = judge(&rows(), &c(), &BTreeMap::new(), &map(&[("field_read", 31.0)]), &allowed, false);
+        let held = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &map(&[("field_read", 30.2)]),
+            &allowed,
+            false,
+        );
+        assert!(
+            held.failures.is_empty() && held.shrinks.is_empty(),
+            "{held:?}"
+        );
+        let grown = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &map(&[("field_read", 31.0)]),
+            &allowed,
+            false,
+        );
         assert_eq!(grown.failures.len(), 1);
         assert!(grown.failures[0].contains("past its allowance 30.0"));
         assert_eq!(grown.kept[&"Operation::GetField".to_owned()].0, 30.0);
@@ -295,16 +467,33 @@ mod tests {
         let written = judge(&rows(), &c(), &BTreeMap::new(), &measured, &allowed, true);
         // GetField is still over its bound (15) and lowered to 20; add_row is within its bound and removed.
         assert_eq!(written.kept.len(), 1);
-        assert_eq!(written.kept[&"Operation::GetField".to_owned()], (20.0, 15.0));
+        assert_eq!(
+            written.kept[&"Operation::GetField".to_owned()],
+            (20.0, 15.0)
+        );
     }
 
     #[test]
     fn write_seeds_an_empty_allowance_only() {
         let measured = map(&[("field_read", 30.0), ("int_add", 30.0)]);
-        let seeded = judge(&rows(), &c(), &BTreeMap::new(), &measured, &BTreeMap::new(), true);
+        let seeded = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &measured,
+            &BTreeMap::new(),
+            true,
+        );
         assert!(seeded.failures.is_empty());
         assert_eq!(seeded.kept.len(), 2);
-        let not_added = judge(&rows(), &c(), &BTreeMap::new(), &measured, &map(&[("Operation::GetField", 30.0)]), true);
+        let not_added = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &measured,
+            &map(&[("Operation::GetField", 30.0)]),
+            true,
+        );
         assert_eq!(not_added.failures.len(), 1);
         assert!(not_added.failures[0].starts_with("heap::add_row"));
     }
@@ -312,7 +501,14 @@ mod tests {
     #[test]
     fn an_unknown_entry_fails_and_an_unmeasured_entry_is_kept() {
         let allowed = map(&[("Operation::Gone", 50.0), ("Operation::Call", 99.0)]);
-        let judgement = judge(&rows(), &c(), &BTreeMap::new(), &map(&[("field_read", 1.0)]), &allowed, false);
+        let judgement = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &map(&[("field_read", 1.0)]),
+            &allowed,
+            false,
+        );
         assert_eq!(judgement.failures.len(), 1);
         assert!(judgement.failures[0].starts_with("Operation::Gone: not a staged row"));
         assert_eq!(judgement.kept[&"Operation::Call".to_owned()].0, 99.0);
@@ -320,25 +516,57 @@ mod tests {
 
     #[test]
     fn a_prediction_stands_in_for_an_unmeasured_kernel_only() {
-        let predicted = parse_counts("# h\nOperation::GetField 40 int32\nheap::add_row 5 int32\nOperation::Call - unresolved\n");
-        assert_eq!(predicted, map(&[("Operation::GetField", 40.0), ("heap::add_row", 5.0)]));
+        let predicted = parse_counts(
+            "# h\nOperation::GetField 40 int32\nheap::add_row 5 int32\nOperation::Call - unresolved\n",
+        );
+        assert_eq!(
+            predicted,
+            map(&[("Operation::GetField", 40.0), ("heap::add_row", 5.0)])
+        );
         // GetField's kernel is unmeasured: its prediction is over 15 and fails; add_row's measurement wins.
-        let judgement = judge(&rows(), &c(), &predicted, &map(&[("int_add", 9.0)]), &BTreeMap::new(), false);
+        let judgement = judge(
+            &rows(),
+            &c(),
+            &predicted,
+            &map(&[("int_add", 9.0)]),
+            &BTreeMap::new(),
+            false,
+        );
         assert_eq!(judgement.failures.len(), 1);
-        assert!(judgement.failures[0].starts_with("Operation::GetField: predicted fast path 40 insns"), "{:?}", judgement.failures);
-        let add_row = judgement.checked.iter().find(|checked| checked.row == "heap::add_row").unwrap();
+        assert!(
+            judgement.failures[0].starts_with("Operation::GetField: predicted fast path 40 insns"),
+            "{:?}",
+            judgement.failures
+        );
+        let add_row = judgement
+            .checked
+            .iter()
+            .find(|checked| checked.row == "heap::add_row")
+            .unwrap();
         assert!(!add_row.predicted && add_row.measured == 9.0);
         // A listed row is kept unjudged and never written from a prediction.
         let allowed = map(&[("Operation::GetField", 30.0)]);
-        let held = judge(&rows(), &c(), &predicted, &map(&[("int_add", 9.0)]), &allowed, true);
-        assert!(held.failures.is_empty() && held.shrinks.is_empty(), "{held:?}");
+        let held = judge(
+            &rows(),
+            &c(),
+            &predicted,
+            &map(&[("int_add", 9.0)]),
+            &allowed,
+            true,
+        );
+        assert!(
+            held.failures.is_empty() && held.shrinks.is_empty(),
+            "{held:?}"
+        );
         assert_eq!(held.kept[&"Operation::GetField".to_owned()], (30.0, 15.0));
         assert!(report(&judgement).starts_with("c-bound: 2 rows checked (1 by static prediction)"));
     }
 
     #[test]
     fn the_allowance_round_trips() {
-        let kept: BTreeMap<String, (f64, f64)> = [("Operation::GetField".to_owned(), (30.0, 15.0))].into_iter().collect();
+        let kept: BTreeMap<String, (f64, f64)> = [("Operation::GetField".to_owned(), (30.0, 15.0))]
+            .into_iter()
+            .collect();
         let text = render("# h\n", &kept);
         assert_eq!(text, "# h\nOperation::GetField 30.0 15.0\n");
         assert_eq!(parse_counts(&text), map(&[("Operation::GetField", 30.0)]));
@@ -347,7 +575,14 @@ mod tests {
     #[test]
     fn the_report_ranks_rows_over_the_bound() {
         let measured = map(&[("field_read", 150.0), ("int_add", 36.0)]);
-        let judgement = judge(&rows(), &c(), &BTreeMap::new(), &measured, &BTreeMap::new(), false);
+        let judgement = judge(
+            &rows(),
+            &c(),
+            &BTreeMap::new(),
+            &measured,
+            &BTreeMap::new(),
+            false,
+        );
         let report = report(&judgement);
         assert!(report.starts_with("c-bound: 2 rows checked (0 by static prediction), 2 over 3C+6 (default Ir/iter), 3 unmeasured"), "{report}");
         let get_field = report.find("Operation::GetField").unwrap();
@@ -364,12 +599,19 @@ mod tests {
         assert!(rows.len() > 100, "{ROWS}: {} rows", rows.len());
         let allowed = parse_counts(&fs::read_to_string(format!("{root}/{ALLOWANCE}")).unwrap());
         for row in allowed.keys() {
-            assert!(rows.iter().any(|(name, twin)| name == row && matches!(twin, Twin::Kernel(_))), "{ALLOWANCE}: {row} is not a row with a kernel");
+            assert!(
+                rows.iter()
+                    .any(|(name, twin)| name == row && matches!(twin, Twin::Kernel(_))),
+                "{ALLOWANCE}: {row} is not a row with a kernel"
+            );
         }
         let predicted = parse_counts(&fs::read_to_string(format!("{root}/{PREDICTIONS}")).unwrap());
         assert!(!predicted.is_empty(), "{PREDICTIONS} predicts no row");
         for row in predicted.keys() {
-            assert!(rows.iter().any(|(name, _)| name == row), "{PREDICTIONS}: {row} is not a staged row");
+            assert!(
+                rows.iter().any(|(name, _)| name == row),
+                "{PREDICTIONS}: {row} is not a staged row"
+            );
         }
     }
 }

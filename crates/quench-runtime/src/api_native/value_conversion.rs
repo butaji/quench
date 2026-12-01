@@ -57,7 +57,11 @@ impl<'a> NativeContext<'a> {
 
     /// The index of a string's first code unit above `limit`, or its length when none is,
     /// without coercion or copying; `None` denotes a non-string.
-    pub fn string_units_within(&mut self, root: RootId, limit: u16) -> Result<Option<usize>, RootedError> {
+    pub fn string_units_within(
+        &mut self,
+        root: RootId,
+        limit: u16,
+    ) -> Result<Option<usize>, RootedError> {
         let result = self.vm.embedding_string_units_within(root, limit);
         result.map_err(|error| self.error(error))
     }
@@ -75,7 +79,10 @@ impl<'a> NativeContext<'a> {
     ) -> Result<Option<(RootId, RootId)>, RootedError> {
         let result = self.vm.embedding_proxy_details(root);
         let details = result.map_err(|error| self.error(error))?;
-        Ok(details.map(|(target, handler)| (self.scoped_value(target), self.scoped_value(handler))))
+        Ok(
+            details
+                .map(|(target, handler)| (self.scoped_value(target), self.scoped_value(handler))),
+        )
     }
 
     pub fn strict_equal_rooted(
@@ -223,7 +230,11 @@ impl<'a> NativeContext<'a> {
     /// value, or dense arrays and ordinary objects of the intrinsic prototypes, holding only
     /// string-keyed data properties, with the same enumerable keys and pairwise the same
     /// plain data. Observes nothing; `false` proves nothing.
-    pub fn plain_data_equal_rooted(&mut self, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    pub fn plain_data_equal_rooted(
+        &mut self,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         self.vm
             .embedding_plain_data_equal(left, right)
             .map_err(|error| self.error(error))
@@ -361,8 +372,15 @@ impl<'a> NativeContext<'a> {
 
     /// The ordinary object `{ [names[0]]: values[0], ... }`, made at its final shape
     /// (`Vm::create_embedding_record`), as an object literal makes it, or with a null prototype.
-    pub fn record_rooted(&mut self, null_prototype: bool, names: &'static [&'static str], values: &[RootId]) -> Result<RootId, RootedError> {
-        let result = self.vm.create_embedding_record(null_prototype, names, values);
+    pub fn record_rooted(
+        &mut self,
+        null_prototype: bool,
+        names: &'static [&'static str],
+        values: &[RootId],
+    ) -> Result<RootId, RootedError> {
+        let result = self
+            .vm
+            .create_embedding_record(null_prototype, names, values);
         self.completion(result)
     }
 

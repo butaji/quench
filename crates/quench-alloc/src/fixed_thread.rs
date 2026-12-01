@@ -38,7 +38,11 @@ static KEPT_LENGTH: AtomicUsize = AtomicUsize::new(0);
 /// thread cannot start, so the caller can run it on a thread of its own. Only one such
 /// thread runs at a time; a second concurrent call gets `body` back. `Ok(false)`: `body`
 /// panicked (its hook reported it).
-pub fn run_fixed(name: &std::ffi::CStr, stack_bytes: usize, body: Box<dyn FnOnce() + Send>) -> Result<bool, Box<dyn FnOnce() + Send>> {
+pub fn run_fixed(
+    name: &std::ffi::CStr,
+    stack_bytes: usize,
+    body: Box<dyn FnOnce() + Send>,
+) -> Result<bool, Box<dyn FnOnce() + Send>> {
     #[cfg(target_os = "linux")]
     {
         let length = GUARD_BYTES + stack_bytes.next_multiple_of(super::PAGE_BYTES);
@@ -72,8 +76,18 @@ fn map_stack(kept: usize, length: usize) -> bool {
     }
     // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
     let mapped = unsafe {
-        libc::mmap(STACK_BASE as *mut libc::c_void, length, libc::PROT_NONE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_STACK | MAP_FIXED_NOREPLACE, -1, 0)
+        libc::mmap(
+            STACK_BASE as *mut libc::c_void,
+            length,
+            libc::PROT_NONE,
+            libc::MAP_PRIVATE
+                | libc::MAP_ANONYMOUS
+                | libc::MAP_NORESERVE
+                | libc::MAP_STACK
+                | MAP_FIXED_NOREPLACE,
+            -1,
+            0,
+        )
     };
     if mapped as usize != STACK_BASE {
         if mapped != libc::MAP_FAILED {
@@ -86,7 +100,14 @@ fn map_stack(kept: usize, length: usize) -> bool {
     }
     let stack = (STACK_BASE + GUARD_BYTES) as *mut libc::c_void;
     // SAFETY: the range is this mapping's, above its guard.
-    if unsafe { libc::mprotect(stack, length - GUARD_BYTES, libc::PROT_READ | libc::PROT_WRITE) } != 0 {
+    if unsafe {
+        libc::mprotect(
+            stack,
+            length - GUARD_BYTES,
+            libc::PROT_READ | libc::PROT_WRITE,
+        )
+    } != 0
+    {
         KEPT_LENGTH.store(0, Ordering::Relaxed);
         unmap_stack(length);
         return false;
@@ -107,7 +128,12 @@ fn unmap_stack(length: usize) {
 /// are the usable stack, and joins it. `Ok(false)`: `body` panicked. `Err(body)`: the thread
 /// cannot start, and the stack is released.
 #[cfg(target_os = "linux")]
-fn spawn_on_stack(name: &std::ffi::CStr, stack: *mut libc::c_void, length: usize, body: Box<dyn FnOnce() + Send>) -> Result<bool, Box<dyn FnOnce() + Send>> {
+fn spawn_on_stack(
+    name: &std::ffi::CStr,
+    stack: *mut libc::c_void,
+    length: usize,
+    body: Box<dyn FnOnce() + Send>,
+) -> Result<bool, Box<dyn FnOnce() + Send>> {
     extern "C" fn start(argument: *mut libc::c_void) -> *mut libc::c_void {
         // SAFETY: `spawn_on_stack` passes a leaked `Box<Box<dyn FnOnce() + Send>>` and keeps
         // nothing of it.
@@ -186,7 +212,10 @@ mod local_start {
 
     /// Gives the started thread its creator's CPU set.
     pub(super) fn release() {
-        let allowed = ALLOWED.lock().unwrap_or_else(|poison| poison.into_inner()).take();
+        let allowed = ALLOWED
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take();
         restore(allowed);
     }
 }

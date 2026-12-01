@@ -14,7 +14,9 @@ pub struct LaneActivations {
 }
 
 impl Default for LaneActivations {
-    fn default() -> Self { Self::with_capacity(0) }
+    fn default() -> Self {
+        Self::with_capacity(0)
+    }
 }
 
 impl LaneActivations {
@@ -22,7 +24,12 @@ impl LaneActivations {
         let mut owner = Vec::<Activation>::with_capacity(capacity);
         let base = owner.as_mut_ptr();
         // SAFETY: the allocation holds `capacity` activations.
-        Self { base, top: base, end: unsafe { base.add(owner.capacity()) }, owner }
+        Self {
+            base,
+            top: base,
+            end: unsafe { base.add(owner.capacity()) },
+            owner,
+        }
     }
 
     #[inline(always)]
@@ -31,21 +38,33 @@ impl LaneActivations {
     }
 
     #[inline(always)]
-    pub(super) fn len(&self) -> usize { Self::distance(self.base, self.top) }
+    pub(super) fn len(&self) -> usize {
+        Self::distance(self.base, self.top)
+    }
     #[inline(always)]
-    pub fn capacity(&self) -> usize { Self::distance(self.base, self.end) }
+    pub fn capacity(&self) -> usize {
+        Self::distance(self.base, self.end)
+    }
     /// The activations that fit above the top.
     #[inline(always)]
-    pub(super) fn room(&self) -> usize { Self::distance(self.top, self.end) }
+    pub(super) fn room(&self) -> usize {
+        Self::distance(self.top, self.end)
+    }
     /// The address the next activation is written at.
     #[inline(always)]
-    pub fn top_ptr(&self) -> *mut Activation { self.top }
+    pub fn top_ptr(&self) -> *mut Activation {
+        self.top
+    }
     #[inline(always)]
-    pub(super) fn is_empty(&self) -> bool { self.top == self.base }
+    pub(super) fn is_empty(&self) -> bool {
+        self.top == self.base
+    }
 
     /// The address of the top word, which emitted code bumps through a pointer as the lane does.
     #[inline(always)]
-    pub fn top_word(&self) -> *mut *mut Activation { (&raw const self.top).cast_mut() }
+    pub fn top_word(&self) -> *mut *mut Activation {
+        (&raw const self.top).cast_mut()
+    }
 
     /// The tag of the kind of `slot`'s activation, read without a reference to the activation:
     /// a native frame has written only its prefix and this tag.
@@ -53,7 +72,9 @@ impl LaneActivations {
     /// # Safety
     /// `slot` is below `top`.
     #[inline(always)]
-    unsafe fn tag(slot: *const Activation) -> u8 { unsafe { slot.cast::<u8>().add(KIND_OFFSET).read() } }
+    unsafe fn tag(slot: *const Activation) -> u8 {
+        unsafe { slot.cast::<u8>().add(KIND_OFFSET).read() }
+    }
 
     /// Whether the innermost activation is a native frame the lane has not linked
     /// (`ActivationKind::Native`): the one test a helper makes before it observes the stack.
@@ -67,7 +88,9 @@ impl LaneActivations {
     pub fn unlinked(&self) -> usize {
         let mut slot = self.top;
         // SAFETY: each slot below `top` holds at least its tag.
-        while slot != self.base && unsafe { Self::tag(slot.sub(1)) } == KIND_NATIVE { slot = unsafe { slot.sub(1) }; }
+        while slot != self.base && unsafe { Self::tag(slot.sub(1)) } == KIND_NATIVE {
+            slot = unsafe { slot.sub(1) };
+        }
         Self::distance(slot, self.top)
     }
 
@@ -77,7 +100,9 @@ impl LaneActivations {
     pub fn native_depth(&self) -> usize {
         let mut slot = self.top;
         // SAFETY: each slot below `top` holds at least its prefix.
-        while slot != self.base && !unsafe { (*slot.sub(1)).callee.is_null() } { slot = unsafe { slot.sub(1) }; }
+        while slot != self.base && !unsafe { (*slot.sub(1)).callee.is_null() } {
+            slot = unsafe { slot.sub(1) };
+        }
         Self::distance(slot, self.top)
     }
 
@@ -89,7 +114,9 @@ impl LaneActivations {
             let slot = self.slot(depth);
             // SAFETY: each slot below `top` holds at least its prefix.
             let native = unsafe { &mut *slot };
-            if native.callee.is_null() || native.body == 0 { break; }
+            if native.callee.is_null() || native.body == 0 {
+                break;
+            }
             native.body = 0;
         }
     }
@@ -97,7 +124,9 @@ impl LaneActivations {
     /// The slot of the activation `depth` above the base, which holds at least its prefix
     /// below `top`: written whole once linked.
     #[inline(always)]
-    pub fn slot(&mut self, depth: usize) -> *mut Activation { self.base.wrapping_add(depth) }
+    pub fn slot(&mut self, depth: usize) -> *mut Activation {
+        self.base.wrapping_add(depth)
+    }
 
     /// The innermost activation, read from the top address: no length is derived.
     #[inline(always)]
@@ -126,37 +155,56 @@ impl LaneActivations {
     /// # Safety
     /// `len` activations below it are initialized, within the capacity.
     #[inline(always)]
-    pub unsafe fn set_len(&mut self, len: usize) { self.top = self.base.wrapping_add(len); }
+    pub unsafe fn set_len(&mut self, len: usize) {
+        self.top = self.base.wrapping_add(len);
+    }
 
     /// # Safety
     /// The activations' room holds one more.
     #[inline(always)]
     pub unsafe fn push_unchecked(&mut self, activation: Activation) {
         // SAFETY: `top` lies below `end`, in the allocation.
-        unsafe { self.top.write(activation); self.top = self.top.add(1); }
+        unsafe {
+            self.top.write(activation);
+            self.top = self.top.add(1);
+        }
     }
 
     #[inline(always)]
     pub fn pop(&mut self) -> Option<Activation> {
-        if self.top == self.base { return None; }
+        if self.top == self.base {
+            return None;
+        }
         // SAFETY: the activation below `top` is initialized.
-        unsafe { self.top = self.top.sub(1); Some(self.top.read()) }
+        unsafe {
+            self.top = self.top.sub(1);
+            Some(self.top.read())
+        }
     }
 
     pub fn truncate(&mut self, len: usize) {
-        if len < self.len() { self.top = self.base.wrapping_add(len); }
+        if len < self.len() {
+            self.top = self.base.wrapping_add(len);
+        }
     }
 
     /// Makes room for `additional` more activations; whether they moved.
     pub fn reserve(&mut self, additional: usize) -> bool {
-        if self.room() >= additional { return false; }
+        if self.room() >= additional {
+            return false;
+        }
         let len = self.len();
         let mut grown = Vec::<Activation>::with_capacity(len + additional);
         // SAFETY: both allocations hold `len` activations and cannot overlap.
-        unsafe { std::ptr::copy_nonoverlapping(self.base, grown.as_mut_ptr(), len); }
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.base, grown.as_mut_ptr(), len);
+        }
         self.base = grown.as_mut_ptr();
         // SAFETY: the new allocation holds `len + additional` activations.
-        unsafe { self.top = self.base.add(len); self.end = self.base.add(grown.capacity()); }
+        unsafe {
+            self.top = self.base.add(len);
+            self.end = self.base.add(grown.capacity());
+        }
         self.owner = grown;
         true
     }

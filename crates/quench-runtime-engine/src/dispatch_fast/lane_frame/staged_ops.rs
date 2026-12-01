@@ -1,9 +1,8 @@
 //! The staged operations the lane runs over a `LaneFrame`: each builds the frame of the running
 //! record, steps the operation on the concrete stage, and answers the edge or the written value.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-
 
 /// `LoadCapture` of the capture at `depth` and `slot` into `destination` (of the root's projected
 /// binding where `root`), by the staged operation: the running function's own slots, else the lane's
@@ -12,8 +11,14 @@ use super::*;
 /// reads to call nothing of the frame escapes, so it stays in registers. The remembered walks
 /// run the row again with them (`staged_load_capture_walked`), out of line.
 #[inline(always)]
-pub(crate) fn staged_load_capture(cx: *mut LaneContext, r: Registers, view: Carried,
-    destination: u16, at: (u16, u16), root: bool) -> bool {
+pub(crate) fn staged_load_capture(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    destination: u16,
+    at: (u16, u16),
+    root: bool,
+) -> bool {
     load_capture_with(cx, r, view, (destination, at, root), Reads::NONE)
         || staged_load_capture_walked(cx, r, view, destination, at, root)
 }
@@ -21,21 +26,44 @@ pub(crate) fn staged_load_capture(cx: *mut LaneContext, r: Registers, view: Carr
 /// `staged_load_capture` through the lane's remembered walks (`Reads::of_captures`).
 #[cold]
 #[inline(never)]
-fn staged_load_capture_walked(cx: *mut LaneContext, r: Registers, view: Carried,
-    destination: u16, at: (u16, u16), root: bool) -> bool {
+fn staged_load_capture_walked(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    destination: u16,
+    at: (u16, u16),
+    root: bool,
+) -> bool {
     load_capture_with(cx, r, view, (destination, at, root), Reads::of_captures(cx))
 }
 
 /// The `LoadCapture` row of `destination`, capture `(depth, slot)` and `root` over the running
 /// function's own slots and `reads`.
 #[inline(always)]
-fn load_capture_with(cx: *mut LaneContext, r: Registers, view: Carried,
-    (destination, (depth, slot), root): (u16, (u16, u16), bool), reads: Reads) -> bool {
+fn load_capture_with(
+    cx: *mut LaneContext,
+    r: Registers,
+    view: Carried,
+    (destination, (depth, slot), root): (u16, (u16, u16), bool),
+    reads: Reads,
+) -> bool {
     let mut stage = Concrete::new(std::ptr::null());
     let mut frame = LaneFrame::<ACC_NONE>::new(r, view);
     frame.capture_slots = Some(capture_reads(unsafe { (*cx).registers }.capture()));
     frame.reads = reads;
-    matches!(quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::LOAD_CAPTURE }, _, _>(&mut stage, &mut frame, Operation::LoadCapture { destination, depth, slot, root }), Step::Value(_))
+    matches!(
+        quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::LOAD_CAPTURE }, _, _>(
+            &mut stage,
+            &mut frame,
+            Operation::LoadCapture {
+                destination,
+                depth,
+                slot,
+                root
+            }
+        ),
+        Step::Value(_)
+    )
 }
 
 /// What the staged `await` conversion (`staged::await_source`) asks the lane context, erased of
@@ -52,7 +80,9 @@ impl AwaitSource {
     #[inline(always)]
     pub(crate) fn of() -> Self {
         Self {
-            object_like: |context, value| unsafe { vm(context.cast::<LaneContext>()) }.is_object_like(value),
+            object_like: |context, value| {
+                unsafe { vm(context.cast::<LaneContext>()) }.is_object_like(value)
+            },
             resolve: |context, value| {
                 let cx = context.cast::<LaneContext>();
                 let vm = unsafe { vm(cx) };
@@ -72,25 +102,59 @@ pub(crate) struct EntryHost {
     pub(crate) cx: *mut (),
     pub(crate) ip: super::super::Ip,
     pub(crate) tier: unsafe fn(*mut (), Registers, Carried, u32, usize) -> super::super::Resumed,
-    pub(crate) body: unsafe fn(*mut (), super::super::Ip, Registers, Carried, u32, bool) -> super::super::Resumed,
+    pub(crate) body: unsafe fn(
+        *mut (),
+        super::super::Ip,
+        Registers,
+        Carried,
+        u32,
+        bool,
+    ) -> super::super::Resumed,
 }
 
 impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFrame<ACC> {
     /// The tier prologue's entry: the function is entered in the lane context, which resumes where
     /// the activation continues (`tier_prologue_resumed`).
-    fn tier_prologue(&mut self, _stage: &mut Concrete, function: u32, parameters: u16) -> Option<LaneControl> {
+    fn tier_prologue(
+        &mut self,
+        _stage: &mut Concrete,
+        function: u32,
+        parameters: u16,
+    ) -> Option<LaneControl> {
         let entry = self.entry?;
         // SAFETY: the row runs in the lane context `entry` names, whose views outlive the run.
-        let resumed = unsafe { (entry.tier)(entry.cx, self.registers, self.view, function, usize::from(parameters)) };
+        let resumed = unsafe {
+            (entry.tier)(
+                entry.cx,
+                self.registers,
+                self.view,
+                function,
+                usize::from(parameters),
+            )
+        };
         Some(LaneControl::Resumed(resumed))
     }
 
     /// The specialized body's prologue: the body runs on the activation's registers, and the lane
     /// resumes where it leaves (`body_calls::enter_published_body`).
-    fn body_entry(&mut self, _stage: &mut Concrete, function: u32, binds_this: bool) -> Option<LaneControl> {
+    fn body_entry(
+        &mut self,
+        _stage: &mut Concrete,
+        function: u32,
+        binds_this: bool,
+    ) -> Option<LaneControl> {
         let entry = self.entry?;
         // SAFETY: as `tier_prologue`; `entry.ip` is the prologue record the row runs at.
-        let resumed = unsafe { (entry.body)(entry.cx, entry.ip, self.registers, self.view, function, binds_this) };
+        let resumed = unsafe {
+            (entry.body)(
+                entry.cx,
+                entry.ip,
+                self.registers,
+                self.view,
+                function,
+                binds_this,
+            )
+        };
         Some(LaneControl::Resumed(resumed))
     }
 }
@@ -98,9 +162,17 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
 /// The plan of `call`'s call to `target`, its `this` bound as `direct_call_this_in_lane` binds it: lexical
 /// (and plain) as the bound `this`, sloppy through `bind_this` with the global object, else as it is.
 #[inline(always)]
-fn direct_plan(call: &LaneCall, target: &ScriptCallTarget, identity: quench_runtime::staged::Identity) -> quench_runtime::staged::CallEntry {
-    let lexical = || Some(quench_runtime::staged::plan::Bound { this: target.lexical_this.to_bits(),
-        arguments: quench_runtime::staged::plan::WordList { start: 0, count: 0 } });
+fn direct_plan(
+    call: &LaneCall,
+    target: &ScriptCallTarget,
+    identity: quench_runtime::staged::Identity,
+) -> quench_runtime::staged::CallEntry {
+    let lexical = || {
+        Some(quench_runtime::staged::plan::Bound {
+            this: target.lexical_this.to_bits(),
+            arguments: quench_runtime::staged::plan::WordList { start: 0, count: 0 },
+        })
+    };
     let (sloppy, bound) = if call.form.plain {
         // A plain call's receiver is `undefined` by its record, whose `this` is its target's.
         (None, lexical())
@@ -125,16 +197,29 @@ fn direct_plan(call: &LaneCall, target: &ScriptCallTarget, identity: quench_runt
 /// A getter's entry (`getters::invoke_getter`), a plain call where it is one: a read that writes its register,
 /// no `with` scope, an entry that activates its registers alone, of the running program; else `Helper`.
 #[inline(always)]
-fn getter_entry(call: &LaneCall, site: &quench_runtime::staged::Invocation) -> quench_runtime::staged::CallEntry {
+fn getter_entry(
+    call: &LaneCall,
+    site: &quench_runtime::staged::Invocation,
+) -> quench_runtime::staged::CallEntry {
     let cx = call.context.cast::<LaneContext>();
     // SAFETY: the running lane's context; `target` is the entry the read resolved, which outlives the call.
     let (vm, target) = unsafe { (vm(cx), &*call.target.get()) };
     let returns = unsafe { (*call.record).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    if site.returns || returns || vm.with_scope_entered || !target.entry.activates() || target.forwards() || target.settles()
-        || target.program() != unsafe { (*cx).program } {
+    if site.returns
+        || returns
+        || vm.with_scope_entered
+        || !target.entry.activates()
+        || target.forwards()
+        || target.settles()
+        || target.program() != unsafe { (*cx).program }
+    {
         return quench_runtime::staged::CallEntry::Helper;
     }
-    direct_plan(call, target, quench_runtime::staged::Identity::Guarded(target.callee.to_bits()))
+    direct_plan(
+        call,
+        target,
+        quench_runtime::staged::Identity::Guarded(target.callee.to_bits()),
+    )
 }
 
 /// The call hooks of a call row's frame (`protocol_row`, `LaneCall`): the proved plain call
@@ -181,32 +266,58 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
 
     /// The row's suspension, which the handler makes in place by the suspender it chose before
     /// the row ran (`suspension_row_in_lane`), so it never declines after the row's effects.
-    fn suspend(&mut self, _stage: &mut Concrete, suspending: quench_runtime::staged::Suspending<u64>) -> Option<LaneControl> {
+    fn suspend(
+        &mut self,
+        _stage: &mut Concrete,
+        suspending: quench_runtime::staged::Suspending<u64>,
+    ) -> Option<LaneControl> {
         self.suspends.map(|_| LaneControl::Suspend(suspending))
     }
 
     /// The delegation's reads the lane finishes without guest code (`LaneSuspends::delegation`).
-    fn delegation(&mut self, _stage: &mut Concrete, step: quench_runtime::staged::DelegationStep<u64>) -> Option<(u64, Boxing)> {
-        self.suspends?.delegation(step).map(|word| (word, Boxing::Value))
+    fn delegation(
+        &mut self,
+        _stage: &mut Concrete,
+        step: quench_runtime::staged::DelegationStep<u64>,
+    ) -> Option<(u64, Boxing)> {
+        self.suspends?
+            .delegation(step)
+            .map(|word| (word, Boxing::Value))
     }
 
     /// A delegate generator's step made in place (`LaneSuspends::in_place`).
-    fn delegation_in_place(&mut self, _stage: &mut Concrete, step: quench_runtime::staged::DelegationStep<u64>, _state: Register)
-        -> Option<LaneControl> {
-        self.suspends?.in_place(self.registers, step).map(LaneControl::Resumed)
+    fn delegation_in_place(
+        &mut self,
+        _stage: &mut Concrete,
+        step: quench_runtime::staged::DelegationStep<u64>,
+        _state: Register,
+    ) -> Option<LaneControl> {
+        self.suspends?
+            .in_place(self.registers, step)
+            .map(LaneControl::Resumed)
     }
 
     #[inline(always)]
-    fn call_entry(&self, site: &quench_runtime::staged::Invocation) -> quench_runtime::staged::CallEntry {
+    fn call_entry(
+        &self,
+        site: &quench_runtime::staged::Invocation,
+    ) -> quench_runtime::staged::CallEntry {
         use quench_runtime::staged::{Arguments, Callee, Receiver};
-        let Some(call) = &self.call else { return quench_runtime::staged::CallEntry::Helper };
+        let Some(call) = &self.call else {
+            return quench_runtime::staged::CallEntry::Helper;
+        };
         if site.receiver == Receiver::Base {
             return getter_entry(call, site);
         }
         // The form the proved calls make: a callee and a receiver register and a window. A returning
         // call is admitted by its form alone (`CallForm::returns`, which `specialize_script_calls` sets
         // where `returning_call_admitted` holds for the function); a forwarding call is never.
-        let (Callee::Register(callee_register), Receiver::Register(_), Arguments::Window { count, .. }) = (site.callee, site.receiver, site.arguments) else {
+        let (
+            Callee::Register(callee_register),
+            Receiver::Register(_),
+            Arguments::Window { count, .. },
+        ) = (site.callee, site.receiver, site.arguments)
+        else {
             return quench_runtime::staged::CallEntry::Helper;
         };
         if site.returns != call.form.returns || site.forwards {
@@ -224,32 +335,60 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         // callee's own entry in its set's two ways (`Vm::script_call_index`), which the link names from then
         // on: the row admits it as it would the linked one, and only a callee no set holds declines.
         let callee = self.registers.get(callee_register);
-        let target = if linked.callee == callee { linked } else {
-            let Some(set) = stack.script_targets.set(callee) else { return quench_runtime::staged::CallEntry::Helper };
-            let Some((way, entry)) = [set, set | 1].into_iter()
-                .find_map(|way| entries.get(way).filter(|entry| entry.callee == callee).map(|entry| (way, entry))) else {
+        let target = if linked.callee == callee {
+            linked
+        } else {
+            let Some(set) = stack.script_targets.set(callee) else {
+                return quench_runtime::staged::CallEntry::Helper;
+            };
+            let Some((way, entry)) = [set, set | 1].into_iter().find_map(|way| {
+                entries
+                    .get(way)
+                    .filter(|entry| entry.callee == callee)
+                    .map(|entry| (way, entry))
+            }) else {
                 return quench_runtime::staged::CallEntry::Helper;
             };
             // SAFETY: the call record the row runs; the entry count stays below `PLAIN_LINK` (`SCRIPT_CALL_TARGETS`).
-            unsafe { (*call.record).call_link.set(way as u16 | crate::dispatch_fast::PLAIN_LINK) };
+            unsafe {
+                (*call.record)
+                    .call_link
+                    .set(way as u16 | crate::dispatch_fast::PLAIN_LINK)
+            };
             entry
         };
         // The callee and the entry's admission are checked here, once, at run time: the plan names the
         // callee folded (`Identity::Folded`), so the staged call reads and compares neither again.
-        if target.admission != stack.admission { return quench_runtime::staged::CallEntry::Helper; }
+        if target.admission != stack.admission {
+            return quench_runtime::staged::CallEntry::Helper;
+        }
         // A static count is the row's (`call_form`), so its tests fold as `script_call_prove_miss`'s `ARGC`.
-        let argc = if call.form.argc == ANY_ARGC { count } else { call.form.argc };
+        let argc = if call.form.argc == ANY_ARGC {
+            count
+        } else {
+            call.form.argc
+        };
         let leaf = call.form.leaf;
         // The target's admission is checked with its callee in the row's one guard (`call_admission`).
         if (leaf == NOT_LEAF && argc > FIXED_ARGUMENT_COPIES)
             || (leaf != NOT_LEAF && target.entry != CallEntry::leaf(leaf))
-            || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc))
+            || !quench_runtime::staged::call::concrete_fits(
+                u64::from(target.params),
+                u64::from(argc),
+            )
         {
             return quench_runtime::staged::CallEntry::Helper;
         }
-        debug_assert!(leaf != NOT_LEAF || target.entry.activates(), "a proved plain call's entry activates");
+        debug_assert!(
+            leaf != NOT_LEAF || target.entry.activates(),
+            "a proved plain call's entry activates"
+        );
         call.target.set(std::ptr::from_ref(target));
-        direct_plan(call, target, quench_runtime::staged::Identity::Folded(callee.to_bits()))
+        direct_plan(
+            call,
+            target,
+            quench_runtime::staged::Identity::Folded(callee.to_bits()),
+        )
     }
 
     /// The admitted entry's admission word and the lane's (`call_entry`'s target), which the row's one guard
@@ -258,7 +397,9 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     fn call_admission(&mut self, _stage: &mut Concrete) -> Option<(u64, u64)> {
         let call = self.call.as_ref()?;
         let target = call.target.get();
-        if target.is_null() || call.base != Value::UNDEFINED { return None; }
+        if target.is_null() || call.base != Value::UNDEFINED {
+            return None;
+        }
         // SAFETY: `call_entry` admitted the entry of the running lane's cache, which nothing before the hand-off changes.
         Some(unsafe { ((*target).admission.0, (*call.stack).admission.0) })
     }
@@ -292,7 +433,14 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
 
     /// A method site's load (`Callee::Method`): as `call_list`, no call row runs a method site.
     #[inline(always)]
-    fn call_method(&mut self, _stage: &mut Concrete, _receiver: u64, _atom: u32, _site: u32, _miss: ()) -> Option<u64> {
+    fn call_method(
+        &mut self,
+        _stage: &mut Concrete,
+        _receiver: u64,
+        _atom: u32,
+        _site: u32,
+        _miss: (),
+    ) -> Option<u64> {
         None
     }
 
@@ -305,7 +453,11 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     }
 
     #[inline(always)]
-    fn call_room(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<quench_runtime::staged::Room<u64>> {
+    fn call_room(
+        &mut self,
+        _stage: &mut Concrete,
+        _miss: (),
+    ) -> Option<quench_runtime::staged::Room<u64>> {
         let call = self.call.as_mut()?;
         // SAFETY: the running lane's stack and the entry `call_entry` admitted.
         let (stack, target) = unsafe { (&*call.stack, &*call.target.get()) };
@@ -317,21 +469,43 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         }
         call.depth = depth;
         let top = stack.values.top().expose_provenance() as u64;
-        Some(quench_runtime::staged::Room { cell: 0, top, next: top, shadow: 0 })
+        Some(quench_runtime::staged::Room {
+            cell: 0,
+            top,
+            next: top,
+            shadow: 0,
+        })
     }
 
     #[inline(always)]
-    fn call_hand_over(&mut self, _stage: &mut Concrete, this: u64, _room: quench_runtime::staged::Room<u64>) -> Option<LaneControl> {
+    fn call_hand_over(
+        &mut self,
+        _stage: &mut Concrete,
+        this: u64,
+        _room: quench_runtime::staged::Room<u64>,
+    ) -> Option<LaneControl> {
         let call = self.call.as_ref()?;
         // The activation's `this`, checked once where the call bound it: a bound direct object folds
         // with the binding's own test (`bind_this_with`), so only a strict callee's receiver tests here.
         // SAFETY: the running lane's context; the entry `call_entry` admitted.
-        unsafe { note_lane_this(vm(call.context.cast()), Value::from_bits(this), || (*(*call.target.get()).view).this_rows) };
+        unsafe {
+            note_lane_this(vm(call.context.cast()), Value::from_bits(this), || {
+                (*(*call.target.get()).view).this_rows
+            })
+        };
         // SAFETY: the hand-off's contract (`CallActivation`): the context, record and registers are
         // the running call's, and the entry, its room at `depth` and `this` what the hooks before
         // admitted and bound.
         let resumed = unsafe {
-            (call.activate)(call.context, self.registers, call.ip, call.record, call.target.get(), call.depth, Value::from_bits(this))
+            (call.activate)(
+                call.context,
+                self.registers,
+                call.ip,
+                call.record,
+                call.target.get(),
+                call.depth,
+                Value::from_bits(this),
+            )
         };
         Some(LaneControl::Resumed(resumed))
     }

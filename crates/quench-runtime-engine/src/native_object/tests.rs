@@ -39,7 +39,11 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
             patchable: false,
         });
         // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
-        quench_runtime::staged::machine::MachineAccess::call_function(crate::compiled::emit_machine::raw(&mut builder), target, &[])[0]
+        quench_runtime::staged::machine::MachineAccess::call_function(
+            crate::compiled::emit_machine::raw(&mut builder),
+            target,
+            &[],
+        )[0]
     } else {
         builder.ins().iconst(types::I32, PROGRAM_EXIT_STATUS)
     };
@@ -64,14 +68,29 @@ fn object_links_and_runs_a_forward_symbolic_call() {
 
 #[test]
 fn inlined_import_metadata_needs_no_linked_symbol() {
-    let NativeFunction::Definition { function: mut main, .. } = function("main", None) else { unreachable!() };
+    let NativeFunction::Definition {
+        function: mut main, ..
+    } = function("main", None)
+    else {
+        unreachable!()
+    };
     let signature = main.import_signature(signature());
-    let private = main.declare_imported_user_function(ir::UserExternalName::new(u32::from_be_bytes(*b"INLN"), 0));
-    main.import_function(ir::ExtFuncData { name: ir::ExternalName::user(private), signature,
-        colocated: false, patchable: false });
-    let object = emit_native_object("inlined-import", vec![NativeFunction::Definition {
-        name: "main".into(), function: main,
-    }]).unwrap();
+    let private = main
+        .declare_imported_user_function(ir::UserExternalName::new(u32::from_be_bytes(*b"INLN"), 0));
+    main.import_function(ir::ExtFuncData {
+        name: ir::ExternalName::user(private),
+        signature,
+        colocated: false,
+        patchable: false,
+    });
+    let object = emit_native_object(
+        "inlined-import",
+        vec![NativeFunction::Definition {
+            name: "main".into(),
+            function: main,
+        }],
+    )
+    .unwrap();
     assert_eq!(link_and_run(object), Some(PROGRAM_EXIT_STATUS as i32));
 }
 
@@ -145,7 +164,7 @@ fn invalid_alignments_and_duplicate_symbols_are_diagnostics() {
                 alignment,
                 writable: false,
                 function_addresses: Vec::new(),
-            data_addresses: Vec::new(),
+                data_addresses: Vec::new(),
             }],
         )
         .unwrap_err();

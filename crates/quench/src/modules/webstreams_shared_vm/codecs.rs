@@ -4,37 +4,41 @@
 
 use super::transform::{controller_enqueue, create_transform, side};
 use super::{
-    arg, attach, class_with, custom_inspect, get, install, is_undefined, literal, put, record, slots,
-    this_state, throw, Brand, ClassMember, Context, Done, Outcome, WebError,
+    Brand, ClassMember, Context, Done, Outcome, WebError, arg, attach, class_with, custom_inspect,
+    get, install, is_undefined, literal, put, record, slots, this_state, throw,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "webCodecs", [
-    EncoderConstruct,
-    DecoderConstruct,
-    CompressionConstruct,
-    DecompressionConstruct,
-    Encoding,
-    Fatal,
-    IgnoreBom,
-    Readable,
-    Writable,
-    EncoderInspect,
-    DecoderInspect,
-    CompressionInspect,
-    DecompressionInspect,
-    EncodeTransform,
-    EncodeFlush,
-    DecodeTransform,
-    DecodeFlush,
-    DecompressionError,
-]);
+members!(
+    Member,
+    "webCodecs",
+    [
+        EncoderConstruct,
+        DecoderConstruct,
+        CompressionConstruct,
+        DecompressionConstruct,
+        Encoding,
+        Fatal,
+        IgnoreBom,
+        Readable,
+        Writable,
+        EncoderInspect,
+        DecoderInspect,
+        CompressionInspect,
+        DecompressionInspect,
+        EncodeTransform,
+        EncodeFlush,
+        DecodeTransform,
+        DecodeFlush,
+        DecompressionError,
+    ]
+);
 
 /// The classes' slots.
 mod field {
-    pub(crate) use crate::modules::keys::TRANSFORM;
     pub(crate) use crate::modules::keys::READABLE;
+    pub(crate) use crate::modules::keys::TRANSFORM;
     pub(crate) use crate::modules::keys::WRITABLE;
     pub(super) const PENDING: &str = "pendingHighSurrogate";
     pub(crate) use crate::modules::keys::HANDLE;
@@ -53,7 +57,12 @@ const FORMATS: [(&str, &str, &str, bool); 4] = [
     ("deflate", "createDeflate", "createInflate", true),
     ("deflate-raw", "createDeflateRaw", "createInflateRaw", false),
     ("gzip", "createGzip", "createGunzip", true),
-    ("brotli", "createBrotliCompress", "createBrotliDecompress", false),
+    (
+        "brotli",
+        "createBrotliCompress",
+        "createBrotliDecompress",
+        false,
+    ),
 ];
 
 fn is_high_surrogate(unit: u16) -> bool {
@@ -68,7 +77,10 @@ fn is_low_surrogate(unit: u16) -> bool {
 fn encode(c: &mut Context<'_>, state: RootId, chunk: RootId, controller: RootId) -> Outcome {
     let text = c.to_string_code_units(chunk)?;
     let pending = get(c, state, PENDING)?;
-    let mut pending = c.rooted_value(pending).and_then(|value| value.as_number()).map(|unit| unit as u16);
+    let mut pending = c
+        .rooted_value(pending)
+        .and_then(|value| value.as_number())
+        .map(|unit| unit as u16);
     let mut units = Vec::with_capacity(text.len() + 1);
     for unit in text {
         if let Some(high) = pending.take() {
@@ -166,9 +178,15 @@ fn format(c: &mut Context<'_>, value: RootId, name: &str) -> Result<usize, Roote
     if let Some(index) = FORMATS.iter().position(|(format, ..)| *format == text) {
         return Ok(index);
     }
-    let message = format!("Failed to construct '{name}': 1st argument value '{text}' is not a valid enum value of type CompressionFormat.");
+    let message = format!(
+        "Failed to construct '{name}': 1st argument value '{text}' is not a valid enum value of type CompressionFormat."
+    );
     let error = c.type_error_rooted(&message)?;
-    crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_VALUE)?;
+    crate::modules::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::INVALID_ARG_VALUE,
+    )?;
     Err(c.throw(error))
 }
 
@@ -189,7 +207,11 @@ fn compression(c: &mut Context<'_>, this: RootId, args: &[RootId], brand: Brand)
     };
     let handle = c.call_rooted(factory, zlib, &[options])?;
     let (readable, writable) = super::adapters::pair_from_duplex(c, handle)?;
-    let state = record(c, &[HANDLE, READABLE, WRITABLE], &[handle, readable, writable])?;
+    let state = record(
+        c,
+        &[HANDLE, READABLE, WRITABLE],
+        &[handle, readable, writable],
+    )?;
     attach(c, this, brand, state)?;
     if decompressing {
         let listener = function(c, Member::DecompressionError, "", &[writable])?;
@@ -214,15 +236,45 @@ const DECODER_MEMBERS: [ClassMember<Member>; 5] = [
     ClassMember::Getter("writable", Member::Writable),
 ];
 
-const PAIR_MEMBERS: [ClassMember<Member>; 2] =
-    [ClassMember::Getter("readable", Member::Readable), ClassMember::Getter("writable", Member::Writable)];
+const PAIR_MEMBERS: [ClassMember<Member>; 2] = [
+    ClassMember::Getter("readable", Member::Readable),
+    ClassMember::Getter("writable", Member::Writable),
+];
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     for (brand, construct, inspect, length, members, tagged) in [
-        (Brand::TextEncoderStream, Member::EncoderConstruct, Member::EncoderInspect, 0, &ENCODER_MEMBERS[..], false),
-        (Brand::TextDecoderStream, Member::DecoderConstruct, Member::DecoderInspect, 0, &DECODER_MEMBERS[..], false),
-        (Brand::CompressionStream, Member::CompressionConstruct, Member::CompressionInspect, 1, &PAIR_MEMBERS[..], true),
-        (Brand::DecompressionStream, Member::DecompressionConstruct, Member::DecompressionInspect, 1, &PAIR_MEMBERS[..], true),
+        (
+            Brand::TextEncoderStream,
+            Member::EncoderConstruct,
+            Member::EncoderInspect,
+            0,
+            &ENCODER_MEMBERS[..],
+            false,
+        ),
+        (
+            Brand::TextDecoderStream,
+            Member::DecoderConstruct,
+            Member::DecoderInspect,
+            0,
+            &DECODER_MEMBERS[..],
+            false,
+        ),
+        (
+            Brand::CompressionStream,
+            Member::CompressionConstruct,
+            Member::CompressionInspect,
+            1,
+            &PAIR_MEMBERS[..],
+            true,
+        ),
+        (
+            Brand::DecompressionStream,
+            Member::DecompressionConstruct,
+            Member::DecompressionInspect,
+            1,
+            &PAIR_MEMBERS[..],
+            true,
+        ),
     ] {
         let constructor = class_with(c, brand, construct, length, inspect, tagged)?;
         let prototype = get(c, constructor, "prototype")?;
@@ -234,7 +286,11 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
 
 /// The slots of a receiver of any of the four classes, with its brand.
 fn codec(c: &mut Context<'_>, this: RootId) -> Result<(Brand, RootId), RootedError> {
-    for brand in [Brand::TextEncoderStream, Brand::TextDecoderStream, Brand::CompressionStream] {
+    for brand in [
+        Brand::TextEncoderStream,
+        Brand::TextDecoderStream,
+        Brand::CompressionStream,
+    ] {
         if let Some(state) = super::state_of(c, this, brand)? {
             return Ok((brand, state));
         }
@@ -264,7 +320,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
                 get(c, global, "TextDecoder")
             })?;
             let encoding = arg(c, args, 0);
-            let encoding = if is_undefined(c, encoding) { c.string_rooted(UTF8) } else { encoding };
+            let encoding = if is_undefined(c, encoding) {
+                c.string_rooted(UTF8)
+            } else {
+                encoding
+            };
             let options = arg(c, args, 1);
             let handle = c.construct_rooted(decoder, decoder, &[encoding, options])?;
             let state = record(c, &[HANDLE], &[handle])?;
@@ -291,27 +351,54 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Fatal | Member::IgnoreBom => {
             let state = this_state(c, this, Brand::TextDecoderStream)?;
             let handle = get(c, state, HANDLE)?;
-            get(c, handle, if member == Member::Fatal { "fatal" } else { "ignoreBOM" })
+            get(
+                c,
+                handle,
+                if member == Member::Fatal {
+                    "fatal"
+                } else {
+                    "ignoreBOM"
+                },
+            )
         }
         Member::Readable | Member::Writable => {
             let (_, state) = codec(c, this)?;
-            get(c, state, if member == Member::Readable { READABLE } else { WRITABLE })
+            get(
+                c,
+                state,
+                if member == Member::Readable {
+                    READABLE
+                } else {
+                    WRITABLE
+                },
+            )
         }
-        Member::EncoderInspect | Member::DecoderInspect | Member::CompressionInspect | Member::DecompressionInspect => {
+        Member::EncoderInspect
+        | Member::DecoderInspect
+        | Member::CompressionInspect
+        | Member::DecompressionInspect => {
             let (brand, state) = codec(c, this)?;
             let readable = get(c, state, READABLE)?;
             let writable = get(c, state, WRITABLE)?;
             let data = match brand {
                 Brand::TextEncoderStream => {
                     let encoding = c.string_rooted(UTF8);
-                    literal(c, &["encoding", READABLE, WRITABLE], &[encoding, readable, writable])?
+                    literal(
+                        c,
+                        &["encoding", READABLE, WRITABLE],
+                        &[encoding, readable, writable],
+                    )?
                 }
                 Brand::TextDecoderStream => {
                     let handle = get(c, state, HANDLE)?;
                     let encoding = get(c, handle, "encoding")?;
                     let fatal = get(c, handle, "fatal")?;
                     let ignore_bom = get(c, handle, "ignoreBOM")?;
-                    literal(c, &["encoding", "fatal", "ignoreBOM", READABLE, WRITABLE], &[encoding, fatal, ignore_bom, readable, writable])?
+                    literal(
+                        c,
+                        &["encoding", "fatal", "ignoreBOM", READABLE, WRITABLE],
+                        &[encoding, fatal, ignore_bom, readable, writable],
+                    )?
                 }
                 _ => literal(c, &[READABLE, WRITABLE], &[readable, writable])?,
             };

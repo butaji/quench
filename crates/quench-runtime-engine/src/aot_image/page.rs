@@ -9,11 +9,11 @@
 //!
 //! Owner: one pipeline (image lowering).
 
+#[cfg(target_arch = "aarch64")]
+use cranelift_codegen::binemit::Reloc;
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 #[cfg(target_arch = "aarch64")]
 use quench_runtime::vm::jit_backend::relocatable_code::Relocation;
-#[cfg(target_arch = "aarch64")]
-use cranelift_codegen::binemit::Reloc;
 
 /// AArch64 `ldr xN, label` and the branch over its word.
 const A64_LDR_LITERAL_MASK: u32 = 0xFF00_0000;
@@ -48,8 +48,16 @@ pub(crate) fn rewrite(code: &mut RelocatableCode) -> Result<(), String> {
                 continue;
             }
             let [page, offset] = page_reference(&mut code.code, relocation.offset)?;
-            relocations.push(Relocation { offset: page, kind: Reloc::Arm64Page21, ..*relocation });
-            relocations.push(Relocation { offset, kind: Reloc::Arm64PageOff12, ..*relocation });
+            relocations.push(Relocation {
+                offset: page,
+                kind: Reloc::Arm64Page21,
+                ..*relocation
+            });
+            relocations.push(Relocation {
+                offset,
+                kind: Reloc::Arm64PageOff12,
+                ..*relocation
+            });
         }
         code.relocations = relocations.into_boxed_slice();
     }
@@ -67,8 +75,12 @@ fn signed(word: u32, bits: u32) -> i64 {
 /// `at`'s instruction of `code`.
 #[cfg(target_arch = "aarch64")]
 fn instruction(code: &[u8], at: usize) -> Result<u32, String> {
-    let word = code.get(at..at + A64_WORD).ok_or("a value hole lies outside its code")?;
-    Ok(u32::from_le_bytes(word.try_into().expect("a four-byte instruction")))
+    let word = code
+        .get(at..at + A64_WORD)
+        .ok_or("a value hole lies outside its code")?;
+    Ok(u32::from_le_bytes(
+        word.try_into().expect("a four-byte instruction"),
+    ))
 }
 
 /// Rewrites the literal word at `literal` (and the load and branch around it) into a page
@@ -77,27 +89,47 @@ fn instruction(code: &[u8], at: usize) -> Result<u32, String> {
 /// rather than mislinked.
 #[cfg(target_arch = "aarch64")]
 fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String> {
-    let (load_at, load) = (0..A64_HOLE_SEARCH_BYTES / A64_WORD).find_map(|back| {
-        let at = literal.checked_sub(A64_WORD * (back + 1))?;
-        let word = instruction(code, at).ok()?;
-        let target = at as i64 + signed(word >> A64_LDR_IMM19_SHIFT & ((1 << A64_LDR_IMM19_BITS) - 1), A64_LDR_IMM19_BITS) * A64_WORD as i64;
-        (word & A64_LDR_LITERAL_MASK == A64_LDR_LITERAL && target == literal as i64).then_some((at, word))
-    }).ok_or("a symbolic word has no literal load")?;
+    let (load_at, load) = (0..A64_HOLE_SEARCH_BYTES / A64_WORD)
+        .find_map(|back| {
+            let at = literal.checked_sub(A64_WORD * (back + 1))?;
+            let word = instruction(code, at).ok()?;
+            let target = at as i64
+                + signed(
+                    word >> A64_LDR_IMM19_SHIFT & ((1 << A64_LDR_IMM19_BITS) - 1),
+                    A64_LDR_IMM19_BITS,
+                ) * A64_WORD as i64;
+            (word & A64_LDR_LITERAL_MASK == A64_LDR_LITERAL && target == literal as i64)
+                .then_some((at, word))
+        })
+        .ok_or("a symbolic word has no literal load")?;
     let branch_at = load_at + A64_WORD;
     let branch = instruction(code, branch_at)?;
     let continuation = literal + A64_PAIR_BYTES;
-    let target = branch_at as i64 + signed(branch & ((1 << A64_BRANCH_IMM26_BITS) - 1), A64_BRANCH_IMM26_BITS) * A64_WORD as i64;
+    let target = branch_at as i64
+        + signed(
+            branch & ((1 << A64_BRANCH_IMM26_BITS) - 1),
+            A64_BRANCH_IMM26_BITS,
+        ) * A64_WORD as i64;
     if branch & A64_BRANCH_MASK != A64_BRANCH || target != continuation as i64 {
         return Err("a symbolic word's load is not followed by the branch over it".to_string());
     }
-    let padding = code.get(branch_at + A64_WORD..literal).ok_or("a symbolic word lies outside its code")?;
-    if !padding.chunks_exact(A64_WORD).all(|word| u32::from_le_bytes(word.try_into().expect("a four-byte instruction")) == A64_NOP) {
-        return Err("a symbolic word is not preceded only by its load, branch and padding".to_string());
+    let padding = code
+        .get(branch_at + A64_WORD..literal)
+        .ok_or("a symbolic word lies outside its code")?;
+    if !padding.chunks_exact(A64_WORD).all(|word| {
+        u32::from_le_bytes(word.try_into().expect("a four-byte instruction")) == A64_NOP
+    }) {
+        return Err(
+            "a symbolic word is not preceded only by its load, branch and padding".to_string(),
+        );
     }
     let register = load & A64_REGISTER_MASK;
-    let field = code.get_mut(load_at..continuation).ok_or("a symbolic word lies outside its code")?;
+    let field = code
+        .get_mut(load_at..continuation)
+        .ok_or("a symbolic word lies outside its code")?;
     field[..A64_WORD].copy_from_slice(&(A64_ADRP | register).to_le_bytes());
-    field[A64_WORD..A64_PAIR_BYTES].copy_from_slice(&(A64_ADD_REGISTER | (register << A64_RN_SHIFT) | register).to_le_bytes());
+    field[A64_WORD..A64_PAIR_BYTES]
+        .copy_from_slice(&(A64_ADD_REGISTER | (register << A64_RN_SHIFT) | register).to_le_bytes());
     for at in (A64_PAIR_BYTES..field.len()).step_by(A64_WORD) {
         field[at..at + A64_WORD].copy_from_slice(&A64_NOP.to_le_bytes());
     }

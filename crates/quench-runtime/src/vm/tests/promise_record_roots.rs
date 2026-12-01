@@ -104,8 +104,7 @@ fn promise_record_edges_follow_promise_and_resolver_lifetime() {
     assert!(vm.heap.is_live(promise));
     assert!(vm.heap.is_live(result));
     assert_eq!(
-        vm.promise_record(promise)
-            .map(|record| record.result()),
+        vm.promise_record(promise).map(|record| record.result()),
         Some(result)
     );
     let (resolve, _) = vm.promise_resolving_functions(promise);

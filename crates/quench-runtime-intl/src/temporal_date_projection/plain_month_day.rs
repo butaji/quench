@@ -16,9 +16,16 @@ impl Vm {
         let month =
             self.plain_date_integer(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let day = self.plain_date_integer(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let calendar =
-            self.calendar_argument(p, args.get(CALENDAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED))?;
-        let year_value = args.get(REFERENCE_YEAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED);
+        let calendar = self.calendar_argument(
+            p,
+            args.get(CALENDAR_ARG_INDEX)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
+        let year_value = args
+            .get(REFERENCE_YEAR_ARG_INDEX)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
         let year = if year_value.is_undefined() {
             DEFAULT_REFERENCE_ISO_YEAR
         } else {
@@ -26,7 +33,10 @@ impl Vm {
         };
         let year = if checked_iso_date(year, month, day).is_some() {
             year
-        } else if calendar == "iso8601" && !(crate::temporal_date::MIN_ISO_YEAR..=crate::temporal_date::MAX_ISO_YEAR).contains(&year) {
+        } else if calendar == "iso8601"
+            && !(crate::temporal_date::MIN_ISO_YEAR..=crate::temporal_date::MAX_ISO_YEAR)
+                .contains(&year)
+        {
             DEFAULT_REFERENCE_ISO_YEAR
         } else {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
@@ -220,7 +230,8 @@ impl Vm {
         else {
             return Ok(None);
         };
-        let (month, day, calendar, year) = (*month, *day, calendar.to_string(), *reference_iso_year);
+        let (month, day, calendar, year) =
+            (*month, *day, calendar.to_string(), *reference_iso_year);
         let _ = self.plain_date_overflow(p, options)?;
         self.make_plain_month_day(p, constructor, month, day, calendar, year)
             .map(Some)

@@ -38,7 +38,9 @@ impl JsString {
             (&self.repr, text.existing_units())
             && let Some(length) = buffer.append(*length, bytes.iter().copied())
         {
-            return Some(Self { repr: Repr::Flat(FlatUnits::AsciiPrefix(buffer.clone(), length)) });
+            return Some(Self {
+                repr: Repr::Flat(FlatUnits::AsciiPrefix(buffer.clone(), length)),
+            });
         }
         None
     }
@@ -50,11 +52,16 @@ impl JsString {
             && let Some(FlatUnits::Latin1Prefix(buffer, length)) = inner.flat.get()
             && let Some(tail) = text.existing_units()
             && let Some(length) = match tail {
-                Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().copied()),
+                Units::Ascii(bytes) | Units::Latin1(bytes) => {
+                    buffer.append(*length, bytes.iter().copied())
+                }
                 Units::Wide(_) => None,
             }
         {
-            return Some(Self::from_flat(FlatUnits::Latin1Prefix(buffer.clone(), length)));
+            return Some(Self::from_flat(FlatUnits::Latin1Prefix(
+                buffer.clone(),
+                length,
+            )));
         }
         None
     }
@@ -65,11 +72,16 @@ impl JsString {
             && let Some(FlatUnits::WidePrefix(buffer, length)) = inner.flat.get()
             && let Some(tail) = text.existing_units()
             && let Some(length) = match tail {
-                Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().map(|byte| u16::from(*byte))),
+                Units::Ascii(bytes) | Units::Latin1(bytes) => {
+                    buffer.append(*length, bytes.iter().map(|byte| u16::from(*byte)))
+                }
                 Units::Wide(units) => buffer.append(*length, units.iter().copied()),
             }
         {
-            return Some(Self::from_flat(FlatUnits::WidePrefix(buffer.clone(), length)));
+            return Some(Self::from_flat(FlatUnits::WidePrefix(
+                buffer.clone(),
+                length,
+            )));
         }
         None
     }
@@ -94,13 +106,16 @@ impl JsString {
         // would hold the run twice, and a text cut, given a unit and joined back (V8-v7
         // RegExp's input variants, 2-4 KB each) once more per variant. V8 joins a sliced
         // string the same way, by a cons string.
-        if matches!(self.existing_flat(), Some(FlatUnits::AsciiSlice(_) | FlatUnits::WideSlice(_)))
-            && self.len() > APPEND_BUFFER_MIN_UNITS
+        if matches!(
+            self.existing_flat(),
+            Some(FlatUnits::AsciiSlice(_) | FlatUnits::WideSlice(_))
+        ) && self.len() > APPEND_BUFFER_MIN_UNITS
         {
             return rope_of(self, text);
         }
         // A flattened rope joins as the flat text it holds.
-        if self.existing_flat().is_some() && text.existing_flat().is_some() && is_short_piece(text) {
+        if self.existing_flat().is_some() && text.existing_flat().is_some() && is_short_piece(text)
+        {
             return Self::extended(self, text);
         }
         self.quickjs_join(text)
@@ -110,11 +125,15 @@ impl JsString {
     /// other operand or the facing half of a rope operand.
     fn quickjs_join(&self, text: &Self) -> Self {
         match (self.rope_halves(), text.rope_halves()) {
-            (Some((left, right)), None) if is_short_piece(text) && right.is_flat() && is_short_piece(&right) => {
+            (Some((left, right)), None)
+                if is_short_piece(text) && right.is_flat() && is_short_piece(&right) =>
+            {
                 rope_of(&left, &Self::extended(&right, text))
             }
             (None, Some((left, right)))
-                if self.len() <= FLAT_PREFIX_MAX_UNITS && left.is_flat() && is_short_piece(&left) =>
+                if self.len() <= FLAT_PREFIX_MAX_UNITS
+                    && left.is_flat()
+                    && is_short_piece(&left) =>
             {
                 rope_of(&Self::joined(self, &left), &right)
             }
@@ -134,7 +153,10 @@ impl JsString {
                 let length = stored_length(buffer.filled());
                 Self::from_flat(FlatUnits::AsciiPrefix(buffer, length))
             }
-            (Units::Ascii(head) | Units::Latin1(head), Units::Ascii(tail) | Units::Latin1(tail)) => {
+            (
+                Units::Ascii(head) | Units::Latin1(head),
+                Units::Ascii(tail) | Units::Latin1(tail),
+            ) => {
                 let buffer = AppendBuffer::made_of(head.iter().copied(), tail.iter().copied());
                 let length = stored_length(buffer.filled());
                 Self::from_flat(FlatUnits::Latin1Prefix(buffer, length))
@@ -151,10 +173,13 @@ impl JsString {
     /// template literal's pieces, a key built from parts, a rope's last leaf and the text
     /// appended to it).
     pub(super) fn joined(left: &Self, right: &Self) -> Self {
-        if let (Repr::Flat(FlatUnits::Short(head)), Repr::Flat(FlatUnits::Short(tail))) = (&left.repr, &right.repr)
+        if let (Repr::Flat(FlatUnits::Short(head)), Repr::Flat(FlatUnits::Short(tail))) =
+            (&left.repr, &right.repr)
             && let Some(joined) = head.joined(tail)
         {
-            return Self { repr: Repr::Flat(FlatUnits::Short(joined)) };
+            return Self {
+                repr: Repr::Flat(FlatUnits::Short(joined)),
+            };
         }
         if let (Some(Units::Ascii(head)), Some(Units::Ascii(tail))) =
             (left.existing_units(), right.existing_units())
@@ -164,7 +189,9 @@ impl JsString {
                 start.write_copy_of_slice(head);
                 end.write_copy_of_slice(tail);
             });
-            return Self { repr: Repr::Flat(units) };
+            return Self {
+                repr: Repr::Flat(units),
+            };
         }
         let mut flat = JsStringBuilder::default();
         flat.append(left);
@@ -179,12 +206,19 @@ impl JsString {
         let Some(tail) = text.existing_units() else {
             return false;
         };
-        if let (Repr::Flat(FlatUnits::AsciiPrefix(buffer, length)), Units::Ascii(bytes)) = (&mut self.repr, tail) {
-            return buffer.append(*length, bytes.iter().copied()).map(|appended| *length = appended).is_some();
+        if let (Repr::Flat(FlatUnits::AsciiPrefix(buffer, length)), Units::Ascii(bytes)) =
+            (&mut self.repr, tail)
+        {
+            return buffer
+                .append(*length, bytes.iter().copied())
+                .map(|appended| *length = appended)
+                .is_some();
         }
         if let Some(FlatUnits::Latin1Prefix(buffer, length)) = self.existing_flat() {
             let appended = match tail {
-                Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().copied()),
+                Units::Ascii(bytes) | Units::Latin1(bytes) => {
+                    buffer.append(*length, bytes.iter().copied())
+                }
                 Units::Wide(_) => None,
             };
             let Some(length) = appended else {
@@ -197,7 +231,9 @@ impl JsString {
             return false;
         };
         let appended = match tail {
-            Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().map(|byte| u16::from(*byte))),
+            Units::Ascii(bytes) | Units::Latin1(bytes) => {
+                buffer.append(*length, bytes.iter().map(|byte| u16::from(*byte)))
+            }
             Units::Wide(units) => buffer.append(*length, units.iter().copied()),
         };
         let Some(length) = appended else {

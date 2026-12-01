@@ -20,8 +20,17 @@ use std::{
 /// module, and small hot callees storing fields past their caches by default (cdjs,
 /// gbemu, Box2D: lane leaf calls into views the JS tier claims) and through getters
 /// (chai-wtb, jsdom-d3-startup).
-const DEFAULT_TESTS: &[&str] =
-    &["typescript-lib", "lazy-collections", "chai-wtb", "doxbee-async", "zlib-wasm", "cdjs", "gbemu", "Box2D", "jsdom-d3-startup"];
+const DEFAULT_TESTS: &[&str] = &[
+    "typescript-lib",
+    "lazy-collections",
+    "chai-wtb",
+    "doxbee-async",
+    "zlib-wasm",
+    "cdjs",
+    "gbemu",
+    "Box2D",
+    "jsdom-d3-startup",
+];
 /// Driver arguments that make each test one short run: a score needs a worst case, which
 /// needs more than the one iteration it is the worst of.
 const SMOKE_DRIVER_ARGUMENTS: &[&str] = &["--iteration-count=2", "--worst-case-count=1"];
@@ -39,23 +48,33 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let (no_jit, tests): (Vec<String>, Vec<String>) = args.partition(|arg| arg == "--no-jit");
-    let tests: Vec<String> =
-        if tests.is_empty() { DEFAULT_TESTS.iter().map(|test| test.to_string()).collect() } else { tests };
+    let tests: Vec<String> = if tests.is_empty() {
+        DEFAULT_TESTS.iter().map(|test| test.to_string()).collect()
+    } else {
+        tests
+    };
     if let Some(unknown) = tests.iter().find(|test| !known(test)) {
         eprintln!("jetstream-smoke: unknown JetStream test {unknown}");
         return ExitCode::from(2);
     }
-    let prelude = env::temp_dir().join(format!("jetstream-smoke-prelude-{}.js", std::process::id()));
+    let prelude =
+        env::temp_dir().join(format!("jetstream-smoke-prelude-{}.js", std::process::id()));
     if let Err(error) = fs::write(&prelude, jetstream::prelude()) {
         eprintln!("jetstream-smoke: cannot write the prelude: {error}");
         return ExitCode::from(2);
     }
-    let failures = tests.iter().filter(|test| !passes(&quench, &prelude, no_jit.is_empty(), test)).count();
+    let failures = tests
+        .iter()
+        .filter(|test| !passes(&quench, &prelude, no_jit.is_empty(), test))
+        .count();
     let _ = fs::remove_file(&prelude);
     if failures == 0 {
         ExitCode::SUCCESS
     } else {
-        eprintln!("jetstream-smoke: {failures} of {} tests failed", tests.len());
+        eprintln!(
+            "jetstream-smoke: {failures} of {} tests failed",
+            tests.len()
+        );
         ExitCode::FAILURE
     }
 }
@@ -121,7 +140,14 @@ fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
             };
             println!("FAIL {test}: {reason}");
             let stderr = String::from_utf8_lossy(&output.stderr);
-            for line in stderr.lines().rev().take(5).collect::<Vec<_>>().into_iter().rev() {
+            for line in stderr
+                .lines()
+                .rev()
+                .take(5)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
                 println!("     {line}");
             }
             false

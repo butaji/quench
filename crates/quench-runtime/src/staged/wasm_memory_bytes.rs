@@ -28,7 +28,9 @@ impl MemoryLoad {
         let mut stage = ConcreteBytes { memory };
         match Access::of_load(self) {
             Some(access) => WasmValue::from_bits(access.ty, stage.memory_load(access, 0, 0)),
-            None if matches!(self, Self::V128Load) => WasmValue::V128(stage.memory_load_vector(0, 0)),
+            None if matches!(self, Self::V128Load) => {
+                WasmValue::V128(stage.memory_load_vector(0, 0))
+            }
             None => self.vector_of_word(stage.memory_load(lane(self.width()), 0, 0)),
         }
     }
@@ -39,12 +41,23 @@ impl MemoryLoad {
 /// splat or zero the staged lane (`load_lane`). The one body of `MemoryLoad::read`, which the lane
 /// handlers also call.
 #[inline(always)]
-pub fn read_memory(bytes: &[u8], operator: MemoryLoad, address: u64) -> Result<WasmValue, WasmTrap> {
+pub fn read_memory(
+    bytes: &[u8],
+    operator: MemoryLoad,
+    address: u64,
+) -> Result<WasmValue, WasmTrap> {
     if matches!(operator, MemoryLoad::V128Load) {
-        return load_vector(&mut ConcreteBytes { memory: bytes }, address, 0, false).map(WasmValue::V128);
+        return load_vector(&mut ConcreteBytes { memory: bytes }, address, 0, false)
+            .map(WasmValue::V128);
     }
     let Some(access) = Access::of_load(operator) else {
-        let word = load_lane(&mut ConcreteBytes { memory: bytes }, operator.width(), address, 0, false)?;
+        let word = load_lane(
+            &mut ConcreteBytes { memory: bytes },
+            operator.width(),
+            address,
+            0,
+            false,
+        )?;
         return Ok(operator.vector_of_word(word));
     };
     access.read(bytes, address)
@@ -54,10 +67,23 @@ pub fn read_memory(bytes: &[u8], operator: MemoryLoad, address: u64) -> Result<W
 /// byte changes. A scalar store is the staged access (`Access::write`); a v128 store is
 /// `store_vector`. The one body of `MemoryStore::write`, which the lane handlers also call.
 #[inline(always)]
-pub fn write_memory(bytes: &mut [u8], operator: MemoryStore, address: u64, value: WasmValue) -> Result<(), WasmTrap> {
+pub fn write_memory(
+    bytes: &mut [u8],
+    operator: MemoryStore,
+    address: u64,
+    value: WasmValue,
+) -> Result<(), WasmTrap> {
     if operator.value_type() == WasmType::V128 {
-        let WasmValue::V128(word) = value else { unreachable!("decoded store type") };
-        return store_vector(&mut ConcreteMemory { memory: bytes }, address, 0, word, false);
+        let WasmValue::V128(word) = value else {
+            unreachable!("decoded store type")
+        };
+        return store_vector(
+            &mut ConcreteMemory { memory: bytes },
+            address,
+            0,
+            word,
+            false,
+        );
     }
     Access::of_store(operator).write(bytes, address, value)
 }
@@ -66,7 +92,12 @@ impl MemoryStore {
     /// Write `value` at `address` of `bytes`: out of bounds traps before any byte changes. A scalar
     /// store is the staged access (`Access::write`); a v128 store is `store_vector`.
     #[inline(always)]
-    pub(crate) fn write(self, bytes: &mut [u8], address: u64, value: WasmValue) -> Result<(), WasmTrap> {
+    pub(crate) fn write(
+        self,
+        bytes: &mut [u8],
+        address: u64,
+        value: WasmValue,
+    ) -> Result<(), WasmTrap> {
         write_memory(bytes, self, address, value)
     }
 
@@ -77,7 +108,9 @@ impl MemoryStore {
     #[inline(always)]
     pub(crate) unsafe fn write_at(self, at: *mut u8, value: WasmValue) {
         if self.value_type() == WasmType::V128 {
-            let WasmValue::V128(word) = value else { unreachable!("decoded store type") };
+            let WasmValue::V128(word) = value else {
+                unreachable!("decoded store type")
+            };
             // SAFETY: the caller keeps `width` bytes writable.
             let memory = unsafe { std::slice::from_raw_parts_mut(at, self.width()) };
             return ConcreteMemory { memory }.memory_store_vector(0, 0, word);

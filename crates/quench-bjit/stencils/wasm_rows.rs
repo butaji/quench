@@ -83,13 +83,23 @@ pub(crate) unsafe fn run<const K: u8, const OP: u32, const W: u8, const SHAPE: u
             FLOAT_BINARY if OP == COPYSIGN_TAG => copysign_row::<W>(s),
             FLOAT_BINARY => {
                 let operator = const { float_binary_operator(OP) };
-                let word = float_binary(&mut ConcreteWasm, operator, const { float_of(W) }, read::<HOLE_A>(&s), read::<HOLE_B>(&s));
+                let word = float_binary(
+                    &mut ConcreteWasm,
+                    operator,
+                    const { float_of(W) },
+                    read::<HOLE_A>(&s),
+                    read::<HOLE_B>(&s),
+                );
                 write::<0>(&s, word);
                 Out::Next(s)
             }
             FLOAT_UNARY => {
                 let operator = const { float_unary_operator(OP) };
-                let word = ConcreteWasm.operate_float_unary(operator, const { float_of(W) }, read::<HOLE_A>(&s));
+                let word = ConcreteWasm.operate_float_unary(
+                    operator,
+                    const { float_of(W) },
+                    read::<HOLE_A>(&s),
+                );
                 write::<0>(&s, word);
                 Out::Next(s)
             }
@@ -97,7 +107,10 @@ pub(crate) unsafe fn run<const K: u8, const OP: u32, const W: u8, const SHAPE: u
             SELECT => {
                 // The condition is the i32 word in hole FOURTH: `a = (condition ? b : c)`.
                 let condition = u64::from(read::<HOLE_FOURTH>(&s) as u32);
-                write::<0>(&s, ConcreteWasm.select(condition, read::<HOLE_A>(&s), read::<HOLE_B>(&s)));
+                write::<0>(
+                    &s,
+                    ConcreteWasm.select(condition, read::<HOLE_A>(&s), read::<HOLE_B>(&s)),
+                );
                 Out::Next(s)
             }
             TRAP => trap(s, WasmTrap::Unreachable),
@@ -145,7 +158,13 @@ pub(crate) unsafe fn binary<const OP: u32, const W: u8, const SHAPE: u8>(s: S) -
     let operator = const { binary_operator(OP) };
     unsafe {
         let (left, right) = (read::<HOLE_A>(&s), right::<SHAPE>(&s));
-        match integer_binary(&mut ConcreteWasm, operator, const { width_of(W) }, left, right) {
+        match integer_binary(
+            &mut ConcreteWasm,
+            operator,
+            const { width_of(W) },
+            left,
+            right,
+        ) {
             Ok(word) => {
                 write::<0>(&s, word);
                 Out::Next(s)
@@ -173,8 +192,19 @@ pub(crate) unsafe fn jump<const OP: u32, const W: u8, const SHAPE: u8>(s: S) -> 
     unsafe {
         let (left, right) = (read::<HOLE_A>(&s), right::<SHAPE>(&s));
         // A comparison traps on nothing (`integer_binary` checks only divisions), so its flag is the word.
-        let flag = integer_binary(&mut ConcreteWasm, operator, const { width_of(W) }, left, right).unwrap_or(0);
-        if flag != 0 { Out::Taken(s) } else { Out::Next(s) }
+        let flag = integer_binary(
+            &mut ConcreteWasm,
+            operator,
+            const { width_of(W) },
+            left,
+            right,
+        )
+        .unwrap_or(0);
+        if flag != 0 {
+            Out::Taken(s)
+        } else {
+            Out::Next(s)
+        }
     }
 }
 
@@ -184,7 +214,13 @@ unsafe fn memory_load<const OP: u32>(s: S) -> Out {
     let access = const { access(OP) };
     let mut memory = StencilMemory::of(&s);
     unsafe {
-        match load(&mut memory, access, read::<HOLE_A>(&s), hole::<HOLE_B>() as u32, false) {
+        match load(
+            &mut memory,
+            access,
+            read::<HOLE_A>(&s),
+            hole::<HOLE_B>() as u32,
+            false,
+        ) {
             Ok(word) => {
                 write::<0>(&s, word);
                 Out::Next(s)
@@ -200,7 +236,14 @@ unsafe fn memory_store<const OP: u32>(s: S) -> Out {
     let access = const { access(OP) };
     let mut memory = StencilMemory::of(&s);
     unsafe {
-        match store(&mut memory, access, read::<HOLE_A>(&s), hole::<HOLE_B>() as u32, read::<0>(&s), false) {
+        match store(
+            &mut memory,
+            access,
+            read::<HOLE_A>(&s),
+            hole::<HOLE_B>() as u32,
+            read::<0>(&s),
+            false,
+        ) {
             Ok(()) => Out::Next(s),
             Err(error) => trap(s, error),
         }
@@ -216,7 +259,11 @@ unsafe fn call_wasm<const RELOAD: bool>(mut s: S) -> Out {
     unsafe {
         let entry = *(hole64::<HOLE_B>() as *const usize);
         let (window, destination) = (slot::<HOLE_A>(&s), slot::<0>(&s));
-        let length_at = if RELOAD { hole64::<HOLE_FOURTH>() as usize } else { 0 };
+        let length_at = if RELOAD {
+            hole64::<HOLE_FOURTH>() as usize
+        } else {
+            0
+        };
         let result = {
             let mut stage = CallStage { s: &mut s };
             call_entry::<_, RELOAD>(&mut stage, entry, window, destination, length_at)

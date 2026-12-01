@@ -5,23 +5,78 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use crate::modules::js::{Context, Outcome, arg, get, is_undefined, node_state, put};
-use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
+use super::hdr_histogram::{FIGURES, Histogram, buffer_len};
 use super::perf_hooks::{
-    api, api_member, attach_slot, class, define_getter, define_inspect, define_methods, illegal_constructor, inspect_as,
-    invalid_this, out_of_range, plain_object, slot, type_error_arg, validate_number, validate_object,
-    Method,
+    Method, api, api_member, attach_slot, class, define_getter, define_inspect, define_methods,
+    illegal_constructor, inspect_as, invalid_this, out_of_range, plain_object, slot,
+    type_error_arg, validate_number, validate_object,
 };
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined, node_state, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 
-const HISTOGRAM_FIELDS: [&str; 6] = ["state", "map", "recordable", "enabled", "timer", "resolution"];
+const HISTOGRAM_FIELDS: [&str; 6] = [
+    "state",
+    "map",
+    "recordable",
+    "enabled",
+    "timer",
+    "resolution",
+];
 
 /// The statistics `Histogram.prototype` reads as getters, in Node's order.
-const STATISTICS: [&str; 10] = ["count", "countBigInt", "min", "minBigInt", "max", "maxBigInt", "mean", "exceeds", "exceedsBigInt", "stddev"];
-const PERCENTILE_METHODS: [Method; 2] = [("percentile", crate::host::shared_vm::marked_operation!("perfHistogramPercentile"), 1.0), ("percentileBigInt", crate::host::shared_vm::marked_operation!("perfHistogramPercentileBigInt"), 1.0)];
-const RECORDABLE_METHODS: [Method; 3] =
-    [("record", crate::host::shared_vm::marked_operation!("perfHistogramRecord"), 1.0), ("recordDelta", crate::host::shared_vm::marked_operation!("perfHistogramRecordDelta"), 0.0), ("add", crate::host::shared_vm::marked_operation!("perfHistogramAdd"), 1.0)];
-const ELD_METHODS: [Method; 2] = [("enable", crate::host::shared_vm::marked_operation!("perfEldEnable"), 0.0), ("disable", crate::host::shared_vm::marked_operation!("perfEldDisable"), 0.0)];
+const STATISTICS: [&str; 10] = [
+    "count",
+    "countBigInt",
+    "min",
+    "minBigInt",
+    "max",
+    "maxBigInt",
+    "mean",
+    "exceeds",
+    "exceedsBigInt",
+    "stddev",
+];
+const PERCENTILE_METHODS: [Method; 2] = [
+    (
+        "percentile",
+        crate::host::shared_vm::marked_operation!("perfHistogramPercentile"),
+        1.0,
+    ),
+    (
+        "percentileBigInt",
+        crate::host::shared_vm::marked_operation!("perfHistogramPercentileBigInt"),
+        1.0,
+    ),
+];
+const RECORDABLE_METHODS: [Method; 3] = [
+    (
+        "record",
+        crate::host::shared_vm::marked_operation!("perfHistogramRecord"),
+        1.0,
+    ),
+    (
+        "recordDelta",
+        crate::host::shared_vm::marked_operation!("perfHistogramRecordDelta"),
+        0.0,
+    ),
+    (
+        "add",
+        crate::host::shared_vm::marked_operation!("perfHistogramAdd"),
+        1.0,
+    ),
+];
+const ELD_METHODS: [Method; 2] = [
+    (
+        "enable",
+        crate::host::shared_vm::marked_operation!("perfEldEnable"),
+        0.0,
+    ),
+    (
+        "disable",
+        crate::host::shared_vm::marked_operation!("perfEldDisable"),
+        0.0,
+    ),
+];
 /// The fields `toJSON` and inspection report, in their orders.
 const JSON_FIELDS: [&str; 6] = ["count", "min", "max", "mean", "exceeds", "stddev"];
 const INSPECT_FIELDS: [&str; 6] = ["min", "max", "mean", "exceeds", "stddev", "count"];
@@ -45,34 +100,92 @@ const DECIMAL_BASE: u64 = 10;
 
 /// The histogram classes and the module's factories.
 pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let histogram = class(c, "Histogram", crate::host::shared_vm::marked_operation!("perfHistogramConstructor"), 0.0, None)?;
+    let histogram = class(
+        c,
+        "Histogram",
+        crate::host::shared_vm::marked_operation!("perfHistogramConstructor"),
+        0.0,
+        None,
+    )?;
     let prototype = get(c, histogram, "prototype")?;
-    define_inspect(c, prototype, crate::host::shared_vm::marked_operation!("perfHistogramInspect"))?;
+    define_inspect(
+        c,
+        prototype,
+        crate::host::shared_vm::marked_operation!("perfHistogramInspect"),
+    )?;
     for name in STATISTICS {
         let statistic = c.string_rooted(name);
-        define_getter(c, prototype, name, crate::host::shared_vm::marked_operation!("perfHistogramStatistic"), statistic, false)?;
+        define_getter(
+            c,
+            prototype,
+            name,
+            crate::host::shared_vm::marked_operation!("perfHistogramStatistic"),
+            statistic,
+            false,
+        )?;
     }
     define_methods(c, prototype, &PERCENTILE_METHODS, false)?;
     for (name, big) in [("percentiles", false), ("percentilesBigInt", true)] {
         let big = c.boolean(big);
-        define_getter(c, prototype, name, crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"), big, false)?;
+        define_getter(
+            c,
+            prototype,
+            name,
+            crate::host::shared_vm::marked_operation!("perfHistogramPercentiles"),
+            big,
+            false,
+        )?;
     }
-    define_methods(c, prototype, &[("reset", crate::host::shared_vm::marked_operation!("perfHistogramReset"), 0.0), ("toJSON", crate::host::shared_vm::marked_operation!("perfHistogramToJson"), 0.0)], false)?;
+    define_methods(
+        c,
+        prototype,
+        &[
+            (
+                "reset",
+                crate::host::shared_vm::marked_operation!("perfHistogramReset"),
+                0.0,
+            ),
+            (
+                "toJSON",
+                crate::host::shared_vm::marked_operation!("perfHistogramToJson"),
+                0.0,
+            ),
+        ],
+        false,
+    )?;
 
-    let recordable = class(c, "RecordableHistogram", crate::host::shared_vm::marked_operation!("perfHistogramConstructor"), 0.0, Some(histogram))?;
+    let recordable = class(
+        c,
+        "RecordableHistogram",
+        crate::host::shared_vm::marked_operation!("perfHistogramConstructor"),
+        0.0,
+        Some(histogram),
+    )?;
     let recordable_prototype = get(c, recordable, "prototype")?;
     define_methods(c, recordable_prototype, &RECORDABLE_METHODS, false)?;
     let shared = super::perf_hooks::shared_api(c)?;
     put(c, shared, api::RECORDABLE_CLASS, recordable)?;
     put(c, shared, api::RECORDABLE_PROTOTYPE, recordable_prototype)?;
 
-    let eld = class(c, "ELDHistogram", crate::host::shared_vm::marked_operation!("perfHistogramConstructor"), 1.0, Some(histogram))?;
+    let eld = class(
+        c,
+        "ELDHistogram",
+        crate::host::shared_vm::marked_operation!("perfHistogramConstructor"),
+        1.0,
+        Some(histogram),
+    )?;
     let eld_prototype = get(c, eld, "prototype")?;
     define_methods(c, eld_prototype, &ELD_METHODS, false)?;
     put(c, shared, api::ELD_PROTOTYPE, eld_prototype)?;
 
-    let create = c.host_function_named(crate::host::shared_vm::operation!("perfCreateHistogram"), "createHistogram")?;
-    let monitor = c.host_function_named(crate::host::shared_vm::operation!("perfMonitorEventLoopDelay"), "monitorEventLoopDelay")?;
+    let create = c.host_function_named(
+        crate::host::shared_vm::operation!("perfCreateHistogram"),
+        "createHistogram",
+    )?;
+    let monitor = c.host_function_named(
+        crate::host::shared_vm::operation!("perfMonitorEventLoopDelay"),
+        "monitorEventLoopDelay",
+    )?;
     for function in [create, monitor] {
         let zero = c.number(0.0);
         c.define_named_data_property_rooted(function, "length", zero, false, false, true)?;
@@ -90,7 +203,12 @@ pub(super) fn is_histogram(c: &mut Context<'_>, value: RootId) -> Result<bool, R
 }
 
 /// A histogram of `prototype`'s class over a new HdrHistogram of these bounds.
-fn create(c: &mut Context<'_>, prototype: RootId, bounds: (i64, i64, i64), recordable: bool) -> Outcome {
+fn create(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    bounds: (i64, i64, i64),
+    recordable: bool,
+) -> Outcome {
     let (lowest, highest, figures) = bounds;
     let Some(length) = buffer_len(lowest, highest, figures) else {
         let error = c.error_rooted("The histogram could not be created")?;
@@ -103,7 +221,11 @@ fn create(c: &mut Context<'_>, prototype: RootId, bounds: (i64, i64, i64), recor
     let map = c.construct_rooted(map, map, &[])?;
     let recordable = c.boolean(recordable);
     let undefined = c.undefined();
-    let record = c.record_rooted(false, &HISTOGRAM_FIELDS, &[state, map, recordable, undefined, undefined, undefined])?;
+    let record = c.record_rooted(
+        false,
+        &HISTOGRAM_FIELDS,
+        &[state, map, recordable, undefined, undefined, undefined],
+    )?;
     let histogram = c.object_rooted()?;
     c.set_prototype_rooted(histogram, prototype)?;
     attach_slot(c, histogram, api::HISTOGRAM_SLOT, record)?;
@@ -118,14 +240,22 @@ fn record_of(c: &mut Context<'_>, receiver: RootId, class: &str) -> Outcome {
 }
 
 /// `f` over the receiver's HdrHistogram.
-fn with_histogram<T>(c: &mut Context<'_>, record: RootId, f: impl FnOnce(&mut Histogram<'_>) -> T) -> Result<T, RootedError> {
+fn with_histogram<T>(
+    c: &mut Context<'_>,
+    record: RootId,
+    f: impl FnOnce(&mut Histogram<'_>) -> T,
+) -> Result<T, RootedError> {
     let state = get(c, record, "state")?;
     c.with_buffer_bytes_mut_rooted(state, |bytes| f(&mut Histogram::open(bytes)))
         .ok_or_else(|| RootedError::host("histogram state is not a buffer"))
 }
 
 fn integer(c: &mut Context<'_>, value: i64, big: bool) -> RootId {
-    if big { c.bigint_rooted(i128::from(value)) } else { c.number(value as f64) }
+    if big {
+        c.bigint_rooted(i128::from(value))
+    } else {
+        c.number(value as f64)
+    }
 }
 
 /// A statistic getter: the one its data names.
@@ -172,7 +302,11 @@ pub(crate) fn percentile(c: &mut Context<'_>, receiver: RootId, args: &[RootId])
     percentile_of(c, receiver, args, false)
 }
 
-pub(crate) fn percentile_big_int(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn percentile_big_int(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     percentile_of(c, receiver, args, true)
 }
 
@@ -205,7 +339,10 @@ pub(crate) fn to_json(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Ou
         fields.push((name, get(c, receiver, name)?));
     }
     let percentiles = get(c, receiver, "percentiles")?;
-    let entries = c.collection_preview_rooted(percentiles)?.map(|preview| preview.entries).unwrap_or_default();
+    let entries = c
+        .collection_preview_rooted(percentiles)?
+        .map(|preview| preview.entries)
+        .unwrap_or_default();
     let object = c.object_rooted()?;
     for &[key, value] in entries.as_chunks::<MAP_ENTRY_WIDTH>().0 {
         c.set_property_rooted(object, key, value, object)?;
@@ -246,10 +383,16 @@ fn bigint_i64(c: &mut Context<'_>, value: RootId) -> Result<(i64, bool), RootedE
         Some(digits) => (true, digits),
         None => (false, text.as_str()),
     };
-    let magnitude = digits
-        .bytes()
-        .fold(0u64, |total, digit| total.wrapping_mul(DECIMAL_BASE).wrapping_add(u64::from(digit - b'0')));
-    let wrapped = if negative { magnitude.wrapping_neg() } else { magnitude };
+    let magnitude = digits.bytes().fold(0u64, |total, digit| {
+        total
+            .wrapping_mul(DECIMAL_BASE)
+            .wrapping_add(u64::from(digit - b'0'))
+    });
+    let wrapped = if negative {
+        magnitude.wrapping_neg()
+    } else {
+        magnitude
+    };
     Ok((wrapped as i64, false))
 }
 
@@ -260,7 +403,14 @@ pub(crate) fn record(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
     let value = if c.value_type_rooted(value) == Some(ValueType::BigInt) {
         match bigint_i64(c, value)? {
             (value, true) if value >= 1 => value,
-            _ => return Err(super::perf_hooks::coded_error(c, true, crate::modules::codes::OUT_OF_RANGE, "value is out of range")),
+            _ => {
+                return Err(super::perf_hooks::coded_error(
+                    c,
+                    true,
+                    crate::modules::codes::OUT_OF_RANGE,
+                    "value is out of range",
+                ));
+            }
         }
     } else {
         let maximum = c.number(MAX_SAFE_INTEGER as f64);
@@ -316,13 +466,21 @@ fn bound(c: &mut Context<'_>, value: RootId, name: &str, minimum: i64) -> Result
 
 fn option_or(c: &mut Context<'_>, options: RootId, name: &str, default: f64) -> Outcome {
     let value = get(c, options, name)?;
-    Ok(if is_undefined(c, value) { c.number(default) } else { value })
+    Ok(if is_undefined(c, value) {
+        c.number(default)
+    } else {
+        value
+    })
 }
 
 /// `createHistogram(options)`: a recordable histogram of `lowest`, `highest` and `figures`.
 pub(crate) fn create_histogram(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let options = arg(c, args, 0);
-    let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
+    let options = if is_undefined(c, options) {
+        c.object_rooted()?
+    } else {
+        options
+    };
     validate_object(c, options, "options")?;
     let lowest_value = option_or(c, options, "lowest", DEFAULT_LOWEST as f64)?;
     let highest_value = option_or(c, options, "highest", MAX_SAFE_INTEGER as f64)?;
@@ -331,7 +489,12 @@ pub(crate) fn create_histogram(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     let highest = if c.value_type_rooted(highest_value) == Some(ValueType::BigInt) {
         let highest = bigint_i64(c, highest_value)?.0;
         if i128::from(highest) < 2 * i128::from(lowest) {
-            let error = match super::util_shared_vm::argument_value_error(c, highest_value, "options.highest", "is invalid") {
+            let error = match super::util_shared_vm::argument_value_error(
+                c,
+                highest_value,
+                "options.highest",
+                "is invalid",
+            ) {
                 Ok(error) | Err(error) => error,
             };
             return Err(as_range_error(c, error));
@@ -341,7 +504,13 @@ pub(crate) fn create_histogram(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
         bound(c, highest_value, "options.highest", 2 * lowest)?
     };
     let maximum = c.number(*FIGURES.end() as f64);
-    let figures = super::util_shared_vm::validate_integer(c, figures_value, "options.figures", *FIGURES.start() as f64, maximum)? as i64;
+    let figures = super::util_shared_vm::validate_integer(
+        c,
+        figures_value,
+        "options.figures",
+        *FIGURES.start() as f64,
+        maximum,
+    )? as i64;
     let prototype = api_member(c, api::RECORDABLE_PROTOTYPE)?;
     let histogram = create(c, prototype, (lowest, highest, figures), true)?;
     let class = api_member(c, api::RECORDABLE_CLASS)?;
@@ -358,7 +527,11 @@ fn as_range_error(c: &mut Context<'_>, error: RootedError) -> RootedError {
         let message = get(c, thrown, "message")?;
         let message = c.to_string(message)?;
         let range = c.range_error_rooted(&message)?;
-        super::node_errors_shared_vm::decorate_range_error(c, range, crate::modules::codes::INVALID_ARG_VALUE)?;
+        super::node_errors_shared_vm::decorate_range_error(
+            c,
+            range,
+            crate::modules::codes::INVALID_ARG_VALUE,
+        )?;
         Ok(c.throw(range))
     })();
     rebuilt.unwrap_or_else(|error| error)
@@ -368,13 +541,22 @@ fn as_range_error(c: &mut Context<'_>, error: RootedError) -> RootedError {
 /// `options.resolution` milliseconds while enabled.
 pub(crate) fn monitor_event_loop_delay(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let options = arg(c, args, 0);
-    let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
+    let options = if is_undefined(c, options) {
+        c.object_rooted()?
+    } else {
+        options
+    };
     validate_object(c, options, "options")?;
     let resolution = option_or(c, options, "resolution", DEFAULT_RESOLUTION)?;
     let maximum = c.number(MAX_SAFE_INTEGER as f64);
     super::util_shared_vm::validate_integer(c, resolution, "options.resolution", 1.0, maximum)?;
     let prototype = api_member(c, api::ELD_PROTOTYPE)?;
-    let histogram = create(c, prototype, (ELD_LOWEST, ELD_HIGHEST, DEFAULT_FIGURES), false)?;
+    let histogram = create(
+        c,
+        prototype,
+        (ELD_LOWEST, ELD_HIGHEST, DEFAULT_FIGURES),
+        false,
+    )?;
     let record = record_of(c, histogram, "ELDHistogram")?;
     let disabled = c.boolean(false);
     put(c, record, "enabled", disabled)?;
@@ -400,7 +582,8 @@ pub(crate) fn eld_enable(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) ->
     }
     let yes = c.boolean(true);
     put(c, record, "enabled", yes)?;
-    let tick = c.host_function_with_data(crate::host::shared_vm::operation!("perfEldTick"), record)?;
+    let tick =
+        c.host_function_with_data(crate::host::shared_vm::operation!("perfEldTick"), record)?;
     let resolution = get(c, record, "resolution")?;
     let timer = super::timers_shared_vm::schedule_timer(c, &[tick, resolution], true, false)?;
     put(c, record, "timer", timer)?;

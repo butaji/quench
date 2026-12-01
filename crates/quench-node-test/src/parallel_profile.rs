@@ -1,7 +1,7 @@
 //! The checked-in Node `test/parallel` manifest is the profile selection authority.
 
 use crate::case_process::{
-    cleanup_adopted_children, observe_parallel_case, RunResult, NODE_PARALLEL_DIR,
+    NODE_PARALLEL_DIR, RunResult, cleanup_adopted_children, observe_parallel_case,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -169,7 +169,7 @@ fn validate(entries: &[Entry], parallel_root: &std::path::Path) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::{validate, Entry};
+    use super::{Entry, validate};
     use std::fs;
 
     fn entry(name: &str) -> Entry {
@@ -181,8 +181,7 @@ mod tests {
 
     #[test]
     fn manifest_validation_rejects_duplicates_unsafe_paths_and_unknown_extensions() {
-        let root =
-            std::env::temp_dir().join(format!("quench-manifest-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("quench-manifest-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("test-a.js"), "").unwrap();
         fs::write(root.join("test-b.txt"), "").unwrap();

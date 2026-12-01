@@ -90,7 +90,9 @@ impl Vm {
             .ok_or_else(|| JsError::wasm_link("invalid Wasm global binding"))
     }
 
-    pub(super) fn require_single_wasm_result(function: &crate::WasmFunction) -> Result<(), JsError> {
+    pub(super) fn require_single_wasm_result(
+        function: &crate::WasmFunction,
+    ) -> Result<(), JsError> {
         if function.signature().results.len() > crate::wasm::SCALAR_RETURN_ARITY {
             return Err(JsError::validation(
                 "function requires the multi-result Wasm boundary".into(),
@@ -106,11 +108,16 @@ impl Vm {
         environment: Value,
     ) -> Result<Value, JsError> {
         let program = &function.module.program;
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.check_wasm_entry_arguments(function, args)?;
         let id = self.register_wasm_program(&function.module)?;
         let defined = function.module.signatures.defined_index(function.entry);
-        let imported = defined.is_none().then(|| self.imported_wasm_reference(function, id, environment)).transpose()?;
+        let imported = defined
+            .is_none()
+            .then(|| self.imported_wasm_reference(function, id, environment))
+            .transpose()?;
         let args = self.encode_wasm_entry_arguments(args);
         let previous = self.replace_active_program(id);
         let compiled = defined.and_then(|index| self.run_compiled(id, environment, index, &args));
@@ -139,7 +146,11 @@ impl Vm {
 
     /// Checks the arguments of a call to `function` against its signature, and decodes each
     /// reference argument at its parameter type.
-    fn check_wasm_entry_arguments(&mut self, function: &crate::WasmFunction, args: &[crate::WasmValue]) -> Result<(), JsError> {
+    fn check_wasm_entry_arguments(
+        &mut self,
+        function: &crate::WasmFunction,
+        args: &[crate::WasmValue],
+    ) -> Result<(), JsError> {
         if args.len() != function.signature().params.len() {
             return Err(JsError::validation("Wasm argument count mismatch".into()));
         }
@@ -173,7 +184,8 @@ impl Vm {
         environment: Value,
     ) -> Result<Value, JsError> {
         let previous = self.replace_active_program(id);
-        let result = self.wasm_function_reference(&function.module.program, function.entry, environment);
+        let result =
+            self.wasm_function_reference(&function.module.program, function.entry, environment);
         self.set_active_program(previous);
         result
     }

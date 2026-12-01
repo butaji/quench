@@ -29,34 +29,45 @@ impl Heap {
         if let Some(record_id) = identity.direct_object_index() {
             // SAFETY: called immediately after insertion into the direct space.
             let object = unsafe { self.object_records.get_live(record_id) };
-            self.memory_profile.allocated_object(identity, object, self.properties.len(object.properties()));
+            self.memory_profile.allocated_object(
+                identity,
+                object,
+                self.properties.len(object.properties()),
+            );
             return true;
         }
         if let Some(record_id) = identity.direct_array_index() {
             // SAFETY: profile runs immediately after inserting this array.
             let array = unsafe { self.array_records.get_live(record_id) };
-            self.memory_profile.allocated_array(identity, array, self.properties.len(array.properties()));
+            self.memory_profile.allocated_array(
+                identity,
+                array,
+                self.properties.len(array.properties()),
+            );
             return true;
         }
         if let Some(record_id) = identity.direct_function_index() {
             // SAFETY: profile runs immediately after inserting this function.
             let function = unsafe { self.function_records.get_live(record_id) };
             let slots = self.properties.len(function.object.properties());
-            self.memory_profile.allocated_function(identity, function, slots);
+            self.memory_profile
+                .allocated_function(identity, function, slots);
             return true;
         }
         if let Some(record_id) = identity.direct_promise_index() {
             // SAFETY: profile runs immediately after inserting this promise.
             let promise = unsafe { self.promise_records.get_live(record_id) };
             let slots = self.properties.len(promise.object.properties());
-            self.memory_profile.allocated_promise(identity, promise, slots);
+            self.memory_profile
+                .allocated_promise(identity, promise, slots);
             return true;
         }
         if let Some(record_id) = identity.direct_iterator_index() {
             // SAFETY: profile runs immediately after inserting this iterator.
             let iterator = unsafe { self.iterator_records.get_live(record_id) };
             let slots = self.properties.len(iterator.object.properties());
-            self.memory_profile.allocated_iterator(identity, iterator, slots);
+            self.memory_profile
+                .allocated_iterator(identity, iterator, slots);
             return true;
         }
         false
@@ -79,7 +90,8 @@ impl Heap {
             // SAFETY: profile runs immediately after inserting this collection.
             let collection = unsafe { self.collection_records.get_live(record_id) };
             let slots = self.properties.len(collection.object.properties());
-            self.memory_profile.allocated_collection(identity, collection, slots);
+            self.memory_profile
+                .allocated_collection(identity, collection, slots);
             return true;
         }
         false

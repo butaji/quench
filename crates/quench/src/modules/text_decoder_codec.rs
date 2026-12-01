@@ -68,13 +68,22 @@ pub(crate) fn incomplete_tail(encoding: &str, bytes: &[u8]) -> usize {
         "utf-8" => {
             let start = bytes.len().saturating_sub(UTF8_MAX_SEQUENCE - 1);
             for lead_index in (start..bytes.len()).rev() {
-                let Some((second, continuation)) = utf8_lead(bytes[lead_index]) else { continue };
+                let Some((second, continuation)) = utf8_lead(bytes[lead_index]) else {
+                    continue;
+                };
                 let tail = &bytes[lead_index + 1..];
-                let valid = tail
-                    .iter()
-                    .enumerate()
-                    .all(|(index, byte)| if index == 0 { second.contains(byte) } else { UTF8_CONTINUATION.contains(byte) });
-                return if valid && tail.len() < continuation { bytes.len() - lead_index } else { 0 };
+                let valid = tail.iter().enumerate().all(|(index, byte)| {
+                    if index == 0 {
+                        second.contains(byte)
+                    } else {
+                        UTF8_CONTINUATION.contains(byte)
+                    }
+                });
+                return if valid && tail.len() < continuation {
+                    bytes.len() - lead_index
+                } else {
+                    0
+                };
             }
             0
         }
@@ -85,8 +94,16 @@ pub(crate) fn incomplete_tail(encoding: &str, bytes: &[u8]) -> usize {
                 return odd;
             }
             let unit = [bytes[whole - UTF16_UNIT], bytes[whole - 1]];
-            let unit = if encoding == "utf-16le" { u16::from_le_bytes(unit) } else { u16::from_be_bytes(unit) };
-            if HIGH_SURROGATES.contains(&unit) { odd + UTF16_UNIT } else { odd }
+            let unit = if encoding == "utf-16le" {
+                u16::from_le_bytes(unit)
+            } else {
+                u16::from_be_bytes(unit)
+            };
+            if HIGH_SURROGATES.contains(&unit) {
+                odd + UTF16_UNIT
+            } else {
+                odd
+            }
         }
         _ => 0,
     }

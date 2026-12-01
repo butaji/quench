@@ -23,9 +23,9 @@
 //! Warming, GeneralCompileDue is Compiling, Compiled is UJit, Rejected is Retired, Unsupported
 //! is Declined. BaseJIT regions are BJit.
 use super::engine_types::EntryCell;
-use crate::vm::engine_types::PublishedLaneMethod;
 use super::program_store::JsTierState;
-use crate::jit_mode::{quick_only, tiers_allowed, Tier};
+use crate::jit_mode::{Tier, quick_only, tiers_allowed};
+use crate::vm::engine_types::PublishedLaneMethod;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TierState {
@@ -95,12 +95,20 @@ pub(super) fn transition(from: TierState, event: TierEvent) -> Option<TierState>
     if !admitted(event) {
         return None;
     }
-    TRANSITIONS.iter().find(|(state, on, _)| *state == from && *on == event).map(|row| row.2)
+    TRANSITIONS
+        .iter()
+        .find(|(state, on, _)| *state == from && *on == event)
+        .map(|row| row.2)
 }
 
 /// Publishes `method`, a body of `tier`, to `cell` as the effect of `Publish` from `from`; the new state, or
 /// `None` (nothing published) where the machine does not take the transition.
-pub fn publish(cell: &EntryCell, from: TierState, tier: Tier, method: &PublishedLaneMethod) -> Option<TierState> {
+pub fn publish(
+    cell: &EntryCell,
+    from: TierState,
+    tier: Tier,
+    method: &PublishedLaneMethod,
+) -> Option<TierState> {
     let to = transition(from, Publish(tier))?;
     cell.publish(method);
     Some(to)
@@ -133,10 +141,18 @@ mod tests {
     #[test]
     fn the_table_is_deterministic_and_quick_is_not_default() {
         for (i, a) in TRANSITIONS.iter().enumerate() {
-            assert!(TRANSITIONS[i + 1..].iter().all(|b| (a.0, a.1) != (b.0, b.1)), "{a:?}");
+            assert!(
+                TRANSITIONS[i + 1..]
+                    .iter()
+                    .all(|b| (a.0, a.1) != (b.0, b.1)),
+                "{a:?}"
+            );
         }
         assert_eq!(transition(Interpreter, Warm), Some(Warming));
-        assert_eq!(transition(Compiling, Publish(Tier::Quick)).is_some(), quick_only());
+        assert_eq!(
+            transition(Compiling, Publish(Tier::Quick)).is_some(),
+            quick_only()
+        );
         assert_eq!(transition(Declined, Warm), None);
     }
 }

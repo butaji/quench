@@ -5,10 +5,24 @@ use super::*;
 impl Refusal {
     /// The report's names, in `slot` order.
     pub(super) const NAMES: [&'static str; 18] = [
-        "not-amortized", "callee-not-eligible", "no-unit", "invalid-bindings", "frame-not-admitted",
-        "no-entry", "compile-bound", "nothing-native", "dependencies",
-        "region-too-large", "unsupported-instruction", "register-limit", "capture-limit", "array-limit",
-        "field-limit", "field-store-limit", "field-mutation", "array-redefined",
+        "not-amortized",
+        "callee-not-eligible",
+        "no-unit",
+        "invalid-bindings",
+        "frame-not-admitted",
+        "no-entry",
+        "compile-bound",
+        "nothing-native",
+        "dependencies",
+        "region-too-large",
+        "unsupported-instruction",
+        "register-limit",
+        "capture-limit",
+        "array-limit",
+        "field-limit",
+        "field-store-limit",
+        "field-mutation",
+        "array-redefined",
     ];
 
     /// The counter this refusal counts in (`NAMES`).
@@ -69,10 +83,12 @@ impl Refusal {
     pub(crate) fn describe(self) -> String {
         let name = Self::NAMES[self.slot()];
         match self {
-            Self::UnsupportedInstruction(op) => match quench_runtime::bytecode::Op::from_index(usize::from(op)) {
-                Some(op) => format!("{name} {op:?}"),
-                None => format!("{name} {op}"),
-            },
+            Self::UnsupportedInstruction(op) => {
+                match quench_runtime::bytecode::Op::from_index(usize::from(op)) {
+                    Some(op) => format!("{name} {op:?}"),
+                    None => format!("{name} {op}"),
+                }
+            }
             _ => name.to_owned(),
         }
     }
@@ -80,7 +96,8 @@ impl Refusal {
 
 /// Refusals counted since the process started, one per `Refusal::slot`. Atomics rather than
 /// thread-local cells, so the exit report sees the compiles of every thread.
-pub(super) static COUNTS: [std::sync::atomic::AtomicU64; Refusal::NAMES.len()] = [const { std::sync::atomic::AtomicU64::new(0) }; Refusal::NAMES.len()];
+pub(super) static COUNTS: [std::sync::atomic::AtomicU64; Refusal::NAMES.len()] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; Refusal::NAMES.len()];
 pub(super) static REPORT: std::sync::Once = std::sync::Once::new();
 
 /// Whether refusals print at exit (`QUENCH_REFUSALS=1`).
@@ -93,7 +110,10 @@ pub(super) fn reporting() -> bool {
 pub(crate) fn record(refusal: Refusal) {
     COUNTS[refusal.slot()].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if quench_runtime::fallback::on() && refusal.is_fallback() {
-        quench_runtime::fallback::note_in_focus(quench_runtime::fallback::Fallback::JitReject, format_args!("{}", refusal.describe()));
+        quench_runtime::fallback::note_in_focus(
+            quench_runtime::fallback::Fallback::JitReject,
+            format_args!("{}", refusal.describe()),
+        );
     }
     if reporting() {
         REPORT.call_once(|| {
@@ -107,16 +127,25 @@ pub(crate) fn record(refusal: Refusal) {
 /// (`lane_body_stats::miss`, which also names the decline reason).
 pub(crate) fn refuse(vm: &Vm, refusal: Refusal) {
     record(refusal);
-    if let Some(reason) = refusal.miss() { miss(vm, reason); }
+    if let Some(reason) = refusal.miss() {
+        miss(vm, reason);
+    }
 }
 
 /// The refusals counted so far, `QUENCH_REFUSALS {...}`, most frequent first; only the nonzero ones.
 pub fn refusal_report() -> String {
-    let mut counts: Vec<(&str, u64)> = Refusal::NAMES.iter().zip(COUNTS.iter())
+    let mut counts: Vec<(&str, u64)> = Refusal::NAMES
+        .iter()
+        .zip(COUNTS.iter())
         .map(|(name, count)| (*name, count.load(std::sync::atomic::Ordering::Relaxed)))
-        .filter(|(_, count)| *count != 0).collect();
+        .filter(|(_, count)| *count != 0)
+        .collect();
     counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let fields = counts.iter().map(|(name, count)| format!("\"{name}\":{count}")).collect::<Vec<_>>().join(",");
+    let fields = counts
+        .iter()
+        .map(|(name, count)| format!("\"{name}\":{count}"))
+        .collect::<Vec<_>>()
+        .join(",");
     format!("QUENCH_REFUSALS {{{fields}}}")
 }
 

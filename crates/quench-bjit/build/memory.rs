@@ -10,10 +10,14 @@ use super::*;
 /// The stencils build beside the runtime crates (`quench-stencils`): a shard killed for memory is compiled again
 /// (`compile`), where a killed runtime crate would fail the build.
 pub(super) fn yield_to_oom_killer(pid: u32) {
-    let mut order = OOM_ORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut order = OOM_ORDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     order.push(pid);
     for (rank, running) in order.iter().rev().enumerate() {
-        let adj = OOM_SCORE_FIRST.saturating_sub(OOM_SCORE_STEP * rank).max(OOM_SCORE_FLOOR);
+        let adj = OOM_SCORE_FIRST
+            .saturating_sub(OOM_SCORE_STEP * rank)
+            .max(OOM_SCORE_FLOOR);
         let _ = fs::write(format!("/proc/{running}/oom_score_adj"), adj.to_string());
     }
 }
@@ -28,7 +32,9 @@ pub(super) static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 pub(super) struct Flight;
 
 impl Drop for Flight {
-    fn drop(&mut self) { IN_FLIGHT.fetch_sub(1, Ordering::SeqCst); }
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Waits, while another shard compiles, until the box's available memory is at least `need` (one shard's rustc is
@@ -45,15 +51,35 @@ pub(super) fn wait_for_memory(need: u64) -> Flight {
 
 /// The box's available memory in bytes (`MemAvailable`), unbounded where unknown.
 pub(super) fn available_memory() -> u64 {
-    fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines()
-        .find_map(|line| line.strip_prefix("MemAvailable:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()))
+    fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|info| {
+            info.lines().find_map(|line| {
+                line.strip_prefix("MemAvailable:")?
+                    .trim()
+                    .strip_suffix("kB")?
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+            })
+        })
         .map_or(u64::MAX, |kib| kib << KIB_SHIFT)
 }
 
 /// Process `pid`'s peak resident set so far in bytes (`VmHWM`), 0 once it is gone.
 pub(super) fn high_water(pid: u32) -> u64 {
-    fs::read_to_string(format!("/proc/{pid}/status")).ok().and_then(|status| status.lines()
-        .find_map(|line| line.strip_prefix("VmHWM:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()))
+    fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .and_then(|status| {
+            status.lines().find_map(|line| {
+                line.strip_prefix("VmHWM:")?
+                    .trim()
+                    .strip_suffix("kB")?
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+            })
+        })
         .map_or(0, |kib| kib << KIB_SHIFT)
 }
 
@@ -61,7 +87,9 @@ pub(super) fn high_water(pid: u32) -> u64 {
 /// the runtime crates compiling beside a shard rerun alone hold memory a shard cannot wait out by count.
 pub(super) fn wait_for_free_memory(need: u64) {
     let start = std::time::Instant::now();
-    while available_memory() < need && start.elapsed() < std::time::Duration::from_secs(FREE_MEMORY_WAIT_SECS) {
+    while available_memory() < need
+        && start.elapsed() < std::time::Duration::from_secs(FREE_MEMORY_WAIT_SECS)
+    {
         thread::sleep(std::time::Duration::from_millis(MEMORY_POLL_MS));
     }
 }
@@ -93,5 +121,7 @@ pub(super) const SHARD_MEMORY: u64 = 3 << 30;
 /// (`compile`), and the kernel kills a shard, not a runtime crate, when they grow past the box (`yield_to_oom_killer`);
 /// reserving the engine's 9.2 GB for the whole build left one worker and the shards serial.
 pub(super) fn memory_workers() -> usize {
-    usize::try_from(available_memory() / SHARD_MEMORY).unwrap_or(usize::MAX).max(1)
+    usize::try_from(available_memory() / SHARD_MEMORY)
+        .unwrap_or(usize::MAX)
+        .max(1)
 }

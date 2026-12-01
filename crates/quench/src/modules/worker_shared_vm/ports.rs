@@ -31,7 +31,9 @@ struct EndpointState {
 
 impl Endpoint {
     fn lock(&self) -> MutexGuard<'_, EndpointState> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Two entangled endpoints.
@@ -49,7 +51,9 @@ impl Endpoint {
 
     /// An endpoint with no peer: a broadcast channel's, delivered to by `deliver`.
     pub(crate) fn lone() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::default() })
+        Arc::new(Self {
+            state: Mutex::default(),
+        })
     }
 
     /// Queue `message` for this endpoint's own port, unless it was closed.

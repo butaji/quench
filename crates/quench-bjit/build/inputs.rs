@@ -9,21 +9,32 @@ pub(super) fn inputs_unchanged() -> bool {
     INPUTS_UNCHANGED.load(Ordering::Relaxed)
 }
 
-pub(super) static INPUTS_UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static INPUTS_UNCHANGED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Digest of every input the shard keys are made of at once: the watched sources, the generated instance and
 /// call-rows files of every shard, the flags, and the toolchain. Equal digests mean equal shard keys.
-pub(super) fn inputs_key(out: &Path, watched: &std::collections::BTreeSet<PathBuf>, shards: usize, variants: &[(&str, Option<&str>)]) -> String {
+pub(super) fn inputs_key(
+    out: &Path,
+    watched: &std::collections::BTreeSet<PathBuf>,
+    shards: usize,
+    variants: &[(&str, Option<&str>)],
+) -> String {
     let mut files: Vec<PathBuf> = watched.iter().cloned().collect();
     files.extend(EXTRA_WATCHED.iter().map(|extra| manifest_dir().join(extra)));
-    files.extend((0..shards).flat_map(|shard| [instance_file(out, shard), call_rows_file(out, shard)]));
-    let args: Vec<String> = variants.iter().flat_map(|(_, cpu)| {
-        let mut args = base_args();
-        if let Some(cpu) = cpu {
-            args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
-        }
-        args
-    }).collect();
+    files.extend(
+        (0..shards).flat_map(|shard| [instance_file(out, shard), call_rows_file(out, shard)]),
+    );
+    let args: Vec<String> = variants
+        .iter()
+        .flat_map(|(_, cpu)| {
+            let mut args = base_args();
+            if let Some(cpu) = cpu {
+                args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
+            }
+            args
+        })
+        .collect();
     cache::inputs_key(&rustc(), &args, &files)
 }
 
@@ -33,7 +44,8 @@ pub(super) fn object(out: &Path, key: &str) -> PathBuf {
 }
 
 /// The keys of every shard object this run used (`Shard::key`): the objects `prune_objects` keeps.
-pub(super) static BUILT_KEYS: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+pub(super) static BUILT_KEYS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 pub(super) fn built_keys() -> std::collections::BTreeSet<String> {
     BUILT_KEYS.lock().unwrap().clone()
@@ -42,10 +54,16 @@ pub(super) fn built_keys() -> std::collections::BTreeSet<String> {
 /// Deletes every object of the store that no shard of this build is, so it holds one build's objects. Another
 /// branch's objects come back from the shared cache.
 pub(super) fn prune_objects(out: &Path, keep: &std::collections::BTreeSet<String>) {
-    let Ok(entries) = fs::read_dir(out.join("objects")) else { return };
+    let Ok(entries) = fs::read_dir(out.join("objects")) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.file_stem().and_then(|stem| stem.to_str()).is_none_or(|stem| !keep.contains(stem)) {
+        if path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_none_or(|stem| !keep.contains(stem))
+        {
             let _ = fs::remove_file(path);
         }
     }
@@ -63,12 +81,29 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
 /// `out` (in each shard's key by content): the files whose contents are in the family's keys. The fixed family's
 /// set (every module) is the build script's rerun triggers. `None` where rustc cannot read the source, which falls
 /// back to the `#[path]` graph.
-pub(super) fn stencil_sources(out: &Path, family: Family, shard: usize) -> Option<std::collections::BTreeSet<PathBuf>> {
+pub(super) fn stencil_sources(
+    out: &Path,
+    family: Family,
+    shard: usize,
+) -> Option<std::collections::BTreeSet<PathBuf>> {
     let deps = out.join(format!("rows_{}.d", family.name()));
     let mut command = Command::new(rustc());
-    command.args(base_args().into_iter().filter(|arg| !arg.starts_with("--emit"))).args(family.args());
-    command.args(["--emit=dep-info", "-o"]).arg(&deps).arg(SOURCE);
-    let status = command.env(INSTANCES_VAR, instance_file(out, shard)).env(CALL_ROWS_VAR, call_rows_file(out, shard)).status().ok()?;
+    command
+        .args(
+            base_args()
+                .into_iter()
+                .filter(|arg| !arg.starts_with("--emit")),
+        )
+        .args(family.args());
+    command
+        .args(["--emit=dep-info", "-o"])
+        .arg(&deps)
+        .arg(SOURCE);
+    let status = command
+        .env(INSTANCES_VAR, instance_file(out, shard))
+        .env(CALL_ROWS_VAR, call_rows_file(out, shard))
+        .status()
+        .ok()?;
     if !status.success() {
         return None;
     }
@@ -76,6 +111,11 @@ pub(super) fn stencil_sources(out: &Path, family: Family, shard: usize) -> Optio
     // The first rule names the output and then every input, separated by spaces (a space in a path is `\ `).
     let (_, inputs) = text.lines().next()?.split_once(": ")?;
     let manifest = manifest_dir();
-    let files = inputs.replace("\\ ", "\0").split_whitespace().map(|path| manifest.join(path.replace('\0', " "))).filter(|path| !path.starts_with(out)).collect();
+    let files = inputs
+        .replace("\\ ", "\0")
+        .split_whitespace()
+        .map(|path| manifest.join(path.replace('\0', " ")))
+        .filter(|path| !path.starts_with(out))
+        .collect();
     Some(files)
 }

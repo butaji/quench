@@ -29,7 +29,9 @@ impl SourceText {
         }
     }
 
-    pub(crate) fn read_snapshot(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut crate::snapshot::Reader<'_>,
+    ) -> crate::snapshot::SnapshotResult<Self> {
         Ok(match reader.u8()? {
             0 => Self::Shared(std::sync::Arc::from(reader.str()?)),
             1 => {
@@ -44,12 +46,18 @@ impl SourceText {
                 // embedded text at this offset from the anchor; its edges are checked below.
                 let bytes = unsafe { std::slice::from_raw_parts(address, len) };
                 if &bytes[..head.len()] != head || &bytes[len - tail.len()..] != tail {
-                    return Err(crate::snapshot::SnapshotError("snapshot embedded text moved".into()));
+                    return Err(crate::snapshot::SnapshotError(
+                        "snapshot embedded text moved".into(),
+                    ));
                 }
                 // SAFETY: the text was a `&'static str` of this image when written.
                 Self::Static(unsafe { std::str::from_utf8_unchecked(bytes) })
             }
-            _ => return Err(crate::snapshot::SnapshotError("invalid snapshot source text".into())),
+            _ => {
+                return Err(crate::snapshot::SnapshotError(
+                    "invalid snapshot source text".into(),
+                ));
+            }
         })
     }
 }

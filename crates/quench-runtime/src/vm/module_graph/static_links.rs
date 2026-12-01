@@ -167,15 +167,14 @@ impl Vm {
         if let Some(result) = self.reexporting_plan_graph(p, &module, &identity, active) {
             return result;
         }
-        Ok(self
-            .evaluated_module_exports(&module)
-            .map_or(StaticModuleGraph::Unsupported, |exports| {
-                StaticModuleGraph::Linked {
-                    name: module.name,
-                    exports,
-                    incomplete: false,
-                }
-            }))
+        Ok(self.evaluated_module_exports(&module).map_or(
+            StaticModuleGraph::Unsupported,
+            |exports| StaticModuleGraph::Linked {
+                name: module.name,
+                exports,
+                incomplete: false,
+            },
+        ))
     }
 
     /// The graph of a module whose link plan has re-exports, linked while its own locals are
@@ -230,18 +229,18 @@ impl Vm {
         module: &ModuleSource,
     ) -> Option<Vec<(String, StaticModuleValue)>> {
         let key = module_cache_key(&module.name, "javascript");
-        let namespace = self
-            .realm
-            .promise
-            .modules
-            .get(&key)
-            .and_then(|record| match record.outcome {
-                ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace) => {
-                    Some(namespace)
-                }
-                ModuleOutcome::Pending(_) => record.pending_namespace(),
-                ModuleOutcome::Errored(_) => None,
-            })?;
+        let namespace =
+            self.realm
+                .promise
+                .modules
+                .get(&key)
+                .and_then(|record| match record.outcome {
+                    ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace) => {
+                        Some(namespace)
+                    }
+                    ModuleOutcome::Pending(_) => record.pending_namespace(),
+                    ModuleOutcome::Errored(_) => None,
+                })?;
         let exports = self.cached_static_exports(namespace)?;
         (!exports.is_empty()).then_some(exports)
     }
@@ -280,17 +279,11 @@ impl Vm {
         active.insert(identity.clone(), links.partial_exports());
         let mut pending = reexports;
         loop {
-            let (remaining, changed) = match self.link_reexport_pass(
-                p,
-                module,
-                &identity,
-                &mut links,
-                pending,
-                active,
-            )? {
-                Ok(pass) => pass,
-                Err(outcome) => return Ok(outcome),
-            };
+            let (remaining, changed) =
+                match self.link_reexport_pass(p, module, &identity, &mut links, pending, active)? {
+                    Ok(pass) => pass,
+                    Err(outcome) => return Ok(outcome),
+                };
             if remaining.is_empty() {
                 active.remove(&identity);
                 return Ok(links.finish(module.name.clone(), false));

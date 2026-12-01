@@ -11,13 +11,23 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
         return Ok(root);
     }
     let module = context.object_rooted()?;
-    functions(context, module, &[
-        ("getCLIOptionsValues", marked_operation!("cliOptionsValues")),
-        ("getCLIOptionsInfo", marked_operation!("cliOptionsInfo")),
-        ("getOptionsAsFlags", marked_operation!("cliOptionsFlags")),
-        ("getEmbedderOptions", marked_operation!("cliEmbedderOptions")),
-        ("parseNodeOptionsEnvVar", marked_operation!("cliParseNodeOptions")),
-    ])?;
+    functions(
+        context,
+        module,
+        &[
+            ("getCLIOptionsValues", marked_operation!("cliOptionsValues")),
+            ("getCLIOptionsInfo", marked_operation!("cliOptionsInfo")),
+            ("getOptionsAsFlags", marked_operation!("cliOptionsFlags")),
+            (
+                "getEmbedderOptions",
+                marked_operation!("cliEmbedderOptions"),
+            ),
+            (
+                "parseNodeOptionsEnvVar",
+                marked_operation!("cliParseNodeOptions"),
+            ),
+        ],
+    )?;
     let root = context.retain(module)?;
     shared
         .borrow_mut()
@@ -82,7 +92,8 @@ pub(crate) fn flags(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let options = node_state(context).borrow().cli_options.clone();
-    let values = options.flags()
+    let values = options
+        .flags()
         .map(|flag| context.string_rooted(&flag))
         .collect::<Vec<_>>();
     context.array_rooted(&values)
@@ -193,10 +204,7 @@ pub(crate) fn values(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let options = node_state(context)
-        .borrow()
-        .cli_options
-        .clone();
+    let options = node_state(context).borrow().cli_options.clone();
     let result = context.null_object_rooted()?;
     for (name, enabled) in options.values() {
         for (name, enabled) in [

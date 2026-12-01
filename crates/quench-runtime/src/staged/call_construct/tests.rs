@@ -6,7 +6,9 @@ fn a_construction_is_admitted_only_where_the_run_constructs_and_nothing_is_pendi
     assert!(!concrete_admits_construct(false, true, false));
     assert!(!concrete_admits_construct(true, false, false));
     assert!(!concrete_admits_construct(true, true, true));
-    assert!(concrete_admits_construct_run(true, true) && !concrete_admits_construct_run(true, false));
+    assert!(
+        concrete_admits_construct_run(true, true) && !concrete_admits_construct_run(true, false)
+    );
     assert!(concrete_unpending(false) && !concrete_unpending(true));
 }
 

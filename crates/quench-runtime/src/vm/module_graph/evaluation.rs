@@ -43,10 +43,20 @@ impl Vm {
     }
 
     /// Whether one evaluated JavaScript request of a graph module leads to an await.
-    fn request_has_await(&self, request: &crate::bytecode::ModuleRequest, dependency: &String, seen: &mut FxHashSet<String>) -> Result<bool, crate::stack::StackExhausted> {
-        Ok(request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
-            && request.module_type.as_deref().unwrap_or("javascript") == "javascript"
-            && self.synchronous_graph_has_await(&module_cache_key(dependency, "javascript"), seen)?)
+    fn request_has_await(
+        &self,
+        request: &crate::bytecode::ModuleRequest,
+        dependency: &String,
+        seen: &mut FxHashSet<String>,
+    ) -> Result<bool, crate::stack::StackExhausted> {
+        Ok(
+            request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
+                && request.module_type.as_deref().unwrap_or("javascript") == "javascript"
+                && self.synchronous_graph_has_await(
+                    &module_cache_key(dependency, "javascript"),
+                    seen,
+                )?,
+        )
     }
 
     pub(in crate::vm) fn evaluate_javascript_module(
@@ -78,7 +88,9 @@ impl Vm {
             .map(|record| record.outcome)
         {
             Some(ModuleOutcome::Evaluated(_)) | Some(ModuleOutcome::Errored(_)) => Some(true),
-            Some(ModuleOutcome::Pending(ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Instantiated)) => None,
+            Some(ModuleOutcome::Pending(
+                ModulePhase::Loading | ModulePhase::Linking | ModulePhase::Instantiated,
+            )) => None,
             Some(ModuleOutcome::Pending(_)) => Some(false),
             _ => None,
         }
@@ -104,7 +116,8 @@ impl Vm {
             return Ok(false);
         }
         for request in plan.requests {
-            let dependency = self.resolve_module_request(p, &module.name, &request)?
+            let dependency = self
+                .resolve_module_request(p, &module.name, &request)?
                 .ok_or_else(|| {
                     self.type_error(p, "static module request was not resolved".into())
                 })?;
@@ -155,7 +168,11 @@ impl Vm {
     }
 
     /// The namespace or throw a module's static outcome gives, when the engine computed one.
-    fn static_outcome_result(&mut self, p: &ResidualProgram, module: &ModuleSource) -> Option<Result<Value, JsError>> {
+    fn static_outcome_result(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+    ) -> Option<Result<Value, JsError>> {
         match crate::Engine::static_module_outcome(&module.source, &module.name) {
             Some(crate::compile::StaticModuleOutcome::Exports(exports)) => {
                 let exports = exports
@@ -173,7 +190,11 @@ impl Vm {
 
     /// The namespace of a module whose exports are all local and reexport nothing: its locals
     /// are evaluated directly. `None` for any other module.
-    fn local_export_result(&mut self, p: &ResidualProgram, module: &ModuleSource) -> Option<Result<Value, JsError>> {
+    fn local_export_result(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+    ) -> Option<Result<Value, JsError>> {
         if self.static_module_plan(module).is_some_and(|plan| {
             plan.link_plan
                 .is_some_and(|link_plan| link_plan.reexports.is_empty())
@@ -195,7 +216,11 @@ impl Vm {
     }
 
     /// The namespace of a module through its static link graph.
-    fn linked_module_namespace(&mut self, p: &ResidualProgram, module: &ModuleSource) -> Result<Value, JsError> {
+    fn linked_module_namespace(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+    ) -> Result<Value, JsError> {
         let mut active = ActiveModuleExports::default();
         match self.resolve_static_module_graph(p, module.clone(), &mut active)? {
             StaticModuleGraph::Linked {
@@ -216,10 +241,17 @@ impl Vm {
     }
 
     /// Once the main module's requests ran, the job queues drain while async evaluation is pending.
-    fn drain_pending_main_evaluation(&mut self, p: &ResidualProgram, outermost: bool) -> Result<(), JsError> {
-        let pending_async_evaluation = self.realm.promise.modules.values().any(|record| {
-            record.phase().awaits_async_evaluation()
-        });
+    fn drain_pending_main_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        outermost: bool,
+    ) -> Result<(), JsError> {
+        let pending_async_evaluation = self
+            .realm
+            .promise
+            .modules
+            .values()
+            .any(|record| record.phase().awaits_async_evaluation());
         if outermost && pending_async_evaluation {
             self.drain_jobs(p)?;
             self.advance_static_module_jobs(p)?;
@@ -300,7 +332,13 @@ impl Vm {
 
     /// One resolved request, by its phase: a dependency is evaluated, a deferred one is prepared,
     /// and a source request was linked before any dependency ran.
-    fn evaluate_resolved_request(&mut self, p: &ResidualProgram, request: &crate::bytecode::ModuleRequest, module: ModuleSource, active: &mut ModuleEvaluationStack) -> Result<(), JsError> {
+    fn evaluate_resolved_request(
+        &mut self,
+        p: &ResidualProgram,
+        request: &crate::bytecode::ModuleRequest,
+        module: ModuleSource,
+        active: &mut ModuleEvaluationStack,
+    ) -> Result<(), JsError> {
         match request.phase {
             crate::bytecode::ModuleRequestPhase::Evaluation => {
                 let identity =

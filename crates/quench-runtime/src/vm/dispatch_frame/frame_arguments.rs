@@ -54,7 +54,9 @@ impl Vm {
         let passed = fixed.min(args.len());
         frame.locals.clear();
         frame.locals.extend_from_slice(&args[..passed]);
-        frame.locals.resize(usize::from(function.locals), Value::UNDEFINED);
+        frame
+            .locals
+            .resize(usize::from(function.locals), Value::UNDEFINED);
         if function.rest {
             self.bind_rest_parameter(frame, function, args, fixed);
         }
@@ -79,7 +81,13 @@ impl Vm {
     /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
     /// parameters, unless it is a rest view, whose local stays `undefined` (its reads take those values from
     /// the frame's kept arguments, `RestGet`).
-    fn bind_rest_parameter(&mut self, frame: &mut Frame, function: &crate::bytecode::Function, args: &[Value], fixed: usize) {
+    fn bind_rest_parameter(
+        &mut self,
+        frame: &mut Frame,
+        function: &crate::bytecode::Function,
+        args: &[Value],
+        fixed: usize,
+    ) {
         if !function.rest_view() {
             frame.locals[fixed] = self.rest_parameter_array(args.get(fixed..).unwrap_or_default());
         }
@@ -178,7 +186,9 @@ impl Vm {
         context: CallContext,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if function.rest_alias { return Ok(self.rest_parameter_array(args)); }
+        if function.rest_alias {
+            return Ok(self.rest_parameter_array(args));
+        }
         let mapped = function.arguments_are_mapped();
         let mut array = crate::heap::ArrayObject::new(
             Self::empty_object(self.object_proto),
@@ -190,8 +200,12 @@ impl Vm {
         }
         // The realm's template gives the whole object at once; the first one of a realm
         // defines its properties one by one, which records the template.
-        if let Some((shape, properties)) = self.arguments_template_properties(context.callee(), args, mapped)? {
-            return Ok(self.heap.alloc_array_with_properties(array, shape, &properties));
+        if let Some((shape, properties)) =
+            self.arguments_template_properties(context.callee(), args, mapped)?
+        {
+            return Ok(self
+                .heap
+                .alloc_array_with_properties(array, shape, &properties));
         }
         let arguments = self.heap.alloc_array(array);
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
@@ -227,7 +241,9 @@ impl Vm {
         let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
         properties[template.length_slot] = Value::number(args.len() as f64);
         properties[template.callee_slot] = if expose_callee {
-            callable.ok_or_else(|| JsError::validation("arguments object requires callable identity".into()))?
+            callable.ok_or_else(|| {
+                JsError::validation("arguments object requires callable identity".into())
+            })?
         } else {
             self.heap
                 .property_get(anchor, template.callee_slot)
@@ -244,7 +260,9 @@ impl Vm {
         args: &[Value],
         expose_callee: bool,
     ) -> Result<(), JsError> {
-        if let Some((shape, properties)) = self.arguments_template_properties(callable, args, expose_callee)? {
+        if let Some((shape, properties)) =
+            self.arguments_template_properties(callable, args, expose_callee)?
+        {
             self.object_data_mut(arguments)
                 .expect("arguments object is an array")
                 .set_arguments_object();
@@ -273,13 +291,24 @@ impl Vm {
                     setter: None,
                 },
             );
-            self.cache_arguments_object_template(arguments, (self.realm.globals, expose_callee), self.length_atom, callee, iterator);
+            self.cache_arguments_object_template(
+                arguments,
+                (self.realm.globals, expose_callee),
+                self.length_atom,
+                callee,
+                iterator,
+            );
         }
         Ok(())
     }
 
     /// Defines the own `length` of an arguments object `arguments` holding `count` arguments.
-    fn define_length_property(&mut self, arguments: Value, length: Atom, count: usize) -> Result<(), JsError> {
+    fn define_length_property(
+        &mut self,
+        arguments: Value,
+        length: Atom,
+        count: usize,
+    ) -> Result<(), JsError> {
         self.set_property_with_attributes(
             arguments,
             length,
@@ -298,7 +327,13 @@ impl Vm {
 
     /// Defines the own `callee` of an arguments object `arguments`: the callee for a mapped object, else an
     /// accessor that throws (the strict `callee`).
-    fn initialize_callee_property(&mut self, arguments: Value, callee: Atom, callable: Option<Value>, expose_callee: bool) -> Result<(), JsError> {
+    fn initialize_callee_property(
+        &mut self,
+        arguments: Value,
+        callee: Atom,
+        callable: Option<Value>,
+        expose_callee: bool,
+    ) -> Result<(), JsError> {
         let value = if expose_callee {
             callable.ok_or_else(|| {
                 JsError::validation("mapped arguments require callable identity".into())
@@ -313,7 +348,13 @@ impl Vm {
 
     /// The shape of `arguments` and the slots of its `length`, `callee` and `iterator` properties, when the
     /// object holds the standard arguments properties in a shape of their count.
-    fn arguments_template_layout(&self, arguments: Value, length: Atom, callee: Atom, iterator: Value) -> Option<(u32, usize, usize, usize)> {
+    fn arguments_template_layout(
+        &self,
+        arguments: Value,
+        length: Atom,
+        callee: Atom,
+        iterator: Value,
+    ) -> Option<(u32, usize, usize, usize)> {
         let (shape, length_slot) =
             self.object_property_slot(arguments, property_key::PropertyKey::string(length))?;
         let (_, callee_slot) =
@@ -354,7 +395,9 @@ impl Vm {
             };
             properties[callee_slot] = thrower;
         }
-        let anchor = self.heap.alloc_object_with_properties(proto, shape, &properties);
+        let anchor = self
+            .heap
+            .alloc_object_with_properties(proto, shape, &properties);
         self.realm.intrinsics.arguments_objects.insert(
             key,
             ArgumentsObjectTemplate {

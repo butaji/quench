@@ -1,5 +1,8 @@
 use super::{AtomSequence, AtomTable, KeptBytes, KeptPrefix, ResidualProgram, SourceText, binary};
-use std::{hash::{Hash, Hasher}, rc::Rc};
+use std::{
+    hash::{Hash, Hasher},
+    rc::Rc,
+};
 
 /// One compiler namespace, shared by every metadata record in a linked image.
 /// The fingerprint detects mismatched image inputs; native code binding still
@@ -31,7 +34,10 @@ impl NativeProgramNamespace {
     }
 
     /// Native metadata whose original source lives in the image's shared asset pool.
-    pub fn encode_with_external_source(&self, program: &ResidualProgram) -> Result<Vec<u8>, String> {
+    pub fn encode_with_external_source(
+        &self,
+        program: &ResidualProgram,
+    ) -> Result<Vec<u8>, String> {
         self.prepare_encoding(program)?;
         let mut bytes = binary::encode_snapshot_program(program);
         bytes.extend_from_slice(&source_fingerprint(program.source_text()).to_le_bytes());
@@ -59,16 +65,28 @@ impl NativeProgramNamespace {
     }
 
     /// Bind exact compiler text without copying it onto the process heap.
-    pub fn decode_with_static_source(&self, bytes: KeptBytes, source: Option<&'static str>) -> Result<ResidualProgram, String> {
+    pub fn decode_with_static_source(
+        &self,
+        bytes: KeptBytes,
+        source: Option<&'static str>,
+    ) -> Result<ResidualProgram, String> {
         let encoding = self.encoding(bytes)?;
         let data = encoding.as_ref().as_ref();
-        let length = data.len().checked_sub(size_of::<u64>())
+        let length = data
+            .len()
+            .checked_sub(size_of::<u64>())
             .ok_or("truncated native source fingerprint")?;
         let expected = u64::from_le_bytes(data[length..].try_into().unwrap());
         if expected != source_fingerprint(source) {
             return Err("native metadata source mismatch".into());
         }
-        self.decode_program(Rc::new(KeptPrefix { bytes: encoding, len: length }), source.map(SourceText::Static))
+        self.decode_program(
+            Rc::new(KeptPrefix {
+                bytes: encoding,
+                len: length,
+            }),
+            source.map(SourceText::Static),
+        )
     }
 
     fn encoding(&self, bytes: KeptBytes) -> Result<KeptBytes, String> {
@@ -87,13 +105,21 @@ impl NativeProgramNamespace {
         }))
     }
 
-    fn decode_program(&self, encoding: KeptBytes, source: Option<SourceText>) -> Result<ResidualProgram, String> {
+    fn decode_program(
+        &self,
+        encoding: KeptBytes,
+        source: Option<SourceText>,
+    ) -> Result<ResidualProgram, String> {
         let (mut program, atom_count) = binary::decode_snapshot_program(encoding, source)?;
         if atom_count > self.atoms.len() {
             return Err("native metadata names atoms its namespace lacks".into());
         }
         program.atoms = AtomTable::shared(self.atoms.clone(), atom_count);
-        if program.source.as_ref().is_some_and(|source| source.call_sites.get().is_none()) {
+        if program
+            .source
+            .as_ref()
+            .is_some_and(|source| source.call_sites.get().is_none())
+        {
             return Err("native metadata has no frozen call-site descriptions".into());
         }
         program.validate()?;
@@ -120,14 +146,28 @@ mod tests {
         let included = namespace.encode(&program).unwrap();
         let external = namespace.encode_with_external_source(&program).unwrap();
         assert!(external.len() < included.len());
-        assert!(!external.windows(SOURCE.len()).any(|bytes| bytes == SOURCE.as_bytes()));
-        let decoded = namespace.decode_with_static_source(Rc::new(external.clone()), Some(SOURCE)).unwrap();
+        assert!(
+            !external
+                .windows(SOURCE.len())
+                .any(|bytes| bytes == SOURCE.as_bytes())
+        );
+        let decoded = namespace
+            .decode_with_static_source(Rc::new(external.clone()), Some(SOURCE))
+            .unwrap();
         assert_eq!(decoded.source_text(), Some(SOURCE));
         assert_eq!(decoded.source_text().unwrap().as_ptr(), SOURCE.as_ptr());
         assert_eq!(decoded.encode_trusted(), program.encode_trusted());
         assert!(namespace.decode(Rc::new(external.clone())).is_err());
-        assert!(namespace.decode_with_static_source(Rc::new(external.clone()), None).is_err());
-        assert!(namespace.decode_with_static_source(Rc::new(external), Some(OTHER)).is_err());
+        assert!(
+            namespace
+                .decode_with_static_source(Rc::new(external.clone()), None)
+                .is_err()
+        );
+        assert!(
+            namespace
+                .decode_with_static_source(Rc::new(external), Some(OTHER))
+                .is_err()
+        );
     }
 
     #[test]

@@ -119,7 +119,11 @@ impl Machine for Stencil {
     fn guard(&mut self, guard: u32) -> Admission<UnitTest> {
         // SAFETY: the instruction names one of the program's guards.
         let [at_start, at_end, units] = unsafe { *self.program.guards.add(guard as usize) };
-        Admission { at_start: at_start != 0, at_end: at_end != 0, units: test_of(units) }
+        Admission {
+            at_start: at_start != 0,
+            at_end: at_end != 0,
+            units: test_of(units),
+        }
     }
 
     /// The lookahead's mark (the stack's top, in its slot) under a frame that a backtrack to it
@@ -151,9 +155,19 @@ impl Machine for Stencil {
 
     /// The interval of the table that holds `unit`, its ASCII part, runs its arm.
     #[inline(always)]
-    fn dispatch_on(&mut self, unit: usize, table: u32, mut arm: impl FnMut(&mut Self, (u32, u32)) -> Step<usize>) -> Step<usize> {
+    fn dispatch_on(
+        &mut self,
+        unit: usize,
+        table: u32,
+        mut arm: impl FnMut(&mut Self, (u32, u32)) -> Step<usize>,
+    ) -> Step<usize> {
         // SAFETY: the table's intervals lie between its start and the next table's.
-        let (mut at, end) = unsafe { (*self.program.dispatch_starts.add(table as usize), *self.program.dispatch_starts.add(table as usize + 1)) };
+        let (mut at, end) = unsafe {
+            (
+                *self.program.dispatch_starts.add(table as usize),
+                *self.program.dispatch_starts.add(table as usize + 1),
+            )
+        };
         let unit = unit as u32;
         while at < end {
             // SAFETY: as above.
@@ -169,13 +183,28 @@ impl Machine for Stencil {
     /// The class's matches come from `native_class_ends`, which pushes the shorter ones as
     /// choice frames itself.
     #[inline(always)]
-    fn class_ends(&mut self, class: u32, position: usize, backward: bool, pc: u32) -> (bool, usize) {
+    fn class_ends(
+        &mut self,
+        class: u32,
+        position: usize,
+        backward: bool,
+        pc: u32,
+    ) -> (bool, usize) {
         let choice = self.resume_id(RESUME_CHOICE, pc);
         let top = self.s.p[1];
         // SAFETY: the record's leaf is `native_class_ends`, the classes its program's.
         let ends = unsafe {
             let leaf: ClassEnds = core::mem::transmute(self.program.class_ends);
-            leaf(self.program.classes, (class as usize) << 1 | backward as usize, self.s.p[SUBJECT_SLOT] as *const u8, self.s.p[LENGTH_SLOT], position, top as *mut usize, self.context(CONTEXT_STACK_END) as *mut usize, choice)
+            leaf(
+                self.program.classes,
+                (class as usize) << 1 | backward as usize,
+                self.s.p[SUBJECT_SLOT] as *const u8,
+                self.s.p[LENGTH_SLOT],
+                position,
+                top as *mut usize,
+                self.context(CONTEXT_STACK_END) as *mut usize,
+                choice,
+            )
         };
         if ends == CLASS_OVERFLOW {
             self.overflowed = true;
@@ -205,7 +234,11 @@ impl Machine for Stencil {
 
     #[inline(always)]
     fn reach_back(&mut self, position: usize, count: u32) -> usize {
-        if count == UNBOUNDED || position < count as usize { 0 } else { position - count as usize }
+        if count == UNBOUNDED || position < count as usize {
+            0
+        } else {
+            position - count as usize
+        }
     }
 
     #[inline(always)]
@@ -222,11 +255,18 @@ impl Machine for Stencil {
     }
 
     #[inline(always)]
-    fn same_units(&mut self, (from, to): (usize, usize), at: usize, (ignore_case, unicode): (bool, bool)) -> bool {
+    fn same_units(
+        &mut self,
+        (from, to): (usize, usize),
+        at: usize,
+        (ignore_case, unicode): (bool, bool),
+    ) -> bool {
         let (mut expected, mut actual) = (from, at);
         while expected < to {
             let (left, right) = (self.unit_at(expected), self.unit_at(actual));
-            let folded = ignore_case && left ^ right == CASE_BIT && Self::mask_has(self.program.folds[usize::from(unicode)], left);
+            let folded = ignore_case
+                && left ^ right == CASE_BIT
+                && Self::mask_has(self.program.folds[usize::from(unicode)], left);
             if left != right && !folded {
                 return false;
             }
@@ -271,7 +311,12 @@ impl Machine for Stencil {
     }
 
     #[inline(always)]
-    fn choose(&mut self, flag: bool, then: impl FnOnce(&mut Self) -> Step<usize>, otherwise: impl FnOnce(&mut Self) -> Step<usize>) -> Step<usize> {
+    fn choose(
+        &mut self,
+        flag: bool,
+        then: impl FnOnce(&mut Self) -> Step<usize>,
+        otherwise: impl FnOnce(&mut Self) -> Step<usize>,
+    ) -> Step<usize> {
         if flag { then(self) } else { otherwise(self) }
     }
 }

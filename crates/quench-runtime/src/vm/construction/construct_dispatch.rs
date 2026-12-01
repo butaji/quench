@@ -14,101 +14,101 @@ impl Vm {
             );
         };
         match kind {
-                FunctionKind::Native(Native::HostFunction) => self.host_function_constructible(*env),
-                FunctionKind::User(program_id, id) => {
-                    self.programs.get(*program_id).is_some_and(|program| {
-                        program.functions.get(*id as usize).is_some_and(|function| {
-                            let header = function.header();
-                            header.constructible && !header.is_async && !header.is_generator
-                        })
+            FunctionKind::Native(Native::HostFunction) => self.host_function_constructible(*env),
+            FunctionKind::User(program_id, id) => {
+                self.programs.get(*program_id).is_some_and(|program| {
+                    program.functions.get(*id as usize).is_some_and(|function| {
+                        let header = function.header();
+                        header.constructible && !header.is_async && !header.is_generator
                     })
-                }
-                FunctionKind::Native(Native::FunctionBoundCall) => {
-                    self.own_property(*env, self.runtime_atoms.bound_target)
-                        .is_some_and(|target| self.is_constructable(target))
-                }
-                FunctionKind::Native(native) => matches!(
-                    native,
-                    Native::Function
-                        | Native::CallSiteConstructor
-                        | Native::AbstractModuleSource
-                        | Native::AsyncFunction
-                        | Native::GeneratorFunction
-                        | Native::AsyncGeneratorFunction
-                        | Native::Iterator
-                        | Native::Object
-                        | Native::Proxy
-                        | Native::Array
-                        | Native::TypedArray
-                        | Native::ArrayBuffer
-                        | Native::SharedArrayBuffer
-                        | Native::Uint8Array
-                        | Native::Uint8ClampedArray
-                        | Native::Uint16Array
-                        | Native::Uint32Array
-                        | Native::Int8Array
-                        | Native::Int16Array
-                        | Native::Int32Array
-                        | Native::BigInt64Array
-                        | Native::BigUint64Array
-                        | Native::Float16Array
-                        | Native::Float32Array
-                        | Native::Float64Array
-                        | Native::DataView
-                        | Native::Map
-                        | Native::Set
-                        | Native::ShadowRealm
-                        | Native::WeakMap
-                        | Native::WeakSet
-                        | Native::WeakRef
-                        | Native::FinalizationRegistry
-                        | Native::DisposableStack
-                        | Native::AsyncDisposableStack
-                        | Native::Date
-                        | Native::BigInt
-                        | Native::Error
-                        | Native::AggregateError
-                        | Native::SuppressedError
-                        | Native::EvalError
-                        | Native::RangeError
-                        | Native::ReferenceError
-                        | Native::SyntaxError
-                        | Native::TypeError
-                        | Native::RealmTypeError
-                        | Native::URIError
-                        | Native::RegExp
-                        | Native::String
-                        | Native::Boolean
-                        | Native::Number
-                        | Native::IntlNumberFormat
-                        | Native::IntlCollator
-                        | Native::IntlPluralRules
-                        | Native::IntlDateTimeFormat
-                        | Native::IntlDisplayNames
-                        | Native::IntlDurationFormat
-                        | Native::IntlListFormat
-                        | Native::IntlLocale
-                        | Native::IntlRelativeTimeFormat
-                        | Native::IntlSegmenter
-                        | Native::Promise
-                        | Native::Symbol
-                        | Native::TemporalDuration
-                        | Native::TemporalPlainTime
-                        | Native::TemporalInstant
-                        | Native::TemporalPlainDate
-                        | Native::TemporalPlainDateTime
-                        | Native::TemporalZonedDateTime
-                        | Native::TemporalPlainMonthDay
-                        | Native::TemporalPlainYearMonth
-                        | Native::WasmModule
-                        | Native::WasmInstance
-                        | Native::WasmMemory
-                        | Native::WasmTable
-                        | Native::WasmGlobal | Native::WasmTag
-                        | Native::WasmCompileError
-                        | Native::WasmLinkError
-                        | Native::WasmRuntimeError
-                ),
+                })
+            }
+            FunctionKind::Native(Native::FunctionBoundCall) => self
+                .own_property(*env, self.runtime_atoms.bound_target)
+                .is_some_and(|target| self.is_constructable(target)),
+            FunctionKind::Native(native) => matches!(
+                native,
+                Native::Function
+                    | Native::CallSiteConstructor
+                    | Native::AbstractModuleSource
+                    | Native::AsyncFunction
+                    | Native::GeneratorFunction
+                    | Native::AsyncGeneratorFunction
+                    | Native::Iterator
+                    | Native::Object
+                    | Native::Proxy
+                    | Native::Array
+                    | Native::TypedArray
+                    | Native::ArrayBuffer
+                    | Native::SharedArrayBuffer
+                    | Native::Uint8Array
+                    | Native::Uint8ClampedArray
+                    | Native::Uint16Array
+                    | Native::Uint32Array
+                    | Native::Int8Array
+                    | Native::Int16Array
+                    | Native::Int32Array
+                    | Native::BigInt64Array
+                    | Native::BigUint64Array
+                    | Native::Float16Array
+                    | Native::Float32Array
+                    | Native::Float64Array
+                    | Native::DataView
+                    | Native::Map
+                    | Native::Set
+                    | Native::ShadowRealm
+                    | Native::WeakMap
+                    | Native::WeakSet
+                    | Native::WeakRef
+                    | Native::FinalizationRegistry
+                    | Native::DisposableStack
+                    | Native::AsyncDisposableStack
+                    | Native::Date
+                    | Native::BigInt
+                    | Native::Error
+                    | Native::AggregateError
+                    | Native::SuppressedError
+                    | Native::EvalError
+                    | Native::RangeError
+                    | Native::ReferenceError
+                    | Native::SyntaxError
+                    | Native::TypeError
+                    | Native::RealmTypeError
+                    | Native::URIError
+                    | Native::RegExp
+                    | Native::String
+                    | Native::Boolean
+                    | Native::Number
+                    | Native::IntlNumberFormat
+                    | Native::IntlCollator
+                    | Native::IntlPluralRules
+                    | Native::IntlDateTimeFormat
+                    | Native::IntlDisplayNames
+                    | Native::IntlDurationFormat
+                    | Native::IntlListFormat
+                    | Native::IntlLocale
+                    | Native::IntlRelativeTimeFormat
+                    | Native::IntlSegmenter
+                    | Native::Promise
+                    | Native::Symbol
+                    | Native::TemporalDuration
+                    | Native::TemporalPlainTime
+                    | Native::TemporalInstant
+                    | Native::TemporalPlainDate
+                    | Native::TemporalPlainDateTime
+                    | Native::TemporalZonedDateTime
+                    | Native::TemporalPlainMonthDay
+                    | Native::TemporalPlainYearMonth
+                    | Native::WasmModule
+                    | Native::WasmInstance
+                    | Native::WasmMemory
+                    | Native::WasmTable
+                    | Native::WasmGlobal
+                    | Native::WasmTag
+                    | Native::WasmCompileError
+                    | Native::WasmLinkError
+                    | Native::WasmRuntimeError
+            ),
         }
     }
 
@@ -154,7 +154,10 @@ impl Vm {
                     return vm.proxy_construct(p, callee, new_target, args);
                 }
                 if !vm.is_constructable(callee) {
-                    return Err(vm.type_error(p, super::super::call_printer::NOT_CONSTRUCTOR_MESSAGE.into()));
+                    return Err(vm.type_error(
+                        p,
+                        super::super::call_printer::NOT_CONSTRUCTOR_MESSAGE.into(),
+                    ));
                 }
                 if !vm.is_constructable(new_target) {
                     return Err(vm.type_error(p, "newTarget is not a constructor".into()));
@@ -175,19 +178,22 @@ impl Vm {
                     }
                     _ => unreachable!("IsConstructor accepted a non-function target"),
                 };
-                if let FunctionKind::User(program_id, id) =
-                    kind
-                {
+                if let FunctionKind::User(program_id, id) = kind {
                     let Some(program) = vm.programs.get(program_id) else {
                         return Err(
                             vm.type_error(p, "function belongs to an unavailable program".into())
                         );
                     };
                     let Some(function) = program.function_get(id as usize) else {
-                        return Err(vm.type_error(p, "function index is outside its program".into()));
+                        return Err(
+                            vm.type_error(p, "function index is outside its program".into())
+                        );
                     };
                     if !function.constructible {
-                        return Err(vm.type_error(p, super::super::call_printer::NOT_CONSTRUCTOR_MESSAGE.into()));
+                        return Err(vm.type_error(
+                            p,
+                            super::super::call_printer::NOT_CONSTRUCTOR_MESSAGE.into(),
+                        ));
                     }
                     if function.is_async {
                         return Err(JsError("async function is not a constructor".into()));
@@ -252,8 +258,11 @@ impl Vm {
                     };
                     // Object(value) can preserve an existing object or box a
                     // primitive through that primitive's own creation path.
-                    let preserves_origin = native == Native::Object && callee == new_target
-                        && args.first().is_some_and(|value| !value.is_null() && !value.is_undefined());
+                    let preserves_origin = native == Native::Object
+                        && callee == new_target
+                        && args
+                            .first()
+                            .is_some_and(|value| !value.is_null() && !value.is_undefined());
                     if native != Native::Proxy && !preserves_origin {
                         vm.capture_constructed_value(result, callee, callee == new_target);
                     }
@@ -300,15 +309,26 @@ impl Vm {
     /// `undefined`, which `super(...)` must have initialized; any other value is a TypeError.
     /// The recursive construction (`construct_value_with_new_target`) and the pending call of
     /// one pushed in place (`CallCompletion::DerivedConstructor`) both complete through it.
-    pub(in crate::vm) fn derived_construct_value(&mut self, p: &ResidualProgram, value: Value, this: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn derived_construct_value(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        this: Value,
+    ) -> Result<Value, JsError> {
         if self.is_object_like(value) {
             return Ok(value);
         }
         if !value.is_undefined() {
-            return Err(self.type_error(p, "derived constructor may only return an object or undefined".into()));
+            return Err(self.type_error(
+                p,
+                "derived constructor may only return an object or undefined".into(),
+            ));
         }
         if this.is_deleted() {
-            return Err(self.reference_error(p, "Must call super constructor before returning from derived constructor".into()));
+            return Err(self.reference_error(
+                p,
+                "Must call super constructor before returning from derived constructor".into(),
+            ));
         }
         Ok(this)
     }
@@ -322,7 +342,9 @@ impl Vm {
     /// The `new` classification of `function`, which the call target cache stores with the entry
     /// it fills for the function: `Base` for `inline_constructible`, `Derived` for
     /// `inline_derived_constructible`, otherwise `No`.
-    pub(in crate::vm) fn construct_kind(function: &crate::bytecode::Function) -> super::super::ConstructKind {
+    pub(in crate::vm) fn construct_kind(
+        function: &crate::bytecode::Function,
+    ) -> super::super::ConstructKind {
         if Self::inline_constructible(function) {
             super::super::ConstructKind::Base
         } else if Self::inline_derived_constructible(function) {

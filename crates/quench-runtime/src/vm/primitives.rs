@@ -13,10 +13,12 @@ mod string_text_units;
 const REPEAT_COPY_MAX_UNITS: usize = 4096;
 
 impl Vm {
-
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
-    #[inline(always)] pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
-        self.programs.residual(program).and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
+    #[inline(always)]
+    pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
+        self.programs
+            .residual(program)
+            .and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
             == Some(crate::bytecode::DispatchClass::Numeric)
     }
 
@@ -36,7 +38,12 @@ impl Vm {
                 let span = crate::staged::spans::concrete_span(text.units());
                 let mut stage = crate::staged::Concrete::new(std::ptr::null());
                 let lone = if span.form.wide() {
-                    crate::staged::strings::lone_surrogate_row(&mut stage, span.units, span.length, 0)
+                    crate::staged::strings::lone_surrogate_row(
+                        &mut stage,
+                        span.units,
+                        span.length,
+                        0,
+                    )
                 } else {
                     span.length
                 };
@@ -47,7 +54,12 @@ impl Vm {
                     return Ok(this);
                 }
                 let mut well_formed = Vec::<u16>::with_capacity(span.length as usize);
-                crate::staged::strings::to_well_formed_row(&mut stage, span.units, span.length, well_formed.as_mut_ptr() as u64);
+                crate::staged::strings::to_well_formed_row(
+                    &mut stage,
+                    span.units,
+                    span.length,
+                    well_formed.as_mut_ptr() as u64,
+                );
                 // SAFETY: the row writes every one of the `length` units: each run is copied and
                 // each lone surrogate replaced.
                 unsafe { well_formed.set_len(span.length as usize) };
@@ -58,9 +70,14 @@ impl Vm {
                 if self.heap.is_string(this) {
                     Ok(this)
                 } else {
-                    self.boxed_primitive_value(this).filter(|value| self.heap.is_string(*value)).ok_or_else(|| {
-                        self.type_error(p, "String method called on incompatible receiver".into())
-                    })
+                    self.boxed_primitive_value(this)
+                        .filter(|value| self.heap.is_string(*value))
+                        .ok_or_else(|| {
+                            self.type_error(
+                                p,
+                                "String method called on incompatible receiver".into(),
+                            )
+                        })
                 }
             }
             Native::NumberValueOf => {
@@ -112,16 +129,26 @@ impl Vm {
                 let length = text.units().len() as i64;
                 let start = self.argument_integer(p, args, 0, 0)?;
                 let end = self.argument_integer(p, args, 1, length)?;
-                self.string_substring(&text, crate::staged::string_search::cut(native, length, start, end))
+                self.string_substring(
+                    &text,
+                    crate::staged::string_search::cut(native, length, start, end),
+                )
             }
             Native::StringSubstr => {
                 let text = self.string_receiver_text(this)?;
                 let length = text.units().len() as i64;
                 let start = self.argument_integer(p, args, 0, 0)?;
-                let count = self.argument_integer(p, args, 1, crate::staged::string_search::SUBSTR_REST)?;
-                self.string_substring(&text, crate::staged::string_search::cut(Native::StringSubstr, length, start, count))
+                let count =
+                    self.argument_integer(p, args, 1, crate::staged::string_search::SUBSTR_REST)?;
+                self.string_substring(
+                    &text,
+                    crate::staged::string_search::cut(Native::StringSubstr, length, start, count),
+                )
             }
-            Native::StringIndexOf | Native::StringLastIndexOf | Native::StringIncludes | Native::StringStartsWith
+            Native::StringIndexOf
+            | Native::StringLastIndexOf
+            | Native::StringIncludes
+            | Native::StringStartsWith
             | Native::StringEndsWith => self.string_search_general(p, native, this, args),
             // `string_replace_native` tries `replace_string_pattern` first.
             Native::StringReplace => self.string_replace_native(p, this, args, false),
@@ -138,7 +165,9 @@ impl Vm {
                     super::wtf16::Units::Ascii(units) | super::wtf16::Units::Latin1(units) => {
                         string_text::trim_range(units, from_start, from_end)
                     }
-                    super::wtf16::Units::Wide(units) => string_text::trim_range(units, from_start, from_end),
+                    super::wtf16::Units::Wide(units) => {
+                        string_text::trim_range(units, from_start, from_end)
+                    }
                 };
                 self.string_substring(&receiver, range)
             }
@@ -190,7 +219,8 @@ impl Vm {
                 if size <= REPEAT_COPY_MAX_UNITS
                     && let Some(super::wtf16::Units::Ascii(bytes)) = receiver.existing_units()
                 {
-                    let mut text = smallvec::SmallVec::<[u8; REPEAT_COPY_MAX_UNITS]>::from_elem(0, size);
+                    let mut text =
+                        smallvec::SmallVec::<[u8; REPEAT_COPY_MAX_UNITS]>::from_elem(0, size);
                     string_text::repeat_into(&mut text, bytes);
                     return Ok(self.heap.alloc_ascii_run(&text));
                 }
@@ -211,7 +241,9 @@ impl Vm {
                     return Ok(this);
                 };
                 let fill = match args.get(1).copied() {
-                    None | Some(Value::UNDEFINED) => super::wtf16::JsString::from_ascii_bytes(string_text::PAD_FILL),
+                    None | Some(Value::UNDEFINED) => {
+                        super::wtf16::JsString::from_ascii_bytes(string_text::PAD_FILL)
+                    }
                     Some(value) => self.coerce_js_string(p, value)?,
                 };
                 let fill_units = fill.units();
@@ -220,13 +252,20 @@ impl Vm {
                 }
                 let at_end = native == Native::StringPadEnd;
                 // ASCII text and fill: the bytes written once, in order, into the result.
-                if let (super::wtf16::Units::Ascii(text), super::wtf16::Units::Ascii(filler)) = (receiver.units(), fill_units) {
+                if let (super::wtf16::Units::Ascii(text), super::wtf16::Units::Ascii(filler)) =
+                    (receiver.units(), fill_units)
+                {
                     let mut bytes = smallvec::SmallVec::<[u8; 32]>::from_elem(0, length);
                     string_text::pad_into(&mut bytes, text, filler, at_end);
                     return Ok(self.heap.alloc_ascii_run(&bytes));
                 }
                 let mut units = vec![0u16; length];
-                string_text::pad_into(&mut units, &receiver.units().to_vec(), &fill_units.to_vec(), at_end);
+                string_text::pad_into(
+                    &mut units,
+                    &receiver.units().to_vec(),
+                    &fill_units.to_vec(),
+                    at_end,
+                );
                 self.string_from_units(&units)
             }
             Native::EncodeUri | Native::EncodeUriComponent => {
@@ -261,7 +300,9 @@ impl Vm {
                 }
                 let mut units = Vec::with_capacity(args.len());
                 for value in args {
-                    units.push(crate::staged::strings::from_char_code_unit(self.to_number(p, *value)?));
+                    units.push(crate::staged::strings::from_char_code_unit(
+                        self.to_number(p, *value)?,
+                    ));
                 }
                 self.string_from_units(&units)
             }
@@ -282,7 +323,11 @@ impl Vm {
             Native::ParseInt => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
                 // A string argument is read in place; any other is converted by ToString first.
-                let text = if self.heap.is_string(value) { None } else { Some(self.to_string(p, value)?) };
+                let text = if self.heap.is_string(value) {
+                    None
+                } else {
+                    Some(self.to_string(p, value)?)
+                };
                 let radix = match args.get(1).copied() {
                     Some(value) => crate::value::number_to_u32(self.to_number(p, value)?) as i32,
                     None => 0,
@@ -292,9 +337,15 @@ impl Vm {
                     match (&text, self.heap.string(value)) {
                         (None, Some(string)) => string.read_units(|units| {
                             let span = crate::staged::spans::concrete_span(units);
-                            crate::staged::parse_int::decimal_int32_at(span.form.wide(), span.units, span.length)
+                            crate::staged::parse_int::decimal_int32_at(
+                                span.form.wide(),
+                                span.units,
+                                span.length,
+                            )
                         }),
-                        _ => text.as_deref().and_then(|text| crate::staged::parse_int::decimal_int32(text.encode_utf16())),
+                        _ => text.as_deref().and_then(|text| {
+                            crate::staged::parse_int::decimal_int32(text.encode_utf16())
+                        }),
                     }
                 } else {
                     None
@@ -303,14 +354,20 @@ impl Vm {
                     return Ok(Value::integer(int));
                 }
                 Ok(Value::number(match (&text, self.heap.string(value)) {
-                    (None, Some(string)) => string.read_units(|units| super::string_extra::parse_integer_units(units, radix)),
-                    _ => super::string_extra::parse_integer(text.as_deref().unwrap_or_default(), radix),
+                    (None, Some(string)) => string
+                        .read_units(|units| super::string_extra::parse_integer_units(units, radix)),
+                    _ => super::string_extra::parse_integer(
+                        text.as_deref().unwrap_or_default(),
+                        radix,
+                    ),
                 }))
             }
             Native::NumberParseFloat => {
                 let value = args.first().copied().unwrap_or(Value::UNDEFINED);
                 if let Some(string) = self.heap.string(value) {
-                    return Ok(Value::number(string.read_units(super::number::parse_float_units)));
+                    return Ok(Value::number(
+                        string.read_units(super::number::parse_float_units),
+                    ));
                 }
                 let text = self.to_string(p, value)?;
                 Ok(Value::number(super::number::parse_float(&text)))
@@ -325,20 +382,27 @@ impl Vm {
                 let y = args.first().copied().unwrap_or(Value::UNDEFINED);
                 let x = args.get(1).copied().unwrap_or(Value::UNDEFINED);
                 let numbers = [self.to_number(p, y)?, self.to_number(p, x)?];
-                Ok(Value::number(super::number::math_numbers(native, &numbers).expect("Math.atan2")))
+                Ok(Value::number(
+                    super::number::math_numbers(native, &numbers).expect("Math.atan2"),
+                ))
             }
             Native::MathMin | Native::MathMax => {
-                let mut numbers = smallvec::SmallVec::<[f64; super::number::MATH_INLINE_ARGUMENTS]>::new();
+                let mut numbers =
+                    smallvec::SmallVec::<[f64; super::number::MATH_INLINE_ARGUMENTS]>::new();
                 for value in args {
                     numbers.push(self.to_number(p, *value)?);
                 }
-                Ok(Value::number(super::number::math_numbers(native, &numbers).expect("Math.min or Math.max")))
+                Ok(Value::number(
+                    super::number::math_numbers(native, &numbers).expect("Math.min or Math.max"),
+                ))
             }
             Native::MathHypot => self.math_hypot(p, args),
             Native::MathImul => {
                 let left = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 let right = self.to_number(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-                Ok(Value::number(super::number::math_numbers(native, &[left, right]).expect("Math.imul")))
+                Ok(Value::number(
+                    super::number::math_numbers(native, &[left, right]).expect("Math.imul"),
+                ))
             }
             Native::MathSumPrecise => self.math_sum_precise(p, args.first().copied()),
             Native::MathRandom => {
@@ -364,9 +428,13 @@ impl Vm {
                     return Err(self.range_error(p, "Invalid radix".into()));
                 }
                 if radix == 10 || !number.is_finite() {
-                    return Ok(self.heap.alloc_string(super::wtf16::JsString::from_number(number)));
+                    return Ok(self
+                        .heap
+                        .alloc_string(super::wtf16::JsString::from_number(number)));
                 }
-                Ok(self.heap.alloc_string(super::string_extra::number_to_radix_string(number, radix)))
+                Ok(self
+                    .heap
+                    .alloc_string(super::string_extra::number_to_radix_string(number, radix)))
             }
             _ => unreachable!("non-primitive native routed to primitive library"),
         }
@@ -392,5 +460,4 @@ impl Vm {
             None => Ok(default),
         }
     }
-
 }

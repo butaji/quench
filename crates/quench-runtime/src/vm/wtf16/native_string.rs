@@ -4,17 +4,19 @@
 //! by the compiler's own layout. Any other form (a slice, an append-buffer prefix, parts, a
 //! rope) is none of these tags, and a row reading them leaves at its miss.
 use super::{JsString, ShortAscii};
-use crate::staged::string_form::{ShortFormHead, SharedFormHead};
+use crate::staged::string_form::{SharedFormHead, ShortFormHead};
 use std::mem::offset_of;
 use std::rc::Rc;
 
-pub use quench_bjit::shared_words::string_tag::{TAG_ASCII, TAG_ASCII_PREFIX, TAG_LATIN1, TAG_OFFSET, TAG_SHORT, TAG_WIDE};
 /// The offsets and sizes are the shared head's (`staged/string_form.rs`), which the stencils take too.
 pub(crate) use crate::staged::string_form::{APPEND_UNITS_OFFSET, PREFIX_LENGTH_OFFSET};
 #[quench_macros::test_visible]
 pub(crate) use crate::staged::string_form::{
-    RECORD_SIZE,
-    shared_units_offset, SHARED_LENGTH_OFFSET, SHARED_POINTER_OFFSET, SHORT_LENGTH_OFFSET, SHORT_UNITS_OFFSET,
+    RECORD_SIZE, SHARED_LENGTH_OFFSET, SHARED_POINTER_OFFSET, SHORT_LENGTH_OFFSET,
+    SHORT_UNITS_OFFSET, shared_units_offset,
+};
+pub use quench_bjit::shared_words::string_tag::{
+    TAG_ASCII, TAG_ASCII_PREFIX, TAG_LATIN1, TAG_OFFSET, TAG_SHORT, TAG_WIDE,
 };
 
 /// The runtime's short form: the head with its inline `ShortAscii`.
@@ -23,14 +25,23 @@ type ShortForm = ShortFormHead<ShortAscii>;
 type SharedForm<T> = SharedFormHead<Rc<T>>;
 
 const _: () = assert!(size_of::<JsString>() == RECORD_SIZE);
-const _: () = assert!(offset_of!(ShortForm, text) + offset_of!(ShortAscii, length) == SHORT_LENGTH_OFFSET as usize);
-const _: () = assert!(offset_of!(ShortForm, text) + offset_of!(ShortAscii, bytes) == SHORT_UNITS_OFFSET as usize);
+const _: () = assert!(
+    offset_of!(ShortForm, text) + offset_of!(ShortAscii, length) == SHORT_LENGTH_OFFSET as usize
+);
+const _: () = assert!(
+    offset_of!(ShortForm, text) + offset_of!(ShortAscii, bytes) == SHORT_UNITS_OFFSET as usize
+);
 const _: () = assert!(offset_of!(SharedForm<str>, storage) == SHARED_POINTER_OFFSET as usize);
 const _: () = assert!(offset_of!(SharedForm<[u16]>, storage) == SHARED_POINTER_OFFSET as usize);
 /// The runtime's prefix form: the head with its buffer's `Rc`.
-type PrefixForm = crate::staged::string_form::PrefixFormHead<Rc<super::append_buffer::AppendBuffer<u8>>>;
-const _: () = assert!(offset_of!(PrefixForm, buffer) == crate::staged::string_form::PREFIX_BUFFER_OFFSET as usize);
-const _: () = assert!(offset_of!(PrefixForm, length) == crate::staged::string_form::PREFIX_LENGTH_OFFSET as usize);
+type PrefixForm =
+    crate::staged::string_form::PrefixFormHead<Rc<super::append_buffer::AppendBuffer<u8>>>;
+const _: () = assert!(
+    offset_of!(PrefixForm, buffer) == crate::staged::string_form::PREFIX_BUFFER_OFFSET as usize
+);
+const _: () = assert!(
+    offset_of!(PrefixForm, length) == crate::staged::string_form::PREFIX_LENGTH_OFFSET as usize
+);
 
 #[cfg(test)]
 #[test]
@@ -42,8 +53,20 @@ fn shared_units_offset_matches_rc() {
         let allocation = unsafe { (handle as *const usize).read() };
         (data as usize - allocation) as u64
     };
-    assert_eq!(distance(Rc::as_ptr(&ascii) as *const u8, &ascii as *const Rc<str> as *const u8), shared_units_offset());
-    assert_eq!(distance(Rc::as_ptr(&wide) as *const u8, &wide as *const Rc<[u16]> as *const u8), shared_units_offset());
+    assert_eq!(
+        distance(
+            Rc::as_ptr(&ascii) as *const u8,
+            &ascii as *const Rc<str> as *const u8
+        ),
+        shared_units_offset()
+    );
+    assert_eq!(
+        distance(
+            Rc::as_ptr(&wide) as *const u8,
+            &wide as *const Rc<[u16]> as *const u8
+        ),
+        shared_units_offset()
+    );
 }
 
 #[cfg(test)]
@@ -58,17 +81,30 @@ mod tests {
             let tag = record.offset(TAG_OFFSET as isize).read();
             let word = |offset: i32| (record.offset(offset as isize) as *const usize).read();
             let (units, length, wide) = match tag {
-                TAG_SHORT => (record.add(SHORT_UNITS_OFFSET as usize), record.offset(SHORT_LENGTH_OFFSET as isize).read() as usize, false),
+                TAG_SHORT => (
+                    record.add(SHORT_UNITS_OFFSET as usize),
+                    record.offset(SHORT_LENGTH_OFFSET as isize).read() as usize,
+                    false,
+                ),
                 TAG_ASCII | TAG_WIDE => (
                     (word(SHARED_POINTER_OFFSET) as *const u8).add(shared_units_offset() as usize),
-                    word(SHARED_LENGTH_OFFSET), tag == TAG_WIDE),
+                    word(SHARED_LENGTH_OFFSET),
+                    tag == TAG_WIDE,
+                ),
                 _ => return None,
             };
-            Some((wide, (0..length).map(|at| if wide {
-                (units as *const u16).add(at).read()
-            } else {
-                u16::from(units.add(at).read())
-            }).collect()))
+            Some((
+                wide,
+                (0..length)
+                    .map(|at| {
+                        if wide {
+                            (units as *const u16).add(at).read()
+                        } else {
+                            u16::from(units.add(at).read())
+                        }
+                    })
+                    .collect(),
+            ))
         }
     }
 

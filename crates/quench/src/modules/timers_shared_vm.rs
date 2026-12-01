@@ -1,7 +1,7 @@
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
-use crate::modules::shared_event_loop::SharedCallback;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{arg, get, is_undefined, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
+use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{HostFunctionId, NativeArithmetic, NativeContext, RootId, RootedError};
 use std::time::Duration;
 
@@ -38,7 +38,6 @@ const CALLBACK_TIMER_EXPORTS: &[&str] = &[
     "setImmediate",
     "clearImmediate",
 ];
-
 
 #[derive(Clone, Copy)]
 pub(crate) struct TimerHandleApi {
@@ -100,13 +99,14 @@ pub(crate) fn queue_microtask(
     Ok(context.undefined())
 }
 
-pub(crate) fn promises_module(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
     for (name, operation) in [
         ("setTimeout", marked_operation!("timersPromiseSetTimeout")),
-        ("setImmediate", marked_operation!("timersPromiseSetImmediate")),
+        (
+            "setImmediate",
+            marked_operation!("timersPromiseSetImmediate"),
+        ),
         ("setInterval", marked_operation!("timersIntervalCreate")),
     ] {
         let function = context.host_function_named(operation.id(), name)?;
@@ -123,8 +123,7 @@ fn scheduler_object(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
         ("wait", marked_operation!("timersPromiseSchedulerWait")),
         ("yield", marked_operation!("timersPromiseSchedulerYield")),
     ] {
-        let function = context
-            .host_function_with_data(operation.id(), scheduler)?;
+        let function = context.host_function_with_data(operation.id(), scheduler)?;
         install(context, scheduler, name, function)?;
     }
     let global = context.global_root()?;
@@ -232,7 +231,12 @@ pub(crate) fn scheduler_constructor(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::ILLEGAL_CONSTRUCTOR, "Illegal constructor"))
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::ILLEGAL_CONSTRUCTOR,
+        "Illegal constructor",
+    ))
 }
 
 enum PromiseTimerSpec {
@@ -543,9 +547,7 @@ fn type_error(
     Ok(error)
 }
 
-fn invalid_scheduler_receiver(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+fn invalid_scheduler_receiver(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let error = type_error(
         context,
         "Cannot read properties of an invalid Scheduler",
@@ -620,8 +622,7 @@ pub(super) fn schedule_timer(
         context.null()
     };
     install(context, handle, TIMER_REPEAT, repeat)?;
-    let async_id =
-        crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
+    let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_id_value = context.number(async_id as f64);
     context.define_data_property_rooted(
         handle,
@@ -677,7 +678,10 @@ enum TimerDurationWarning {
 /// Each warning's name and how its message describes the duration, in
 /// [`TimerDurationWarning`] order.
 const TIMER_DURATION_WARNINGS: [(&str, &str); 3] = [
-    ("TimeoutOverflowWarning", "does not fit into a 32-bit signed integer."),
+    (
+        "TimeoutOverflowWarning",
+        "does not fit into a 32-bit signed integer.",
+    ),
     ("TimeoutNegativeWarning", "is a negative number."),
     ("TimeoutNaNWarning", "is not a number."),
 ];
@@ -856,15 +860,11 @@ pub(crate) fn timer_handle_api(
     // Built on first timer use, with the startup intrinsics in place, so the captured
     // Reflect and String are the originals whatever a script has done to them.
     let api = context.with_startup_intrinsics(build_timer_handle_api)?;
-    node_state(context)
-        .borrow_mut()
-        .timer_handle_api = Some(api);
+    node_state(context).borrow_mut().timer_handle_api = Some(api);
     Ok(api)
 }
 
-fn build_timer_handle_api(
-    context: &mut NativeContext<'_>,
-) -> Result<TimerHandleApi, RootedError> {
+fn build_timer_handle_api(context: &mut NativeContext<'_>) -> Result<TimerHandleApi, RootedError> {
     let refed_key = context.symbol_rooted(Some(TIMER_REFED));
     let async_id_key = context.symbol_rooted(Some("asyncId"));
     let primitive_key = context.symbol_rooted(Some("kHasPrimitive"));
@@ -877,7 +877,8 @@ fn build_timer_handle_api(
     let delete_property = get(context, reflect, "deleteProperty")?;
     let number_string = get(context, global, "String")?;
     let apply = get(context, reflect, "apply")?;
-    let timer_callback = context.host_function(crate::host::shared_vm::operation!("timerInvoke"))?;
+    let timer_callback =
+        context.host_function(crate::host::shared_vm::operation!("timerInvoke"))?;
     let repeat_delay =
         context.host_function(crate::host::shared_vm::operation!("timerRepeatDelay"))?;
     let binding = context.object_rooted()?;
@@ -886,8 +887,16 @@ fn build_timer_handle_api(
     let value = context.string_rooted("getLibuvNow");
     context.define_data_property_rooted(clock, name, value, false, false, true)?;
     install(context, binding, "getLibuvNow", clock)?;
-    let timeout_prototype = timer_handle_prototype(context, "Timeout", crate::host::shared_vm::operation!("timerHasRef"))?;
-    let immediate_prototype = timer_handle_prototype(context, "Immediate", crate::host::shared_vm::operation!("immediateHasRef"))?;
+    let timeout_prototype = timer_handle_prototype(
+        context,
+        "Timeout",
+        crate::host::shared_vm::operation!("timerHasRef"),
+    )?;
+    let immediate_prototype = timer_handle_prototype(
+        context,
+        "Immediate",
+        crate::host::shared_vm::operation!("immediateHasRef"),
+    )?;
     let api = TimerHandleApi {
         refed_key: context.retain(refed_key)?,
         async_id_key: context.retain(async_id_key)?,
@@ -915,13 +924,22 @@ fn timer_handle_prototype(
     // carry the Rust-backed methods.
     let prototype = context.object_rooted()?;
     let (ref_operation, unref_operation) = match owner {
-        "Timeout" => (crate::host::shared_vm::operation!("timerRef"), crate::host::shared_vm::operation!("timerUnref")),
-        "Immediate" => (crate::host::shared_vm::operation!("immediateRef"), crate::host::shared_vm::operation!("immediateUnref")),
+        "Timeout" => (
+            crate::host::shared_vm::operation!("timerRef"),
+            crate::host::shared_vm::operation!("timerUnref"),
+        ),
+        "Immediate" => (
+            crate::host::shared_vm::operation!("immediateRef"),
+            crate::host::shared_vm::operation!("immediateUnref"),
+        ),
         _ => return Err(RootedError::host("unknown timer handle kind")),
     };
     for (name, operation) in [("ref", ref_operation), ("unref", unref_operation)]
         .into_iter()
-        .chain((owner == "Timeout").then_some(("refresh", crate::host::shared_vm::operation!("timerRefresh"))))
+        .chain((owner == "Timeout").then_some((
+            "refresh",
+            crate::host::shared_vm::operation!("timerRefresh"),
+        )))
     {
         let method = context.host_function(operation)?;
         let key = context.string_rooted(name);
@@ -972,27 +990,37 @@ fn timer_handle_prototype(
     let to_primitive = get(context, symbol, "toPrimitive")?;
     let methods: &[(RootId, &str, MarkedOperation)] = if owner == "Timeout" {
         &[
-            (dispose, "[Symbol.dispose]", marked_operation!("timerDispose")),
-            (to_primitive, "[Symbol.toPrimitive]", marked_operation!("timerToPrimitive")),
+            (
+                dispose,
+                "[Symbol.dispose]",
+                marked_operation!("timerDispose"),
+            ),
+            (
+                to_primitive,
+                "[Symbol.toPrimitive]",
+                marked_operation!("timerToPrimitive"),
+            ),
         ]
     } else {
-        &[(dispose, "[Symbol.dispose]", marked_operation!("immediateDispose"))]
+        &[(
+            dispose,
+            "[Symbol.dispose]",
+            marked_operation!("immediateDispose"),
+        )]
     };
     for &(key, name, operation) in methods {
         let method = context.host_function_named(operation.id(), name)?;
         context.define_data_property_rooted(prototype, key, method, true, true, true)?;
     }
     if owner == "Timeout" {
-        let method = context.host_function_named(crate::host::shared_vm::operation!("timerClose"), "close")?;
+        let method = context
+            .host_function_named(crate::host::shared_vm::operation!("timerClose"), "close")?;
         install(context, prototype, "close", method)?;
     }
     Ok(prototype)
 }
 
-fn timer_id(
-    context: &mut NativeContext<'_>,
-    handle: RootId,
-) -> Result<Option<u64>, RootedError> {
+fn timer_id(context: &mut NativeContext<'_>, handle: RootId) -> Result<Option<u64>, RootedError> {
     let key = context.string_rooted(TIMER_ID);
     let value = context.get_property_rooted(handle, key)?;
     let value = context.string_text(value)?;
@@ -1058,8 +1086,7 @@ pub(crate) fn set_immediate(
             "cannot initialize Immediate reference state",
         ));
     }
-    let async_id =
-        crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
+    let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_value = context.number(async_id as f64);
     context.define_data_property_rooted(handle, api.async_id_key, async_value, true, true, true)?;
     crate::modules::async_hooks_shared_vm::emit_init(context, handle, "Immediate", async_id)?;
@@ -1184,9 +1211,12 @@ fn invalid_callback(
     context: &mut NativeContext<'_>,
     received: &str,
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
-        "The \"callback\" argument must be of type function. Received {received}"
-    )))
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_TYPE,
+        &format!("The \"callback\" argument must be of type function. Received {received}"),
+    ))
 }
 
 fn install(
@@ -1524,9 +1554,7 @@ pub(crate) fn set_unref_timeout(
     schedule_timer(context, &args[..args.len().min(2)], false, false)
 }
 
-pub(crate) fn internal_module(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn internal_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
     let method = context.host_function_named(
         crate::host::shared_vm::operation!("internalSetUnrefTimeout"),
@@ -1545,11 +1573,7 @@ pub(crate) fn libuv_now(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let milliseconds = node_state(context)
-        .borrow()
-        .process_control
-        .uptime()
-        * 1000.0;
+    let milliseconds = node_state(context).borrow().process_control.uptime() * 1000.0;
     Ok(context.number(milliseconds.floor()))
 }
 
@@ -1558,7 +1582,21 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
 }
 
 crate::host::startup_snapshot::host_snap_struct!(TimerHandleApi {
-    refed_key, async_id_key, primitive_key, primitive_registry, primitive_cleanup, delete_property,
-    number_string, timer_callback, repeat_delay, apply, binding, timeout_prototype, immediate_prototype,
+    refed_key,
+    async_id_key,
+    primitive_key,
+    primitive_registry,
+    primitive_cleanup,
+    delete_property,
+    number_string,
+    timer_callback,
+    repeat_delay,
+    apply,
+    binding,
+    timeout_prototype,
+    immediate_prototype,
 });
-crate::host::startup_snapshot::host_snap_struct!(TimerDurationWarnings { negative, not_number });
+crate::host::startup_snapshot::host_snap_struct!(TimerDurationWarnings {
+    negative,
+    not_number
+});

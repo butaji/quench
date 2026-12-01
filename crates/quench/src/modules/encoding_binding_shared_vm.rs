@@ -33,8 +33,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("toASCII", marked_operation!("encodingToAscii")),
             ("toUnicode", marked_operation!("encodingToUnicode")),
         ] {
-            let function =
-                c.host_function_with_data(operation.id(), data)?;
+            let function = c.host_function_with_data(operation.id(), data)?;
             let key = c.string_rooted("name");
             let value = c.string_rooted(name);
             c.define_data_property_rooted(function, key, value, false, false, true)?;
@@ -104,7 +103,11 @@ pub(crate) fn decode(
 ) -> Result<RootId, RootedError> {
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[0])? else {
         let error = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)?;
+        super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
         return Err(c.throw(error));
     };
     let is_true = |c: &Context<'_>, index| {
@@ -140,7 +143,11 @@ pub(crate) fn decode(
 }
 
 /// `toASCII(domain)`: UTS #46 ToASCII, or the empty string on failure (`ada::idna::to_ascii`).
-pub(crate) fn to_ascii(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_ascii(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = match args.first() {
         Some(value) => c.to_string(*value)?,
         None => String::new(),
@@ -150,7 +157,11 @@ pub(crate) fn to_ascii(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 }
 
 /// `toUnicode(domain)`: UTS #46 ToUnicode (`ada::idna::to_unicode`).
-pub(crate) fn to_unicode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_unicode(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = match args.first() {
         Some(value) => c.to_string(*value)?,
         None => String::new(),

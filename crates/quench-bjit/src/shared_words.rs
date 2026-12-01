@@ -9,11 +9,17 @@ pub const CAPTURE_ADDRESS_BITS: u32 = 48;
 pub const CAPTURE_STORES_BIT: u64 = 1;
 
 /// The dense slots' address a body's capture word names (its low bit cleared).
-pub const fn capture_values(word: u64) -> u64 { word & ((1 << CAPTURE_ADDRESS_BITS) - 1) & !CAPTURE_STORES_BIT }
+pub const fn capture_values(word: u64) -> u64 {
+    word & ((1 << CAPTURE_ADDRESS_BITS) - 1) & !CAPTURE_STORES_BIT
+}
 /// Whether those slots admit every direct store.
-pub const fn capture_stores(word: u64) -> u64 { word & CAPTURE_STORES_BIT }
+pub const fn capture_stores(word: u64) -> u64 {
+    word & CAPTURE_STORES_BIT
+}
 /// The count of those slots.
-pub const fn capture_len(word: u64) -> u64 { word >> CAPTURE_ADDRESS_BITS }
+pub const fn capture_len(word: u64) -> u64 {
+    word >> CAPTURE_ADDRESS_BITS
+}
 
 /// The kind tag of a native frame in the lane's activation stack (`ActivationKind::Native`).
 pub const KIND_NATIVE: u8 = 0;

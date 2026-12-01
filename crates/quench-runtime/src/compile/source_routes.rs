@@ -5,23 +5,45 @@
 //! never names them unless its program can make code (`enable_dynamic_source`), so it links no
 //! parser or compiler. Without them, source compilation is refused as Node refuses it under
 //! `--disallow-code-generation-from-strings` (`Vm::require_source_compilation`).
-use super::{
-    AtomPrefix, Constant, Diagnostic, EvalRegExpLiteral, ParameterSite, ParsedProgramShape, ReleasedRecords,
-    SpecializationMode, StaticModuleAnalysis, StaticModuleOutcome,
-};
 #[cfg(feature = "source")]
 use super::Engine;
-use crate::bytecode::{CallSiteDescription, ChunkDelta, ProgramSource, ResidualProgram, SourceSpan, SourceText};
+use super::{
+    AtomPrefix, Constant, Diagnostic, EvalRegExpLiteral, ParameterSite, ParsedProgramShape,
+    ReleasedRecords, SpecializationMode, StaticModuleAnalysis, StaticModuleOutcome,
+};
+use crate::bytecode::{
+    CallSiteDescription, ChunkDelta, ProgramSource, ResidualProgram, SourceSpan, SourceText,
+};
 use oxc_span::SourceType;
 
 type Specialized = Result<ResidualProgram, Vec<Diagnostic>>;
 
 /// The routes `enable` installs.
 pub(crate) struct SourceRoutes {
-    pub(crate) specialize: fn(&str, &str, SpecializationMode, &dyn AtomPrefix, SourceType, bool, bool, bool,
-        &[(String, String)], &[String], ParsedProgramShape<'_>, ReleasedRecords, Option<SourceText>) -> Specialized,
-    pub(crate) first_call_chunk: fn(&ResidualProgram, u32, SourceSpan, &dyn AtomPrefix, Option<&super::statement_stream::StreamRun>) -> Specialized,
-    pub(crate) append_first_call_chunk: fn(&ResidualProgram, u32, &dyn AtomPrefix) -> Option<ChunkDelta>,
+    pub(crate) specialize: fn(
+        &str,
+        &str,
+        SpecializationMode,
+        &dyn AtomPrefix,
+        SourceType,
+        bool,
+        bool,
+        bool,
+        &[(String, String)],
+        &[String],
+        ParsedProgramShape<'_>,
+        ReleasedRecords,
+        Option<SourceText>,
+    ) -> Specialized,
+    pub(crate) first_call_chunk: fn(
+        &ResidualProgram,
+        u32,
+        SourceSpan,
+        &dyn AtomPrefix,
+        Option<&super::statement_stream::StreamRun>,
+    ) -> Specialized,
+    pub(crate) append_first_call_chunk:
+        fn(&ResidualProgram, u32, &dyn AtomPrefix) -> Option<ChunkDelta>,
     pub(crate) recompile: fn(&ResidualProgram, u32) -> Result<super::replay::Recompiled, String>,
     pub(crate) eval_has_tagged_template: fn(&str) -> bool,
     pub(crate) eval_single_regexp_literal: fn(&str) -> Option<EvalRegExpLiteral>,
@@ -31,11 +53,13 @@ pub(crate) struct SourceRoutes {
     pub(crate) static_module_exports: fn(&str, &str) -> Option<Vec<(String, Constant)>>,
     pub(crate) typescript_has_module_syntax: fn(&str) -> Option<bool>,
     pub(crate) typescript_parameter_sites: fn(&str) -> Option<Vec<ParameterSite>>,
-    pub(crate) standalone_source_demands: fn(&str, crate::SourceKind) -> Option<super::SourceDemands>,
+    pub(crate) standalone_source_demands:
+        fn(&str, crate::SourceKind) -> Option<super::SourceDemands>,
     /// The call sites of `source`, frozen once (`call_printer::freeze_source_call_sites`).
     pub(crate) freeze_call_sites: fn(&ProgramSource),
     /// The call sites a throwing function's text gives before its source froze any.
-    pub(crate) unfrozen_call_sites: fn(&ProgramSource, Option<SourceSpan>, u32) -> Option<Vec<CallSiteDescription>>,
+    pub(crate) unfrozen_call_sites:
+        fn(&ProgramSource, Option<SourceSpan>, u32) -> Option<Vec<CallSiteDescription>>,
 }
 
 static ROUTES: std::sync::OnceLock<SourceRoutes> = std::sync::OnceLock::new();

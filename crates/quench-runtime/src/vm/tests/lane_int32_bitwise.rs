@@ -40,9 +40,18 @@ fn double_constant_operator_pairs_keep_two_roundings() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "double_constant_operator_pairs_keep_two_roundings.js").unwrap();
+    let program = Engine::specialize(
+        source,
+        "double_constant_operator_pairs_keep_two_roundings.js",
+    )
+    .unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["-0 -0 0 0 -0|1e-320 5e-321 -8e-321 -1e-320 -0|-1 -0.5 0.8 1 -0|0.999 -0 0 10 5|0.999 1.5e-320 -4e-320 10 5|-0.0010000000000000009 -1.5 4 11 5|0.0999 -0 0 1 0.5|0.0999 6e-321 -8.696e-321 1 0.5|-0.9001 -0.6 0.8695652173913044 2 0.5|NaN NaN NaN NaN NaN|NaN NaN NaN NaN NaN|NaN NaN NaN NaN NaN|Infinity NaN -0 Infinity Infinity|Infinity Infinity 0 Infinity Infinity|Infinity -Infinity -0 Infinity Infinity|-Infinity NaN 0 -Infinity -Infinity|-Infinity -Infinity -0 -Infinity -Infinity|-Infinity Infinity 0 -Infinity -Infinity|5e-324 -0 0 5e-323 2e-323|1.0005e-320 5e-321 -8e-321 -9.95e-321 2e-323|-1 -0.5 0.8 1 2e-323|1.7958954417274534e+308 -0 -0 Infinity Infinity|1.7958954417274534e+308 1.7976731214730533e-12 0 Infinity Infinity|1.7958954417274534e+308 -1.7976931348623157e+308 -5.562684646268003e-309 Infinity Infinity|1.998 -0 -0 20 10|1.998 2.05e-319 1.3335e-320 20 10|0.998 -20.5 -1.3333333333333333 21 10|0 -0 0 0 0|1e-320 5e-321 -8e-321 -1e-320 0|-1 -0.5 0.8 1 0|TypeError TypeError TypeError TypeError TypeError|TypeError TypeError TypeError TypeError TypeError|TypeError TypeError TypeError TypeError TypeError|0|-0.00033333333333335213|Infinity|5e-324|1.5e-323|-5e-324|2e-323|367695.424771|44.880209748209886"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "-0 -0 0 0 -0|1e-320 5e-321 -8e-321 -1e-320 -0|-1 -0.5 0.8 1 -0|0.999 -0 0 10 5|0.999 1.5e-320 -4e-320 10 5|-0.0010000000000000009 -1.5 4 11 5|0.0999 -0 0 1 0.5|0.0999 6e-321 -8.696e-321 1 0.5|-0.9001 -0.6 0.8695652173913044 2 0.5|NaN NaN NaN NaN NaN|NaN NaN NaN NaN NaN|NaN NaN NaN NaN NaN|Infinity NaN -0 Infinity Infinity|Infinity Infinity 0 Infinity Infinity|Infinity -Infinity -0 Infinity Infinity|-Infinity NaN 0 -Infinity -Infinity|-Infinity -Infinity -0 -Infinity -Infinity|-Infinity Infinity 0 -Infinity -Infinity|5e-324 -0 0 5e-323 2e-323|1.0005e-320 5e-321 -8e-321 -9.95e-321 2e-323|-1 -0.5 0.8 1 2e-323|1.7958954417274534e+308 -0 -0 Infinity Infinity|1.7958954417274534e+308 1.7976731214730533e-12 0 Infinity Infinity|1.7958954417274534e+308 -1.7976931348623157e+308 -5.562684646268003e-309 Infinity Infinity|1.998 -0 -0 20 10|1.998 2.05e-319 1.3335e-320 20 10|0.998 -20.5 -1.3333333333333333 21 10|0 -0 0 0 0|1e-320 5e-321 -8e-321 -1e-320 0|-1 -0.5 0.8 1 0|TypeError TypeError TypeError TypeError TypeError|TypeError TypeError TypeError TypeError TypeError|TypeError TypeError TypeError TypeError TypeError|0|-0.00033333333333335213|Infinity|5e-324|1.5e-323|-5e-324|2e-323|367695.424771|44.880209748209886"
+        ]
+    );
 }
 
 #[test]
@@ -74,13 +83,18 @@ fn integer_constant_operands_and_counter_loops_keep_number_semantics() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "integer-constant-operands.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["5,6,15,-2,0,2.5,20|0,1,0,-7,0,0,0|2147483647,2147483648,6442450941,2147483640,2,1073741823.5,-4|-2147483648,-2147483647,-6442450944,-2147483655,-3,-1073741824,0|1,2.5,4.5,-5.5,1.5,0.75,4|0,a1,NaN,NaN,NaN,NaN,0|1410065408,10000000001,30000000000,9999999993,0,5000000000,1345294336|0,NaN,NaN,NaN,NaN,NaN,0|1,2,3,-6,1,0.5,4|0,1,0,-7,0,0,0|0,NaN,NaN,NaN,NaN,NaN,0|TypeError|21474836445|2147483650|0|-2147483650|12.5|5.5|2147483650|18446744073709552000"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [
+            "5,6,15,-2,0,2.5,20|0,1,0,-7,0,0,0|2147483647,2147483648,6442450941,2147483640,2,1073741823.5,-4|-2147483648,-2147483647,-6442450944,-2147483655,-3,-1073741824,0|1,2.5,4.5,-5.5,1.5,0.75,4|0,a1,NaN,NaN,NaN,NaN,0|1410065408,10000000001,30000000000,9999999993,0,5000000000,1345294336|0,NaN,NaN,NaN,NaN,NaN,0|1,2,3,-6,1,0.5,4|0,1,0,-7,0,0,0|0,NaN,NaN,NaN,NaN,NaN,0|TypeError|21474836445|2147483650|0|-2147483650|12.5|5.5|2147483650|18446744073709552000"
+        ]
+    );
 }
 
 #[test]
 fn shared_number_arithmetic_maps_all_four_numeric_operators() {
-    use oxc_ast::ast::BinaryOperator;
     use super::super::operations::NumberArithmetic;
+    use oxc_ast::ast::BinaryOperator;
 
     for (operator, expected) in [
         (BinaryOperator::Addition, NumberArithmetic::Add),
@@ -88,7 +102,10 @@ fn shared_number_arithmetic_maps_all_four_numeric_operators() {
         (BinaryOperator::Multiplication, NumberArithmetic::Multiply),
         (BinaryOperator::Division, NumberArithmetic::Divide),
     ] {
-        assert_eq!(NumberArithmetic::from_operator(operator as u32), Some(expected));
+        assert_eq!(
+            NumberArithmetic::from_operator(operator as u32),
+            Some(expected)
+        );
     }
     assert_eq!(
         NumberArithmetic::from_operator(BinaryOperator::Equality as u32),
@@ -99,7 +116,11 @@ fn shared_number_arithmetic_maps_all_four_numeric_operators() {
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_tagged_int32_bitwise_ops_fall_back_exactly() {
-    assert_lane_matches_interpreter(LANE_TAGGED_INT32_BITWISE_OPS_FALL_BACK_EXACTLY_SOURCE, "js-lane-int32-bitwise.js", &["result"]);
+    assert_lane_matches_interpreter(
+        LANE_TAGGED_INT32_BITWISE_OPS_FALL_BACK_EXACTLY_SOURCE,
+        "js-lane-int32-bitwise.js",
+        &["result"],
+    );
 }
 
 #[test]
@@ -139,7 +160,10 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
     })();"#;
     let program = Engine::specialize(source, "lane-narrow-stores.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
@@ -180,7 +204,10 @@ fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
     "#;
     let program = Engine::specialize(source, "lane-raw-sums.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
@@ -226,7 +253,10 @@ fn lane_int_arithmetic_wraps_and_bounds_inductions_like_the_interpreter() {
       globalThis.answer = total;
     })();"#;
     let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
-    assert_eq!(run.outcome.answer_number(), Some(2147482111.0 - 2147482111.0 + 7.0 * 4294967296.0 + 2147483647.0 + 2147483650.0));
+    assert_eq!(
+        run.outcome.answer_number(),
+        Some(2147482111.0 - 2147482111.0 + 7.0 * 4294967296.0 + 2147483647.0 + 2147483650.0)
+    );
 }
 
 #[test]
@@ -295,5 +325,8 @@ fn lane_returning_operators_keep_binary_semantics() {
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "returning-operators.js").unwrap();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["11287485 a11.752 18446744073709551617 42 6 5"]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["11287485 a11.752 18446744073709551617 42 6 5"]
+    );
 }

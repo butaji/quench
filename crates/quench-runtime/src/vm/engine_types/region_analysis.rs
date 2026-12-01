@@ -185,12 +185,25 @@ pub enum RegionDecline {
 }
 
 impl RegionDecline {
-
     /// Every decline, in the order the report lists them.
     pub const ALL: [Self; 17] = [
-        Self::Awaiting, Self::Compiling, Self::CalleeCapture, Self::Capture, Self::Field, Self::FieldNumber,
-        Self::EntryFull, Self::Array, Self::FieldStore, Self::Inlined, Self::Views, Self::NoCompile,
-        Self::Frame, Self::Room, Self::Locals, Self::EntryContract, Self::Stub,
+        Self::Awaiting,
+        Self::Compiling,
+        Self::CalleeCapture,
+        Self::Capture,
+        Self::Field,
+        Self::FieldNumber,
+        Self::EntryFull,
+        Self::Array,
+        Self::FieldStore,
+        Self::Inlined,
+        Self::Views,
+        Self::NoCompile,
+        Self::Frame,
+        Self::Room,
+        Self::Locals,
+        Self::EntryContract,
+        Self::Stub,
     ];
     /// The number of declines.
     pub const COUNT: usize = Self::ALL.len();
@@ -235,7 +248,6 @@ impl RegionDecline {
 }
 
 impl RegionAnalysisFailure {
-
     /// The region stops only at a call, which may run inlined once the site is hot.
     #[inline]
     pub fn is_call_boundary(self) -> bool {
@@ -244,7 +256,6 @@ impl RegionAnalysisFailure {
 }
 
 impl Records {
-
     /// The first record.
     #[inline(always)]
     pub fn base(&self) -> Ip {

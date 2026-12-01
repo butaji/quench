@@ -63,17 +63,17 @@ pub(super) const fn error_native_length(native: Native) -> Option<f64> {
 }
 use crate::Value;
 mod thrown_primitive;
-pub(super) use thrown_primitive::primitive_detail;
 use crate::host::{CapabilityId, HostContext};
 use std::fmt;
+pub(super) use thrown_primitive::primitive_detail;
 
-mod error_throwing;
-mod stack_property;
 mod call_sites;
+mod error_constructors;
+mod error_throwing;
 mod host_calls;
 mod realm_bindings;
 mod realm_global;
-mod error_constructors;
+mod stack_property;
 
 #[derive(Debug)]
 pub struct JsError(pub ErrorMessage);
@@ -112,7 +112,9 @@ struct ErrorSourceLocation {
 
 #[derive(Debug)]
 enum ErrorDescription {
-    Text { message: String },
+    Text {
+        message: String,
+    },
     /// A thrown primitive, whose message is made only when read (`thrown_primitive`).
     ThrownPrimitive,
     ExecutionTerminated,
@@ -159,7 +161,12 @@ impl fmt::Display for JsError {
 impl JsError {
     fn described(description: ErrorDescription, thrown: Option<Value>) -> Self {
         Self(ErrorMessage {
-            payload: Box::new(ErrorPayload { description, thrown, source_location: None, compile_failure: None }),
+            payload: Box::new(ErrorPayload {
+                description,
+                thrown,
+                source_location: None,
+                compile_failure: None,
+            }),
         })
     }
 
@@ -185,11 +192,18 @@ impl JsError {
     pub fn is_javascript_exception(&self) -> bool {
         matches!(
             self.0.payload.description,
-            ErrorDescription::Text { .. } | ErrorDescription::ThrownPrimitive | ErrorDescription::DataClone(_)
+            ErrorDescription::Text { .. }
+                | ErrorDescription::ThrownPrimitive
+                | ErrorDescription::DataClone(_)
         )
     }
 
-    pub fn is_execution_terminated(&self)->bool { matches!(self.0.payload.description,ErrorDescription::ExecutionTerminated) }
+    pub fn is_execution_terminated(&self) -> bool {
+        matches!(
+            self.0.payload.description,
+            ErrorDescription::ExecutionTerminated
+        )
+    }
 
     pub fn thrown(value: Value, message: String) -> Self {
         Self::described(ErrorDescription::Text { message }, Some(value))
@@ -221,12 +235,7 @@ impl JsError {
         })
     }
 
-    pub fn capture_source_location(
-        &mut self,
-        program: &ResidualProgram,
-        function: u32,
-        pc: u32,
-    ) {
+    pub fn capture_source_location(&mut self, program: &ResidualProgram, function: u32, pc: u32) {
         if self.0.payload.source_location.is_some() {
             return;
         }
@@ -298,11 +307,19 @@ impl JsError {
     /// Whether this is a JavaScript error whose message is `text`.
     pub fn has_message(&self, text: &str) -> bool {
         matches!(&self.0.payload.description, ErrorDescription::Text { message, .. } if message == text)
-            || matches!(self.0.payload.description, ErrorDescription::ThrownPrimitive) && self.primitive_message_is(text)
+            || matches!(
+                self.0.payload.description,
+                ErrorDescription::ThrownPrimitive
+            ) && self.primitive_message_is(text)
     }
 
     pub(super) fn into_message(self) -> String {
-        if matches!(self.0.payload.description, ErrorDescription::ThrownPrimitive) { return self.primitive_message(); }
+        if matches!(
+            self.0.payload.description,
+            ErrorDescription::ThrownPrimitive
+        ) {
+            return self.primitive_message();
+        }
         match self.0.payload.description {
             ErrorDescription::ThrownPrimitive => unreachable!("answered above"),
             ErrorDescription::Text { message, .. } | ErrorDescription::WasmLink(message) => message,
@@ -322,7 +339,6 @@ impl JsError {
 pub(super) const DYNAMIC_FUNCTIONS_KEPT: u16 = 64;
 
 impl Vm {
-
     pub(super) fn install_errors(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         for &(name, native) in ERROR_CONSTRUCTORS {
             let native_function = self.native_value(native);
@@ -330,5 +346,4 @@ impl Vm {
         }
         Ok(())
     }
-
 }

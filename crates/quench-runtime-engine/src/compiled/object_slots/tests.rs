@@ -2,10 +2,25 @@ use super::*;
 
 #[test]
 fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
-    let field = NativeFieldLoad { shape: 0, holder: None, slot: 0, storage_len: 1, storage: None, ty: quench_runtime::typed_ir::Type::ANY, inherited: None, function_shape: false, raw_double: false, formed: None, holder_id: None };
+    let field = NativeFieldLoad {
+        shape: 0,
+        holder: None,
+        slot: 0,
+        storage_len: 1,
+        storage: None,
+        ty: quench_runtime::typed_ir::Type::ANY,
+        inherited: None,
+        function_shape: false,
+        raw_double: false,
+        formed: None,
+        holder_id: None,
+    };
     assert!(field.valid());
-    for shape in [quench_runtime::vm::NO_FIELD_RECEIVER,
-        quench_runtime::value_vec::DICTIONARY_STORAGE, quench_runtime::value_vec::DICTIONARY_STORAGE | 1] {
+    for shape in [
+        quench_runtime::vm::NO_FIELD_RECEIVER,
+        quench_runtime::value_vec::DICTIONARY_STORAGE,
+        quench_runtime::value_vec::DICTIONARY_STORAGE | 1,
+    ] {
         assert!(!NativeFieldLoad { shape, ..field }.valid());
     }
 }
@@ -31,7 +46,9 @@ fn checked_table_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Fu
     let address = record.address(&mut builder);
     builder.ins().return_(&[address]);
     builder.switch_to_block(miss);
-    let deleted = builder.ins().iconst(types::I64, Value::DELETED.to_bits() as i64);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
     builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
@@ -43,8 +60,12 @@ fn checked_table_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Fu
 fn checked_table_admits_once_without_admitting_receiver_handles() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let native = checked_table_function(&*isa);
-    let guards = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
-        .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif).count();
+    let guards = native
+        .layout
+        .blocks()
+        .flat_map(|block| native.layout.block_insts(block))
+        .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif)
+        .count();
     // A receiver's family alone: a direct object's id names a record of the reservation.
     const TABLE_GUARDS: usize = 1;
     const RECEIVER_GUARDS: usize = 1;
@@ -52,17 +73,26 @@ fn checked_table_admits_once_without_admitting_receiver_handles() {
     let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
     // SAFETY: the compiled function only checks bits and computes an
     // address; it dereferences neither table nor supplied receiver.
-    let run = unsafe { std::mem::transmute::<*mut u8,
-        unsafe extern "C" fn(u64, u64, u64) -> u64>(memory.pointer()) };
+    let run = unsafe {
+        std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64) -> u64>(memory.pointer())
+    };
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     let records = vec![0_u8; layout.record_size * 2];
     let base = records.as_ptr() as u64;
     let object = Value::direct_object(1).to_bits();
-    assert_eq!(unsafe { run(base, object, object) }, base + layout.record_size as u64);
+    assert_eq!(
+        unsafe { run(base, object, object) },
+        base + layout.record_size as u64
+    );
     for (table, first, second) in [
-        (0, object, object), (base, Value::NULL.to_bits(), object), (base, object, Value::NULL.to_bits()),
+        (0, object, object),
+        (base, Value::NULL.to_bits(), object),
+        (base, object, Value::NULL.to_bits()),
     ] {
-        assert_eq!(unsafe { run(table, first, second) }, Value::DELETED.to_bits());
+        assert_eq!(
+            unsafe { run(table, first, second) },
+            Value::DELETED.to_bits()
+        );
     }
 }
 
@@ -120,24 +150,50 @@ fn direct_family_admission_tests_the_family_alone() {
         (Some(Type::language(quench_runtime::ValueType::Object)), 1),
         (Some(Type::DIRECT_OBJECT_FAMILY), 0),
         (Some(Type::direct_object(0)), 0),
-        (Some(Type::direct_object(0).join(Type::language(quench_runtime::ValueType::Null))), 1),
-        (Some(Type::direct_object(0).join(Type::language(quench_runtime::ValueType::Null).join(Type::language(quench_runtime::ValueType::Undefined)))), 1),
+        (
+            Some(Type::direct_object(0).join(Type::language(quench_runtime::ValueType::Null))),
+            1,
+        ),
+        (
+            Some(
+                Type::direct_object(0).join(
+                    Type::language(quench_runtime::ValueType::Null)
+                        .join(Type::language(quench_runtime::ValueType::Undefined)),
+                ),
+            ),
+            1,
+        ),
     ] {
         let native = family_admission_function(&*isa, ty);
-        let guards = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
-            .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif).count();
+        let guards = native
+            .layout
+            .blocks()
+            .flat_map(|block| native.layout.block_insts(block))
+            .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif)
+            .count();
         assert_eq!(guards, expected_guards, "{ty:?}: {native}");
-        if ty.is_some_and(|ty| ty.is_direct_object_family()) { continue; }
+        if ty.is_some_and(|ty| ty.is_direct_object_family()) {
+            continue;
+        }
         let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
         // SAFETY: the entry takes two u64 words and performs guarded address
         // arithmetic only; it never dereferences the supplied table address.
-        let run = unsafe { std::mem::transmute::<*mut u8,
-            unsafe extern "C" fn(u64, u64) -> u64>(memory.pointer()) };
+        let run = unsafe {
+            std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64) -> u64>(memory.pointer())
+        };
         let records = vec![0_u8; layout.record_size * 2];
         let base = records.as_ptr() as u64;
         let bits = Value::direct_object(1).to_bits();
         assert_eq!(unsafe { run(base, bits) }, base + layout.record_size as u64);
-        assert_eq!(unsafe { run(base, Value::NULL.to_bits()) }, Value::DELETED.to_bits(), "{ty:?}");
-        assert_eq!(unsafe { run(base, Value::UNDEFINED.to_bits()) }, Value::DELETED.to_bits(), "{ty:?}");
+        assert_eq!(
+            unsafe { run(base, Value::NULL.to_bits()) },
+            Value::DELETED.to_bits(),
+            "{ty:?}"
+        );
+        assert_eq!(
+            unsafe { run(base, Value::UNDEFINED.to_bits()) },
+            Value::DELETED.to_bits(),
+            "{ty:?}"
+        );
     }
 }

@@ -22,13 +22,15 @@
 //! receiver rule is `invoke::callee_this`'s `allocates_receiver` arm and whose completion is
 //! `protocol::complete_call` with the receiver.
 
+use super::Stage;
 use super::frame;
 use super::region::Region;
-use super::Stage;
 
 /// The byte offset of context word `word` below a window's register 0.
 #[inline(always)]
-const fn context_at(word: usize) -> i32 { -((word * frame::VALUE_WORD_BYTES) as i32) }
+const fn context_at(word: usize) -> i32 {
+    -((word * frame::VALUE_WORD_BYTES) as i32)
+}
 
 /// The words a lane construction is admitted on, each read by the tier from where it lives:
 /// `calls` and `constructs` are the run's `LaneContext::script_calls` and
@@ -45,7 +47,12 @@ pub(crate) struct ConstructGate<W> {
 /// Continues where the run activates script calls and constructs in place: reads `calls` and
 /// `constructs`, writes nothing.
 #[inline(always)]
-pub(crate) fn admit_construct_run<S: Stage>(stage: &mut S, calls: S::Word, constructs: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn admit_construct_run<S: Stage>(
+    stage: &mut S,
+    calls: S::Word,
+    constructs: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let calls = stage.ne_imm(calls, 0u64);
     let constructs = stage.ne_imm(constructs, 0u64);
     let admits = stage.all(calls, constructs);
@@ -54,7 +61,11 @@ pub(crate) fn admit_construct_run<S: Stage>(stage: &mut S, calls: S::Word, const
 
 /// Continues where no construction is pending: reads `pending`, writes nothing.
 #[inline(always)]
-pub(crate) fn guard_unpending<S: Stage>(stage: &mut S, pending: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn guard_unpending<S: Stage>(
+    stage: &mut S,
+    pending: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let idle = stage.eq_imm(pending, 0u64);
     stage.guard(idle, miss)
 }
@@ -63,7 +74,11 @@ pub(crate) fn guard_unpending<S: Stage>(stage: &mut S, pending: S::Word, miss: S
 /// construction is pending. One miss for both; a tier that tells them apart runs
 /// `admit_construct_run` and `guard_unpending` itself.
 #[inline(always)]
-pub(crate) fn admit_construct<S: Stage>(stage: &mut S, gate: ConstructGate<S::Word>, miss: S::Miss) -> Option<()> {
+pub(crate) fn admit_construct<S: Stage>(
+    stage: &mut S,
+    gate: ConstructGate<S::Word>,
+    miss: S::Miss,
+) -> Option<()> {
     admit_construct_run(stage, gate.calls, gate.constructs, miss)?;
     guard_unpending(stage, gate.pending, miss)
 }
@@ -71,26 +86,46 @@ pub(crate) fn admit_construct<S: Stage>(stage: &mut S, gate: ConstructGate<S::Wo
 /// `admit_construct` on machine words, for the interpreter's construct handlers.
 #[inline(always)]
 pub fn concrete_admits_construct(calls: bool, constructs: bool, pending: bool) -> bool {
-    let gate = ConstructGate { calls: u64::from(calls), constructs: u64::from(constructs), pending: u64::from(pending) };
+    let gate = ConstructGate {
+        calls: u64::from(calls),
+        constructs: u64::from(constructs),
+        pending: u64::from(pending),
+    };
     admit_construct(&mut super::Concrete::new(std::ptr::null()), gate, ()).is_some()
 }
 
 /// `admit_construct_run` on machine words.
 #[inline(always)]
 pub fn concrete_admits_construct_run(calls: bool, constructs: bool) -> bool {
-    admit_construct_run(&mut super::Concrete::new(std::ptr::null()), u64::from(calls), u64::from(constructs), ()).is_some()
+    admit_construct_run(
+        &mut super::Concrete::new(std::ptr::null()),
+        u64::from(calls),
+        u64::from(constructs),
+        (),
+    )
+    .is_some()
 }
 
 /// `guard_unpending` on machine words.
 #[inline(always)]
 pub fn concrete_unpending(pending: bool) -> bool {
-    guard_unpending(&mut super::Concrete::new(std::ptr::null()), u64::from(pending), ()).is_some()
+    guard_unpending(
+        &mut super::Concrete::new(std::ptr::null()),
+        u64::from(pending),
+        (),
+    )
+    .is_some()
 }
 
 /// [[Construct]]'s value of a constructor that returned `value`: `value` where `object` (it is
 /// an object), else `receiver`. Pure.
 #[inline(always)]
-pub(crate) fn construct_value<S: Stage>(stage: &mut S, value: S::Word, receiver: S::Word, object: S::Cond) -> S::Word {
+pub(crate) fn construct_value<S: Stage>(
+    stage: &mut S,
+    value: S::Word,
+    receiver: S::Word,
+    object: S::Cond,
+) -> S::Word {
     stage.select(object, value, receiver)
 }
 
@@ -98,20 +133,46 @@ pub(crate) fn construct_value<S: Stage>(stage: &mut S, value: S::Word, receiver:
 /// `value`: `value` where `object`, else the receiver, read from `frame::CONTEXT_THIS` below the
 /// window only on that path.
 #[inline(always)]
-pub(crate) fn complete_construct<S: Stage>(stage: &mut S, window: S::Word, value: S::Word, object: S::Cond) -> S::Word {
-    stage.choose(object, |_| value, #[inline(always)] |stage| stage.load_u64(Region::Frame.mutable(), window, context_at(frame::CONTEXT_THIS)))
+pub(crate) fn complete_construct<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    value: S::Word,
+    object: S::Cond,
+) -> S::Word {
+    stage.choose(
+        object,
+        |_| value,
+        #[inline(always)]
+        |stage| {
+            stage.load_u64(
+                Region::Frame.mutable(),
+                window,
+                context_at(frame::CONTEXT_THIS),
+            )
+        },
+    )
 }
 
 /// `construct_value` on machine words.
 #[inline(always)]
 pub fn concrete_construct_value(value: u64, receiver: u64, object: bool) -> u64 {
-    construct_value(&mut super::Concrete::new(std::ptr::null()), value, receiver, object)
+    construct_value(
+        &mut super::Concrete::new(std::ptr::null()),
+        value,
+        receiver,
+        object,
+    )
 }
 
 /// `complete_construct` on machine words: `window` is the returning activation's register 0.
 #[inline(always)]
 pub fn concrete_complete_construct(window: u64, value: u64, object: bool) -> u64 {
-    complete_construct(&mut super::Concrete::new(std::ptr::null()), window, value, object)
+    complete_construct(
+        &mut super::Concrete::new(std::ptr::null()),
+        window,
+        value,
+        object,
+    )
 }
 
 /// The completion of a skipped forwarding constructor (`Completion::Forwarder`): its receiver,

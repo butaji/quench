@@ -112,7 +112,11 @@ impl Vm {
     }
 
     /// The methods of the iterator prototype, by name.
-    fn install_iterator_methods(&mut self, prototype: Value, realm: Option<Value>) -> Result<(), JsError> {
+    fn install_iterator_methods(
+        &mut self,
+        prototype: Value,
+        realm: Option<Value>,
+    ) -> Result<(), JsError> {
         for (name, native) in [
             ("map", Native::IteratorMap),
             ("filter", Native::IteratorFilter),

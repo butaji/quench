@@ -17,24 +17,29 @@
 //! A callee that ended with any other status is routed after the step (`ended`): not entered pops
 //! and refuses, an exception pops, counts and raises, and a leave keeps the frames for the lane.
 
+use crate::Value;
+use crate::bytecode::Register;
 use crate::codes::{DOUBLE_PINS, LAST_INT_PIN, MEM, PIN, PINF};
 use crate::heap_rows::{payload, set_context_word, word_at};
 use crate::layout::call_record::{CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES};
-use crate::layout::{CELL_BODY_AT, CELL_COUNTERS_AT, CELL_ENTRY_AT, CELL_NUMBERS_AT, CELL_PROVEN_AT, CELL_RECOVERY_AT, CELL_ROWS_AT,
-    CELL_USES_THIS_AT, CONTEXT_BODY, CONTEXT_CAPTURE, CONTEXT_ENV, CONTEXT_THIS, FRAME_CONTEXT_WORDS, JS_STEP_ACTIVATION_COUNT,
-    JS_STEP_BODY_TABLE, JS_STEP_LANE_VALUES_END, JS_STEP_NATIVE_TABLE, JS_STEP_POP_OBSERVED_HEADER, JS_STEP_RESIDUAL, JS_STEP_VM,
-    PLAIN_DEPTH_LIMIT, RAISED_RUN, RECOVERY_ACTIVATIONS_AT, RECOVERY_VALUES_AT};
+use crate::layout::{
+    CELL_BODY_AT, CELL_COUNTERS_AT, CELL_ENTRY_AT, CELL_NUMBERS_AT, CELL_PROVEN_AT,
+    CELL_RECOVERY_AT, CELL_ROWS_AT, CELL_USES_THIS_AT, CONTEXT_BODY, CONTEXT_CAPTURE, CONTEXT_ENV,
+    CONTEXT_THIS, FRAME_CONTEXT_WORDS, JS_STEP_ACTIVATION_COUNT, JS_STEP_BODY_TABLE,
+    JS_STEP_LANE_VALUES_END, JS_STEP_NATIVE_TABLE, JS_STEP_POP_OBSERVED_HEADER, JS_STEP_RESIDUAL,
+    JS_STEP_VM, PLAIN_DEPTH_LIMIT, RAISED_RUN, RECOVERY_ACTIVATIONS_AT, RECOVERY_VALUES_AT,
+};
 use crate::places::Places;
 use crate::stage::StencilStage;
-use crate::bytecode::Register;
 use crate::staged::frame::{PLAIN_DEPTH_AT, PLAIN_REGISTERS_AT};
 use crate::staged::invoke::{Entered, Room};
 use crate::staged::plan::{Bound, WordList};
 use crate::staged::region::Region;
-use crate::staged::{call::admit_native, protocol, value, word_offset, Arguments, CallEntry, CallFrame, CalleeKind, Callee, Concrete,
-    Constant, DirectPlan, Frame, Identity, Invocation, Receiver, Stage};
+use crate::staged::{
+    Arguments, CallEntry, CallFrame, Callee, CalleeKind, Concrete, Constant, DirectPlan, Frame,
+    Identity, Invocation, Receiver, Stage, call::admit_native, protocol, value, word_offset,
+};
 use crate::typed_ir::Representation;
-use crate::Value;
 use core::mem::{offset_of, transmute};
 
 /// Shift from a word count to bytes.
@@ -101,7 +106,13 @@ struct Admitted {
 /// The frame of the direct row for `ARGC` arguments, receiver mode `MODE`, identity check `CHECKED`
 /// and argument places `PLACED`: the caller's places, its call record, and what admission and the
 /// callee's entry left for the row.
-pub(crate) struct DirectFrame<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> {
+pub(crate) struct DirectFrame<
+    'p,
+    const ARGC: usize,
+    const MODE: u8,
+    const CHECKED: bool,
+    const PLACED: bool,
+> {
     /// The caller's places, a local of the row's own: their pinned registers are read at an index the record names,
     /// which would keep the rest of this frame in memory were they its field.
     places: &'p mut Places,
@@ -112,11 +123,19 @@ pub(crate) struct DirectFrame<'p, const ARGC: usize, const MODE: u8, const CHECK
     returned: Option<BodyReturn>,
 }
 
-impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> DirectFrame<'p, ARGC, MODE, CHECKED, PLACED> {
+impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
+    DirectFrame<'p, ARGC, MODE, CHECKED, PLACED>
+{
     /// The frame of the row with the caller's `places` for the call record at `record`.
     #[inline(always)]
     pub(crate) fn new(places: &'p mut Places, record: usize) -> Self {
-        Self { places, record, words: [0; ARGC], admitted: None, returned: None }
+        Self {
+            places,
+            record,
+            words: [0; ARGC],
+            admitted: None,
+            returned: None,
+        }
     }
 
     #[inline(always)]
@@ -128,7 +147,8 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// record lives on the lane stack).
     #[inline(always)]
     fn register(&self, at: usize) -> Register {
-        StencilStage::from_hole(0).load_u16(Region::Frame.mutable(), self.record as u64, at as i32) as Register
+        StencilStage::from_hole(0).load_u16(Region::Frame.mutable(), self.record as u64, at as i32)
+            as Register
     }
 
     /// The call the record makes: its callee register, receiver register and window of `ARGC` arguments.
@@ -140,7 +160,10 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         Invocation {
             callee: Callee::Register(self.register(offset_of!(CallRecord, callee_register))),
             receiver: Receiver::Register(self.register(offset_of!(CallRecord, this_register))),
-            arguments: Arguments::Window { first: self.register(offset_of!(CallRecord, args_register)), count: ARGC as u16 },
+            arguments: Arguments::Window {
+                first: self.register(offset_of!(CallRecord, args_register)),
+                count: ARGC as u16,
+            },
             result: self.register(offset_of!(CallRecord, result_register)),
             returns: false,
             forwards: false,
@@ -159,11 +182,24 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         let mut words = [0u64; ARGC];
         for (k, word) in words.iter_mut().enumerate() {
             // SAFETY: the record's places are the planner's, for the live frame.
-            let place = if k < PLACED_ARGUMENTS { unsafe { places.add(k).read() } } else { MEM };
+            let place = if k < PLACED_ARGUMENTS {
+                unsafe { places.add(k).read() }
+            } else {
+                MEM
+            };
             *word = match place {
-                PIN..=LAST_INT_PIN => value::int_word(&mut stage, s.p[usize::from(place - PIN)] as u32 as u64),
-                PINF..=LAST_DOUBLE_PIN => stage.box_number(crate::staged::Float64::by_fact(s.f[usize::from(place - PINF)].to_bits(), crate::staged::NumberFact::float64_home())),
-                _ => stage.load_u64(Region::Frame.mutable(), s.frame as u64, word_offset(window + k as u16)),
+                PIN..=LAST_INT_PIN => {
+                    value::int_word(&mut stage, s.p[usize::from(place - PIN)] as u32 as u64)
+                }
+                PINF..=LAST_DOUBLE_PIN => stage.box_number(crate::staged::Float64::by_fact(
+                    s.f[usize::from(place - PINF)].to_bits(),
+                    crate::staged::NumberFact::float64_home(),
+                )),
+                _ => stage.load_u64(
+                    Region::Frame.mutable(),
+                    s.frame as u64,
+                    word_offset(window + k as u16),
+                ),
             };
         }
         words
@@ -177,14 +213,26 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     #[inline(always)]
     fn pop(a: &Admitted) {
         let mut stage = StencilStage::from_hole(0);
-        protocol::pop_native_frame(&mut stage, &a.tops, a.top as u64, a.frames, Some((a.depth, a.registers)), #[inline(always)] |_| {
-            core::hint::cold_path();
-            // SAFETY: the payload's helper is `pop_observed_header_in_lane`, which takes the VM and residual words.
-            unsafe {
-                let helper: unsafe extern "C" fn(u64, u64) -> u64 = transmute(word_at(a.payload, JS_STEP_POP_OBSERVED_HEADER) as usize);
-                helper(word_at(a.payload, JS_STEP_VM), word_at(a.payload, JS_STEP_RESIDUAL));
-            }
-        });
+        protocol::pop_native_frame(
+            &mut stage,
+            &a.tops,
+            a.top as u64,
+            a.frames,
+            Some((a.depth, a.registers)),
+            #[inline(always)]
+            |_| {
+                core::hint::cold_path();
+                // SAFETY: the payload's helper is `pop_observed_header_in_lane`, which takes the VM and residual words.
+                unsafe {
+                    let helper: unsafe extern "C" fn(u64, u64) -> u64 =
+                        transmute(word_at(a.payload, JS_STEP_POP_OBSERVED_HEADER) as usize);
+                    helper(
+                        word_at(a.payload, JS_STEP_VM),
+                        word_at(a.payload, JS_STEP_RESIDUAL),
+                    );
+                }
+            },
+        );
     }
 
     /// The row entry a direct call enters: the callee's proven-arguments entry where every Number guard it skips (the cell's
@@ -192,8 +240,13 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     #[inline(always)]
     fn row_entry(&self, cell: usize) -> usize {
         let proven = word_at(cell, CELL_PROVEN_AT) as usize;
-        let covered = word_at(cell, CELL_NUMBERS_AT) & !self.field(offset_of!(CallRecord, proven_args)) == 0;
-        if covered && proven != 0 { proven } else { word_at(cell, CELL_ROWS_AT) as usize }
+        let covered =
+            word_at(cell, CELL_NUMBERS_AT) & !self.field(offset_of!(CallRecord, proven_args)) == 0;
+        if covered && proven != 0 {
+            proven
+        } else {
+            word_at(cell, CELL_ROWS_AT) as usize
+        }
     }
 
     /// Runs the pushed callee: its row entry (the row ABI) where it has one, else its lane body entry.
@@ -206,7 +259,10 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             if rows != 0 {
                 let entry: RowsEntry = transmute(rows);
                 let RowsReturn { value, status } = entry(a.top, ctx, this, captures);
-                BodyReturn { status: status as u32, value }
+                BodyReturn {
+                    status: status as u32,
+                    value,
+                }
             } else {
                 let entry: BodyEntry = transmute(word_at(a.cell, CELL_ENTRY_AT) as usize);
                 entry(ctx, this, captures, a.top)
@@ -222,7 +278,9 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         if returned {
             return Ended::Returned;
         }
-        let (Some(a), Some(body)) = (self.admitted, self.returned) else { return Ended::Refused };
+        let (Some(a), Some(body)) = (self.admitted, self.returned) else {
+            return Ended::Refused;
+        };
         match LaneStatus::of(body.status) {
             Some(LaneStatus::NotEntered) => {
                 Self::pop(&a);
@@ -231,7 +289,12 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             Some(LaneStatus::Threw) => {
                 Self::pop(&a);
                 let counters = word_at(a.cell, CELL_COUNTERS_AT);
-                StencilStage::from_hole(0).store_u64(Region::EntryCell.mutable(), a.cell as u64, CELL_COUNTERS_AT as i32, counters.wrapping_add(RAISED_RUN));
+                StencilStage::from_hole(0).store_u64(
+                    Region::EntryCell.mutable(),
+                    a.cell as u64,
+                    CELL_COUNTERS_AT as i32,
+                    counters.wrapping_add(RAISED_RUN),
+                );
                 Ended::Raised
             }
             _ => Ended::Left(body.status, body.value),
@@ -239,7 +302,9 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     }
 }
 
-impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> Frame<Concrete> for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED> {
+impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> Frame<Concrete>
+    for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
+{
     type Fact = Representation;
     type Control = ();
 
@@ -252,7 +317,13 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         self.places.read(stage, register)
     }
     #[inline(always)]
-    fn write(&mut self, stage: &mut Concrete, register: Register, value: u64, fact: Representation) {
+    fn write(
+        &mut self,
+        stage: &mut Concrete,
+        register: Register,
+        value: u64,
+        fact: Representation,
+    ) {
         self.places.write(stage, register, value, fact)
     }
     #[inline(always)]
@@ -285,13 +356,18 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     }
 }
 
-impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> crate::staged::PropertyFrame<Concrete>
-    for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED> {
+impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
+    crate::staged::PropertyFrame<Concrete> for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
+{
     type Plans = crate::staged::NoPlans;
-    fn plans(&self) -> crate::staged::NoPlans { crate::staged::NoPlans }
+    fn plans(&self) -> crate::staged::NoPlans {
+        crate::staged::NoPlans
+    }
 }
 
-impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> CallFrame<Concrete> for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED> {
+impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> CallFrame<Concrete>
+    for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
+{
     /// A direct row's site is a register callee and receiver (`site`) and its plan a script callee (`call_entry`).
     const NATIVE_CALLEES: bool = false;
     const THIS_PATHS: bool = false;
@@ -302,10 +378,23 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// arrow's `this` bound to the deleted marker, as the lane's frame binds a lexical callee's.
     #[inline(always)]
     fn call_entry(&self, _site: &Invocation) -> CallEntry {
-        let identity = if CHECKED { Identity::Guarded(0) } else { Identity::Folded(0) };
-        let bound = (MODE == LEXICAL).then_some(Bound { this: Value::DELETED.to_bits(), arguments: WordList { start: 0, count: 0 } });
-        CallEntry::Direct(DirectPlan { kind: CalleeKind::Script, identity, sloppy: (MODE == SLOPPY).then_some(0),
-            registers: ARGC as u16, returned: LaneStatus::Returned as u32, bound })
+        let identity = if CHECKED {
+            Identity::Guarded(0)
+        } else {
+            Identity::Folded(0)
+        };
+        let bound = (MODE == LEXICAL).then_some(Bound {
+            this: Value::DELETED.to_bits(),
+            arguments: WordList { start: 0, count: 0 },
+        });
+        CallEntry::Direct(DirectPlan {
+            kind: CalleeKind::Script,
+            identity,
+            sloppy: (MODE == SLOPPY).then_some(0),
+            registers: ARGC as u16,
+            returned: LaneStatus::Returned as u32,
+            bound,
+        })
     }
 
     /// The caller's register file: the frame word the row was entered with.
@@ -319,7 +408,9 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     /// binding checks it once. A sloppy callee's binding made it one already; a lexical callee reads none.
     #[inline(always)]
     fn call_this_bound(&mut self, stage: &mut Concrete, this: u64, miss: ()) -> Option<()> {
-        if MODE != STRICT { return Some(()); }
+        if MODE != STRICT {
+            return Some(());
+        }
         let object = crate::staged::value::is_direct_object(stage, this);
         stage.guard(object, miss)
     }
@@ -338,7 +429,11 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     #[inline(always)]
     fn call_fill(&self) -> Option<u16> {
         let fill = self.admitted?.fill;
-        Some(if fill < ARGC { ARGC as u16 } else { fill as u16 })
+        Some(if fill < ARGC {
+            ARGC as u16
+        } else {
+            fill as u16
+        })
     }
 
     #[inline(always)]
@@ -357,10 +452,21 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         let (record, payload) = (self.record, payload(&self.places.s));
         let cell = word_at(record, offset_of!(CallRecord, cell)) as usize;
         let tops = protocol::lane_tops(stage, payload as u64);
-        let (top, end) = (word_at(tops.values_at as usize, 0), word_at(payload, JS_STEP_LANE_VALUES_END));
+        let (top, end) = (
+            word_at(tops.values_at as usize, 0),
+            word_at(payload, JS_STEP_LANE_VALUES_END),
+        );
         let recovery = word_at(cell, CELL_RECOVERY_AT) as usize;
         let reserved = word_at(recovery, RECOVERY_VALUES_AT) + FRAME_CONTEXT_WORDS as u64;
-        let (room, fill) = admit_native(stage, cell as u64, word_at(record, offset_of!(CallRecord, expected)), top, end, reserved, ())?;
+        let (room, fill) = admit_native(
+            stage,
+            cell as u64,
+            word_at(record, offset_of!(CallRecord, expected)),
+            top,
+            end,
+            reserved,
+            (),
+        )?;
         let depth = word_at(tops.plain_at as usize, PLAIN_DEPTH_AT);
         let frames = word_at(recovery, RECOVERY_ACTIVATIONS_AT) + 1;
         // The payload names the limit's cell (`LaneStack::plain_depth_limit`), which Rust zeroes when it changes the frames
@@ -372,15 +478,34 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         }
         let registers = word_at(tops.plain_at as usize, PLAIN_REGISTERS_AT);
         let records = word_at(word_at(payload, JS_STEP_ACTIVATION_COUNT) as usize, 0);
-        self.admitted = Some(Admitted { cell, top: top as usize, room: room as usize, fill: fill as usize, depth, registers,
-            payload, tops, frames: records + depth });
-        Some(Room { cell: cell as u64, top, next: top + ((room + FRAME_CONTEXT_WORDS as u64) << WORD_SHIFT), shadow: 0 })
+        self.admitted = Some(Admitted {
+            cell,
+            top: top as usize,
+            room: room as usize,
+            fill: fill as usize,
+            depth,
+            registers,
+            payload,
+            tops,
+            frames: records + depth,
+        });
+        Some(Room {
+            cell: cell as u64,
+            top,
+            next: top + ((room + FRAME_CONTEXT_WORDS as u64) << WORD_SHIFT),
+            shadow: 0,
+        })
     }
 
     /// The callee's receiver and captures word below its window, its plain header, its body in the body table and
     /// the lane's new tops; then the body runs (`run_body`).
     #[inline(always)]
-    fn call_enter(&mut self, _stage: &mut Concrete, this: u64, _room: Room<u64>) -> Option<Entered<u64, ()>> {
+    fn call_enter(
+        &mut self,
+        _stage: &mut Concrete,
+        this: u64,
+        _room: Room<u64>,
+    ) -> Option<Entered<u64, ()>> {
         let a = self.admitted?;
         let file = self.places.s.frame as u64;
         let captures = self.field(offset_of!(CallRecord, captures));
@@ -392,29 +517,67 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         set_context_word(a.top, CONTEXT_BODY, captures);
         // The callee's environment and captures pointer, which the interpreter reads from a linked frame.
         set_context_word(a.top, CONTEXT_ENV, self.field(offset_of!(CallRecord, env)));
-        set_context_word(a.top, CONTEXT_CAPTURE, self.field(offset_of!(CallRecord, capture)));
-        let header = protocol::BodyHeader { call: self.field(offset_of!(CallRecord, call)), caller_registers: file,
-            caller_base: self.field(offset_of!(CallRecord, caller_base)), packed: self.field(offset_of!(CallRecord, packed)),
-            callee: self.field(offset_of!(CallRecord, callee)) };
+        set_context_word(
+            a.top,
+            CONTEXT_CAPTURE,
+            self.field(offset_of!(CallRecord, capture)),
+        );
+        let header = protocol::BodyHeader {
+            call: self.field(offset_of!(CallRecord, call)),
+            caller_registers: file,
+            caller_base: self.field(offset_of!(CallRecord, caller_base)),
+            packed: self.field(offset_of!(CallRecord, packed)),
+            callee: self.field(offset_of!(CallRecord, callee)),
+        };
         let mut stage = StencilStage::from_hole(0);
         // Its body and descriptor at the frame's index (the descriptor links the native header where Rust observes
         // it, `native_frames::link_header`), the plain depth and window it bumps: the native frame every tier pushes.
-        protocol::push_native_frame(&mut stage, &a.tops, protocol::NativeFrame { window: a.top as u64, header, body: word_at(a.cell, CELL_BODY_AT),
-            descriptor: self.field(offset_of!(CallRecord, descriptor)), index: a.frames,
-            next: (a.top + ((a.room + FRAME_CONTEXT_WORDS) << WORD_SHIFT)) as u64 },
+        protocol::push_native_frame(
+            &mut stage,
+            &a.tops,
+            protocol::NativeFrame {
+                window: a.top as u64,
+                header,
+                body: word_at(a.cell, CELL_BODY_AT),
+                descriptor: self.field(offset_of!(CallRecord, descriptor)),
+                index: a.frames,
+                next: (a.top + ((a.room + FRAME_CONTEXT_WORDS) << WORD_SHIFT)) as u64,
+            },
             // The tables load here, past the window's fill, so their addresses are not live across it.
-            #[inline(always)] |_| protocol::NativePlaces { bodies: word_at(a.payload, JS_STEP_BODY_TABLE), descriptors: word_at(a.payload, JS_STEP_NATIVE_TABLE),
-                plain_at: a.tops.plain_at, depth: a.depth });
+            #[inline(always)]
+            |_| protocol::NativePlaces {
+                bodies: word_at(a.payload, JS_STEP_BODY_TABLE),
+                descriptors: word_at(a.payload, JS_STEP_NATIVE_TABLE),
+                plain_at: a.tops.plain_at,
+                depth: a.depth,
+            },
+        );
         let body = self.run_body(&a, this, captures);
         self.returned = Some(body);
-        Some(Entered { status: u64::from(body.status), word: body.value, unfinished: () })
+        Some(Entered {
+            status: u64::from(body.status),
+            word: body.value,
+            unfinished: (),
+        })
     }
 
     /// The callee completed with `value`: its window and frame pop, and the word goes to the call's register.
     #[inline(always)]
-    fn call_settle(&mut self, stage: &mut Concrete, site: &Invocation, _entered: Entered<u64, ()>, _room: Room<u64>, value: u64) -> Option<()> {
+    fn call_settle(
+        &mut self,
+        stage: &mut Concrete,
+        site: &Invocation,
+        _entered: Entered<u64, ()>,
+        _room: Room<u64>,
+        value: u64,
+    ) -> Option<()> {
         Self::pop(&self.admitted?);
-        stage.store_u64(Region::Frame.mutable(), self.places.s.frame as u64, word_offset(site.result), value);
+        stage.store_u64(
+            Region::Frame.mutable(),
+            self.places.s.frame as u64,
+            word_offset(site.result),
+            value,
+        );
         Some(())
     }
 }

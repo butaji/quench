@@ -6,10 +6,10 @@
 //! unshared memory detaches its view before the linear bytes can move. Shared views lock
 //! the common backing store on every access and retain their length after memory growth.
 
+use super::view_holders::live_view_changed;
 use crate::shared_backing::{SharedBacking, State};
 use crate::wasm::memory::MemoryStorage;
 use std::rc::Rc;
-use super::view_holders::live_view_changed;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard};
 
@@ -150,7 +150,10 @@ impl BufferBytes {
         match &*self.0 {
             BufferStore::Owned(bytes) => Some((bytes, None)),
             BufferStore::Shared(bytes) => Some((bytes, None)),
-            BufferStore::AddressPinned(bytes) => Some((bytes, Some(bytes.as_ptr() as usize % OBSERVED_ALIGNMENT_BOUND))),
+            BufferStore::AddressPinned(bytes) => Some((
+                bytes,
+                Some(bytes.as_ptr() as usize % OBSERVED_ALIGNMENT_BOUND),
+            )),
             BufferStore::Wasm(_) | BufferStore::AtomicShared(_) => None,
         }
     }
@@ -190,7 +193,9 @@ impl BufferBytes {
     pub(crate) fn is_wasm_view_of(&self, memory: &Rc<MemoryStorage>) -> bool {
         match (&*self.0, &**memory) {
             (BufferStore::Wasm(view), _) => Rc::ptr_eq(&view._memory, memory),
-            (BufferStore::AtomicShared(view), MemoryStorage::Shared(memory)) => view.shares_data_block(&memory.0),
+            (BufferStore::AtomicShared(view), MemoryStorage::Shared(memory)) => {
+                view.shares_data_block(&memory.0)
+            }
             _ => false,
         }
     }
@@ -274,7 +279,10 @@ impl BufferBytes {
             BufferStore::Owned(bytes) | BufferStore::AddressPinned(bytes) => {
                 BufferWrite::Borrowed(bytes)
             }
-            BufferStore::AtomicShared(backing) => BufferWrite::Shared { state: backing.lock(), length: backing.len_for_view() },
+            BufferStore::AtomicShared(backing) => BufferWrite::Shared {
+                state: backing.lock(),
+                length: backing.len_for_view(),
+            },
             BufferStore::Shared(_) => unreachable!("unshared above"),
             BufferStore::Wasm(view) => BufferWrite::Borrowed(unsafe {
                 std::slice::from_raw_parts_mut(view.base, view.len)
@@ -285,7 +293,8 @@ impl BufferBytes {
     /// only for stores that any write copies first, so no write can reach the bytes it reads.
     pub(crate) fn unaliased_handle(&self) -> Option<Self> {
         bump_view_epoch();
-        matches!(*self.0, BufferStore::Owned(_) | BufferStore::Shared(_)).then(|| Self(self.0.clone()))
+        matches!(*self.0, BufferStore::Owned(_) | BufferStore::Shared(_))
+            .then(|| Self(self.0.clone()))
     }
     pub(crate) fn from_shared(backing: Arc<SharedBacking>) -> Self {
         Self(Rc::new(BufferStore::AtomicShared(backing)))
@@ -327,7 +336,10 @@ impl BufferBytes {
                 BufferRead::Borrowed(bytes)
             }
             BufferStore::Shared(bytes) => BufferRead::Borrowed(bytes),
-            BufferStore::AtomicShared(b) => BufferRead::Shared { state: b.lock(), length: b.len_for_view() },
+            BufferStore::AtomicShared(b) => BufferRead::Shared {
+                state: b.lock(),
+                length: b.len_for_view(),
+            },
             BufferStore::Wasm(v) => {
                 BufferRead::Borrowed(unsafe { std::slice::from_raw_parts(v.base, v.len) })
             }
@@ -383,7 +395,10 @@ impl BufferBytes {
 /// for as many bytes as views may see.
 pub(crate) enum BufferAccess<'a, B> {
     Borrowed(B),
-    Shared { state: MutexGuard<'a, State>, length: Option<usize> },
+    Shared {
+        state: MutexGuard<'a, State>,
+        length: Option<usize>,
+    },
 }
 pub type BufferRead<'a> = BufferAccess<'a, &'a [u8]>;
 pub(crate) type BufferWrite<'a> = BufferAccess<'a, &'a mut [u8]>;
@@ -406,7 +421,7 @@ impl std::ops::DerefMut for BufferWrite<'_> {
             Self::Shared { state, length } => {
                 let length = length.unwrap_or(state.bytes.len());
                 &mut state.bytes[..length]
-            },
+            }
         }
     }
 }

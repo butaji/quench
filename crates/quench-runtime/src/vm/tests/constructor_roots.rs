@@ -35,12 +35,8 @@ fn dynamic_constructor_roots_release_after_prototype_completion() {
                 let weak_argument = vm.heap.weak_handle(argument).unwrap();
                 let roots = vm.heap.root_count_for_test();
                 let calls = vm.active_call_roots.len();
-                let result = vm.construct_value_with_new_target(
-                    &program,
-                    constructor,
-                    target,
-                    &[argument],
-                );
+                let result =
+                    vm.construct_value_with_new_target(&program, constructor, target, &[argument]);
                 assert_eq!(result.is_err(), fails);
                 assert_eq!(vm.heap.root_count_for_test(), roots);
                 assert_eq!(vm.active_call_roots.len(), calls);
@@ -336,9 +332,7 @@ fn error_data_survives_collection_without_retaining_dead_errors() {
                 vm.embedding_builtin_data(root),
                 Ok(Some(crate::BuiltinData::Error))
             ));
-            let clone = vm
-                .heap
-                .alloc_object(vm.object_data(error).unwrap().clone());
+            let clone = vm.heap.alloc_object(vm.object_data(error).unwrap().clone());
             assert!(vm.error_is_error(clone));
             vm.heap.release_root(root);
             vm.collect_now(&program);

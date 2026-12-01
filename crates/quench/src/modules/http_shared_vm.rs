@@ -11,11 +11,13 @@ mod parsing;
 pub(crate) mod server;
 mod state;
 
+pub(crate) use crate::modules::host_members::{
+    accessors, captured, constructor, current, function, members, methods,
+};
 pub(crate) use state::State;
-pub(crate) use crate::modules::host_members::{accessors, captured, constructor, current, function, members, methods};
 
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{Context, Outcome, call_method, get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// The private symbols the classes key their state with, by Node's names.
@@ -186,18 +188,31 @@ pub(crate) fn get_slot(c: &mut Context<'_>, object: RootId, which: Slot) -> Outc
     c.get_property_rooted(object, key)
 }
 
-pub(crate) fn put_slot(c: &mut Context<'_>, object: RootId, which: Slot, value: RootId) -> Result<(), RootedError> {
+pub(crate) fn put_slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    which: Slot,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = slot(c, which)?;
     c.set_property_rooted(object, key, value, object).map(drop)
 }
 
 /// Replace a class root, as `http.globalAgent = agent` replaces the default agent.
-pub(crate) fn set_class(c: &mut Context<'_>, which: Class, value: RootId) -> Result<(), RootedError> {
+pub(crate) fn set_class(
+    c: &mut Context<'_>,
+    which: Class,
+    value: RootId,
+) -> Result<(), RootedError> {
     let retained = c.retain(value)?;
     let shared = node_state(c);
     let previous = {
         let mut state = shared.borrow_mut();
-        let intrinsics = state.http.intrinsics.as_mut().ok_or_else(|| RootedError::host("http module is not initialized"))?;
+        let intrinsics = state
+            .http
+            .intrinsics
+            .as_mut()
+            .ok_or_else(|| RootedError::host("http module is not initialized"))?;
         std::mem::replace(&mut intrinsics.classes[which as usize], retained)
     };
     c.release_root(previous);
@@ -205,7 +220,12 @@ pub(crate) fn set_class(c: &mut Context<'_>, which: Class, value: RootId) -> Res
 }
 
 /// A Node error of `class` with `code` and `message`, not thrown.
-pub(crate) fn coded(c: &mut Context<'_>, class: ErrorClass, code: &'static str, message: &str) -> Outcome {
+pub(crate) fn coded(
+    c: &mut Context<'_>,
+    class: ErrorClass,
+    code: &'static str,
+    message: &str,
+) -> Outcome {
     let error = match class {
         ErrorClass::Error => c.error_rooted(message)?,
         ErrorClass::TypeError => c.type_error_rooted(message)?,
@@ -213,13 +233,22 @@ pub(crate) fn coded(c: &mut Context<'_>, class: ErrorClass, code: &'static str, 
     };
     match class {
         ErrorClass::Error => crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?,
-        ErrorClass::TypeError => crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?,
-        ErrorClass::RangeError => crate::modules::node_errors_shared_vm::decorate_range_error(c, error, code)?,
+        ErrorClass::TypeError => {
+            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?
+        }
+        ErrorClass::RangeError => {
+            crate::modules::node_errors_shared_vm::decorate_range_error(c, error, code)?
+        }
     }
     Ok(error)
 }
 
-pub(crate) fn throw_coded(c: &mut Context<'_>, class: ErrorClass, code: &'static str, message: &str) -> RootedError {
+pub(crate) fn throw_coded(
+    c: &mut Context<'_>,
+    class: ErrorClass,
+    code: &'static str,
+    message: &str,
+) -> RootedError {
     match coded(c, class, code, message) {
         Ok(error) => c.throw(error),
         Err(error) => error,
@@ -234,7 +263,11 @@ pub(crate) enum ErrorClass {
 }
 
 /// `util.format(template, ...values)`, as Node's error messages format their arguments.
-pub(crate) fn format(c: &mut Context<'_>, template: &str, values: &[RootId]) -> Result<String, RootedError> {
+pub(crate) fn format(
+    c: &mut Context<'_>,
+    template: &str,
+    values: &[RootId],
+) -> Result<String, RootedError> {
     let formatters = crate::modules::util_shared_vm::internal_formatters(c)?;
     let template = c.string_rooted(template);
     let mut arguments = vec![template];
@@ -258,7 +291,11 @@ pub(crate) fn inspect(c: &mut Context<'_>, value: RootId) -> Result<String, Root
 }
 
 /// `Buffer.byteLength(chunk, encoding)` of a string or byte view.
-pub(crate) fn byte_length(c: &mut Context<'_>, chunk: RootId, encoding: RootId) -> Result<f64, RootedError> {
+pub(crate) fn byte_length(
+    c: &mut Context<'_>,
+    chunk: RootId,
+    encoding: RootId,
+) -> Result<f64, RootedError> {
     if let Some(length) = c.with_buffer_bytes_rooted(chunk, <[u8]>::len) {
         return Ok(length as f64);
     }
@@ -340,7 +377,11 @@ pub(crate) fn build_module(c: &mut Context<'_>) -> Outcome {
     }
     for (name, getter, setter) in [
         ("maxHeaderSize", Module::MaxHeaderSize, None),
-        ("globalAgent", Module::GlobalAgent, Some(Module::SetGlobalAgent)),
+        (
+            "globalAgent",
+            Module::GlobalAgent,
+            Some(Module::SetGlobalAgent),
+        ),
     ] {
         let get = function(c, getter, "get", &[])?;
         let set = match setter {
@@ -360,26 +401,30 @@ pub(crate) fn build_module(c: &mut Context<'_>) -> Outcome {
     Ok(module)
 }
 
-members!(Module, "httpModule", [
-    ConnectionListener,
-    CreateServer,
-    ValidateHeaderName,
-    ValidateHeaderValue,
-    Get,
-    Request,
-    SetMaxIdleParsers,
-    MaxHeaderSize,
-    GlobalAgent,
-    SetGlobalAgent,
-    ReadStart,
-    ReadStop,
-    PreClose,
-    CheckInvalidHeaderChar,
-    CheckIsHttpToken,
-    FreeParser,
-    IsLenient,
-    PrepareError,
-]);
+members!(
+    Module,
+    "httpModule",
+    [
+        ConnectionListener,
+        CreateServer,
+        ValidateHeaderName,
+        ValidateHeaderValue,
+        Get,
+        Request,
+        SetMaxIdleParsers,
+        MaxHeaderSize,
+        GlobalAgent,
+        SetGlobalAgent,
+        ReadStart,
+        ReadStop,
+        PreClose,
+        CheckInvalidHeaderChar,
+        CheckIsHttpToken,
+        FreeParser,
+        IsLenient,
+        PrepareError,
+    ]
+);
 
 pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let undefined = c.undefined();
@@ -440,12 +485,19 @@ pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
         }
         Module::FreeParser => {
             let (parser, request, socket) = (at(0), at(1), at(2));
-            let request = if crate::modules::js::is_nullish(c, request) { None } else { Some(request) };
+            let request = if crate::modules::js::is_nullish(c, request) {
+                None
+            } else {
+                Some(request)
+            };
             parsing::free(c, parser, request, socket)?;
             Ok(c.undefined())
         }
         Module::IsLenient => {
-            let lenient = node_state(c).borrow().cli_options.enabled(parsing::INSECURE_PARSER_FLAG);
+            let lenient = node_state(c)
+                .borrow()
+                .cli_options
+                .enabled(parsing::INSECURE_PARSER_FLAG);
             Ok(c.boolean(lenient))
         }
         Module::PrepareError => {
@@ -487,8 +539,17 @@ pub(crate) fn internal_module(c: &mut Context<'_>, name: &str) -> Outcome {
         "_http_agent" => &["Agent", "globalAgent"],
         "_http_client" => &["ClientRequest"],
         "_http_incoming" => &["IncomingMessage"],
-        "_http_outgoing" => &["OutgoingMessage", "validateHeaderName", "validateHeaderValue"],
-        _ => &["STATUS_CODES", "Server", "ServerResponse", "_connectionListener"],
+        "_http_outgoing" => &[
+            "OutgoingMessage",
+            "validateHeaderName",
+            "validateHeaderValue",
+        ],
+        _ => &[
+            "STATUS_CODES",
+            "Server",
+            "ServerResponse",
+            "_connectionListener",
+        ],
     };
     for &export in exports {
         let value = get(c, http, export)?;
@@ -496,7 +557,10 @@ pub(crate) fn internal_module(c: &mut Context<'_>, name: &str) -> Outcome {
     }
     match name {
         "_http_incoming" => {
-            for (export, member) in [("readStart", Module::ReadStart), ("readStop", Module::ReadStop)] {
+            for (export, member) in [
+                ("readStart", Module::ReadStart),
+                ("readStop", Module::ReadStop),
+            ] {
                 let value = function(c, member, export, &[])?;
                 c.assign_named_property_rooted(module, export, value)?;
             }

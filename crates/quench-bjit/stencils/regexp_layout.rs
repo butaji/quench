@@ -87,7 +87,12 @@ pub const ENTER: u8 = 25;
 
 /// The routines around the rows: the entry (the `NativeFn` ABI) and the leaves with the match's
 /// end, a failure and an overflow, which return to it.
-pub const ROUTINES: [&str; 4] = ["entry_regexp", "leave_regexp_match", "leave_regexp_fail", "leave_regexp_overflow"];
+pub const ROUTINES: [&str; 4] = [
+    "entry_regexp",
+    "leave_regexp_match",
+    "leave_regexp_fail",
+    "leave_regexp_overflow",
+];
 
 /// The assertions as codes (`Assertion`'s order).
 pub const ASSERTIONS: u8 = 7;
@@ -108,7 +113,21 @@ pub fn regexp_library() -> Vec<RegexpCode> {
         push_unit_rows(&mut rows, test);
     }
     push_assertion_rows(&mut rows);
-    for kind in [SPLIT, GUARDED_SPLIT, DISPATCH, JUMP, CAPTURE_CLOSE, CAPTURE_CLOSE_BACK, RESET_CAPTURES, LOOP_INIT, LOOP_ITERATE, EMPTY_CHECK, LOOP_TAIL, BACKTRACK, ENTER] {
+    for kind in [
+        SPLIT,
+        GUARDED_SPLIT,
+        DISPATCH,
+        JUMP,
+        CAPTURE_CLOSE,
+        CAPTURE_CLOSE_BACK,
+        RESET_CAPTURES,
+        LOOP_INIT,
+        LOOP_ITERATE,
+        EMPTY_CHECK,
+        LOOP_TAIL,
+        BACKTRACK,
+        ENTER,
+    ] {
         rows.push((kind, 0, 0));
     }
     push_flag_rows(&mut rows);

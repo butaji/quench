@@ -16,7 +16,8 @@ impl Cell {
 }
 
 /// Element storage an array owns.
-#[inline] pub(super) fn array_payload_bytes(array: &super::ArrayObject) -> usize {
+#[inline]
+pub(super) fn array_payload_bytes(array: &super::ArrayObject) -> usize {
     array.elements().value_bytes()
 }
 
@@ -33,7 +34,6 @@ impl Heap {
             self.external_bytes,
         )
     }
-
 
     /// Records a buffer, Wasm memory or table resizing outside `alloc`. Growth counts toward
     /// the next collection like any other payload (TOD-125).

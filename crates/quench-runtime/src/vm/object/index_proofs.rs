@@ -26,7 +26,9 @@ impl Vm {
                 ..attributes
             });
         }
-        let held = self.string_wrapper_length(holder).is_some_and(|length| index < length)
+        let held = self
+            .string_wrapper_length(holder)
+            .is_some_and(|length| index < length)
             || atom.is_some_and(|atom| self.own_property(holder, atom).is_some());
         named.filter(|attributes| held || attributes.accessor)
     }
@@ -35,7 +37,8 @@ impl Vm {
     /// it: no element there, no index-keyed descriptor and no index name among its shape's
     /// keys.
     pub(super) fn lacks_own_index(&self, holder: Value, index: usize) -> bool {
-        self.object_data(holder).is_some_and(|data| self.object_lacks_own_index(holder, data, index))
+        self.object_data(holder)
+            .is_some_and(|data| self.object_lacks_own_index(holder, data, index))
     }
 
     /// Whether any key of `shape` is an array-index name, memoized on the immutable shape
@@ -72,13 +75,17 @@ impl Vm {
 
     /// Whether array `array` has no element, dense or sparse.
     pub(super) fn array_holds_no_element(&self, array: Value) -> bool {
-        self.heap.array_elements(array).is_none_or(|elements| elements.is_empty())
+        self.heap
+            .array_elements(array)
+            .is_none_or(|elements| elements.is_empty())
             && self.heap.sparse_length(array).is_none()
     }
 
     /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`.
     pub(super) fn record_index_free_proof(&self, first: Value, subjects: &[u32]) {
-        let next = self.object_data(first).map_or(Value::NULL, |data| data.proto());
+        let next = self
+            .object_data(first)
+            .map_or(Value::NULL, |data| data.proto());
         let proof = crate::heap::IndexFreeChainProof::new(first, next);
         // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
         // chain. Recording any other proof replaces a held one, so the word clears then.
@@ -87,10 +94,14 @@ impl Vm {
         } else {
             crate::heap::NO_INDEX_FREE_CHAIN_LINK
         };
-        self.heap.dependencies().prove(crate::heap::ProofKind::IndexFreeChain, subjects, |proofs| {
-            proofs.index_free_chain = Some(proof);
-            crate::heap::set_index_free_chain_link(link);
-        });
+        self.heap.dependencies().prove(
+            crate::heap::ProofKind::IndexFreeChain,
+            subjects,
+            |proofs| {
+                proofs.index_free_chain = Some(proof);
+                crate::heap::set_index_free_chain_link(link);
+            },
+        );
     }
 
     /// Whether `object` (its `data`) may answer an index key itself: indexed descriptors, an
@@ -118,7 +129,8 @@ impl Vm {
         while let Some(holder) = current.filter(|value| !value.is_null()) {
             // A direct object or array record is neither a Proxy nor a typed array, whose
             // cells only a slot holds.
-            let record = holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
+            let record =
+                holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
             if !record
                 && matches!(
                     self.heap.get(holder),
@@ -150,7 +162,10 @@ impl Vm {
     pub(in crate::vm) fn inherited_index_absent(&self, object: Value, index: usize) -> bool {
         let mut current = self.object_data(object).map(|data| data.proto());
         while let Some(holder) = current.filter(|value| !value.is_null()) {
-            if matches!(self.heap.get(holder), Some(Cell::Proxy { .. } | Cell::TypedArray { .. })) {
+            if matches!(
+                self.heap.get(holder),
+                Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
+            ) {
                 return false;
             }
             let Some(data) = self.object_data(holder) else {
@@ -201,8 +216,14 @@ impl Vm {
         while let Some(holder) = current.filter(|value| !value.is_null()) {
             // A direct object or array record is neither a Proxy nor a typed array, whose
             // cells only a slot holds.
-            let record = holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
-            if !record && matches!(self.heap.get(holder), Some(Cell::Proxy { .. } | Cell::TypedArray { .. })) {
+            let record =
+                holder.direct_object_index().is_some() || holder.direct_array_index().is_some();
+            if !record
+                && matches!(
+                    self.heap.get(holder),
+                    Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
+                )
+            {
                 return false;
             }
             let Some(data) = self.object_data(holder) else {

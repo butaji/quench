@@ -28,7 +28,10 @@ pub(super) enum ParsedProgramShape<'a> {
     /// its captures are the body's bindings (`nested` stubs), not the global environment.
     /// `eager` compiles every body at load, as a native image must: a stub needs a compiler the
     /// image does not carry.
-    DynamicFunction { parameter_list_end: usize, eager: bool },
+    DynamicFunction {
+        parameter_list_end: usize,
+        eager: bool,
+    },
     Eval(EvalContext, Option<Span>),
     /// The chunk of a first-call stub: a Script of one function of a program's
     /// text, compiled as it is called, whole.
@@ -44,8 +47,13 @@ impl ParsedProgramShape<'_> {
 
     /// Whether each function compiles again from its own text alone: a script's or module's,
     /// or an eval's that its caller gives no context (indirect or global: unwrapped, a script).
-    pub(super) fn replayable(self, private_names: &[(String, String)], annex_b_forbidden: &[String]) -> bool {
-        matches!(self, Self::Any | Self::FirstCallScript) || matches!(self, Self::Eval(context, None) if context == EvalContext::default()
+    pub(super) fn replayable(
+        self,
+        private_names: &[(String, String)],
+        annex_b_forbidden: &[String],
+    ) -> bool {
+        matches!(self, Self::Any | Self::FirstCallScript)
+            || matches!(self, Self::Eval(context, None) if context == EvalContext::default()
             && private_names.is_empty() && annex_b_forbidden.is_empty())
     }
 
@@ -80,13 +88,24 @@ impl ParsedProgramShape<'_> {
     /// unchecked (a direct eval, whose chunks check their own text).
     pub(super) fn stubbing(self, replayable: bool, source_bytes: usize, module: bool) -> Stubbing {
         if matches!(self, Self::FirstCallChunk(_)) {
-            return Stubbing { functions: true, arrows: true, skim: true };
+            return Stubbing {
+                functions: true,
+                arrows: true,
+                skim: true,
+            };
         }
         let direct = self.direct_eval_stubbed(replayable, source_bytes);
-        let script = matches!(self, Self::FirstCallScript) && !module && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
-        let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. }) && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
+        let script = matches!(self, Self::FirstCallScript)
+            && !module
+            && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
+        let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. })
+            && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
         let eval = matches!(self, Self::Eval(..));
-        Stubbing { functions: (eval || script) && replayable || direct || dynamic, arrows: direct, skim: direct || script }
+        Stubbing {
+            functions: (eval || script) && replayable || direct || dynamic,
+            arrows: direct,
+            skim: direct || script,
+        }
     }
 
     /// Whether a direct eval's source is stubbed: an unreplayable eval at or past

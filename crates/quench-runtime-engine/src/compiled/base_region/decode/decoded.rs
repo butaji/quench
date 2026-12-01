@@ -27,7 +27,10 @@ pub(crate) struct Folded {
 impl Folded {
     /// The chain the answer was read through (`StableFacts::chains`).
     pub(crate) fn chain(self) -> quench_runtime::code_dependencies::PrototypeChain {
-        quench_runtime::code_dependencies::PrototypeChain { link: self.link, depth: self.depth }
+        quench_runtime::code_dependencies::PrototypeChain {
+            link: self.link,
+            depth: self.depth,
+        }
     }
 
     /// The row's receiver word: the shape, and the link above `HELD_LINK_AT` bits.
@@ -140,23 +143,84 @@ pub(crate) struct Decoded {
 }
 
 impl Decoded {
-    pub(crate) fn number(kind: Kind, dst: Option<Register>, a: Option<Source>, b: Option<Source>, target: Option<u32>) -> Self {
-        Self { kind, dst, also: None, a, b, target, heap: None, base: None, hole: 0, atom: None, folded: None, class_read: false, step: None, packed: None, checked: false, completes: false, instanceof: None, global: None, lexical: None, add: None, name: None, slot: None, slot_shape: None, ic: None, declined: None, holder: None, typed: None, cell: None, proven: false, flat: false, relies: false, admitted: false, recheck: false, generic: false, int_a: false, int_b: false, own_step: None }
+    pub(crate) fn number(
+        kind: Kind,
+        dst: Option<Register>,
+        a: Option<Source>,
+        b: Option<Source>,
+        target: Option<u32>,
+    ) -> Self {
+        Self {
+            kind,
+            dst,
+            also: None,
+            a,
+            b,
+            target,
+            heap: None,
+            base: None,
+            hole: 0,
+            atom: None,
+            folded: None,
+            class_read: false,
+            step: None,
+            packed: None,
+            checked: false,
+            completes: false,
+            instanceof: None,
+            global: None,
+            lexical: None,
+            add: None,
+            name: None,
+            slot: None,
+            slot_shape: None,
+            ic: None,
+            declined: None,
+            holder: None,
+            typed: None,
+            cell: None,
+            proven: false,
+            flat: false,
+            relies: false,
+            admitted: false,
+            recheck: false,
+            generic: false,
+            int_a: false,
+            int_b: false,
+            own_step: None,
+        }
     }
 
-    pub(crate) fn heap(heap: Heap, dst: Option<Register>, a: Option<Source>, b: Option<Source>) -> Self {
-        Self { heap: Some(heap), ..Self::number(Kind::Move, dst, a, b, None) }
+    pub(crate) fn heap(
+        heap: Heap,
+        dst: Option<Register>,
+        a: Option<Source>,
+        b: Option<Source>,
+    ) -> Self {
+        Self {
+            heap: Some(heap),
+            ..Self::number(Kind::Move, dst, a, b, None)
+        }
     }
 
     pub(crate) fn step(step: Step, dst: Option<Register>) -> Self {
-        Self { step: Some(step), ..Self::number(Kind::Move, dst, None, None, None) }
+        Self {
+            step: Some(step),
+            ..Self::number(Kind::Move, dst, None, None, None)
+        }
     }
 
     /// Whether the row holds a Stable fact its code took: a folded prototype-held read, an
     /// `instanceof` of a constructor's `prototype`, a global object's slot, an add, or a store in place for an atom no method cache
     /// names. A change of the fact retires the code, and a run already inside it learns that from the invalidation word (`Heap::Live`).
     pub(crate) fn holds_stable(&self) -> bool {
-        self.add.is_some() || self.folded.is_some() || self.holder.is_some() || matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore)) || self.instanceof.is_some() || self.global.is_some() || self.lexical.is_some()
+        self.add.is_some()
+            || self.folded.is_some()
+            || self.holder.is_some()
+            || matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore))
+            || self.instanceof.is_some()
+            || self.global.is_some()
+            || self.lexical.is_some()
     }
 
     /// The observed type of the slot a store row writes in place: a global object's slot or a field's.
@@ -174,14 +238,19 @@ impl Decoded {
     /// value would widen the observation, which the VM must notice.
     fn store_arm(&self, place: Place) -> Option<StoreArm> {
         let arm = StoreArm::of((0, 0), self.stored_slot_type()?, value_fact(place))?;
-        let tested = place == Place::Mem && matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore));
-        (arm.holds.is_none() || tested && arm.holds == Some(quench_runtime::typed_ir::Type::INT32)).then_some(arm)
+        let tested =
+            place == Place::Mem && matches!(self.heap, Some(Heap::SiteStore | Heap::ThisStore));
+        (arm.holds.is_none() || tested && arm.holds == Some(quench_runtime::typed_ir::Type::INT32))
+            .then_some(arm)
     }
 
     /// What a tested store (`store_arm` of a frame word) admits besides an int32: a double, where
     /// the slot's observed type holds Number, so the store widens no observation and logs nothing.
     pub(crate) fn admitted_tags(&self) -> u64 {
-        if self.stored_slot_type().is_some_and(|ty| quench_runtime::typed_ir::Type::NUMBER.is_subtype(ty)) {
+        if self
+            .stored_slot_type()
+            .is_some_and(|ty| quench_runtime::typed_ir::Type::NUMBER.is_subtype(ty))
+        {
             numeric::site_bits::STORE_ADMITS_DOUBLES
         } else {
             numeric::site_bits::STORE_ADMITS_INT32
@@ -191,7 +260,9 @@ impl Decoded {
     /// The step a store row runs as where it cannot write its operand in `place` (`store_arm`): the
     /// instruction's own.
     pub(crate) fn declines(&self, place: Place) -> Option<Step> {
-        self.stored_slot_type().filter(|_| self.store_arm(place).is_none()).and(self.declined)
+        self.stored_slot_type()
+            .filter(|_| self.store_arm(place).is_none())
+            .and(self.declined)
     }
 
     /// Whether the store row writes its operand in `place` through the store gate.
@@ -207,7 +278,10 @@ impl Decoded {
     pub(crate) fn gated(&self, place: Place) -> bool {
         match self.store_arm(place) {
             None => true,
-            Some(arm) => arm.holds.is_none() && !value_fact(place).is_subtype(quench_runtime::typed_ir::Type::IMMEDIATE),
+            Some(arm) => {
+                arm.holds.is_none()
+                    && !value_fact(place).is_subtype(quench_runtime::typed_ir::Type::IMMEDIATE)
+            }
         }
     }
 
@@ -221,11 +295,22 @@ impl Decoded {
     /// with a cache entry, naming no second register and not completing. The proofs and the plan both ask this, so the
     /// inline-cache row is taken exactly where the proofs credit its hit.
     pub(crate) fn takes_ic_row(&self) -> bool {
-        self.ic.is_some() && matches!(self.heap, Some(Heap::Site | Heap::SiteStore)) && self.also.is_none() && !self.completes
+        self.ic.is_some()
+            && matches!(self.heap, Some(Heap::Site | Heap::SiteStore))
+            && self.also.is_none()
+            && !self.completes
     }
 
     /// The registers the row names.
     pub(crate) fn registers(&self) -> impl Iterator<Item = Register> {
-        [self.dst, self.also, self.a.and_then(register_of), self.b.and_then(register_of), self.base].into_iter().flatten()
+        [
+            self.dst,
+            self.also,
+            self.a.and_then(register_of),
+            self.b.and_then(register_of),
+            self.base,
+        ]
+        .into_iter()
+        .flatten()
     }
 }

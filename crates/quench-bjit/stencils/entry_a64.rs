@@ -20,11 +20,11 @@
 //! Holes in assembly: ELF patches four `movz`/`movk` groups (`R_AARCH64_MOVW_UABS_G*`), Mach-O a
 //! literal word the code loads and branches over (`words.rs` `hole_word!`, the same two forms).
 
-use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED_PC};
+use crate::Row;
 use crate::layout::call_record::NATIVE_JS_STOPPED;
+use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED_PC};
 use crate::staged::frame;
 use crate::words::HOLE_V0;
-use crate::Row;
 
 unsafe extern "C" {
     static HOLE_NEXT: u8;
@@ -40,17 +40,44 @@ const STUB_SLOT: usize = 16;
 macro_rules! hole_into {
     ($r:literal, $h:literal) => {
         concat!(
-            "movz ", $r, ", #:abs_g3:{", $h, "}\n",
-            "movk ", $r, ", #:abs_g2_nc:{", $h, "}\n",
-            "movk ", $r, ", #:abs_g1_nc:{", $h, "}\n",
-            "movk ", $r, ", #:abs_g0_nc:{", $h, "}"
+            "movz ",
+            $r,
+            ", #:abs_g3:{",
+            $h,
+            "}\n",
+            "movk ",
+            $r,
+            ", #:abs_g2_nc:{",
+            $h,
+            "}\n",
+            "movk ",
+            $r,
+            ", #:abs_g1_nc:{",
+            $h,
+            "}\n",
+            "movk ",
+            $r,
+            ", #:abs_g0_nc:{",
+            $h,
+            "}"
         )
     };
 }
 #[cfg(target_vendor = "apple")]
 macro_rules! hole_into {
     ($r:literal, $h:literal) => {
-        concat!("ldr ", $r, ", 2f\n", "b 3f\n", ".p2align 3\n", "2:\n", ".quad {", $h, "}\n", "3:")
+        concat!(
+            "ldr ",
+            $r,
+            ", 2f\n",
+            "b 3f\n",
+            ".p2align 3\n",
+            "2:\n",
+            ".quad {",
+            $h,
+            "}\n",
+            "3:"
+        )
     };
 }
 

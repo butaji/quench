@@ -28,8 +28,11 @@ fn closures_share_on_demand_function_source_and_program_roots_it() {
     // Creating a closure records no source; the text is made on first request.
     assert_eq!(vm.own_property(first, source_atom), None);
     let source = vm.function_source_value(first).unwrap();
-    assert!(vm.heap.string(source).is_some_and(|text| text.host_string() == "function inner() { return 1; }"
-    ));
+    assert!(
+        vm.heap
+            .string(source)
+            .is_some_and(|text| text.host_string() == "function inner() { return 1; }")
+    );
     let source_weak = vm.heap.weak_handle(source).unwrap();
     let second = vm.closure(&program, inner, Value::NULL).unwrap();
 
@@ -77,11 +80,14 @@ fn closure_identity_cache_rejects_reused_function_slots() {
     assert!(!vm.function_values.contains_key(&key));
     let mut reused = false;
     for _ in 0..allocation_bound {
-        let replacement = vm.heap.alloc_function(crate::heap::FunctionRecord {
-            object: Vm::empty_object(Value::NULL),
-            kind: crate::heap::FunctionKind::User(key.0, key.1),
-            env: Value::NULL,
-        }.with_realm(Value::NULL));
+        let replacement = vm.heap.alloc_function(
+            crate::heap::FunctionRecord {
+                object: Vm::empty_object(Value::NULL),
+                kind: crate::heap::FunctionKind::User(key.0, key.1),
+                env: Value::NULL,
+            }
+            .with_realm(Value::NULL),
+        );
         if replacement == old {
             reused = true;
             break;
@@ -101,16 +107,8 @@ fn closure_identity_cache_rejects_reused_function_slots() {
 fn finalization_unregister_does_not_match_a_reused_dead_token_slot() {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize("", "finalization-token-reuse.js").unwrap();
-    let target = vm
-        .heap
-        .alloc_object(Vm::empty_object(
-            Value::NULL,
-        ));
-    let token = vm
-        .heap
-        .alloc_object(Vm::empty_object(
-            Value::NULL,
-        ));
+    let target = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
+    let token = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     let target_handle = vm.heap.weak_handle(target).unwrap();
     let token_handle = vm.heap.weak_handle(token).unwrap();
     let registry = vm.heap.alloc(crate::heap::Cell::FinalizationRegistry {
@@ -138,12 +136,7 @@ fn finalization_unregister_does_not_match_a_reused_dead_token_slot() {
 
     let allocation_bound = vm.heap.stats().2 + 1;
     let replacement = (0..allocation_bound)
-        .map(|_| {
-            vm.heap
-                .alloc_object(Vm::empty_object(
-                    Value::NULL,
-                ))
-        })
+        .map(|_| vm.heap.alloc_object(Vm::empty_object(Value::NULL)))
         .find(|value| *value == token)
         .expect("freed token slot is reused");
     assert_eq!(
@@ -201,11 +194,7 @@ fn private_host_weak_roots_clear_before_slot_reuse_without_kept_objects() {
         let mut vm = Vm::new(TestHost::default());
         let program = compile("0;", "host-weak.js").unwrap();
         vm.execute(&program).unwrap();
-        let target = vm
-            .heap
-            .alloc_object(Vm::empty_object(
-                Value::NULL,
-            ));
+        let target = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
         let strong = vm.heap.root(target);
         let weak = vm.embedding_host_weak_root(strong).unwrap();
         vm.collect_now(&program);
@@ -216,11 +205,7 @@ fn private_host_weak_roots_clear_before_slot_reuse_without_kept_objects() {
         vm.heap.release_root(strong);
         vm.collect_now(&program);
         assert!(vm.embedding_host_weak_value(weak).is_none());
-        let replacement = vm
-            .heap
-            .alloc_object(Vm::empty_object(
-                Value::NULL,
-            ));
+        let replacement = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
         assert!(vm.heap.is_live(replacement));
         assert!(vm.embedding_host_weak_value(weak).is_none());
         let other = Vm::new(TestHost::default());
@@ -276,7 +261,8 @@ fn owned_host_script_code_reclaims_after_owners_and_escaped_functions_drop() {
 
 #[test]
 fn published_native_calls_retire_weak_callees_at_lifecycle_edges() {
-    let program = Engine::specialize(r#"
+    let program = Engine::specialize(
+        r#"
       globalThis.receiver = {
         offset: 1,
         add(k) { return k + this.offset; },
@@ -284,48 +270,159 @@ fn published_native_calls_retire_weak_callees_at_lifecycle_edges() {
         step(k) { return this.add(k) + 3; }
       };
       for (let i = 0; i < 40; i++) receiver.step(i);
-    "#, "published-native-calls.js").unwrap();
+    "#,
+        "published-native-calls.js",
+    )
+    .unwrap();
     for transition in ["collection", "realm", "reset"] {
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
         let atom = vm.intern_atom("receiver");
         let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-        let method_of = |vm: &mut Vm, name: &str| { let atom = vm.intern_atom(name); vm.get_property(&program, receiver, atom).unwrap() };
+        let method_of = |vm: &mut Vm, name: &str| {
+            let atom = vm.intern_atom(name);
+            vm.get_property(&program, receiver, atom).unwrap()
+        };
         let callee = method_of(&mut vm, "add");
         let caller = method_of(&mut vm, "step");
-        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind else { panic!("caller") };
-        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind else { panic!("callee") };
+        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind
+        else {
+            panic!("caller")
+        };
+        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind
+        else {
+            panic!("callee")
+        };
         let body = program.function(caller_id as usize);
-        let call = body.instructions().position(|instruction| instruction.op() == crate::bytecode::Op::Call).unwrap();
+        let call = body
+            .instructions()
+            .position(|instruction| instruction.op() == crate::bytecode::Op::Call)
+            .unwrap();
         let mut targets = vec![None; body.code.len()];
         let other = method_of(&mut vm, "other");
-        let crate::heap::FunctionKind::User(_, other_id) = vm.heap.function(other).unwrap().kind else { panic!("other") };
-        targets[call] = Some(crate::vm::engine_types::CallTarget { callee: crate::vm::engine_types::CalleeBinding::Identity(callee), function: other_id });
-        assert!(vm.compile_lane_method(&program, caller_id, &|function, pc| if function == caller_id { targets.get(pc as usize).copied().flatten().into_iter().collect() } else { Vec::new() }, &|_| (0, 0), Vec::new(), &[]).is_none(),
-            "publication must reject a callee paired with the wrong function body");
-        targets[call] = Some(crate::vm::engine_types::CallTarget { callee: crate::vm::engine_types::CalleeBinding::Identity(callee), function: callee_id });
-        let method = vm.compile_lane_method(&program, caller_id, &|function, pc| if function == caller_id { targets.get(pc as usize).copied().flatten().into_iter().collect() } else { Vec::new() }, &|_| (0, 0), Vec::new(), &[]).unwrap();
+        let crate::heap::FunctionKind::User(_, other_id) = vm.heap.function(other).unwrap().kind
+        else {
+            panic!("other")
+        };
+        targets[call] = Some(crate::vm::engine_types::CallTarget {
+            callee: crate::vm::engine_types::CalleeBinding::Identity(callee),
+            function: other_id,
+        });
+        assert!(
+            vm.compile_lane_method(
+                &program,
+                caller_id,
+                &|function, pc| if function == caller_id {
+                    targets
+                        .get(pc as usize)
+                        .copied()
+                        .flatten()
+                        .into_iter()
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+                &|_| (0, 0),
+                Vec::new(),
+                &[]
+            )
+            .is_none(),
+            "publication must reject a callee paired with the wrong function body"
+        );
+        targets[call] = Some(crate::vm::engine_types::CallTarget {
+            callee: crate::vm::engine_types::CalleeBinding::Identity(callee),
+            function: callee_id,
+        });
+        let method = vm
+            .compile_lane_method(
+                &program,
+                caller_id,
+                &|function, pc| {
+                    if function == caller_id {
+                        targets
+                            .get(pc as usize)
+                            .copied()
+                            .flatten()
+                            .into_iter()
+                            .collect()
+                    } else {
+                        Vec::new()
+                    }
+                },
+                &|_| (0, 0),
+                Vec::new(),
+                &[],
+            )
+            .unwrap();
         assert_eq!(method.inlined.len(), 1);
-        let published = vm.programs.publish_lane_method(method, &mut vm.heap, vm.method_cache_atoms.readers()).unwrap();
+        let published = vm
+            .programs
+            .publish_lane_method(method, &mut vm.heap, vm.method_cache_atoms.readers())
+            .unwrap();
         vm.collect_now(&program);
-        assert!(published.lease().is_some(), "a live callee binding survives collection");
+        assert!(
+            published.lease().is_some(),
+            "a live callee binding survives collection"
+        );
         match transition {
             "collection" => {
                 // A second publication names a function nothing else reaches: its code
                 // roots the callee, so a full collection keeps the locator its guard compares.
-                let orphan = vm.heap.alloc_function(vm.heap.function(callee).unwrap().clone());
-                targets[call] = Some(crate::vm::engine_types::CallTarget { callee: crate::vm::engine_types::CalleeBinding::Identity(orphan), function: callee_id });
-                let method = vm.compile_lane_method(&program, caller_id, &|function, pc| if function == caller_id { targets.get(pc as usize).copied().flatten().into_iter().collect() } else { Vec::new() }, &|_| (0, 0), Vec::new(), &[]).unwrap();
-                let rooted = vm.programs.publish_lane_method(method, &mut vm.heap, vm.method_cache_atoms.readers()).unwrap();
+                let orphan = vm
+                    .heap
+                    .alloc_function(vm.heap.function(callee).unwrap().clone());
+                targets[call] = Some(crate::vm::engine_types::CallTarget {
+                    callee: crate::vm::engine_types::CalleeBinding::Identity(orphan),
+                    function: callee_id,
+                });
+                let method = vm
+                    .compile_lane_method(
+                        &program,
+                        caller_id,
+                        &|function, pc| {
+                            if function == caller_id {
+                                targets
+                                    .get(pc as usize)
+                                    .copied()
+                                    .flatten()
+                                    .into_iter()
+                                    .collect()
+                            } else {
+                                Vec::new()
+                            }
+                        },
+                        &|_| (0, 0),
+                        Vec::new(),
+                        &[],
+                    )
+                    .unwrap();
+                let rooted = vm
+                    .programs
+                    .publish_lane_method(method, &mut vm.heap, vm.method_cache_atoms.readers())
+                    .unwrap();
                 vm.collect_now(&program);
-                assert!(vm.heap.is_live(orphan), "published code keeps the callee its guard names alive");
+                assert!(
+                    vm.heap.is_live(orphan),
+                    "published code keeps the callee its guard names alive"
+                );
                 assert!(rooted.lease().is_some() && published.lease().is_some());
-                let replacement = vm.heap.alloc_function(vm.heap.function(callee).unwrap().clone());
-                assert_ne!(replacement, orphan, "a named callee's locator is not reused, so the guard tells the new function apart");
+                let replacement = vm
+                    .heap
+                    .alloc_function(vm.heap.function(callee).unwrap().clone());
+                assert_ne!(
+                    replacement, orphan,
+                    "a named callee's locator is not reused, so the guard tells the new function apart"
+                );
                 rooted.retire();
                 vm.collect_now(&program);
-                assert!(!vm.heap.is_live(orphan), "retiring the code drops its roots");
-                assert!(published.lease().is_some(), "an unrelated live binding is retained");
+                assert!(
+                    !vm.heap.is_live(orphan),
+                    "retiring the code drops its roots"
+                );
+                assert!(
+                    published.lease().is_some(),
+                    "an unrelated live binding is retained"
+                );
             }
             "realm" => {
                 let foreign = vm.create_realm_global(&program).unwrap();

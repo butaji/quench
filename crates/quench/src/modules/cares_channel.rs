@@ -6,7 +6,7 @@ use ffi::*;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, VecDeque},
-    ffi::{c_void, CStr, CString},
+    ffi::{CStr, CString, c_void},
     marker::PhantomData,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     ptr::{self, NonNull},

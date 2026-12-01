@@ -34,7 +34,15 @@ impl FunctionCompiler<'_, '_> {
         let mut skip: Option<(usize, u16, u32)> = None;
         for (index, field) in fields.iter().enumerate() {
             let next = fields.get(index + 1).copied();
-            self.emit_instance_field(*field, next, this, home, fresh_receiver, &mut leading, &mut skip);
+            self.emit_instance_field(
+                *field,
+                next,
+                this,
+                home,
+                fresh_receiver,
+                &mut leading,
+                &mut skip,
+            );
         }
         self.end_constant_skip(&mut skip);
     }
@@ -59,7 +67,9 @@ impl FunctionCompiler<'_, '_> {
         // Whether this field continues the run, decided before its code: a define of a plain
         // name with a constant (`leading_constant_field`).
         let constant = match name {
-            Some(atom) if *leading && computed_key.is_none() => self.leading_constant_field(field, atom),
+            Some(atom) if *leading && computed_key.is_none() => {
+                self.leading_constant_field(field, atom)
+            }
             _ => None,
         };
         if constant.is_none() {
@@ -69,7 +79,8 @@ impl FunctionCompiler<'_, '_> {
             *skip = self.open_constant_skip(this, next);
         }
         let value = self.instance_field_value(field, span, initializer, this);
-        if self.define_instance_field(field, name, computed_key, value, this, home, constant, skip) {
+        if self.define_instance_field(field, name, computed_key, value, this, home, constant, skip)
+        {
             return;
         }
         *leading = false;
@@ -78,7 +89,11 @@ impl FunctionCompiler<'_, '_> {
 
     /// The register holding the private home object, where the instance elements read it (an
     /// element that is private, or a private method's brand); `0` where none reads it.
-    fn instance_home_register(&mut self, fields: &[ClassField<'_>], private_methods: &[Atom]) -> Register {
+    fn instance_home_register(
+        &mut self,
+        fields: &[ClassField<'_>],
+        private_methods: &[Atom],
+    ) -> Register {
         let private_field = |field: &ClassField<'_>| {
             matches!(
                 field,
@@ -101,7 +116,11 @@ impl FunctionCompiler<'_, '_> {
     /// The atom naming a field's storage (`None` for a computed key, whose name is evaluated),
     /// and the register holding its computed key. `None` where the key is unsupported, which is
     /// rejected here.
-    fn instance_field_keys(&mut self, field: ClassField<'_>, span: Span) -> Option<(Option<Atom>, Option<Register>)> {
+    fn instance_field_keys(
+        &mut self,
+        field: ClassField<'_>,
+        span: Span,
+    ) -> Option<(Option<Atom>, Option<Register>)> {
         let backing = match field {
             ClassField::AutoAccessor { backing, .. } => Some(backing),
             ClassField::Property(_) => None,
@@ -130,7 +149,13 @@ impl FunctionCompiler<'_, '_> {
 
     /// The value a field's define stores: its initializer evaluated in the constructor where it
     /// inlines, else the initializer function's result, else `undefined`.
-    fn instance_field_value(&mut self, field: ClassField<'_>, span: Span, initializer: Option<&Expression<'_>>, this: Register) -> Register {
+    fn instance_field_value(
+        &mut self,
+        field: ClassField<'_>,
+        span: Span,
+        initializer: Option<&Expression<'_>>,
+        this: Register,
+    ) -> Register {
         let value = if let Some(initializer) = initializer.filter(|initializer| {
             observes_nothing(initializer) || self.initializer_inlines(initializer)
         }) {
@@ -218,7 +243,11 @@ impl FunctionCompiler<'_, '_> {
     /// (`Op::ConstantFieldsHeld`) through a cache site reserved for the run's first define, and
     /// the jump past the run, patched where the run ends (`end_constant_skip`). `None` where no
     /// unique site is left, whose shared entries would prove nothing of this run.
-    fn open_constant_skip(&mut self, this: Register, next: Option<ClassField<'_>>) -> Option<(usize, u16, u32)> {
+    fn open_constant_skip(
+        &mut self,
+        this: Register,
+        next: Option<ClassField<'_>>,
+    ) -> Option<(usize, u16, u32)> {
         if !next.is_some_and(may_extend_constant_run) {
             return None;
         }
@@ -247,17 +276,32 @@ impl FunctionCompiler<'_, '_> {
     /// BigInt or a string with lone surrogates (`binding_time::expression`). Evaluating such an
     /// initializer runs no code and its define (CreateDataPropertyOrThrow on the fresh,
     /// extensible receiver) can neither fail nor run code; `None` ends the run.
-    fn leading_constant_field(&mut self, field: ClassField<'_>, atom: Atom) -> Option<crate::bytecode::ConstantField> {
+    fn leading_constant_field(
+        &mut self,
+        field: ClassField<'_>,
+        atom: Atom,
+    ) -> Option<crate::bytecode::ConstantField> {
         use crate::bytecode::ConstantField;
-        let ClassField::Property(property) = field else { return None };
+        let ClassField::Property(property) = field else {
+            return None;
+        };
         if property.computed || property.r#static || !property.decorators.is_empty() {
             return None;
         }
-        if !matches!(property.key, PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_)) {
+        if !matches!(
+            property.key,
+            PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_)
+        ) {
             return None;
         }
         let key = &self.owner.atoms[atom as usize];
-        if key == "__proto__" || numeric_like_key(key) || self.constant_fields.iter().any(|constant| constant.atom == atom) {
+        if key == "__proto__"
+            || numeric_like_key(key)
+            || self
+                .constant_fields
+                .iter()
+                .any(|constant| constant.atom == atom)
+        {
             return None;
         }
         let value = self.field_constant(field)?;
@@ -287,10 +331,18 @@ impl FunctionCompiler<'_, '_> {
 /// initializer is absent or folds to a constant. Only whether the run's skip is emitted rests on
 /// it; what the run holds is `leading_constant_field`'s, as each field is reached.
 fn may_extend_constant_run(field: ClassField<'_>) -> bool {
-    let ClassField::Property(property) = field else { return false };
+    let ClassField::Property(property) = field else {
+        return false;
+    };
     !property.computed
         && !property.r#static
         && property.decorators.is_empty()
-        && matches!(property.key, PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_))
-        && property.value.as_ref().is_none_or(|value| binding_time::expression(value).is_some())
+        && matches!(
+            property.key,
+            PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_)
+        )
+        && property
+            .value
+            .as_ref()
+            .is_none_or(|value| binding_time::expression(value).is_some())
 }

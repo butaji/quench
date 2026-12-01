@@ -24,7 +24,11 @@ struct IterationClosureFinder<'s> {
 
 impl<'s> IterationClosureFinder<'s> {
     fn new(call_only: Option<&'s FxHashSet<u32>>) -> Self {
-        Self { found: false, call_only, head: true }
+        Self {
+            found: false,
+            call_only,
+            head: true,
+        }
     }
 
     fn body(&mut self, body: &Statement<'_>) {
@@ -35,12 +39,16 @@ impl<'s> IterationClosureFinder<'s> {
 
     /// Whether `value`, a declarator's initial value, is a closure that dies with its iteration.
     fn dies_with_iteration(&self, value: &Expression<'_>) -> bool {
-        let Some(call_only) = self.call_only else { return false };
+        let Some(call_only) = self.call_only else {
+            return false;
+        };
         // Its body makes no closure (nor evaluates code that could): visited as a loop's whole
         // head, any closure inside it counts.
         let mut inner = IterationClosureFinder::new(None);
         match value.without_parentheses() {
-            Expression::FunctionExpression(function) if call_only.contains(&function.span.start) => {
+            Expression::FunctionExpression(function)
+                if call_only.contains(&function.span.start) =>
+            {
                 inner.visit_formal_parameters(&function.params);
                 if let Some(body) = &function.body {
                     inner.visit_function_body(body);
@@ -70,9 +78,15 @@ impl<'a> Visit<'a> for IterationClosureFinder<'_> {
     }
 
     fn visit_variable_declaration(&mut self, it: &oxc_ast::ast::VariableDeclaration<'a>) {
-        let lexical = matches!(it.kind, VariableDeclarationKind::Let | VariableDeclarationKind::Const);
+        let lexical = matches!(
+            it.kind,
+            VariableDeclarationKind::Let | VariableDeclarationKind::Const
+        );
         for declarator in &it.declarations {
-            let plain = matches!(declarator.id, oxc_ast::ast::BindingPattern::BindingIdentifier(_));
+            let plain = matches!(
+                declarator.id,
+                oxc_ast::ast::BindingPattern::BindingIdentifier(_)
+            );
             match &declarator.init {
                 Some(init) if !self.head && lexical && plain && self.dies_with_iteration(init) => {}
                 _ => self.visit_variable_declarator(declarator),
@@ -106,7 +120,10 @@ fn iteration_may_capture_bindings(
 
 /// Whether a `for (let ...; test; update) body` loop may make a closure that outlives the
 /// iteration it captured (`IterationClosureFinder`).
-pub(super) fn for_loop_may_capture_bindings(item: &ForStatement<'_>, call_only: Option<&FxHashSet<u32>>) -> bool {
+pub(super) fn for_loop_may_capture_bindings(
+    item: &ForStatement<'_>,
+    call_only: Option<&FxHashSet<u32>>,
+) -> bool {
     let mut finder = IterationClosureFinder::new(call_only);
     if let Some(init) = &item.init {
         finder.visit_for_statement_init(init);
@@ -153,7 +170,12 @@ impl FunctionCompiler<'_, '_> {
         }
         let scoped = self.push_iteration_scope(&item.left);
         let source = self.expression(&item.right);
-        let clone_environment = iteration_may_capture_bindings(&item.left, &item.right, &item.body, self.iteration_call_only());
+        let clone_environment = iteration_may_capture_bindings(
+            &item.left,
+            &item.right,
+            &item.body,
+            self.iteration_call_only(),
+        );
         self.for_iterable(
             &item.left,
             &item.body,
@@ -191,9 +213,23 @@ impl FunctionCompiler<'_, '_> {
         let object = self.expression(&item.right);
         let state = self.reg();
         self.emit(Op::ForInStart, state, object, 0, 0);
-        let clone_environment = iteration_may_capture_bindings(&item.left, &item.right, &item.body, self.iteration_call_only());
-        let listed = match &item.right { Expression::Identifier(name) => Some(name.name.as_str()), _ => None };
-        self.for_in_keys(&item.left, &item.body, (state, listed), clone_environment, label);
+        let clone_environment = iteration_may_capture_bindings(
+            &item.left,
+            &item.right,
+            &item.body,
+            self.iteration_call_only(),
+        );
+        let listed = match &item.right {
+            Expression::Identifier(name) => Some(name.name.as_str()),
+            _ => None,
+        };
+        self.for_in_keys(
+            &item.left,
+            &item.body,
+            (state, listed),
+            clone_environment,
+            label,
+        );
         if scoped {
             self.lexical_scopes.pop();
         }
@@ -220,8 +256,8 @@ impl FunctionCompiler<'_, '_> {
         let cloned = (clone_environment
             && matches!(left, ForStatementLeft::VariableDeclaration(declaration)
                 if declaration.kind != VariableDeclarationKind::Var))
-            .then(|| self.clone_lexical_environment())
-            .flatten();
+        .then(|| self.clone_lexical_environment())
+        .flatten();
         self.bind_iteration_left(left, key);
         let enumerated = self.push_enumeration(left, listed, state_atom);
         self.iteration_body(body, cloned);
@@ -240,9 +276,20 @@ impl FunctionCompiler<'_, '_> {
 
     /// Pushes the enumeration of `o[k]` in the body of `for (k in o)` (`listed` names `o`), read
     /// through the loop's `state` (`Op::GetEnumerated`); true when one was pushed.
-    fn push_enumeration(&mut self, left: &ForStatementLeft<'_>, listed: Option<&str>, state: Atom) -> bool {
-        let enumeration = listed.zip(iteration_key_name(left)).map(|(object, key)| super::Enumeration {
-            object: object.to_owned(), key: key.to_owned(), state });
+    fn push_enumeration(
+        &mut self,
+        left: &ForStatementLeft<'_>,
+        listed: Option<&str>,
+        state: Atom,
+    ) -> bool {
+        let enumeration =
+            listed
+                .zip(iteration_key_name(left))
+                .map(|(object, key)| super::Enumeration {
+                    object: object.to_owned(),
+                    key: key.to_owned(),
+                    state,
+                });
         let enumerated = enumeration.is_some();
         self.enumerations.extend(enumeration);
         enumerated
@@ -346,8 +393,8 @@ impl FunctionCompiler<'_, '_> {
                 ForStatementLeft::VariableDeclaration(declaration)
                     if declaration.kind != VariableDeclarationKind::Var
             ))
-            .then(|| self.clone_lexical_environment())
-            .flatten();
+        .then(|| self.clone_lexical_environment())
+        .flatten();
         // The iterator cleanup record reads `iterator` and `done` until the body ends.
         self.with_registers_held(|compiler| {
             compiler.bind_iteration_left(left, value);
@@ -433,7 +480,9 @@ impl FunctionCompiler<'_, '_> {
             start: cleanup,
             end: close_end,
             target: close_error,
-            slot: self.local_slot(ignored_error).map(crate::bytecode::ThrownValueSlot::Local),
+            slot: self
+                .local_slot(ignored_error)
+                .map(crate::bytecode::ThrownValueSlot::Local),
             return_target: None,
             return_slot: None,
             with_depth: self.with_depth,
@@ -476,5 +525,4 @@ impl FunctionCompiler<'_, '_> {
         self.patch_to(skip_cleanup, continuation);
         self.patch_to(close_ok, close_error);
     }
-
 }

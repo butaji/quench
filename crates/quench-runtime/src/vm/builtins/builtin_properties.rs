@@ -67,7 +67,10 @@ impl Vm {
         let atom = self.runtime_atoms.name;
         let current = self.own_property(function, atom);
         if current.is_some_and(|value| {
-            !self.heap.string(value).is_some_and(|text| text.units().is_empty())
+            !self
+                .heap
+                .string(value)
+                .is_some_and(|text| text.units().is_empty())
         }) {
             return Ok(());
         }

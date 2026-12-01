@@ -39,7 +39,12 @@ impl Duplicates {
     pub fn scan(&mut self, file: &str, syntax: &syn::File) {
         let mut local_items = LocalItems::default();
         local_items.visit_file(syntax);
-        let mut collector = Collector { file, local_items: &local_items.0, function_depth: 0, findings: &mut self.0 };
+        let mut collector = Collector {
+            file,
+            local_items: &local_items.0,
+            function_depth: 0,
+            findings: &mut self.0,
+        };
         collector.visit_file(syntax);
     }
 
@@ -176,4 +181,3 @@ impl Collector<'_> {
             .sum()
     }
 }
-

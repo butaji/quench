@@ -4,10 +4,12 @@
 
 use super::faults::Fault;
 use super::headers;
-use super::{class, closure, get_slot, put_slot, with_state, Class, Slot};
+use super::{Class, Slot, class, closure, get_slot, put_slot, with_state};
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
-use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, next_tick, on, once, put_bool, put_number, truthy_member};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::stream_shared_vm::{
+    emit, next_tick, on, once, put_bool, put_number, truthy_member,
+};
 use crate::modules::util_shared_vm::validate_string;
 use quench_runtime::{RootId, RootedError};
 
@@ -24,97 +26,106 @@ const STATUS_METHOD_NOT_ALLOWED: f64 = 405.0;
 pub(crate) const INFORMATIONAL: std::ops::Range<f64> = 100.0..200.0;
 const STATUS_RANGE: std::ops::RangeInclusive<f64> = 100.0..=599.0;
 /// The pseudo-headers the compatibility API refuses to set.
-const PSEUDO_HEADERS: [&str; 5] = [headers::STATUS, headers::METHOD, headers::PATH, headers::AUTHORITY, headers::SCHEME];
+const PSEUDO_HEADERS: [&str; 5] = [
+    headers::STATUS,
+    headers::METHOD,
+    headers::PATH,
+    headers::AUTHORITY,
+    headers::SCHEME,
+];
 const CONNECTION: &str = "connection";
 const TRAILERS: &str = "trailers";
 const EXPECT_CONTINUE: &str = "100-continue";
 const STATUS_MESSAGE_WARNING: &str = "Status message is not supported by HTTP/2 (RFC7540 8.1.2.4)";
-const CONNECTION_HEADER_WARNING: &str =
-    "The provided connection header is not valid, the value will be dropped from the header and will never be in use.";
+const CONNECTION_HEADER_WARNING: &str = "The provided connection header is not valid, the value will be dropped from the header and will never be in use.";
 const UNSUPPORTED_WARNING: &str = "UnsupportedWarning";
 
-members!(Member, "http2Compat", [
-    RequestConstruct,
-    RequestAborted,
-    RequestComplete,
-    RequestStream,
-    RequestHeaders,
-    RequestRawHeaders,
-    RequestTrailers,
-    RequestRawTrailers,
-    HttpVersionMajor,
-    HttpVersionMinor,
-    HttpVersion,
-    RequestSocket,
-    RequestRead,
-    Method,
-    SetMethod,
-    Authority,
-    Scheme,
-    Url,
-    SetUrl,
-    RequestSetTimeout,
-    ResponseConstruct,
-    Header,
-    WritableEnded,
-    ResponseSocket,
-    ResponseStream,
-    HeadersSent,
-    SendDate,
-    SetSendDate,
-    StatusCode,
-    SetStatusCode,
-    WritableCorked,
-    WritableHighWaterMark,
-    WritableFinished,
-    WritableLength,
-    WritableObjectMode,
-    WritableNeedDrain,
-    StatusMessage,
-    SetStatusMessage,
-    SetTrailer,
-    AddTrailers,
-    GetHeader,
-    GetHeaderNames,
-    GetHeaders,
-    HasHeader,
-    RemoveHeader,
-    SetHeader,
-    AppendHeader,
-    FlushHeaders,
-    WriteHead,
-    Cork,
-    Uncork,
-    Write,
-    End,
-    Destroy,
-    ResponseSetTimeout,
-    CreatePushResponse,
-    WriteContinue,
-    WriteInformation,
-    WriteEarlyHints,
-    /// The stream listeners of a request and of a response.
-    StreamData,
-    StreamTrailers,
-    StreamEnd,
-    StreamError,
-    StreamAbortedRequest,
-    StreamCloseRequest,
-    StreamTimeout,
-    RequestPause,
-    RequestResume,
-    ResumeStream,
-    StreamDrain,
-    StreamCloseResponse,
-    StreamTrailersReady,
-    /// `createPushResponse`'s `pushStream` callback.
-    PushResponse,
-    /// The traps of `req.socket` and `res.socket`.
-    SocketHas,
-    SocketGet,
-    SocketSet,
-    SocketPrototype,
-]);
+members!(
+    Member,
+    "http2Compat",
+    [
+        RequestConstruct,
+        RequestAborted,
+        RequestComplete,
+        RequestStream,
+        RequestHeaders,
+        RequestRawHeaders,
+        RequestTrailers,
+        RequestRawTrailers,
+        HttpVersionMajor,
+        HttpVersionMinor,
+        HttpVersion,
+        RequestSocket,
+        RequestRead,
+        Method,
+        SetMethod,
+        Authority,
+        Scheme,
+        Url,
+        SetUrl,
+        RequestSetTimeout,
+        ResponseConstruct,
+        Header,
+        WritableEnded,
+        ResponseSocket,
+        ResponseStream,
+        HeadersSent,
+        SendDate,
+        SetSendDate,
+        StatusCode,
+        SetStatusCode,
+        WritableCorked,
+        WritableHighWaterMark,
+        WritableFinished,
+        WritableLength,
+        WritableObjectMode,
+        WritableNeedDrain,
+        StatusMessage,
+        SetStatusMessage,
+        SetTrailer,
+        AddTrailers,
+        GetHeader,
+        GetHeaderNames,
+        GetHeaders,
+        HasHeader,
+        RemoveHeader,
+        SetHeader,
+        AppendHeader,
+        FlushHeaders,
+        WriteHead,
+        Cork,
+        Uncork,
+        Write,
+        End,
+        Destroy,
+        ResponseSetTimeout,
+        CreatePushResponse,
+        WriteContinue,
+        WriteInformation,
+        WriteEarlyHints,
+        /// The stream listeners of a request and of a response.
+        StreamData,
+        StreamTrailers,
+        StreamEnd,
+        StreamError,
+        StreamAbortedRequest,
+        StreamCloseRequest,
+        StreamTimeout,
+        RequestPause,
+        RequestResume,
+        ResumeStream,
+        StreamDrain,
+        StreamCloseResponse,
+        StreamTrailersReady,
+        /// `createPushResponse`'s `pushStream` callback.
+        PushResponse,
+        /// The traps of `req.socket` and `res.socket`.
+        SocketHas,
+        SocketGet,
+        SocketSet,
+        SocketPrototype,
+    ]
+);
 
 pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let stream_module = crate::modules::stream_shared_vm::module(c)?;
@@ -122,79 +133,109 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     let request = constructor(c, Member::RequestConstruct, "Http2ServerRequest")?;
     crate::modules::stream_shared_vm::inherit(c, request, readable)?;
     let prototype = get(c, request, "prototype")?;
-    accessors(c, prototype, &[
-        ("aborted", Member::RequestAborted, None),
-        ("complete", Member::RequestComplete, None),
-        ("stream", Member::RequestStream, None),
-        ("headers", Member::RequestHeaders, None),
-        ("rawHeaders", Member::RequestRawHeaders, None),
-        ("trailers", Member::RequestTrailers, None),
-        ("rawTrailers", Member::RequestRawTrailers, None),
-        ("httpVersionMajor", Member::HttpVersionMajor, None),
-        ("httpVersionMinor", Member::HttpVersionMinor, None),
-        ("httpVersion", Member::HttpVersion, None),
-        ("socket", Member::RequestSocket, None),
-        ("connection", Member::RequestSocket, None),
-        ("method", Member::Method, Some(Member::SetMethod)),
-        ("authority", Member::Authority, None),
-        ("scheme", Member::Scheme, None),
-        ("url", Member::Url, Some(Member::SetUrl)),
-    ])?;
-    super::class_methods(c, prototype, &[("_read", Member::RequestRead), ("setTimeout", Member::RequestSetTimeout)])?;
+    accessors(
+        c,
+        prototype,
+        &[
+            ("aborted", Member::RequestAborted, None),
+            ("complete", Member::RequestComplete, None),
+            ("stream", Member::RequestStream, None),
+            ("headers", Member::RequestHeaders, None),
+            ("rawHeaders", Member::RequestRawHeaders, None),
+            ("trailers", Member::RequestTrailers, None),
+            ("rawTrailers", Member::RequestRawTrailers, None),
+            ("httpVersionMajor", Member::HttpVersionMajor, None),
+            ("httpVersionMinor", Member::HttpVersionMinor, None),
+            ("httpVersion", Member::HttpVersion, None),
+            ("socket", Member::RequestSocket, None),
+            ("connection", Member::RequestSocket, None),
+            ("method", Member::Method, Some(Member::SetMethod)),
+            ("authority", Member::Authority, None),
+            ("scheme", Member::Scheme, None),
+            ("url", Member::Url, Some(Member::SetUrl)),
+        ],
+    )?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("_read", Member::RequestRead),
+            ("setTimeout", Member::RequestSetTimeout),
+        ],
+    )?;
     super::set_class(c, Class::Http2ServerRequest, request)?;
 
     let base = get(c, stream_module, "Stream")?;
     let response = constructor(c, Member::ResponseConstruct, "Http2ServerResponse")?;
     crate::modules::stream_shared_vm::inherit(c, response, base)?;
     let prototype = get(c, response, "prototype")?;
-    accessors(c, prototype, &[
-        ("_header", Member::Header, None),
-        ("writableEnded", Member::WritableEnded, None),
-        ("finished", Member::WritableEnded, None),
-        ("socket", Member::ResponseSocket, None),
-        ("connection", Member::ResponseSocket, None),
-        ("stream", Member::ResponseStream, None),
-        ("headersSent", Member::HeadersSent, None),
-        ("sendDate", Member::SendDate, Some(Member::SetSendDate)),
-        ("statusCode", Member::StatusCode, Some(Member::SetStatusCode)),
-        ("writableCorked", Member::WritableCorked, None),
-        ("writableHighWaterMark", Member::WritableHighWaterMark, None),
-        ("writableFinished", Member::WritableFinished, None),
-        ("writableLength", Member::WritableLength, None),
-        ("writableObjectMode", Member::WritableObjectMode, None),
-        ("writableNeedDrain", Member::WritableNeedDrain, None),
-        ("statusMessage", Member::StatusMessage, Some(Member::SetStatusMessage)),
-    ])?;
-    super::class_methods(c, prototype, &[
-        ("setTrailer", Member::SetTrailer),
-        ("addTrailers", Member::AddTrailers),
-        ("getHeader", Member::GetHeader),
-        ("getHeaderNames", Member::GetHeaderNames),
-        ("getHeaders", Member::GetHeaders),
-        ("hasHeader", Member::HasHeader),
-        ("removeHeader", Member::RemoveHeader),
-        ("setHeader", Member::SetHeader),
-        ("appendHeader", Member::AppendHeader),
-        ("flushHeaders", Member::FlushHeaders),
-        ("writeHead", Member::WriteHead),
-        ("cork", Member::Cork),
-        ("uncork", Member::Uncork),
-        ("write", Member::Write),
-        ("end", Member::End),
-        ("destroy", Member::Destroy),
-        ("setTimeout", Member::ResponseSetTimeout),
-        ("createPushResponse", Member::CreatePushResponse),
-        ("writeInformation", Member::WriteInformation),
-        ("writeContinue", Member::WriteContinue),
-        ("writeEarlyHints", Member::WriteEarlyHints),
-    ])?;
+    accessors(
+        c,
+        prototype,
+        &[
+            ("_header", Member::Header, None),
+            ("writableEnded", Member::WritableEnded, None),
+            ("finished", Member::WritableEnded, None),
+            ("socket", Member::ResponseSocket, None),
+            ("connection", Member::ResponseSocket, None),
+            ("stream", Member::ResponseStream, None),
+            ("headersSent", Member::HeadersSent, None),
+            ("sendDate", Member::SendDate, Some(Member::SetSendDate)),
+            (
+                "statusCode",
+                Member::StatusCode,
+                Some(Member::SetStatusCode),
+            ),
+            ("writableCorked", Member::WritableCorked, None),
+            ("writableHighWaterMark", Member::WritableHighWaterMark, None),
+            ("writableFinished", Member::WritableFinished, None),
+            ("writableLength", Member::WritableLength, None),
+            ("writableObjectMode", Member::WritableObjectMode, None),
+            ("writableNeedDrain", Member::WritableNeedDrain, None),
+            (
+                "statusMessage",
+                Member::StatusMessage,
+                Some(Member::SetStatusMessage),
+            ),
+        ],
+    )?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("setTrailer", Member::SetTrailer),
+            ("addTrailers", Member::AddTrailers),
+            ("getHeader", Member::GetHeader),
+            ("getHeaderNames", Member::GetHeaderNames),
+            ("getHeaders", Member::GetHeaders),
+            ("hasHeader", Member::HasHeader),
+            ("removeHeader", Member::RemoveHeader),
+            ("setHeader", Member::SetHeader),
+            ("appendHeader", Member::AppendHeader),
+            ("flushHeaders", Member::FlushHeaders),
+            ("writeHead", Member::WriteHead),
+            ("cork", Member::Cork),
+            ("uncork", Member::Uncork),
+            ("write", Member::Write),
+            ("end", Member::End),
+            ("destroy", Member::Destroy),
+            ("setTimeout", Member::ResponseSetTimeout),
+            ("createPushResponse", Member::CreatePushResponse),
+            ("writeInformation", Member::WriteInformation),
+            ("writeContinue", Member::WriteContinue),
+            ("writeEarlyHints", Member::WriteEarlyHints),
+        ],
+    )?;
     super::set_class(c, Class::Http2ServerResponse, response)?;
-    let handler = super::proxy_handler(c, &[
-        ("has", Member::SocketHas),
-        ("get", Member::SocketGet),
-        ("set", Member::SocketSet),
-        ("getPrototypeOf", Member::SocketPrototype),
-    ])?;
+    let handler = super::proxy_handler(
+        c,
+        &[
+            ("has", Member::SocketHas),
+            ("get", Member::SocketGet),
+            ("set", Member::SocketSet),
+            ("getPrototypeOf", Member::SocketPrototype),
+        ],
+    )?;
     super::set_class(c, Class::StreamSocketHandler, handler)?;
     Ok((request, response))
 }
@@ -208,7 +249,12 @@ fn state_flag(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, R
     truthy_member(c, state, name)
 }
 
-fn set_state(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
+fn set_state(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let state = state(c, object)?;
     put(c, state, name, value)
 }
@@ -248,7 +294,11 @@ const STREAM_FIELDS: [&str; 2] = ["writable", "destroyed"];
 const SOCKET_MANIPULATION: [&str; 4] = ["write", "read", "pause", "resume"];
 
 /// A process-wide one-time warning (`statusMessageWarned`, `statusConnectionHeaderWarned`).
-fn warn_once(c: &mut Context<'_>, message: &str, select: fn(&mut super::State) -> &mut bool) -> Result<(), RootedError> {
+fn warn_once(
+    c: &mut Context<'_>,
+    message: &str,
+    select: fn(&mut super::State) -> &mut bool,
+) -> Result<(), RootedError> {
     let first = with_state(c, |state| !std::mem::replace(select(state), true));
     if first {
         super::emit_warning(c, message, Some(UNSUPPORTED_WARNING))?;
@@ -305,7 +355,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::SetMethod => {
             let method = validate_string(c, at(0), "method")?;
             if method.trim().is_empty() {
-                return Err(crate::modules::util_shared_vm::argument_value_error(c, at(0), "method", "is invalid")?);
+                return Err(crate::modules::util_shared_vm::argument_value_error(
+                    c,
+                    at(0),
+                    "method",
+                    "is invalid",
+                )?);
             }
             let headers = get_slot(c, this, Slot::Headers)?;
             put(c, headers, headers::METHOD, at(0))?;
@@ -379,11 +434,15 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::WritableObjectMode => forward(c, this, "writableObjectMode"),
         Member::WritableNeedDrain => forward(c, this, "writableNeedDrain"),
         Member::StatusMessage => {
-            warn_once(c, STATUS_MESSAGE_WARNING, |state| &mut state.status_message_warned)?;
+            warn_once(c, STATUS_MESSAGE_WARNING, |state| {
+                &mut state.status_message_warned
+            })?;
             Ok(c.string_rooted(""))
         }
         Member::SetStatusMessage => {
-            warn_once(c, STATUS_MESSAGE_WARNING, |state| &mut state.status_message_warned)?;
+            warn_once(c, STATUS_MESSAGE_WARNING, |state| {
+                &mut state.status_message_warned
+            })?;
             Ok(undefined)
         }
         Member::SetTrailer => {
@@ -458,7 +517,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::WriteHead => write_head(c, this, at(0), at(1), at(2)),
         Member::Cork | Member::Uncork => {
-            let name = if matches!(current::<Member>(c)?, Member::Cork) { "cork" } else { "uncork" };
+            let name = if matches!(current::<Member>(c)?, Member::Cork) {
+                "cork"
+            } else {
+                "uncork"
+            };
             let stream = stream(c, this)?;
             call_method(c, stream, name, &[])?;
             Ok(undefined)
@@ -550,7 +613,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::StreamTimeout => {
             let [which] = captured(c)?;
-            let slot = if c.truthy_rooted(which)? { Slot::Request } else { Slot::Response };
+            let slot = if c.truthy_rooted(which)? {
+                Slot::Request
+            } else {
+                Slot::Response
+            };
             let target = get_slot(c, this, slot)?;
             if c.is_object_rooted(target)? {
                 emit(c, target, "timeout", &[])?;
@@ -558,7 +625,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             Ok(undefined)
         }
         Member::RequestPause | Member::RequestResume => {
-            let name = if matches!(current::<Member>(c)?, Member::RequestPause) { "pause" } else { "resume" };
+            let name = if matches!(current::<Member>(c)?, Member::RequestPause) {
+                "pause"
+            } else {
+                "resume"
+            };
             let stream = stream(c, this)?;
             call_method(c, stream, name, &[])?;
             Ok(undefined)
@@ -588,7 +659,8 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::SocketHas => {
             let (stream, property) = (at(0), at(1));
             let target = socket_target(c, stream)?;
-            let has = c.has_property_rooted(stream, property)? || c.has_property_rooted(target, property)?;
+            let has = c.has_property_rooted(stream, property)?
+                || c.has_property_rooted(target, property)?;
             Ok(c.boolean(has))
         }
         Member::SocketGet => {
@@ -605,16 +677,26 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
                         return Ok(c.boolean(false));
                     }
                     let request = get_slot(c, stream, Slot::Request)?;
-                    let source = if c.is_object_rooted(request)? { request } else { stream };
+                    let source = if c.is_object_rooted(request)? {
+                        request
+                    } else {
+                        stream
+                    };
                     get(c, source, "readable")
                 }
                 Some("setTimeout") => {
                     let session = get(c, stream, "session")?;
-                    let owner = if c.is_object_rooted(session)? { session } else { stream };
+                    let owner = if c.is_object_rooted(session)? {
+                        session
+                    } else {
+                        stream
+                    };
                     let value = get(c, owner, "setTimeout")?;
                     super::bound(c, value, owner)
                 }
-                Some(name) if SOCKET_MANIPULATION.contains(&name) => Err(super::throw(c, Fault::NoSocketManipulation, &[])),
+                Some(name) if SOCKET_MANIPULATION.contains(&name) => {
+                    Err(super::throw(c, Fault::NoSocketManipulation, &[]))
+                }
                 _ => {
                     let target = socket_target(c, stream)?;
                     let value = c.get_property_rooted(target, property)?;
@@ -626,15 +708,25 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let (stream, property, value) = (at(0), at(1), at(2));
             let name = c.string_text(property)?;
             match name.as_deref() {
-                Some(name) if STREAM_BOUND.contains(&name) || STREAM_FIELDS.contains(&name) || name == "readable" => {
+                Some(name)
+                    if STREAM_BOUND.contains(&name)
+                        || STREAM_FIELDS.contains(&name)
+                        || name == "readable" =>
+                {
                     put(c, stream, name, value)?;
                 }
                 Some("setTimeout") => {
                     let session = get(c, stream, "session")?;
-                    let owner = if c.is_object_rooted(session)? { session } else { stream };
+                    let owner = if c.is_object_rooted(session)? {
+                        session
+                    } else {
+                        stream
+                    };
                     put(c, owner, "setTimeout", value)?;
                 }
-                Some(name) if SOCKET_MANIPULATION.contains(&name) => return Err(super::throw(c, Fault::NoSocketManipulation, &[])),
+                Some(name) if SOCKET_MANIPULATION.contains(&name) => {
+                    return Err(super::throw(c, Fault::NoSocketManipulation, &[]));
+                }
                 _ => {
                     let target = socket_target(c, stream)?;
                     c.set_property_rooted(target, property, value, target)?;
@@ -664,7 +756,14 @@ fn forward(c: &mut Context<'_>, response: RootId, name: &str) -> Outcome {
     get(c, stream, name)
 }
 
-fn construct_request(c: &mut Context<'_>, this: RootId, stream: RootId, headers: RootId, options: RootId, raw: RootId) -> Result<(), RootedError> {
+fn construct_request(
+    c: &mut Context<'_>,
+    this: RootId,
+    stream: RootId,
+    headers: RootId,
+    options: RootId,
+    raw: RootId,
+) -> Result<(), RootedError> {
     let readable_options = c.object_rooted()?;
     put_bool(c, readable_options, "autoDestroy", false)?;
     super::assign(c, readable_options, options)?;
@@ -704,7 +803,12 @@ fn construct_request(c: &mut Context<'_>, this: RootId, stream: RootId, headers:
     on(c, this, "resume", resume)
 }
 
-fn construct_response(c: &mut Context<'_>, this: RootId, stream: RootId, options: RootId) -> Result<(), RootedError> {
+fn construct_response(
+    c: &mut Context<'_>,
+    this: RootId,
+    stream: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
     let stream_module = crate::modules::stream_shared_vm::module(c)?;
     let base = get(c, stream_module, "Stream")?;
     c.call_rooted(base, this, &[options])?;
@@ -731,7 +835,10 @@ fn construct_response(c: &mut Context<'_>, this: RootId, stream: RootId, options
         ("drain", closure(c, Member::StreamDrain, &[])?),
         ("aborted", no_op),
         ("close", closure(c, Member::StreamCloseResponse, &[])?),
-        ("wantTrailers", closure(c, Member::StreamTrailersReady, &[])?),
+        (
+            "wantTrailers",
+            closure(c, Member::StreamTrailersReady, &[])?,
+        ),
         ("timeout", closure(c, Member::StreamTimeout, &[no])?),
     ] {
         on(c, stream, event, listener)?;
@@ -750,7 +857,8 @@ fn stream_close_request(c: &mut Context<'_>, stream: RootId) -> Result<(), Roote
     let null = c.null();
     call_method(c, request, "push", &[null])?;
     let readable_state = get(c, request, "_readableState")?;
-    if !state_flag(c, request, "didRead")? && !truthy_member(c, readable_state, "resumeScheduled")? {
+    if !state_flag(c, request, "didRead")? && !truthy_member(c, readable_state, "resumeScheduled")?
+    {
         call_method(c, request, "resume", &[])?;
     }
     let undefined = c.undefined();
@@ -805,17 +913,28 @@ fn assert_valid_header(c: &mut Context<'_>, name: &str, value: RootId) -> Result
         return Err(super::throw(c, Fault::InvalidHeaderValue, &[&shown, name]));
     }
     if !connection_header_allowed(c, name, value)? {
-        warn_once(c, CONNECTION_HEADER_WARNING, |state| &mut state.connection_header_warned)?;
+        warn_once(c, CONNECTION_HEADER_WARNING, |state| {
+            &mut state.connection_header_warned
+        })?;
     }
     Ok(())
 }
 
-fn connection_header_allowed(c: &mut Context<'_>, name: &str, value: RootId) -> Result<bool, RootedError> {
+fn connection_header_allowed(
+    c: &mut Context<'_>,
+    name: &str,
+    value: RootId,
+) -> Result<bool, RootedError> {
     Ok(name != CONNECTION || c.string_text(value)?.as_deref() == Some(TRAILERS))
 }
 
 /// The validation `kSetHeader` and `kAppendHeader` share; whether the header is kept.
-fn checked_name(c: &mut Context<'_>, response: RootId, name: RootId, value: RootId) -> Result<Option<String>, RootedError> {
+fn checked_name(
+    c: &mut Context<'_>,
+    response: RootId,
+    name: RootId,
+    value: RootId,
+) -> Result<Option<String>, RootedError> {
     let name = normalized_name(c, name)?;
     assert_valid_header(c, &name, value)?;
     if !connection_header_allowed(c, &name, value)? {
@@ -829,7 +948,9 @@ fn checked_name(c: &mut Context<'_>, response: RootId, name: RootId, value: Root
         let root = c.string_rooted(&name);
         if !crate::modules::http_shared_vm::outgoing::is_token(c, root)? {
             let label = c.undefined();
-            if let Err(error) = crate::modules::http_shared_vm::outgoing::validate_header_name(c, root, label) {
+            if let Err(error) =
+                crate::modules::http_shared_vm::outgoing::validate_header_name(c, root, label)
+            {
                 let error = error.exception.ok_or(error)?;
                 call_method(c, response, "destroy", &[error])?;
             }
@@ -839,15 +960,29 @@ fn checked_name(c: &mut Context<'_>, response: RootId, name: RootId, value: Root
 }
 
 /// `kSetHeader(name, value)`.
-fn set_header(c: &mut Context<'_>, response: RootId, name: RootId, value: RootId) -> Result<(), RootedError> {
-    let Some(name) = checked_name(c, response, name, value)? else { return Ok(()) };
+fn set_header(
+    c: &mut Context<'_>,
+    response: RootId,
+    name: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
+    let Some(name) = checked_name(c, response, name, value)? else {
+        return Ok(());
+    };
     let headers = get_slot(c, response, Slot::Headers)?;
     put(c, headers, &name, value)
 }
 
 /// `kAppendHeader(name, value)`.
-fn append_header(c: &mut Context<'_>, response: RootId, name: RootId, value: RootId) -> Result<(), RootedError> {
-    let Some(key) = checked_name(c, response, name, value)? else { return Ok(()) };
+fn append_header(
+    c: &mut Context<'_>,
+    response: RootId,
+    name: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
+    let Some(key) = checked_name(c, response, name, value)? else {
+        return Ok(());
+    };
     let headers = get_slot(c, response, Slot::Headers)?;
     let existing = get(c, headers, &key)?;
     if !c.truthy_rooted(existing)? {
@@ -860,7 +995,11 @@ fn append_header(c: &mut Context<'_>, response: RootId, name: RootId, value: Roo
         put(c, headers, &key, list)?;
         list
     };
-    let values = if c.is_array_rooted(value)? { c.array_like_values_rooted(value)? } else { vec![value] };
+    let values = if c.is_array_rooted(value)? {
+        c.array_like_values_rooted(value)?
+    } else {
+        vec![value]
+    };
     call_method(c, list, "push", &values).map(drop)
 }
 
@@ -871,25 +1010,44 @@ fn set_status_code(c: &mut Context<'_>, response: RootId, code: RootId) -> Resul
         return Err(super::throw(c, Fault::InfoStatusNotAllowed, &[]));
     }
     if !STATUS_RANGE.contains(&code) {
-        return Err(super::throw(c, Fault::StatusInvalid, &[&super::number_text(code)]));
+        return Err(super::throw(
+            c,
+            Fault::StatusInvalid,
+            &[&super::number_text(code)],
+        ));
     }
     let code = c.number(code);
     set_state(c, response, "statusCode", code)
 }
 
 /// `res.writeHead(statusCode, statusMessage, headers)`.
-fn write_head(c: &mut Context<'_>, response: RootId, status: RootId, message: RootId, headers: RootId) -> Outcome {
+fn write_head(
+    c: &mut Context<'_>,
+    response: RootId,
+    status: RootId,
+    message: RootId,
+    headers: RootId,
+) -> Outcome {
     let stream = stream(c, response)?;
-    if state_flag(c, response, "closed")? || truthy_member(c, stream, "destroyed")? || truthy_member(c, stream, "closed")? {
+    if state_flag(c, response, "closed")?
+        || truthy_member(c, stream, "destroyed")?
+        || truthy_member(c, stream, "closed")?
+    {
         return Ok(response);
     }
     if truthy_member(c, stream, "headersSent")? {
         return Err(super::throw(c, Fault::HeadersSent, &[]));
     }
     if c.string_text(message)?.is_some() {
-        warn_once(c, STATUS_MESSAGE_WARNING, |state| &mut state.status_message_warned)?;
+        warn_once(c, STATUS_MESSAGE_WARNING, |state| {
+            &mut state.status_message_warned
+        })?;
     }
-    let headers = if is_undefined(c, headers) && c.is_object_rooted(message)? { message } else { headers };
+    let headers = if is_undefined(c, headers) && c.is_object_rooted(message)? {
+        message
+    } else {
+        headers
+    };
     if c.is_array_rooted(headers)? {
         let values = c.array_like_values_rooted(headers)?;
         let tuples = match values.first() {
@@ -906,9 +1064,17 @@ fn write_head(c: &mut Context<'_>, response: RootId, status: RootId, message: Ro
             pairs
         } else {
             if values.len() % 2 != 0 {
-                return Err(crate::modules::util_shared_vm::argument_value_error(c, headers, "headers", "is invalid")?);
+                return Err(crate::modules::util_shared_vm::argument_value_error(
+                    c,
+                    headers,
+                    "headers",
+                    "is invalid",
+                )?);
             }
-            values.chunks(headers::PAIR).map(|pair| (pair[0], pair[1])).collect()
+            values
+                .chunks(headers::PAIR)
+                .map(|pair| (pair[0], pair[1]))
+                .collect()
         };
         for &(name, _) in &pairs {
             call_method(c, response, "removeHeader", &[name])?;
@@ -944,8 +1110,18 @@ fn begin_send(c: &mut Context<'_>, response: RootId) -> Result<(), RootedError> 
 }
 
 /// `res.write(chunk, encoding, cb)`.
-fn write(c: &mut Context<'_>, response: RootId, chunk: RootId, encoding: RootId, callback: RootId) -> Outcome {
-    let (encoding, callback) = if c.is_callable_rooted(encoding)? { (c.string_rooted("utf8"), encoding) } else { (encoding, callback) };
+fn write(
+    c: &mut Context<'_>,
+    response: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    callback: RootId,
+) -> Outcome {
+    let (encoding, callback) = if c.is_callable_rooted(encoding)? {
+        (c.string_rooted("utf8"), encoding)
+    } else {
+        (encoding, callback)
+    };
     let fault = if state_flag(c, response, "ending")? {
         Some(Fault::StreamWriteAfterEnd)
     } else if state_flag(c, response, "closed")? {
@@ -973,7 +1149,13 @@ fn write(c: &mut Context<'_>, response: RootId, chunk: RootId, encoding: RootId,
 }
 
 /// `res.end(chunk, encoding, cb)`.
-fn end(c: &mut Context<'_>, response: RootId, chunk: RootId, encoding: RootId, callback: RootId) -> Outcome {
+fn end(
+    c: &mut Context<'_>,
+    response: RootId,
+    chunk: RootId,
+    encoding: RootId,
+    callback: RootId,
+) -> Outcome {
     let stream = stream(c, response)?;
     let (chunk, encoding, callback) = if c.is_callable_rooted(chunk)? {
         (c.null(), encoding, chunk)
@@ -1020,7 +1202,9 @@ fn end(c: &mut Context<'_>, response: RootId, chunk: RootId, encoding: RootId, c
 /// `res.writeEarlyHints(hints)`.
 fn write_early_hints(c: &mut Context<'_>, response: RootId, hints: RootId) -> Outcome {
     if !c.is_object_rooted(hints)? || c.is_array_rooted(hints)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, hints, "hints", "Object")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c, hints, "hints", "Object",
+        )?);
     }
     let link = get(c, hints, "link")?;
     let link = link_header_value(c, link)?;
@@ -1048,9 +1232,15 @@ fn write_early_hints(c: &mut Context<'_>, response: RootId, hints: RootId) -> Ou
 
 /// `res.writeInformation(statusCode, headers)`: an informational head, unless the final
 /// head was sent or the response closed.
-fn write_information(c: &mut Context<'_>, response: RootId, status: RootId, given: RootId) -> Outcome {
+fn write_information(
+    c: &mut Context<'_>,
+    response: RootId,
+    status: RootId,
+    given: RootId,
+) -> Outcome {
     let code = c.rooted_value(status).and_then(|value| value.as_number());
-    if !code.is_some_and(|code| INFORMATIONAL.contains(&code) && code != STATUS_SWITCHING_PROTOCOLS) {
+    if !code.is_some_and(|code| INFORMATIONAL.contains(&code) && code != STATUS_SWITCHING_PROTOCOLS)
+    {
         let shown = c.to_string(status)?;
         return Err(super::throw(c, Fault::StatusInvalid, &[&shown]));
     }
@@ -1061,7 +1251,9 @@ fn write_information(c: &mut Context<'_>, response: RootId, status: RootId, give
     let headers = c.null_object_rooted()?;
     if !is_nullish(c, given) {
         if !c.is_object_rooted(given)? || c.is_array_rooted(given)? {
-            return Err(crate::modules::util_shared_vm::argument_type_error(c, given, "headers", "Object")?);
+            return Err(crate::modules::util_shared_vm::argument_type_error(
+                c, given, "headers", "Object",
+            )?);
         }
         for key in c.enumerable_own_keys_rooted(given, false, true)? {
             let value = c.get_property_rooted(given, key)?;
@@ -1090,7 +1282,12 @@ fn link_header_value(c: &mut Context<'_>, link: RootId) -> Result<String, Rooted
             return Ok(parts.join(", "));
         }
     }
-    Err(crate::modules::util_shared_vm::argument_value_error(c, link, "hints.link", "must be an array or string of format \"</styles.css>; rel=preload; as=style\"")?)
+    Err(crate::modules::util_shared_vm::argument_value_error(
+        c,
+        link,
+        "hints.link",
+        "must be an array or string of format \"</styles.css>; rel=preload; as=style\"",
+    )?)
 }
 
 /// `onServerStream(ServerRequest, ServerResponse, stream, headers, flags, rawHeaders)`.
@@ -1104,7 +1301,11 @@ pub(super) fn on_server_stream(
     raw: RootId,
 ) -> Result<(), RootedError> {
     let undefined = c.undefined();
-    let request = c.construct_rooted(request_class, request_class, &[stream, headers, undefined, raw])?;
+    let request = c.construct_rooted(
+        request_class,
+        request_class,
+        &[stream, headers, undefined, raw],
+    )?;
     let response = c.construct_rooted(response_class, response_class, &[stream])?;
     let method = get(c, headers, headers::METHOD)?;
     if c.string_text(method)?.as_deref() == Some("CONNECT") {
@@ -1123,7 +1324,9 @@ pub(super) fn on_server_stream(
                 call_method(c, response, "writeContinue", &[])?;
                 emit(c, server, "request", &[request, response])?;
             }
-        } else if crate::modules::stream_shared_vm::listener_count(c, server, "checkExpectation")? > 0.0 {
+        } else if crate::modules::stream_shared_vm::listener_count(c, server, "checkExpectation")?
+            > 0.0
+        {
             emit(c, server, "checkExpectation", &[request, response])?;
         } else {
             put_number(c, response, "statusCode", STATUS_EXPECTATION_FAILED)?;

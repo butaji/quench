@@ -6,9 +6,9 @@ mod diagnostics;
 mod placement;
 mod selection;
 
-use placement::{place_functions, link_wasm_calls, CodeLayout};
-use selection::{close_selection, root_only_selection};
 use diagnostics::{report_body_memory, wasm_jit_diagnostics};
+use placement::{CodeLayout, link_wasm_calls, place_functions};
+use selection::{close_selection, root_only_selection};
 
 /// The plans of a program's callable functions: each full plan, its interface, and the memory
 /// slot they share, with whether the memory is guarded.
@@ -55,12 +55,34 @@ impl Vm {
         let _ = unit;
         let code = self.programs.get(program)?;
         let compile_started = diagnostics_enabled.then(std::time::Instant::now);
-        let compile_rejections = diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
+        let compile_rejections =
+            diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
         let count = code.functions.len();
-        let allowed = self.selected_wasm_functions(program, env, &code, root, root_only, diagnostics_enabled)?;
-        let mut analysis = wasm_analysis(self, program, &code, env, root, root_only, compile_rejections.as_ref());
-        let WasmPlans { full_plans, plans, memory_slot, guarded } = self.settle_wasm_plans(&mut analysis, env, count, &allowed);
-        analysis.grows_memory = wasm_growth::growing_functions(&code, count, self.wasm_memory_shared(env, memory_slot));
+        let allowed = self.selected_wasm_functions(
+            program,
+            env,
+            &code,
+            root,
+            root_only,
+            diagnostics_enabled,
+        )?;
+        let mut analysis = wasm_analysis(
+            self,
+            program,
+            &code,
+            env,
+            root,
+            root_only,
+            compile_rejections.as_ref(),
+        );
+        let WasmPlans {
+            full_plans,
+            plans,
+            memory_slot,
+            guarded,
+        } = self.settle_wasm_plans(&mut analysis, env, count, &allowed);
+        analysis.grows_memory =
+            wasm_growth::growing_functions(&code, count, self.wasm_memory_shared(env, memory_slot));
         if !wasm_plans_admitted(&plans, root) {
             return None;
         }
@@ -68,15 +90,46 @@ impl Vm {
         // Under `--b-jit` no Cranelift code is generated, so no ISA is created.
         let base_only = crate::compiled::admission::stencil_only();
         let isa = self.wasm_isa(root, root_only, diagnostics_enabled, base_only)?;
-        let references = wasm_reference_sites(&code, count, &plans, &full_plans, diagnostics_enabled)?;
+        let references =
+            wasm_reference_sites(&code, count, &plans, &full_plans, diagnostics_enabled)?;
         let entry_cells = (0..count).map(|_| std::cell::Cell::new(0)).collect();
-        let settled = WasmSettled { count, plans, full_plans, memory_slot, guarded, fixed_base, references, entry_cells };
-        let mut bodies = self.optimized_bodies(&mut analysis, &code, &settled, isa.as_deref(), diagnostics_enabled)?;
+        let settled = WasmSettled {
+            count,
+            plans,
+            full_plans,
+            memory_slot,
+            guarded,
+            fixed_base,
+            references,
+            entry_cells,
+        };
+        let mut bodies = self.optimized_bodies(
+            &mut analysis,
+            &code,
+            &settled,
+            isa.as_deref(),
+            diagnostics_enabled,
+        )?;
         let mut stitched = baseline_stitches(&analysis, &code, &settled, base_only);
         let mut layout = CodeLayout::new(count);
-        place_functions(&mut layout, count, root, diagnostics_enabled, &settled.plans, &mut bodies, &mut stitched, base_only)?;
+        place_functions(
+            &mut layout,
+            count,
+            root,
+            diagnostics_enabled,
+            &settled.plans,
+            &mut bodies,
+            &mut stitched,
+            base_only,
+        )?;
         link_wasm_calls(&mut layout)?;
-        self.install_wasm_program(program, compile_started, diagnostics_enabled, layout, settled)
+        self.install_wasm_program(
+            program,
+            compile_started,
+            diagnostics_enabled,
+            layout,
+            settled,
+        )
     }
 
     /// The functions a compile may take: all of them without a root, the root alone for a root-only
@@ -100,7 +153,15 @@ impl Vm {
         let mut selected = vec![false; count];
         let mut pending = vec![root];
         close_selection(code, root, &mut selected, &mut pending, diagnostics_enabled)?;
-        self.close_profiled_targets(program, env, code, root, &mut selected, &mut pending, diagnostics_enabled)?;
+        self.close_profiled_targets(
+            program,
+            env,
+            code,
+            root,
+            &mut selected,
+            &mut pending,
+            diagnostics_enabled,
+        )?;
         if !within_function_limit(&selected, root, diagnostics_enabled) {
             return None;
         }
@@ -133,9 +194,7 @@ impl Vm {
                 continue;
             }
             if diagnostics_enabled {
-                eprintln!(
-                    "QUENCH_WASM_JIT_PROFILED_INDIRECT_TARGET root={root} function={target}"
-                );
+                eprintln!("QUENCH_WASM_JIT_PROFILED_INDIRECT_TARGET root={root} function={target}");
             }
             pending.push(target);
         }
@@ -155,8 +214,14 @@ impl Vm {
             // Each callable function's full plan, which its compilation reads, and the
             // interfaces its callers read.
             let (full_plans, memory_slot) =
-                analysis.settle_callable(&quench_runtime::bitset::BitSet::from_fn(count, |index| allowed[index]));
-            let plans: Vec<Option<Plan>> = full_plans.iter().map(|plan| plan.as_ref().map(Plan::interface)).collect();
+                analysis
+                    .settle_callable(&quench_runtime::bitset::BitSet::from_fn(count, |index| {
+                        allowed[index]
+                    }));
+            let plans: Vec<Option<Plan>> = full_plans
+                .iter()
+                .map(|plan| plan.as_ref().map(Plan::interface))
+                .collect();
             // Accesses may rely on the guard when the memory has one and
             // this host resumes guard faults.
             let stable_memory = memory_slot.is_some_and(|slot| {
@@ -169,7 +234,12 @@ impl Vm {
             // Callouts need a stable base, not fault-based bounds checks.
             // Hosts without a fault trampoline retain explicit bounds checks.
             if !analysis.callouts || stable_memory || memory_slot.is_none() {
-                return WasmPlans { full_plans, plans, memory_slot, guarded };
+                return WasmPlans {
+                    full_plans,
+                    plans,
+                    memory_slot,
+                    guarded,
+                };
             }
             analysis.callouts = false;
         }
@@ -189,7 +259,9 @@ impl Vm {
     fn wasm_fixed_base(&self, env: Value, guarded: bool, memory_slot: Option<u32>) -> Option<i32> {
         guarded
             .then(|| {
-                let binding = self.heap_reads().environment_slot(env, memory_slot? as usize)?;
+                let binding = self
+                    .heap_reads()
+                    .environment_slot(env, memory_slot? as usize)?;
                 displacement_base(guarded_memory(self, binding)?.0)
             })
             .flatten()
@@ -211,7 +283,9 @@ impl Vm {
         if diagnostics_enabled {
             eprintln!("QUENCH_WASM_JIT_OPT_LEVEL {opt_level}");
         }
-        Some(Some(quench_runtime::vm::jit_backend::target_isa_at(opt_level)?))
+        Some(Some(quench_runtime::vm::jit_backend::target_isa_at(
+            opt_level,
+        )?))
     }
 
     /// The optimizing bodies of the callable functions, built largest first so the longest compile
@@ -229,7 +303,9 @@ impl Vm {
         };
         analysis.unrolls = program_unrolls(code);
         let analysis = &*analysis;
-        let mut build_order: Vec<usize> = (0..settled.count).filter(|&index| settled.plans[index].is_some()).collect();
+        let mut build_order: Vec<usize> = (0..settled.count)
+            .filter(|&index| settled.plans[index].is_some())
+            .collect();
         build_order.sort_by_key(|&index| std::cmp::Reverse(code.function(index).code.len()));
         let build = build_order
             .into_iter()
@@ -247,9 +323,29 @@ impl Vm {
         layout: CodeLayout,
         settled: WasmSettled,
     ) -> Option<CompiledProgram> {
-        let CodeLayout { bytes, offsets, spans, entries, .. } = layout;
-        let WasmSettled { count, plans, memory_slot, guarded, fixed_base, references, entry_cells, .. } = settled;
-        let ReferenceSites { call_sites, cache_sites, cache_count, .. } = references;
+        let CodeLayout {
+            bytes,
+            offsets,
+            spans,
+            entries,
+            ..
+        } = layout;
+        let WasmSettled {
+            count,
+            plans,
+            memory_slot,
+            guarded,
+            fixed_base,
+            references,
+            entry_cells,
+            ..
+        } = settled;
+        let ReferenceSites {
+            call_sites,
+            cache_sites,
+            cache_count,
+            ..
+        } = references;
         let code_memory = CodeMemory::new(&bytes)?;
         let base = code_memory.pointer() as usize;
         write_perf_map("wasm-function", base, &bytes, &spans);
@@ -257,7 +353,18 @@ impl Vm {
         let table = body_table(&offsets, base);
         let mut positions = vec![NOT_COMPILED; count].into_boxed_slice();
         let functions = installed_functions(plans, entries, base, &mut positions);
-        let diagnostics = diagnostics_enabled.then(|| wasm_jit_diagnostics(self, program, count, functions.len(), bytes.len(), code_memory.length(), compile_started, call_sites));
+        let diagnostics = diagnostics_enabled.then(|| {
+            wasm_jit_diagnostics(
+                self,
+                program,
+                count,
+                functions.len(),
+                bytes.len(),
+                code_memory.length(),
+                compile_started,
+                call_sites,
+            )
+        });
         Some(CompiledProgram {
             _code: code_memory,
             table,
@@ -272,7 +379,6 @@ impl Vm {
             reference_cache_sites: cache_sites,
         })
     }
-
 }
 
 /// The analysis of a compile of `program` over `env`, with a root experiment when a root is named.
@@ -285,12 +391,18 @@ fn wasm_analysis<'a>(
     root_only: bool,
     compile_rejections: Option<&'a std::cell::RefCell<Vec<Option<String>>>>,
 ) -> Analysis<'a> {
-    Analysis { experimental_root_compilation: root.is_some(), root_only, compile_rejections, ..Analysis::new(vm, program, code, env) }
+    Analysis {
+        experimental_root_compilation: root.is_some(),
+        root_only,
+        compile_rejections,
+        ..Analysis::new(vm, program, code, env)
+    }
 }
 
 /// Whether some function has a plan, and the root (when named) has one too.
 fn wasm_plans_admitted(plans: &[Option<Plan>], root: Option<usize>) -> bool {
-    !plans.iter().all(Option::is_none) && !root.is_some_and(|root| plans.get(root).is_none_or(Option::is_none))
+    !plans.iter().all(Option::is_none)
+        && !root.is_some_and(|root| plans.get(root).is_none_or(Option::is_none))
 }
 
 /// Whether the selected functions are within the root's function limit; a rejection is reported when
@@ -331,7 +443,9 @@ fn wasm_reference_sites(
         let function = &code.function(index);
         for (pc, packed) in function.code.iter().enumerate() {
             let instruction = function.widened(*packed);
-            if Step::of(instruction.op(), instruction.imm()) != Some(Step::Call(WasmCall::Reference)) {
+            if Step::of(instruction.op(), instruction.imm())
+                != Some(Step::Call(WasmCall::Reference))
+            {
                 continue;
             }
             let Slot::IndirectReference { table, .. } = full_plan.operand(pc) else {
@@ -346,7 +460,12 @@ fn wasm_reference_sites(
             }
         }
     }
-    Some(ReferenceSites { site_ids, call_sites, cache_sites, cache_count })
+    Some(ReferenceSites {
+        site_ids,
+        call_sites,
+        cache_sites,
+        cache_count,
+    })
 }
 
 /// The diagnostics of one indirect reference site, with nothing counted yet.
@@ -371,7 +490,11 @@ fn optimized_body(
     let full_plan = settled.full_plans[index].as_ref()?;
     let body_build_started = diagnostics_enabled.then(std::time::Instant::now);
     let body_memory_before = body_build_started.and_then(|_| jit_memory_snapshot());
-    let admitted = admission::specialize(admission::UnitRequest { kind: admission::UnitKind::Wasm, facts: Default::default() }).compiled()?;
+    let admitted = admission::specialize(admission::UnitRequest {
+        kind: admission::UnitKind::Wasm,
+        facts: Default::default(),
+    })
+    .compiled()?;
     let built = WasmSpecializer {
         index,
         plans: &settled.plans,
@@ -390,7 +513,9 @@ fn optimized_body(
     if let Some(started) = body_build_started {
         report_body_memory(index, started, body_memory_before);
     }
-    let Ok(WasmResidual::Compiled(built, entry)) = built else { return None };
+    let Ok(WasmResidual::Compiled(built, entry)) = built else {
+        return None;
+    };
     Some((index, built, entry))
 }
 
@@ -430,7 +555,11 @@ fn baseline_rows(
         return None;
     }
     let full_plan = settled.full_plans[index].as_ref()?;
-    let admitted = admission::specialize(admission::UnitRequest { kind: admission::UnitKind::Wasm, facts: Default::default() }).compiled()?;
+    let admitted = admission::specialize(admission::UnitRequest {
+        kind: admission::UnitKind::Wasm,
+        facts: Default::default(),
+    })
+    .compiled()?;
     let residual = WasmSpecializer {
         index,
         plans: &settled.plans,

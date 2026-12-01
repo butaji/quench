@@ -7,7 +7,6 @@ use crate::modules::js::{Context, arg, call_method, get, is_undefined, methods, 
 use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-
 /// V8's space names, in `kHeapSpaces` order; Quench's single heap reports as old space.
 const HEAP_SPACES: [&str; 11] = [
     "read_only_space",
@@ -55,8 +54,13 @@ fn heap_size_limit(exec_argv: &[String]) -> u64 {
         if physical / GIB >= LARGE_HOST_MEMORY_GIB {
             maximum *= 2;
         }
-        let proportional = physical / PHYSICAL_MEMORY_TO_OLD_GENERATION_RATIO * HEAP_LIMIT_MULTIPLIER;
-        proportional.min(maximum).max(DEFAULT_MIN_HEAP_SIZE).div_ceil(NORMAL_PAGE_SIZE) * NORMAL_PAGE_SIZE
+        let proportional =
+            physical / PHYSICAL_MEMORY_TO_OLD_GENERATION_RATIO * HEAP_LIMIT_MULTIPLIER;
+        proportional
+            .min(maximum)
+            .max(DEFAULT_MIN_HEAP_SIZE)
+            .div_ceil(NORMAL_PAGE_SIZE)
+            * NORMAL_PAGE_SIZE
     });
     old_generation + YOUNG_GENERATION_SEMI_SPACES * MAX_SEMI_SPACE_SIZE
 }
@@ -65,7 +69,11 @@ fn heap_size_limit(exec_argv: &[String]) -> u64 {
 fn heap_sizes(c: &mut Context<'_>) -> [f64; 3] {
     let composition = c.heap_memory_composition();
     let limit = heap_size_limit(&node_state(c).borrow().exec_argv);
-    [composition.used_bytes() as f64, composition.reserved_bytes() as f64, limit as f64]
+    [
+        composition.used_bytes() as f64,
+        composition.reserved_bytes() as f64,
+        limit as f64,
+    ]
 }
 
 /// `getHeapStatistics()`'s members, in lib/v8.js order (`heap_statistics` values).
@@ -85,18 +93,33 @@ const HEAP_STATISTICS: [&str; 14] = [
     "used_global_handles_size",
     "external_memory",
 ];
-const HEAP_SPACE_STATISTICS: [&str; 4] = ["space_size", "space_used_size", "space_available_size", "physical_space_size"];
+const HEAP_SPACE_STATISTICS: [&str; 4] = [
+    "space_size",
+    "space_used_size",
+    "space_available_size",
+    "physical_space_size",
+];
 /// `getHeapCodeStatistics()`'s members; Quench keeps no code outside its heap, so each is 0.
-const HEAP_CODE_STATISTICS: [&str; 4] =
-    ["code_and_metadata_size", "bytecode_and_metadata_size", "external_script_source_size", "cpu_profiler_metadata_size"];
+const HEAP_CODE_STATISTICS: [&str; 4] = [
+    "code_and_metadata_size",
+    "bytecode_and_metadata_size",
+    "external_script_source_size",
+    "cpu_profiler_metadata_size",
+];
 /// `getCppHeapStatistics()`: Quench has no C++ heap, so every size is 0.
-const CPP_HEAP_SIZES: [&str; 3] = ["committed_size_bytes", "resident_size_bytes", "used_size_bytes"];
+const CPP_HEAP_SIZES: [&str; 3] = [
+    "committed_size_bytes",
+    "resident_size_bytes",
+    "used_size_bytes",
+];
 const CPP_DETAIL_LEVELS: [&str; 2] = ["brief", "detailed"];
 const DEFAULT_CPP_DETAIL_LEVEL: &str = "detailed";
 const QUERY_FORMATS: [&str; 2] = ["count", "summary"];
 const SUMMARY_FORMAT: &str = "summary";
-const QUERY_OBJECTS_WARNING: &str = "v8.queryObjects() is an experimental feature and might change at any time";
-const NOT_BUILDING_SNAPSHOT: &str = "Operation cannot be invoked when not building startup snapshot";
+const QUERY_OBJECTS_WARNING: &str =
+    "v8.queryObjects() is an experimental feature and might change at any time";
+const NOT_BUILDING_SNAPSHOT: &str =
+    "Operation cannot be invoked when not building startup snapshot";
 
 /// An empty heap snapshot in V8's format: Quench's heap is not walked into one, so the
 /// snapshot holds only V8's synthetic root.
@@ -118,8 +141,12 @@ const SNAPSHOT_TIME_FORMAT: &str = "%H%M%S";
 const SNAPSHOT_SEQUENCE_WIDTH: usize = 3;
 
 /// The promise hook kinds, in `promiseHooks`' order: `(kind, register function, hook argument)`.
-const PROMISE_HOOKS: [(&str, &str, &str); 4] =
-    [("init", "onInit", "initHook"), ("before", "onBefore", "beforeHook"), ("after", "onAfter", "afterHook"), ("settled", "onSettled", "settledHook")];
+const PROMISE_HOOKS: [(&str, &str, &str); 4] = [
+    ("init", "onInit", "initHook"),
+    ("before", "onBefore", "beforeHook"),
+    ("after", "onAfter", "afterHook"),
+    ("settled", "onSettled", "settledHook"),
+];
 
 /// A GC profiler's lifecycle: it starts once and stops once.
 mod profiler {
@@ -132,30 +159,55 @@ mod profiler {
     pub(super) const VERSION: f64 = 1.0;
 }
 
-fn put_number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
+fn put_number(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    value: f64,
+) -> Result<(), RootedError> {
     let value = c.number(value);
     put(c, object, name, value)
 }
 
 fn validate_object(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    let object = c.value_type_rooted(value) == Some(quench_runtime::ValueType::Object) && !c.is_array_rooted(value)?;
+    let object = c.value_type_rooted(value) == Some(quench_runtime::ValueType::Object)
+        && !c.is_array_rooted(value)?;
     if !object {
-        return Err(super::util_shared_vm::argument_type_error(c, value, name, "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, value, name, "Object",
+        )?);
     }
     Ok(())
 }
 
-fn validate_boolean_option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<(), RootedError> {
+fn validate_boolean_option(
+    c: &mut Context<'_>,
+    options: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     let value = get(c, options, name)?;
-    if !is_undefined(c, value) && c.rooted_value(value).and_then(|value| value.as_bool()).is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, value, &format!("options.{name}"), "boolean")?);
+    if !is_undefined(c, value)
+        && c.rooted_value(value)
+            .and_then(|value| value.as_bool())
+            .is_none()
+    {
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            value,
+            &format!("options.{name}"),
+            "boolean",
+        )?);
     }
     Ok(())
 }
 
 /// `emitExperimentalWarning(feature)`: once per environment, which marks the feature in
 /// its builtin cache.
-pub(crate) fn warn_experimental_once(c: &mut Context<'_>, feature: &'static str, message: &str) -> Result<(), RootedError> {
+pub(crate) fn warn_experimental_once(
+    c: &mut Context<'_>,
+    feature: &'static str,
+    message: &str,
+) -> Result<(), RootedError> {
     let mut first = false;
     crate::host::shared_vm::commonjs::cached_native_binding(c, feature, |c| {
         first = true;
@@ -164,7 +216,10 @@ pub(crate) fn warn_experimental_once(c: &mut Context<'_>, feature: &'static str,
     if !first {
         return Ok(());
     }
-    let process = node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = node_state(c)
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let message = c.string_rooted(message);
     let kind = c.string_rooted("ExperimentalWarning");
     call_method(c, process, "emitWarning", &[message, kind])?;
@@ -183,7 +238,11 @@ fn coded_error(c: &mut Context<'_>, message: &str, code: &'static str) -> Rooted
 }
 
 /// `getHeapStatistics()`.
-pub(crate) fn get_heap_statistics(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_heap_statistics(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let values = heap_statistics(c);
     let result = c.object_rooted()?;
     for (name, value) in HEAP_STATISTICS.iter().zip(values) {
@@ -193,7 +252,11 @@ pub(crate) fn get_heap_statistics(c: &mut Context<'_>, _: RootId, _: &[RootId]) 
 }
 
 /// `getHeapSpaceStatistics()`: one record per V8 space.
-pub(crate) fn get_heap_space_statistics(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_heap_space_statistics(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut spaces = Vec::with_capacity(HEAP_SPACES.len());
     for name in HEAP_SPACES {
         let values = heap_space_statistics(c, name);
@@ -209,7 +272,11 @@ pub(crate) fn get_heap_space_statistics(c: &mut Context<'_>, _: RootId, _: &[Roo
 }
 
 /// `getHeapCodeStatistics()`.
-pub(crate) fn get_heap_code_statistics(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_heap_code_statistics(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     for name in HEAP_CODE_STATISTICS {
         put_number(c, result, name, 0.0)?;
@@ -218,13 +285,32 @@ pub(crate) fn get_heap_code_statistics(c: &mut Context<'_>, _: RootId, _: &[Root
 }
 
 /// `getCppHeapStatistics(type = 'detailed')`.
-pub(crate) fn get_cpp_heap_statistics(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_cpp_heap_statistics(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let level = arg(c, args, 0);
-    let level = if is_undefined(c, level) { c.string_rooted(DEFAULT_CPP_DETAIL_LEVEL) } else { level };
+    let level = if is_undefined(c, level) {
+        c.string_rooted(DEFAULT_CPP_DETAIL_LEVEL)
+    } else {
+        level
+    };
     let text = c.string_text(level)?;
-    let Some(level) = text.as_deref().and_then(|text| CPP_DETAIL_LEVELS.iter().find(|candidate| **candidate == text)) else {
-        let listed = CPP_DETAIL_LEVELS.map(|level| format!("'{level}'")).join(", ");
-        return Err(super::util_shared_vm::argument_value_error(c, level, "type", &format!("must be one of: {listed}"))?);
+    let Some(level) = text.as_deref().and_then(|text| {
+        CPP_DETAIL_LEVELS
+            .iter()
+            .find(|candidate| **candidate == text)
+    }) else {
+        let listed = CPP_DETAIL_LEVELS
+            .map(|level| format!("'{level}'"))
+            .join(", ");
+        return Err(super::util_shared_vm::argument_value_error(
+            c,
+            level,
+            "type",
+            &format!("must be one of: {listed}"),
+        )?);
     };
     let result = c.object_rooted()?;
     for name in CPP_HEAP_SIZES {
@@ -240,16 +326,26 @@ pub(crate) fn get_cpp_heap_statistics(c: &mut Context<'_>, _: RootId, args: &[Ro
 }
 
 /// `setFlagsFromString(flags)`: Quench has no V8 flags to set.
-pub(crate) fn set_flags_from_string(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_flags_from_string(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let flags = arg(c, args, 0);
     if c.string_text(flags)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, flags, "flags", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, flags, "flags", "string",
+        )?);
     }
     Ok(c.undefined())
 }
 
 /// `setHeapSnapshotNearHeapLimit(limit)`: Quench writes no snapshot near its limit.
-pub(crate) fn set_heap_snapshot_near_heap_limit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_heap_snapshot_near_heap_limit(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let limit = arg(c, args, 0);
     let maximum = c.number(f64::from(u32::MAX));
     super::util_shared_vm::validate_integer(c, limit, "limit", 1.0, maximum)?;
@@ -257,7 +353,11 @@ pub(crate) fn set_heap_snapshot_near_heap_limit(c: &mut Context<'_>, _: RootId, 
 }
 
 /// `takeCoverage()` and `stopCoverage()`: Quench writes no V8 coverage.
-pub(crate) fn coverage(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn coverage(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.undefined())
 }
 
@@ -272,7 +372,11 @@ fn validate_snapshot_options(c: &mut Context<'_>, options: RootId) -> Result<(),
 }
 
 /// `getHeapSnapshot(options)`: a Readable of the snapshot's JSON.
-pub(crate) fn get_heap_snapshot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_heap_snapshot(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let options = arg(c, args, 0);
     validate_snapshot_options(c, options)?;
     let stream = crate::host::shared_vm::commonjs::stream_module(c)?;
@@ -294,7 +398,12 @@ pub(crate) fn get_heap_snapshot(c: &mut Context<'_>, _: RootId, args: &[RootId])
 fn snapshot_filename(c: &mut Context<'_>) -> String {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let thread = node_state(c).borrow().messaging.context.as_ref().map_or(0, |context| context.thread_id);
+    let thread = node_state(c)
+        .borrow()
+        .messaging
+        .context
+        .as_ref()
+        .map_or(0, |context| context.thread_id);
     let now = chrono::Local::now();
     format!(
         "Heap.{}.{}.{}.{thread}.{sequence:0width$}.{HEAP_SNAPSHOT_EXTENSION}",
@@ -320,13 +429,26 @@ fn validated_path(c: &mut Context<'_>, path: RootId) -> Result<String, RootedErr
         let path = c.call_rooted(to_path, url, &[path])?;
         return c.to_string(path);
     }
-    Err(super::util_shared_vm::argument_type_error_with_expected(c, path, "path", "of type string or an instance of Buffer or URL")?)
+    Err(super::util_shared_vm::argument_type_error_with_expected(
+        c,
+        path,
+        "path",
+        "of type string or an instance of Buffer or URL",
+    )?)
 }
 
 /// `writeHeapSnapshot(filename, options)`: write the snapshot and return its file name.
-pub(crate) fn write_heap_snapshot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn write_heap_snapshot(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let filename = arg(c, args, 0);
-    let filename = if is_undefined(c, filename) { None } else { Some(validated_path(c, filename)?) };
+    let filename = if is_undefined(c, filename) {
+        None
+    } else {
+        Some(validated_path(c, filename)?)
+    };
     let options = arg(c, args, 1);
     validate_snapshot_options(c, options)?;
     let filename = match filename {
@@ -335,14 +457,22 @@ pub(crate) fn write_heap_snapshot(c: &mut Context<'_>, _: RootId, args: &[RootId
     };
     if let Err(error) = std::fs::write(&filename, EMPTY_HEAP_SNAPSHOT) {
         let message = format!("{error}, open '{filename}'");
-        return Err(coded_error(c, &message, crate::modules::codes::HEAP_SNAPSHOT_FAILED));
+        return Err(coded_error(
+            c,
+            &message,
+            crate::modules::codes::HEAP_SNAPSHOT_FAILED,
+        ));
     }
     Ok(c.string_rooted(&filename))
 }
 
 /// `queryObjects(constructor, options)`: how many live objects `constructor.prototype`
 /// heads the prototype of, or their summaries.
-pub(crate) fn query_objects_public(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn query_objects_public(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let constructor = arg(c, args, 0);
     validate_function(c, constructor, "constructor")?;
     let options = arg(c, args, 1);
@@ -352,10 +482,22 @@ pub(crate) fn query_objects_public(c: &mut Context<'_>, receiver: RootId, args: 
         validate_object(c, options, "options")?;
         get(c, options, "format")?
     };
-    let format = if c.truthy_rooted(format)? { format } else { c.string_rooted(QUERY_FORMATS[0]) };
+    let format = if c.truthy_rooted(format)? {
+        format
+    } else {
+        c.string_rooted(QUERY_FORMATS[0])
+    };
     let text = c.string_text(format)?;
-    let Some(format) = text.as_deref().and_then(|text| QUERY_FORMATS.iter().find(|candidate| **candidate == text)) else {
-        return Err(super::util_shared_vm::argument_value_error(c, format, "options.format", "is invalid")?);
+    let Some(format) = text
+        .as_deref()
+        .and_then(|text| QUERY_FORMATS.iter().find(|candidate| **candidate == text))
+    else {
+        return Err(super::util_shared_vm::argument_value_error(
+            c,
+            format,
+            "options.format",
+            "is invalid",
+        )?);
     };
     warn_experimental_once(c, "\0warned:v8.queryObjects", QUERY_OBJECTS_WARNING)?;
     let prototype = get(c, constructor, "prototype")?;
@@ -366,7 +508,10 @@ pub(crate) fn query_objects_public(c: &mut Context<'_>, receiver: RootId, args: 
     }
     let mut summaries = Vec::with_capacity(objects.len());
     for object in objects {
-        let options = super::console_format_shared_vm::Options { depth: Some(0.0), ..Default::default() };
+        let options = super::console_format_shared_vm::Options {
+            depth: Some(0.0),
+            ..Default::default()
+        };
         let summary = super::console_format_shared_vm::inspect(c, object, options)?;
         summaries.push(c.string_rooted(&summary));
     }
@@ -375,17 +520,32 @@ pub(crate) fn query_objects_public(c: &mut Context<'_>, receiver: RootId, args: 
 
 /// `startupSnapshot.isBuildingSnapshot()`: Node reads its flag cell, whose 0 means no.
 /// Quench's startup snapshots are its own, never built from a user program.
-pub(crate) fn is_building_snapshot(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn is_building_snapshot(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     const NOT_BUILDING: f64 = 0.0;
     Ok(c.number(NOT_BUILDING))
 }
 
 /// The other `startupSnapshot` methods, which only a snapshot build may call.
-pub(crate) fn not_building_snapshot(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    Err(coded_error(c, NOT_BUILDING_SNAPSHOT, crate::modules::codes::NOT_BUILDING_SNAPSHOT))
+pub(crate) fn not_building_snapshot(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    Err(coded_error(
+        c,
+        NOT_BUILDING_SNAPSHOT,
+        crate::modules::codes::NOT_BUILDING_SNAPSHOT,
+    ))
 }
 
-fn object_with_methods(c: &mut Context<'_>, methods: &[(&str, crate::host::shared_vm::MarkedOperation)]) -> Result<RootId, RootedError> {
+fn object_with_methods(
+    c: &mut Context<'_>,
+    methods: &[(&str, crate::host::shared_vm::MarkedOperation)],
+) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     for (name, operation) in methods {
         let function = c.host_function_named(operation.id(), name)?;
@@ -402,7 +562,11 @@ fn promise_hook_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let hooks = c.array_rooted(&[])?;
             put(c, registry, kind, hooks)?;
         }
-        let emit = c.host_function_named_with_data(crate::host::shared_vm::operation!("v8PromiseHooksEmit"), "emit", registry)?;
+        let emit = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("v8PromiseHooksEmit"),
+            "emit",
+            registry,
+        )?;
         put(c, registry, "emit", emit)?;
         Ok(registry)
     })
@@ -415,7 +579,11 @@ fn hook_kind(c: &mut Context<'_>) -> Result<usize, RootedError> {
 }
 
 /// `promiseHooks.onInit(hook)` and its siblings: subscribe `hook`, returning its stop.
-pub(crate) fn add_promise_hook(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn add_promise_hook(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let kind = hook_kind(c)?;
     let (name, _, argument_name) = PROMISE_HOOKS[kind];
     let hook = arg(c, args, 0);
@@ -429,11 +597,19 @@ pub(crate) fn add_promise_hook(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     super::promise_hooks_shared_vm::set_registry(c, registry, &[registry])?;
     let kind = c.number(kind as f64);
     let data = c.array_rooted(&[kind, hook])?;
-    c.host_function_named_with_data(crate::host::shared_vm::operation!("v8PromiseHookStop"), "stop", data)
+    c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("v8PromiseHookStop"),
+        "stop",
+        data,
+    )
 }
 
 /// A hook's stop: unsubscribe it; with no hook left, promises are no longer observed.
-pub(crate) fn stop_promise_hook(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn stop_promise_hook(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let [kind, hook] = match c.array_like_values_rooted(data)?[..] {
         [kind, hook] => [kind, hook],
@@ -468,7 +644,11 @@ pub(crate) fn stop_promise_hook(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
 }
 
 /// The registry's `emit(kind, ...args)`: run that kind's hooks.
-pub(crate) fn emit_promise_hooks(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn emit_promise_hooks(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let registry = c.host_function_data()?;
     let kind = arg(c, args, 0);
     let kind = c.to_string(kind)?;
@@ -481,23 +661,43 @@ pub(crate) fn emit_promise_hooks(c: &mut Context<'_>, _: RootId, args: &[RootId]
 }
 
 /// `promiseHooks.createHook({ init, before, after, settled })`: one stop for them all.
-pub(crate) fn create_promise_hook(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_promise_hook(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let hooks = arg(c, args, 0);
-    let hooks = if is_undefined(c, hooks) { c.object_rooted()? } else { hooks };
+    let hooks = if is_undefined(c, hooks) {
+        c.object_rooted()?
+    } else {
+        hooks
+    };
     let mut stops = Vec::new();
     for (kind, (name, _, _)) in PROMISE_HOOKS.iter().enumerate() {
         let hook = get(c, hooks, name)?;
         if c.truthy_rooted(hook)? {
             let kind = c.number(kind as f64);
-            let add = c.host_function_named_with_data(crate::host::shared_vm::operation!("v8AddPromiseHook"), name, kind)?;
+            let add = c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("v8AddPromiseHook"),
+                name,
+                kind,
+            )?;
             stops.push(c.call_rooted(add, receiver, &[hook])?);
         }
     }
     let stops = c.array_rooted(&stops)?;
-    c.host_function_named_with_data(crate::host::shared_vm::operation!("v8PromiseHooksStopAll"), "", stops)
+    c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("v8PromiseHooksStopAll"),
+        "",
+        stops,
+    )
 }
 
-pub(crate) fn stop_all_promise_hooks(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn stop_all_promise_hooks(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let stops = c.host_function_data()?;
     let undefined = c.undefined();
     for stop in c.array_like_values_rooted(stops)? {
@@ -507,10 +707,20 @@ pub(crate) fn stop_all_promise_hooks(c: &mut Context<'_>, _: RootId, _: &[RootId
 }
 
 fn promise_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let object = object_with_methods(c, &[("createHook", crate::host::shared_vm::marked_operation!("v8CreatePromiseHook"))])?;
+    let object = object_with_methods(
+        c,
+        &[(
+            "createHook",
+            crate::host::shared_vm::marked_operation!("v8CreatePromiseHook"),
+        )],
+    )?;
     for (kind, (_, name, _)) in PROMISE_HOOKS.iter().enumerate() {
         let kind = c.number(kind as f64);
-        let function = c.host_function_named_with_data(crate::host::shared_vm::operation!("v8AddPromiseHook"), name, kind)?;
+        let function = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("v8AddPromiseHook"),
+            name,
+            kind,
+        )?;
         put(c, object, name, function)?;
     }
     Ok(object)
@@ -524,7 +734,11 @@ fn profiler_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn profiler_state(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, RootedError> {
     let key = profiler_key(c)?;
-    let state = if c.is_object_rooted(receiver)? { c.get_property_rooted(receiver, key)? } else { c.undefined() };
+    let state = if c.is_object_rooted(receiver)? {
+        c.get_property_rooted(receiver, key)?
+    } else {
+        c.undefined()
+    };
     if is_undefined(c, state) {
         let error = c.type_error_rooted("Illegal invocation")?;
         return Err(c.throw(error));
@@ -533,9 +747,14 @@ fn profiler_state(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, Roote
 }
 
 /// `new GCProfiler()`.
-pub(crate) fn gc_profiler(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn gc_profiler(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted("Class constructor GCProfiler cannot be invoked without 'new'")?;
+        let error =
+            c.type_error_rooted("Class constructor GCProfiler cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
     let key = profiler_key(c)?;
@@ -546,11 +765,17 @@ pub(crate) fn gc_profiler(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -
 }
 
 fn now_milliseconds() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_millis() as f64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |elapsed| elapsed.as_millis() as f64)
 }
 
 /// `profiler.start()`: begins once.
-pub(crate) fn gc_profiler_start(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn gc_profiler_start(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = profiler_state(c, receiver)?;
     let current = get(c, state, profiler::STATE)?;
     if c.to_number(current)? == profiler::INITIALIZED {
@@ -561,7 +786,11 @@ pub(crate) fn gc_profiler_start(c: &mut Context<'_>, receiver: RootId, _: &[Root
 }
 
 /// `profiler.stop()`: the profile once started; Quench reports no collector events.
-pub(crate) fn gc_profiler_stop(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn gc_profiler_stop(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = profiler_state(c, receiver)?;
     let current = get(c, state, profiler::STATE)?;
     if c.to_number(current)? != profiler::STARTED {
@@ -593,7 +822,11 @@ fn serdes_class(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> 
 }
 
 /// `new DefaultSerializer()`: a `Serializer` writing array buffer views as host objects.
-pub(crate) fn default_serializer(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn default_serializer(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     super::serdes_shared_vm::serializer(c, receiver, &[])?;
     let yes = c.boolean(true);
     super::serdes_shared_vm::treat_views_as_host_objects(c, receiver, &[yes])?;
@@ -601,12 +834,20 @@ pub(crate) fn default_serializer(c: &mut Context<'_>, receiver: RootId, _: &[Roo
 }
 
 /// `new DefaultDeserializer(buffer)`.
-pub(crate) fn default_deserializer(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn default_deserializer(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     super::serdes_shared_vm::deserializer(c, receiver, args)
 }
 
 /// `DefaultSerializer.prototype._writeHostObject(view)`.
-pub(crate) fn write_host_object(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn write_host_object(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let output = super::serdes_shared_vm::serializer_output(c, receiver)?;
     if !super::serdes_shared_vm::write_view(c, &output, view)? {
@@ -620,12 +861,19 @@ pub(crate) fn write_host_object(c: &mut Context<'_>, receiver: RootId, args: &[R
 }
 
 /// `DefaultDeserializer.prototype._readHostObject()`.
-pub(crate) fn read_host_object(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn read_host_object(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = super::serdes_shared_vm::deserializer_input(c, receiver)?;
     let view = get(c, receiver, "buffer")?;
     let storage = c.buffer_storage_rooted(view)?;
     let Some(storage) = storage else {
-        return Err(super::serdes_shared_vm::throw_error(c, super::serdes_shared_vm::DESERIALIZATION_ERROR));
+        return Err(super::serdes_shared_vm::throw_error(
+            c,
+            super::serdes_shared_vm::DESERIALIZATION_ERROR,
+        ));
     };
     match super::serdes_shared_vm::read_view(c, &input, storage.buffer, storage.byte_offset)? {
         Some(view) => Ok(view),
@@ -637,11 +885,17 @@ pub(crate) fn read_host_object(c: &mut Context<'_>, receiver: RootId, _: &[RootI
 }
 
 /// `Deserializer.prototype.readRawBytes(length)`: a Buffer over the next `length` bytes.
-pub(crate) fn read_raw_bytes(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn read_raw_bytes(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let length = arg(c, args, 0);
     let offset = super::serdes_shared_vm::read_raw_bytes(c, receiver, &[length])?;
     let view = get(c, receiver, "buffer")?;
-    let storage = c.buffer_storage_rooted(view)?.ok_or_else(|| RootedError::host("deserializer buffer is no view"))?;
+    let storage = c
+        .buffer_storage_rooted(view)?
+        .ok_or_else(|| RootedError::host("deserializer buffer is no view"))?;
     let offset = c.to_number(offset)? + storage.byte_offset as f64;
     let buffer = super::buffer_shared_vm::fast_buffer_constructor(c)?;
     let offset = c.number(offset);
@@ -658,11 +912,26 @@ fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         put(c, prototype, "_getDataCloneError", error)?;
         let deserializer = serdes_class(c, "Deserializer")?;
         let prototype = get(c, deserializer, "prototype")?;
-        let read = c.host_function_named(crate::host::shared_vm::operation!("v8ReadRawBytes"), "readRawBytes")?;
+        let read = c.host_function_named(
+            crate::host::shared_vm::operation!("v8ReadRawBytes"),
+            "readRawBytes",
+        )?;
         put(c, prototype, "readRawBytes", read)?;
         for (name, operation, base, method, method_operation) in [
-            ("DefaultSerializer", crate::host::shared_vm::operation!("v8DefaultSerializer"), serializer, "_writeHostObject", crate::host::shared_vm::operation!("v8WriteHostObject")),
-            ("DefaultDeserializer", crate::host::shared_vm::operation!("v8DefaultDeserializer"), deserializer, "_readHostObject", crate::host::shared_vm::operation!("v8ReadHostObject")),
+            (
+                "DefaultSerializer",
+                crate::host::shared_vm::operation!("v8DefaultSerializer"),
+                serializer,
+                "_writeHostObject",
+                crate::host::shared_vm::operation!("v8WriteHostObject"),
+            ),
+            (
+                "DefaultDeserializer",
+                crate::host::shared_vm::operation!("v8DefaultDeserializer"),
+                deserializer,
+                "_readHostObject",
+                crate::host::shared_vm::operation!("v8ReadHostObject"),
+            ),
         ] {
             let class = c.host_constructor_named(operation, name)?;
             let prototype = extend(c, class, base)?;
@@ -678,7 +947,11 @@ fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// `serialize(value)`: the value through a `DefaultSerializer`, header first.
-pub(crate) fn serialize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn serialize(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let classes = classes(c)?;
     let class = get(c, classes, "DefaultSerializer")?;
@@ -689,7 +962,11 @@ pub(crate) fn serialize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
 }
 
 /// `deserialize(buffer)`: the value a `DefaultDeserializer` reads after the header.
-pub(crate) fn deserialize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn deserialize(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let buffer = arg(c, args, 0);
     let classes = classes(c)?;
     let class = get(c, classes, "DefaultDeserializer")?;
@@ -702,54 +979,139 @@ pub(crate) fn deserialize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let classes = classes(c)?;
-    let function = |c: &mut Context<'_>, module: RootId, name: &str, operation: crate::host::shared_vm::MarkedOperation| -> Result<(), RootedError> {
+    let function = |c: &mut Context<'_>,
+                    module: RootId,
+                    name: &str,
+                    operation: crate::host::shared_vm::MarkedOperation|
+     -> Result<(), RootedError> {
         let function = c.host_function_named(operation.id(), name)?;
         put(c, module, name, function)
     };
     for (name, operation) in [
-        ("cachedDataVersionTag", crate::host::shared_vm::marked_operation!("v8CachedDataVersionTag")),
-        ("getHeapSnapshot", crate::host::shared_vm::marked_operation!("v8GetHeapSnapshot")),
-        ("getHeapStatistics", crate::host::shared_vm::marked_operation!("v8GetHeapStatistics")),
-        ("getHeapSpaceStatistics", crate::host::shared_vm::marked_operation!("v8GetHeapSpaceStatistics")),
-        ("getHeapCodeStatistics", crate::host::shared_vm::marked_operation!("v8GetHeapCodeStatistics")),
-        ("getCppHeapStatistics", crate::host::shared_vm::marked_operation!("v8GetCppHeapStatistics")),
-        ("setFlagsFromString", crate::host::shared_vm::marked_operation!("v8SetFlagsFromString")),
+        (
+            "cachedDataVersionTag",
+            crate::host::shared_vm::marked_operation!("v8CachedDataVersionTag"),
+        ),
+        (
+            "getHeapSnapshot",
+            crate::host::shared_vm::marked_operation!("v8GetHeapSnapshot"),
+        ),
+        (
+            "getHeapStatistics",
+            crate::host::shared_vm::marked_operation!("v8GetHeapStatistics"),
+        ),
+        (
+            "getHeapSpaceStatistics",
+            crate::host::shared_vm::marked_operation!("v8GetHeapSpaceStatistics"),
+        ),
+        (
+            "getHeapCodeStatistics",
+            crate::host::shared_vm::marked_operation!("v8GetHeapCodeStatistics"),
+        ),
+        (
+            "getCppHeapStatistics",
+            crate::host::shared_vm::marked_operation!("v8GetCppHeapStatistics"),
+        ),
+        (
+            "setFlagsFromString",
+            crate::host::shared_vm::marked_operation!("v8SetFlagsFromString"),
+        ),
     ] {
         function(c, module, name, operation)?;
     }
-    for name in ["Serializer", "Deserializer", "DefaultSerializer", "DefaultDeserializer"] {
+    for name in [
+        "Serializer",
+        "Deserializer",
+        "DefaultSerializer",
+        "DefaultDeserializer",
+    ] {
         let class = get(c, classes, name)?;
         put(c, module, name, class)?;
     }
     for (name, operation) in [
-        ("deserialize", crate::host::shared_vm::marked_operation!("v8Deserialize")),
-        ("takeCoverage", crate::host::shared_vm::marked_operation!("v8Coverage")),
-        ("stopCoverage", crate::host::shared_vm::marked_operation!("v8Coverage")),
-        ("serialize", crate::host::shared_vm::marked_operation!("v8Serialize")),
-        ("writeHeapSnapshot", crate::host::shared_vm::marked_operation!("v8WriteHeapSnapshot")),
+        (
+            "deserialize",
+            crate::host::shared_vm::marked_operation!("v8Deserialize"),
+        ),
+        (
+            "takeCoverage",
+            crate::host::shared_vm::marked_operation!("v8Coverage"),
+        ),
+        (
+            "stopCoverage",
+            crate::host::shared_vm::marked_operation!("v8Coverage"),
+        ),
+        (
+            "serialize",
+            crate::host::shared_vm::marked_operation!("v8Serialize"),
+        ),
+        (
+            "writeHeapSnapshot",
+            crate::host::shared_vm::marked_operation!("v8WriteHeapSnapshot"),
+        ),
     ] {
         function(c, module, name, operation)?;
     }
     let hooks = promise_hooks(c)?;
     put(c, module, "promiseHooks", hooks)?;
-    function(c, module, "queryObjects", crate::host::shared_vm::marked_operation!("v8QueryObjectsPublic"))?;
+    function(
+        c,
+        module,
+        "queryObjects",
+        crate::host::shared_vm::marked_operation!("v8QueryObjectsPublic"),
+    )?;
     let snapshot = object_with_methods(
         c,
         &[
-            ("addDeserializeCallback", crate::host::shared_vm::marked_operation!("v8NotBuildingSnapshot")),
-            ("addSerializeCallback", crate::host::shared_vm::marked_operation!("v8NotBuildingSnapshot")),
-            ("setDeserializeMainFunction", crate::host::shared_vm::marked_operation!("v8NotBuildingSnapshot")),
-            ("isBuildingSnapshot", crate::host::shared_vm::marked_operation!("v8IsBuildingSnapshot")),
+            (
+                "addDeserializeCallback",
+                crate::host::shared_vm::marked_operation!("v8NotBuildingSnapshot"),
+            ),
+            (
+                "addSerializeCallback",
+                crate::host::shared_vm::marked_operation!("v8NotBuildingSnapshot"),
+            ),
+            (
+                "setDeserializeMainFunction",
+                crate::host::shared_vm::marked_operation!("v8NotBuildingSnapshot"),
+            ),
+            (
+                "isBuildingSnapshot",
+                crate::host::shared_vm::marked_operation!("v8IsBuildingSnapshot"),
+            ),
         ],
     )?;
     put(c, module, "startupSnapshot", snapshot)?;
-    function(c, module, "setHeapSnapshotNearHeapLimit", crate::host::shared_vm::marked_operation!("v8SetHeapSnapshotNearHeapLimit"))?;
-    let profiler = c.host_constructor_named(crate::host::shared_vm::operation!("v8GcProfiler"), "GCProfiler")?;
+    function(
+        c,
+        module,
+        "setHeapSnapshotNearHeapLimit",
+        crate::host::shared_vm::marked_operation!("v8SetHeapSnapshotNearHeapLimit"),
+    )?;
+    let profiler = c.host_constructor_named(
+        crate::host::shared_vm::operation!("v8GcProfiler"),
+        "GCProfiler",
+    )?;
     let prototype = get(c, profiler, "prototype")?;
     let start = crate::host::shared_vm::operation!("v8GcProfilerStart");
-    methods(c, prototype, &[("start", start), ("stop", crate::host::shared_vm::operation!("v8GcProfilerStop"))])?;
+    methods(
+        c,
+        prototype,
+        &[
+            ("start", start),
+            (
+                "stop",
+                crate::host::shared_vm::operation!("v8GcProfilerStop"),
+            ),
+        ],
+    )?;
     put(c, module, "GCProfiler", profiler)?;
-    function(c, module, "isStringOneByteRepresentation", crate::host::shared_vm::marked_operation!("v8IsStringOneByteRepresentation"))?;
+    function(
+        c,
+        module,
+        "isStringOneByteRepresentation",
+        crate::host::shared_vm::marked_operation!("v8IsStringOneByteRepresentation"),
+    )?;
     Ok(module)
 }
 
@@ -759,10 +1121,22 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         object_with_methods(
             c,
             &[
-                ("cachedDataVersionTag", crate::host::shared_vm::marked_operation!("v8CachedDataVersionTag")),
-                ("setFlagsFromString", crate::host::shared_vm::marked_operation!("v8SetFlagsFromString")),
-                ("setHeapSnapshotNearHeapLimit", crate::host::shared_vm::marked_operation!("v8SetHeapSnapshotNearHeapLimit")),
-                ("isStringOneByteRepresentation", crate::host::shared_vm::marked_operation!("v8IsStringOneByteRepresentation")),
+                (
+                    "cachedDataVersionTag",
+                    crate::host::shared_vm::marked_operation!("v8CachedDataVersionTag"),
+                ),
+                (
+                    "setFlagsFromString",
+                    crate::host::shared_vm::marked_operation!("v8SetFlagsFromString"),
+                ),
+                (
+                    "setHeapSnapshotNearHeapLimit",
+                    crate::host::shared_vm::marked_operation!("v8SetHeapSnapshotNearHeapLimit"),
+                ),
+                (
+                    "isStringOneByteRepresentation",
+                    crate::host::shared_vm::marked_operation!("v8IsStringOneByteRepresentation"),
+                ),
             ],
         )
     })
@@ -771,14 +1145,32 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// `internalBinding('heap_utils')`.
 pub(crate) fn heap_utils_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:heap_utils", |c| {
-        object_with_methods(c, &[("triggerHeapSnapshot", crate::host::shared_vm::marked_operation!("v8WriteHeapSnapshot")), ("createHeapSnapshotStream", crate::host::shared_vm::marked_operation!("v8GetHeapSnapshot"))])
+        object_with_methods(
+            c,
+            &[
+                (
+                    "triggerHeapSnapshot",
+                    crate::host::shared_vm::marked_operation!("v8WriteHeapSnapshot"),
+                ),
+                (
+                    "createHeapSnapshotStream",
+                    crate::host::shared_vm::marked_operation!("v8GetHeapSnapshot"),
+                ),
+            ],
+        )
     })
 }
 
 /// `internalBinding('internal_only_v8')`.
 pub(crate) fn internal_only_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:internal_only_v8", |c| {
-        object_with_methods(c, &[("queryObjects", crate::host::shared_vm::marked_operation!("v8QueryObjects"))])
+        object_with_methods(
+            c,
+            &[(
+                "queryObjects",
+                crate::host::shared_vm::marked_operation!("v8QueryObjects"),
+            )],
+        )
     })
 }
 
@@ -786,7 +1178,22 @@ pub(crate) fn internal_only_binding(c: &mut Context<'_>) -> Result<RootId, Roote
 fn heap_statistics(c: &mut Context<'_>) -> [f64; HEAP_STATISTICS.len()] {
     const NATIVE_CONTEXTS: f64 = 1.0;
     let [used, reserved, limit] = heap_sizes(c);
-    [reserved, 0.0, reserved, (limit - reserved).max(0.0), used, limit, 0.0, 0.0, 0.0, NATIVE_CONTEXTS, 0.0, 0.0, 0.0, 0.0]
+    [
+        reserved,
+        0.0,
+        reserved,
+        (limit - reserved).max(0.0),
+        used,
+        limit,
+        0.0,
+        0.0,
+        0.0,
+        NATIVE_CONTEXTS,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
 }
 
 /// One space's statistics, in `HEAP_SPACE_STATISTICS` order: Quench's heap is `HEAP_SPACE`.
@@ -804,14 +1211,24 @@ pub(crate) fn cached_data_tag() -> u32 {
     const FNV_OFFSET: u32 = 0x811c_9dc5;
     const FNV_PRIME: u32 = 0x0100_0193;
     let identity = concat!("quench-", env!("CARGO_PKG_VERSION"));
-    identity.bytes().fold(FNV_OFFSET, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME))
+    identity.bytes().fold(FNV_OFFSET, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME)
+    })
 }
 
-pub(crate) fn cached_data_version_tag(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn cached_data_version_tag(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.number(f64::from(cached_data_tag())))
 }
 
-pub(crate) fn is_string_one_byte_representation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn is_string_one_byte_representation(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = match args.first() {
         Some(value) => c.string_code_units(*value)?,
         None => None,
@@ -839,9 +1256,9 @@ mod tests {
     #[test]
     fn max_old_space_size_sets_the_old_generation() {
         let limit = heap_size_limit(&["--max-old-space-size=512".to_owned()]);
-        assert_eq!(limit, 512 * MIB + YOUNG_GENERATION_SEMI_SPACES * MAX_SEMI_SPACE_SIZE);
+        assert_eq!(
+            limit,
+            512 * MIB + YOUNG_GENERATION_SEMI_SPACES * MAX_SEMI_SPACE_SIZE
+        );
     }
 }
-
-
-

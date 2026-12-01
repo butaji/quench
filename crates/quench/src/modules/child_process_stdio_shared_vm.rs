@@ -1,5 +1,8 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
-use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
 
@@ -136,10 +139,20 @@ fn normalize_for(
         };
         if matches!(*specification, Specification::Ipc) {
             if synchronous {
-                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::IPC_SYNC_FORK, "IPC cannot be used with synchronous forks"));
+                return Err(throw_plain_coded(
+                    context,
+                    Plain::Error,
+                    crate::modules::codes::IPC_SYNC_FORK,
+                    "IPC cannot be used with synchronous forks",
+                ));
             }
             if ipc {
-                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::IPC_ONE_PIPE, "Child process can have only one IPC pipe"));
+                return Err(throw_plain_coded(
+                    context,
+                    Plain::Error,
+                    crate::modules::codes::IPC_ONE_PIPE,
+                    "Child process can have only one IPC pipe",
+                ));
             }
             ipc = true;
         }
@@ -147,10 +160,7 @@ fn normalize_for(
     Ok(result)
 }
 
-fn channel(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<Specification, RootedError> {
+fn channel(context: &mut NativeContext<'_>, value: RootId) -> Result<Specification, RootedError> {
     if context
         .rooted_value(value)
         .is_some_and(|value| value.is_null() || value.is_undefined())
@@ -332,7 +342,7 @@ fn invalid(
     Ok(throw_plain_coded(context, Plain::TypeError, code, &message))
 }
 
-use super::child_process_ipc_shared_vm::{IpcChannel, Serialization, SERIALIZATION_MODE_VARIABLE};
+use super::child_process_ipc_shared_vm::{IpcChannel, SERIALIZATION_MODE_VARIABLE, Serialization};
 
 pub(crate) struct Configured {
     pub(crate) ipc: Option<IpcChannel>,
@@ -351,7 +361,12 @@ pub(crate) fn configure(
         .iter()
         .position(|value| matches!(value, Specification::Ipc));
     let channel = match ipc_index {
-        Some(index) => Some(ipc_channel(command, index, specifications.len(), serialization)?),
+        Some(index) => Some(ipc_channel(
+            command,
+            index,
+            specifications.len(),
+            serialization,
+        )?),
         None => None,
     };
     #[cfg(unix)]
@@ -545,7 +560,12 @@ fn ipc_channel(
 }
 
 #[cfg(not(unix))]
-fn ipc_channel(_: &mut std::process::Command, _: usize, _: usize, _: Serialization) -> std::io::Result<IpcChannel> {
+fn ipc_channel(
+    _: &mut std::process::Command,
+    _: usize,
+    _: usize,
+    _: Serialization,
+) -> std::io::Result<IpcChannel> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "IPC channels are unavailable on this platform",

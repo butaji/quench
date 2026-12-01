@@ -1,8 +1,10 @@
 //! The existing Node host adapted to the shared VM; Node policy stays in modules.
 
-use crate::modules::js::{node_host, node_state};
 use super::NodeHost;
-use quench_runtime::{HostCallback, HostFunctionDescriptor, NativeContext, RootedError, SystemHost};
+use crate::modules::js::{node_host, node_state};
+use quench_runtime::{
+    HostCallback, HostFunctionDescriptor, NativeContext, RootedError, SystemHost,
+};
 
 pub(crate) mod commonjs;
 mod module_sources;
@@ -11,13 +13,13 @@ pub(crate) mod commonjs_exports;
 mod esm_errors;
 pub(crate) mod typescript_files;
 use typescript_files::TypeScriptFile;
-mod operation_index;
 mod catalog;
 mod import_location;
-pub(crate) use import_location::referrer_location;
+mod operation_index;
 pub(crate) use catalog::BOOTSTRAP_ABI;
-pub use catalog::{OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
-use catalog::{global_operations, BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS};
+use catalog::{BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS, global_operations};
+pub use catalog::{OPERATION_CALLBACK_PATHS, OPERATION_CALLBACKS};
+pub(crate) use import_location::referrer_location;
 pub(crate) mod esm_wasm;
 pub(crate) use commonjs::source_kind;
 
@@ -27,7 +29,16 @@ pub(crate) use operation_index::static_operation;
 /// The globals host code reads by name as it runs (`get_property_rooted(global, ..)`), whose
 /// pending lazy initializers an image keeps whatever names its program uses
 /// (`aot::cli`): `structuredClone` reads `process`, a stream reads `Buffer`, and so on.
-pub(crate) const HOST_READ_GLOBALS: &[&str] = &["process", "Buffer", "console", "TextDecoder", "TextEncoder", "URL", "AbortController", "DOMException"];
+pub(crate) const HOST_READ_GLOBALS: &[&str] = &[
+    "process",
+    "Buffer",
+    "console",
+    "TextDecoder",
+    "TextEncoder",
+    "URL",
+    "AbortController",
+    "DOMException",
+];
 
 /// An operation marked as one the code that names it makes (`operation!`): a static named
 /// `QUENCH_OPERATION_MARK` holding its index, which only that code refers to. Each static has a
@@ -43,7 +54,9 @@ impl MarkedOperation {
     pub(crate) fn id(self) -> quench_runtime::HostFunctionId {
         let mark: *const u32 = self.0;
         // SAFETY: the empty template only receives the address.
-        unsafe { ::core::arch::asm!("/* {mark} */", mark = in(reg) mark, options(nomem, nostack, preserves_flags)) };
+        unsafe {
+            ::core::arch::asm!("/* {mark} */", mark = in(reg) mark, options(nomem, nostack, preserves_flags))
+        };
         quench_runtime::HostFunctionId(*self.0)
     }
 }
@@ -92,11 +105,25 @@ pub(crate) use literal_operation as operation;
 /// The host's routes to the source frontend (`enable_dynamic_source`).
 pub(crate) struct HostSourceRoutes {
     /// A module's source from its file (`NodeHost::module_source`).
-    pub(crate) module_source: fn(&mut NodeHost, &std::path::Path, String, Vec<u8>) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError>,
+    pub(crate) module_source:
+        fn(
+            &mut NodeHost,
+            &std::path::Path,
+            String,
+            Vec<u8>,
+        ) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError>,
     /// The goal of a CommonJS file whose wrapper failed to compile (`commonjs::failed_wrapper_goal`).
-    pub(crate) failed_wrapper_goal: fn(&RootedError, &std::path::Path, &str) -> quench_runtime::SourceKind,
+    pub(crate) failed_wrapper_goal:
+        fn(&RootedError, &std::path::Path, &str) -> quench_runtime::SourceKind,
     /// A module request the image does not embed, resolved on the file system (`NodeHost::resolve_filesystem_import`).
-    filesystem_import: fn(&mut NodeHost, &str, &str, bool) -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError>,
+    filesystem_import:
+        fn(
+            &mut NodeHost,
+            &str,
+            &str,
+            bool,
+        )
+            -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError>,
     /// The interactive REPL a run with no entry starts (`repl::start_interactive`), which
     /// evaluates what it reads.
     pub(crate) interactive: fn(&mut quench_runtime::NativeContext<'_>) -> Result<(), RootedError>,
@@ -143,7 +170,6 @@ pub fn enable_wasm() {
     quench_runtime::enable_wasm_js();
 }
 
-
 impl quench_runtime::Host for NodeHost {
     fn observes_promise_lifecycle(&self) -> bool {
         self.shared_state.borrow().async_hooks.tracks_promises()
@@ -153,7 +179,10 @@ impl quench_runtime::Host for NodeHost {
     /// no Promise tracked and no hook tracking them, it does neither
     /// (`async_hooks_shared_vm::promise_job_boundary`).
     fn observes_promise_job_boundaries(&self) -> bool {
-        self.shared_state.borrow().async_hooks.observes_job_boundaries()
+        self.shared_state
+            .borrow()
+            .async_hooks
+            .observes_job_boundaries()
     }
 
     /// A collection boundary's releases (`resident_pages::release_at_collection`): under
@@ -188,14 +217,18 @@ impl quench_runtime::Host for NodeHost {
     /// NavierStokes `--jit` under MemoryFirst, plain x86_64 build, 2026-10-22: max RSS
     /// 10.84-10.94 -> 8.80-8.89 MB, Score within noise).
     fn before_native_compilation(&mut self) {
-        crate::host::resident_pages::at_native_compilation(crate::host::resident_pages::NativeCompilation::Before);
+        crate::host::resident_pages::at_native_compilation(
+            crate::host::resident_pages::NativeCompilation::Before,
+        );
     }
 
     /// The code generator's pages, and the allocator's pages its scratch memory freed, leave
     /// the resident set before the program runs on (V8-v7 Crypto `--jit` under MemoryFirst,
     /// plain x86_64 build, 2026-10-22: max RSS 6.82-6.84 -> 5.91 MB with the release before).
     fn after_native_compilation(&mut self) {
-        crate::host::resident_pages::at_native_compilation(crate::host::resident_pages::NativeCompilation::After);
+        crate::host::resident_pages::at_native_compilation(
+            crate::host::resident_pages::NativeCompilation::After,
+        );
     }
 
     /// Snapshots and compile-cache entries are tracked read-only mappings
@@ -205,14 +238,22 @@ impl quench_runtime::Host for NodeHost {
     }
 
     #[cfg(feature = "native-execution")]
-    fn kept_native_program(&mut self, name: &str, parts: &[&str]) -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError> {
+    fn kept_native_program(
+        &mut self,
+        name: &str,
+        parts: &[&str],
+    ) -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError> {
         match self.native_program_resolver.as_mut() {
             Some(resolve) => resolve(name, parts),
             None => Ok(None),
         }
     }
 
-    fn kept_compiled_program(&mut self, name: &str, parts: &[&str]) -> Option<quench_runtime::KeptBytes> {
+    fn kept_compiled_program(
+        &mut self,
+        name: &str,
+        parts: &[&str],
+    ) -> Option<quench_runtime::KeptBytes> {
         crate::host::resident_pages::release_at_module_load();
         self.compile_cache.entry(name, parts)?.load()
     }
@@ -238,7 +279,9 @@ impl quench_runtime::Host for NodeHost {
     /// (lodash scenario, x86_64 VM, 2026-10-22: 45,700 madvise calls, 87 -> 372 ms).
     fn cached_program_decoded(&mut self) {
         if self.bootstrapped {
-            crate::host::resident_pages::at_compile_phase(quench_runtime::CompilePhase::CodeGeneration);
+            crate::host::resident_pages::at_compile_phase(
+                quench_runtime::CompilePhase::CodeGeneration,
+            );
         }
     }
 
@@ -247,7 +290,12 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn allows_natives_syntax(&self) -> bool {
-        self.shared_state.borrow().exec_argv.iter().any(|flag| matches!(flag.as_str(), "--allow-natives-syntax" | "--allow_natives_syntax"))
+        self.shared_state.borrow().exec_argv.iter().any(|flag| {
+            matches!(
+                flag.as_str(),
+                "--allow-natives-syntax" | "--allow_natives_syntax"
+            )
+        })
     }
 
     fn nonextensible_applies_to_private(&self) -> bool {
@@ -272,7 +320,9 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn validate_wasm(&mut self, bytes: &[u8], mode: quench_runtime::ExecutionMode) -> bool {
-        WASM_ROUTES.get().is_some_and(|routes| (routes.validate)(bytes, mode))
+        WASM_ROUTES
+            .get()
+            .is_some_and(|routes| (routes.validate)(bytes, mode))
     }
 
     fn compile_wasm(
@@ -280,12 +330,16 @@ impl quench_runtime::Host for NodeHost {
         bytes: &[u8],
         mode: quench_runtime::ExecutionMode,
     ) -> Result<quench_runtime::WasmModule, String> {
-        let routes = WASM_ROUTES.get().ok_or("WebAssembly compilation is not available in this host")?;
+        let routes = WASM_ROUTES
+            .get()
+            .ok_or("WebAssembly compilation is not available in this host")?;
         (routes.compile)(bytes, mode)
     }
 
     fn resolve_dynamic_import(
-        &mut self, referrer: &str, specifier: &str,
+        &mut self,
+        referrer: &str,
+        specifier: &str,
     ) -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
         self.resolve_module_request(referrer, specifier, false)
     }
@@ -415,7 +469,10 @@ impl quench_runtime::Host for NodeHost {
         }
     }
 
-    fn enter_unobserved_job(&mut self, entered: bool) -> Option<quench_runtime::HostExecutionContext> {
+    fn enter_unobserved_job(
+        &mut self,
+        entered: bool,
+    ) -> Option<quench_runtime::HostExecutionContext> {
         crate::modules::async_hooks_shared_vm::enter_unobserved_job(&self.shared_state, entered)
             .map(quench_runtime::HostExecutionContext)
     }
@@ -437,7 +494,10 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn release_promise_contexts(&mut self, contexts: &[quench_runtime::HostExecutionContext]) {
-        crate::modules::async_hooks_shared_vm::release_promise_contexts(&self.shared_state, contexts);
+        crate::modules::async_hooks_shared_vm::release_promise_contexts(
+            &self.shared_state,
+            contexts,
+        );
     }
 
     fn function_count(&self) -> usize {
@@ -467,7 +527,10 @@ impl quench_runtime::Host for NodeHost {
     /// A build-time run saved at rest settles only the lazy globals whose initializers its
     /// gate admits (`aot::prefix`): any other initializer is an input the image reads as it runs.
     fn settles_at_rest(&self, index: usize) -> bool {
-        !crate::aot::prefix::armed() || OPERATION_DESCRIPTORS.get(index).is_some_and(|descriptor| crate::aot::prefix::admits(descriptor.name))
+        !crate::aot::prefix::armed()
+            || OPERATION_DESCRIPTORS
+                .get(index)
+                .is_some_and(|descriptor| crate::aot::prefix::admits(descriptor.name))
     }
 
     fn function_row(&self, index: usize) -> Option<quench_runtime::staged::host_rows::HostRow> {
@@ -478,7 +541,8 @@ impl quench_runtime::Host for NodeHost {
     /// frame, only argument values and host state, and enters guest code, if at all, through
     /// the runtime's calls (`Host::host_function_runs_beside_activations`).
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
-        BESIDE_OPERATIONS.get(index / u64::BITS as usize)
+        BESIDE_OPERATIONS
+            .get(index / u64::BITS as usize)
             .is_some_and(|word| word & (1 << (index % u64::BITS as usize)) != 0)
     }
 
@@ -489,9 +553,7 @@ impl quench_runtime::Host for NodeHost {
         context.scoped(crate::modules::text_decoder_shared_vm::install_global)?;
         #[cfg(feature = "profile-memory")]
         context.profile_memory_checkpoint("node_text_decoder");
-        node_state(context)
-            .borrow_mut()
-            .reset_cached_vm_roots();
+        node_state(context).borrow_mut().reset_cached_vm_roots();
         context.scoped(crate::modules::process_shared_vm::initialize)?;
         #[cfg(feature = "profile-memory")]
         context.profile_memory_checkpoint("node_process");
@@ -546,8 +608,7 @@ fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         .event_targets_api
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
     let shape_key = crate::modules::js::get(context, event_data, "shapeKey")?;
-    let capture_key =
-        crate::modules::js::get(context, event_data, "captureKey")?;
+    let capture_key = crate::modules::js::get(context, event_data, "captureKey")?;
     let _ = (shape_key, capture_key);
     crate::modules::event_emitter_shared_vm::install_class(context, event_data)?;
     crate::modules::event_constructor_shared_vm::install(context)?;
@@ -608,41 +669,66 @@ fn install_gc_global(context: &mut NativeContext<'_>) -> Result<(), RootedError>
 
 /// One export-name authority for Node's ESM facade generation and AOT SDK staging.
 pub(crate) fn builtin_export_names(name: &str) -> &'static [String] {
-    static EXPORTS: std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>> = std::sync::OnceLock::new();
-    EXPORTS.get_or_init(|| serde_json::from_str(include_str!("builtin_esm_exports.json"))
-        .expect("generated Node builtin export names are valid JSON"))
-        .get(name).map(Vec::as_slice).unwrap_or(&[])
+    static EXPORTS: std::sync::OnceLock<std::collections::BTreeMap<String, Vec<String>>> =
+        std::sync::OnceLock::new();
+    EXPORTS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("builtin_esm_exports.json"))
+                .expect("generated Node builtin export names are valid JSON")
+        })
+        .get(name)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
 }
 
 impl NodeHost {
     /// The module `require(esm)` loads for `url`, a file the require resolved: an unknown
     /// extension loads as `.js` here, where an import would refuse it.
     pub(crate) fn resolve_required_module(
-        &mut self, referrer: &str, specifier: &str,
+        &mut self,
+        referrer: &str,
+        specifier: &str,
     ) -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
         self.resolve_module_request(referrer, specifier, true)
     }
 
     fn resolve_module_request(
-        &mut self, referrer: &str, specifier: &str, from_require: bool,
+        &mut self,
+        referrer: &str,
+        specifier: &str,
+        from_require: bool,
     ) -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
         #[cfg(feature = "native-execution")]
-        if let Some(module) = self.embedded_import(referrer, specifier)? { return Ok(Some(module)); }
+        if let Some(module) = self.embedded_import(referrer, specifier)? {
+            return Ok(Some(module));
+        }
         // A binary whose program makes no code resolves only what it embeds (`enable_dynamic_source`).
         let Some(filesystem_import) = source_route(|routes| routes.filesystem_import) else {
-            return Err(format!("module {specifier} cannot load: this executable compiles no source").into());
+            return Err(format!(
+                "module {specifier} cannot load: this executable compiles no source"
+            )
+            .into());
         };
         let module = filesystem_import(self, referrer, specifier, from_require)?;
-        if let Some(module) = &module { self.record_import(referrer, specifier, module)?; }
+        if let Some(module) = &module {
+            self.record_import(referrer, specifier, module)?;
+        }
         Ok(module)
     }
 
     /// The location `specifier` resolves to from `referrer`, which Node's loader caches as a
     /// resolution (`ModuleLoader#resolveCache`): `None` when the import has none to load.
     fn cached_import_location(
-        &mut self, referrer: &str, specifier: &str, from_require: bool,
+        &mut self,
+        referrer: &str,
+        specifier: &str,
+        from_require: bool,
     ) -> Result<Option<std::rc::Rc<ImportLocation>>, quench_runtime::ModuleLoadError> {
-        if let Some(location) = self.resolved_imports.get(referrer).and_then(|imports| imports.get(specifier)) {
+        if let Some(location) = self
+            .resolved_imports
+            .get(referrer)
+            .and_then(|imports| imports.get(specifier))
+        {
             return Ok(Some(std::rc::Rc::clone(location)));
         }
         let Some(location) = self.import_location(referrer, specifier, from_require)? else {
@@ -659,10 +745,15 @@ impl NodeHost {
     /// Node's source/interop policy for a resolved import; frozen images use its
     /// compiler-captured result through the same host contract.
     fn resolve_filesystem_import(
-        &mut self, referrer: &str, specifier: &str, from_require: bool,
+        &mut self,
+        referrer: &str,
+        specifier: &str,
+        from_require: bool,
     ) -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
         if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY {
-            return Err("native guest code required: module source resolution is unavailable".into());
+            return Err(
+                "native guest code required: module source resolution is unavailable".into(),
+            );
         }
         let builtin_name = specifier.strip_prefix("node:").unwrap_or(specifier);
         let builtin = crate::host::shared_vm::commonjs::is_builtin_specifier(specifier);
@@ -706,17 +797,27 @@ impl NodeHost {
     /// The module `name` compiles from `path`'s `bytes`: its text, or the facade over a
     /// CommonJS, JSON or WebAssembly file.
     pub(crate) fn module_source(
-        &mut self, path: &std::path::Path, name: String, bytes: Vec<u8>,
+        &mut self,
+        path: &std::path::Path,
+        name: String,
+        bytes: Vec<u8>,
     ) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError> {
         // A binary whose program makes no code reads no module's source (`enable_dynamic_source`).
         match source_route(|routes| routes.module_source) {
             Some(module_source) => module_source(self, path, name, bytes),
-            None => Err(format!("module {} cannot load: this executable compiles no source", path.display()).into()),
+            None => Err(format!(
+                "module {} cannot load: this executable compiles no source",
+                path.display()
+            )
+            .into()),
         }
     }
 
     fn module_source_text(
-        &mut self, path: &std::path::Path, name: String, bytes: Vec<u8>,
+        &mut self,
+        path: &std::path::Path,
+        name: String,
+        bytes: Vec<u8>,
     ) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError> {
         let extension = path
             .extension()
@@ -729,9 +830,13 @@ impl NodeHost {
         // `require`, so its goal is needed before anything is compiled (compile-first would
         // change the graph's shape: live ES bindings vs the facade). This costs one parse of
         // the file beyond the loader's own compile; the loader's compile is single-parse.
-        let kind = if extension == "json" { quench_runtime::SourceKind::Script }
-            else { commonjs::source_kind_of_real_bytes(path, &bytes)? };
-        self.record_module_bytes(path, kind, &bytes).map_err(|error| error.to_string())?;
+        let kind = if extension == "json" {
+            quench_runtime::SourceKind::Script
+        } else {
+            commonjs::source_kind_of_real_bytes(path, &bytes)?
+        };
+        self.record_module_bytes(path, kind, &bytes)
+            .map_err(|error| error.to_string())?;
         let source = if extension == "json" {
             commonjs::source_text(&bytes).into_owned()
         } else if kind == quench_runtime::SourceKind::Module {
@@ -742,16 +847,24 @@ impl NodeHost {
         // Node exposes no module's bytes: it rejects `type: "bytes"` and has source-phase
         // objects only for WebAssembly. So a CommonJS or JSON interop wrapper keeps only the
         // text it compiles, never the file it wraps.
-        Ok(quench_runtime::ModuleSource::text(name, source).with_typescript(
-            kind == quench_runtime::SourceKind::Module && TypeScriptFile::of_extension(extension).is_some_and(TypeScriptFile::loads_as_module),
-        ))
+        Ok(
+            quench_runtime::ModuleSource::text(name, source).with_typescript(
+                kind == quench_runtime::SourceKind::Module
+                    && TypeScriptFile::of_extension(extension)
+                        .is_some_and(TypeScriptFile::loads_as_module),
+            ),
+        )
     }
 
     /// The module of a WebAssembly file: a facade over its instance.
     fn wasm_module_source(
-        &mut self, path: &std::path::Path, name: String, bytes: &[u8],
+        &mut self,
+        path: &std::path::Path,
+        name: String,
+        bytes: &[u8],
     ) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError> {
-        self.record_module_bytes(path, quench_runtime::SourceKind::Module, bytes).map_err(|error| error.to_string())?;
+        self.record_module_bytes(path, quench_runtime::SourceKind::Module, bytes)
+            .map_err(|error| error.to_string())?;
         // Node's `wasm` format: the module record is a facade over the instance.
         let source = esm_wasm::facade(&name, path, bytes)?;
         Ok(quench_runtime::ModuleSource::text(name, source))
@@ -760,34 +873,31 @@ impl NodeHost {
     /// The facade a CommonJS file's module source is: its `module.exports`, and each export it
     /// names as a live binding.
     fn commonjs_facade(
-        &mut self, path: &std::path::Path, bytes: &[u8],
+        &mut self,
+        path: &std::path::Path,
+        bytes: &[u8],
     ) -> Result<String, quench_runtime::ModuleLoadError> {
         self.record_module_resolution(path, &path.to_string_lossy(), path)?;
-        let filename = serde_json::to_string(&path.to_string_lossy())
-            .map_err(|error| error.to_string())?;
+        let filename =
+            serde_json::to_string(&path.to_string_lossy()).map_err(|error| error.to_string())?;
         let mut source = format!(
             "import {{ createRequire as __quenchCreateRequire }} from 'node:module';\nconst __quenchRequire = __quenchCreateRequire({filename});\nconst __quenchModule = __quenchRequire({filename});\nexport default __quenchModule;\n"
         );
         source.push_str("export { __quenchModule as 'module.exports' };\n");
-        for (index, export) in
-            commonjs_exports::names(path, &commonjs::source_text(bytes))
-                .into_iter()
-                .enumerate()
+        for (index, export) in commonjs_exports::names(path, &commonjs::source_text(bytes))
+            .into_iter()
+            .enumerate()
         {
             let local = format!("__quenchExport{index}");
             source.push_str("const ");
             source.push_str(&local);
             source.push_str(" = __quenchModule[");
-            source.push_str(
-                &serde_json::to_string(&export).map_err(|error| error.to_string())?,
-            );
+            source.push_str(&serde_json::to_string(&export).map_err(|error| error.to_string())?);
             source.push_str("];\n");
             source.push_str("export { ");
             source.push_str(&local);
             source.push_str(" as ");
-            source.push_str(
-                &serde_json::to_string(&export).map_err(|error| error.to_string())?,
-            );
+            source.push_str(&serde_json::to_string(&export).map_err(|error| error.to_string())?);
             source.push_str(" };\n");
         }
         Ok(source)
@@ -806,21 +916,42 @@ mod tests {
     fn operation_names_are_unique() {
         let mut names = std::collections::HashSet::new();
         let host = super::NodeHost::new(Vec::new());
-        assert_eq!(super::OPERATION_DESCRIPTORS.len(), super::OPERATION_CALLBACKS.len());
+        assert_eq!(
+            super::OPERATION_DESCRIPTORS.len(),
+            super::OPERATION_CALLBACKS.len()
+        );
         for (index, binding) in super::OPERATION_DESCRIPTORS.iter().enumerate() {
-            let callback = quench_runtime::Host::function_callback(&host, index).expect("every operation is linked");
-            assert!(std::ptr::fn_addr_eq(super::OPERATION_CALLBACKS[index], callback));
-            assert_eq!(super::OPERATION_CALLBACK_PATHS.len(), super::OPERATION_CALLBACKS.len());
-            assert_eq!(quench_runtime::Host::function_descriptor(&host, index), Some(*binding));
-            assert!(names.insert(binding.name), "Node operation {} is registered twice", binding.name);
-            assert_eq!(super::static_operation(binding.name), quench_runtime::HostFunctionId(index as u32));
+            let callback = quench_runtime::Host::function_callback(&host, index)
+                .expect("every operation is linked");
+            assert!(std::ptr::fn_addr_eq(
+                super::OPERATION_CALLBACKS[index],
+                callback
+            ));
+            assert_eq!(
+                super::OPERATION_CALLBACK_PATHS.len(),
+                super::OPERATION_CALLBACKS.len()
+            );
+            assert_eq!(
+                quench_runtime::Host::function_descriptor(&host, index),
+                Some(*binding)
+            );
+            assert!(
+                names.insert(binding.name),
+                "Node operation {} is registered twice",
+                binding.name
+            );
+            assert_eq!(
+                super::static_operation(binding.name),
+                quench_runtime::HostFunctionId(index as u32)
+            );
         }
         for index in [super::OPERATION_DESCRIPTORS.len(), usize::MAX] {
             assert!(quench_runtime::Host::function_descriptor(&host, index).is_none());
             assert!(quench_runtime::Host::function_callback(&host, index).is_none());
             assert!(!quench_runtime::Host::host_function_runs_beside_activations(&host, index));
         }
-        const FIRST: quench_runtime::HostFunctionId = crate::host::shared_vm::static_operation("streamConstant");
+        const FIRST: quench_runtime::HostFunctionId =
+            crate::host::shared_vm::static_operation("streamConstant");
         assert_eq!(FIRST, quench_runtime::HostFunctionId(0));
     }
 }

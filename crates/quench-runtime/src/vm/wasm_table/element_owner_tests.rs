@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    Engine, WasmElement, WasmElementMode, WasmFunctionBody, WasmGlobal,
-    WasmReferenceInitializer, WasmSignature, WasmType, WasmValue,
+    Engine, WasmElement, WasmElementMode, WasmFunctionBody, WasmGlobal, WasmReferenceInitializer,
+    WasmSignature, WasmType, WasmValue,
 };
 use wasmparser::{Operator, RefType};
 

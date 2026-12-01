@@ -68,7 +68,14 @@ pub struct NativeRoots {
 }
 
 /// The ABI prefix of a call context, with the runtime's own field types (`staged::record_heads`).
-pub type CallContextFields = CallContextHead<Value, CompiledProgram, crate::heap::TableWords, ReferenceCallSiteDiagnostics, ProgramId, Option<Raised>>;
+pub type CallContextFields = CallContextHead<
+    Value,
+    CompiledProgram,
+    crate::heap::TableWords,
+    ReferenceCallSiteDiagnostics,
+    ProgramId,
+    Option<Raised>,
+>;
 
 /// Lane state that handlers read rarely; the hot state travels in handler
 /// arguments so it stays in machine registers across dispatches. Its fields keep their
@@ -226,7 +233,8 @@ impl CallerView for WindowScope {
     }
 
     fn held_bindings(&self) -> &[(Atom, Value)] {
-        self.record_bindings().map_or(&[], |bindings| bindings.as_slice())
+        self.record_bindings()
+            .map_or(&[], |bindings| bindings.as_slice())
     }
 
     fn scope_chain<'a>(&'a self, _entered: &'a [Value]) -> &'a [Value] {
@@ -235,7 +243,6 @@ impl CallerView for WindowScope {
 }
 
 impl NativeRoots {
-
     #[inline]
 
     pub fn new() -> Box<Self> {
@@ -244,7 +251,9 @@ impl NativeRoots {
         // below the allocator's mapping threshold is written zero byte by byte on a worker thread's
         // arena: 512 KiB set and faulted at every VM's start.) Only `..depth` is read, and every
         // slot there was written first.
-        const _: () = assert!(size_of::<Value>() == size_of::<u64>() && align_of::<Value>() == align_of::<u64>());
+        const _: () = assert!(
+            size_of::<Value>() == size_of::<u64>() && align_of::<Value>() == align_of::<u64>()
+        );
         let slots = super::site_table::storage::map_zeroed(NATIVE_ROOT_CAPACITY * size_of::<u64>());
         Box::new(Self {
             depth: 0,
@@ -263,13 +272,13 @@ impl NativeRoots {
 }
 
 impl WindowScope {
-
     /// The dynamic bindings the activation's record holds, until a closure's environment takes
     /// them over (`captured`); none for an activation without a record.
     #[inline]
     pub fn record_bindings(&self) -> Option<&mut Vec<(Atom, Value)>> {
         // SAFETY: the record is the running activation's own, which nothing else accesses.
-        (!self.captured && !self.record.is_null()).then(|| unsafe { (*self.record).dynamic_bindings_mut() })
+        (!self.captured && !self.record.is_null())
+            .then(|| unsafe { (*self.record).dynamic_bindings_mut() })
     }
 
     /// The window's locals.
@@ -329,7 +338,10 @@ impl Drop for NativeRoots {
     fn drop(&mut self) {
         // SAFETY: `slots` is the mapping `new` made, of `capacity` values, and nothing else owns it.
         unsafe {
-            super::site_table::storage::unmap(std::ptr::NonNull::new_unchecked(self.slots.cast::<u8>()), self.capacity as usize * size_of::<u64>());
+            super::site_table::storage::unmap(
+                std::ptr::NonNull::new_unchecked(self.slots.cast::<u8>()),
+                self.capacity as usize * size_of::<u64>(),
+            );
         }
     }
 }
@@ -337,7 +349,6 @@ impl Drop for NativeRoots {
 unsafe impl Send for NativeRoots {}
 
 impl InstructionField {
-
     #[inline]
 
     pub const fn accumulator(self) -> u8 {

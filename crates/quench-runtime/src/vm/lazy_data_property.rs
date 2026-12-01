@@ -31,9 +31,9 @@ use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
 
 mod definition;
-mod property_lookup;
-mod materialization;
 mod group_state;
+mod materialization;
+mod property_lookup;
 
 /// The slots of the environment one group's members share.
 #[repr(usize)]

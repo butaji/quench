@@ -46,34 +46,53 @@ impl Vm {
             FastReplacement::Template(_) => Value::UNDEFINED,
             FastReplacement::Function(function) => function,
         };
-        self.with_prepared_callback(callee, Value::UNDEFINED, |vm, prepared| -> Result<(), JsError> {
-            string_replace::walk_matches(input.units().len(), matches, |found| found.range.clone(), |piece| -> Result<(), JsError> {
-                let found = match piece {
-                    Piece::Gap(gap) => {
-                        output.append_slice(input, gap);
-                        return Ok(());
-                    }
-                    Piece::Match(found) => found,
-                };
-                let text = vm.fast_match_text(p, prepared, input, input_value, replacement, &found)?;
-                output.append(&text);
-                Ok(())
-            })
-        })?;
+        self.with_prepared_callback(
+            callee,
+            Value::UNDEFINED,
+            |vm, prepared| -> Result<(), JsError> {
+                string_replace::walk_matches(
+                    input.units().len(),
+                    matches,
+                    |found| found.range.clone(),
+                    |piece| -> Result<(), JsError> {
+                        let found = match piece {
+                            Piece::Gap(gap) => {
+                                output.append_slice(input, gap);
+                                return Ok(());
+                            }
+                            Piece::Match(found) => found,
+                        };
+                        let text = vm.fast_match_text(
+                            p,
+                            prepared,
+                            input,
+                            input_value,
+                            replacement,
+                            &found,
+                        )?;
+                        output.append(&text);
+                        Ok(())
+                    },
+                )
+            },
+        )?;
         let output = self.string_build_result(p, output.finish())?;
         Ok(self.heap.alloc_string(output))
     }
 
     /// The captured texts of a fast-replace match, `undefined` for a capture that did not match.
-    pub(super) fn fast_captures(&mut self, input: &JsString, found: &quench_regexp::Match) -> Vec<Value> {
+    pub(super) fn fast_captures(
+        &mut self,
+        input: &JsString,
+        found: &quench_regexp::Match,
+    ) -> Vec<Value> {
         found
             .captures
             .iter()
             .map(|range| {
                 range.clone().map_or(Value::UNDEFINED, |range| {
-                    self.heap.alloc_string(JsString::from_unit_run(
-                        input.units().slice(range),
-                    ))
+                    self.heap
+                        .alloc_string(JsString::from_unit_run(input.units().slice(range)))
                 })
             })
             .collect()
@@ -94,14 +113,16 @@ impl Vm {
         let captures = self.fast_captures(input, found);
         let named = regexp_named_capture_ranges(found);
         let groups = self.regexp_groups_object(&named, input.units())?;
-        self.with_call_roots(captures.iter().copied().chain([groups]), |vm| {
-            match replacement {
+        self.with_call_roots(
+            captures.iter().copied().chain([groups]),
+            |vm| match replacement {
                 FastReplacement::Template(template) => vm.replacement_substitution(
                     p, template, input, position, &matched, &captures, groups,
                 ),
                 FastReplacement::Function(_) => {
                     let matched = vm.heap.alloc_string(matched.clone());
-                    let mut args = Vec::with_capacity(captures.len() + REPLACER_ARGUMENTS_BESIDE_CAPTURES);
+                    let mut args =
+                        Vec::with_capacity(captures.len() + REPLACER_ARGUMENTS_BESIDE_CAPTURES);
                     args.push(matched);
                     args.extend(captures.iter().copied());
                     args.push(Value::number(position as f64));
@@ -112,7 +133,7 @@ impl Vm {
                     let value = vm.call_prepared(p, prepared, &args)?;
                     vm.coerce_js_string(p, value)
                 }
-            }
-        })
+            },
+        )
     }
 }

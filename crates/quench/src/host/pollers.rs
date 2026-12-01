@@ -18,26 +18,40 @@ pub fn all() -> super::HostPollers {
     }
 }
 
-fn shared(runtime: &mut Runtime<NodeHost>) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
+fn shared(
+    runtime: &mut Runtime<NodeHost>,
+) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
     runtime.host_mut().shared_state()
 }
 
-pub fn child_ipc(runtime: &mut Runtime<NodeHost>, program: &ResidualProgram) -> Result<bool, String> {
+pub fn child_ipc(
+    runtime: &mut Runtime<NodeHost>,
+    program: &ResidualProgram,
+) -> Result<bool, String> {
     crate::modules::child_process_ipc_shared_vm::poll(runtime, program)
 }
 
-pub fn child_process(runtime: &mut Runtime<NodeHost>, program: &ResidualProgram) -> Result<bool, String> {
+pub fn child_process(
+    runtime: &mut Runtime<NodeHost>,
+    program: &ResidualProgram,
+) -> Result<bool, String> {
     let state = shared(runtime);
     crate::modules::child_process_shared_vm::poll(runtime, program, &state)
 }
 
 /// The c-ares request queue, used by `dns.lookup`'s resolver when it is not the system one.
-pub fn carriers(runtime: &mut Runtime<NodeHost>, program: &ResidualProgram) -> Result<bool, String> {
+pub fn carriers(
+    runtime: &mut Runtime<NodeHost>,
+    program: &ResidualProgram,
+) -> Result<bool, String> {
     crate::modules::cares_binding::poll(runtime, program)
 }
 
 /// UDP and TCP sockets: one turn of both sources, as `poll_io` settles them with one job drain.
-pub fn transport(runtime: &mut Runtime<NodeHost>, program: &ResidualProgram) -> Result<bool, String> {
+pub fn transport(
+    runtime: &mut Runtime<NodeHost>,
+    program: &ResidualProgram,
+) -> Result<bool, String> {
     let state = shared(runtime);
     let udp = crate::modules::udp_binding::poll(runtime, &state)?;
     let tcp = crate::modules::net_shared_vm::transport_poll::poll(runtime, program, &state)?;

@@ -9,9 +9,9 @@ use std::path::PathBuf;
 /// The largest file descriptor and the largest unsigned 32-bit value Node's validators accept.
 const MAX_FD: f64 = i32::MAX as f64;
 pub(crate) const MAX_UINT32: f64 = u32::MAX as f64;
+use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 /// `Number.MAX_SAFE_INTEGER`, the bound of integer offsets and lengths.
 pub(crate) use quench_runtime::units::MAX_SAFE_INTEGER;
-use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 /// The radix of a mode given as a string (`parseFileMode`).
 use quench_runtime::units::OCTAL_RADIX;
 
@@ -30,7 +30,11 @@ pub(crate) fn path(c: &mut Context<'_>, value: RootId, name: &str) -> Result<FsP
 }
 
 /// A validated path kept as given, unresolved: a symbolic link's target.
-pub(crate) fn path_as_given(c: &mut Context<'_>, value: RootId, name: &str) -> Result<FsPath, RootedError> {
+pub(crate) fn path_as_given(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<FsPath, RootedError> {
     let value = crate::modules::fs_path::validate(c, value, name)?;
     let io = crate::modules::fs_path::native_path(c, value)?;
     let shown = crate::modules::fs_path::display(c, value)?;
@@ -43,13 +47,23 @@ pub(crate) fn fd(c: &mut Context<'_>, value: RootId) -> Result<i32, RootedError>
 }
 
 /// `validateInteger(value, name, minimum, maximum)`.
-pub(crate) fn integer(c: &mut Context<'_>, value: RootId, name: &str, minimum: f64, maximum: f64) -> Result<f64, RootedError> {
+pub(crate) fn integer(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    minimum: f64,
+    maximum: f64,
+) -> Result<f64, RootedError> {
     let maximum = c.number(maximum);
     util::validate_integer(c, value, name, minimum, maximum)
 }
 
 /// `validateFunction(value, name)`.
-pub(crate) fn function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootId, RootedError> {
+pub(crate) fn function(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
     if c.is_callable_rooted(value)? {
         return Ok(value);
     }
@@ -57,19 +71,33 @@ pub(crate) fn function(c: &mut Context<'_>, value: RootId, name: &str) -> Result
 }
 
 /// `validateBoolean(value, name)` of an optional field: undefined is `default`.
-pub(crate) fn boolean_option(c: &mut Context<'_>, options: RootId, name: &str, default: bool) -> Result<bool, RootedError> {
+pub(crate) fn boolean_option(
+    c: &mut Context<'_>,
+    options: RootId,
+    name: &str,
+    default: bool,
+) -> Result<bool, RootedError> {
     let value = get(c, options, name)?;
     if is_undefined(c, value) {
         return Ok(default);
     }
     match c.rooted_value(value).and_then(|value| value.as_bool()) {
         Some(value) => Ok(value),
-        None => Err(util::argument_type_error(c, value, &format!("options.{name}"), "boolean")?),
+        None => Err(util::argument_type_error(
+            c,
+            value,
+            &format!("options.{name}"),
+            "boolean",
+        )?),
     }
 }
 
 /// `validateObject(value, name)` allowing null and undefined.
-pub(crate) fn nullable_object(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
+pub(crate) fn nullable_object(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     if is_nullish(c, value) || (c.is_object_rooted(value)? && !c.is_array_rooted(value)?) {
         return Ok(());
     }
@@ -86,21 +114,57 @@ const FLAG_STRINGS: &[(&str, i32)] = &[
     ("rs+", libc::O_RDWR | libc::O_SYNC),
     ("sr+", libc::O_RDWR | libc::O_SYNC),
     ("w", libc::O_TRUNC | libc::O_CREAT | libc::O_WRONLY),
-    ("wx", libc::O_TRUNC | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL),
-    ("xw", libc::O_TRUNC | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL),
+    (
+        "wx",
+        libc::O_TRUNC | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL,
+    ),
+    (
+        "xw",
+        libc::O_TRUNC | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL,
+    ),
     ("w+", libc::O_TRUNC | libc::O_CREAT | libc::O_RDWR),
-    ("wx+", libc::O_TRUNC | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL),
-    ("xw+", libc::O_TRUNC | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL),
+    (
+        "wx+",
+        libc::O_TRUNC | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
+    ),
+    (
+        "xw+",
+        libc::O_TRUNC | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
+    ),
     ("a", libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY),
-    ("ax", libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL),
-    ("xa", libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL),
-    ("as", libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_SYNC),
-    ("sa", libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_SYNC),
+    (
+        "ax",
+        libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL,
+    ),
+    (
+        "xa",
+        libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL,
+    ),
+    (
+        "as",
+        libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_SYNC,
+    ),
+    (
+        "sa",
+        libc::O_APPEND | libc::O_CREAT | libc::O_WRONLY | libc::O_SYNC,
+    ),
     ("a+", libc::O_APPEND | libc::O_CREAT | libc::O_RDWR),
-    ("ax+", libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL),
-    ("xa+", libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL),
-    ("as+", libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_SYNC),
-    ("sa+", libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_SYNC),
+    (
+        "ax+",
+        libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
+    ),
+    (
+        "xa+",
+        libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
+    ),
+    (
+        "as+",
+        libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_SYNC,
+    ),
+    (
+        "sa+",
+        libc::O_APPEND | libc::O_CREAT | libc::O_RDWR | libc::O_SYNC,
+    ),
 ];
 
 /// `stringToFlags(value)`: undefined is `default`, null is read-only, a number passes through.
@@ -121,12 +185,20 @@ pub(crate) fn flags(c: &mut Context<'_>, value: RootId, default: &str) -> Result
 }
 
 fn flag_string(text: &str) -> Option<i32> {
-    FLAG_STRINGS.iter().find(|(name, _)| *name == text).map(|(_, flags)| *flags)
+    FLAG_STRINGS
+        .iter()
+        .find(|(name, _)| *name == text)
+        .map(|(_, flags)| *flags)
 }
 
 /// `parseFileMode(value, name, default)`: a uint32, or an octal string; without a default
 /// the mode is required.
-pub(crate) fn mode(c: &mut Context<'_>, value: RootId, name: &str, default: Option<u32>) -> Result<u32, RootedError> {
+pub(crate) fn mode(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    default: Option<u32>,
+) -> Result<u32, RootedError> {
     if let Some(default) = default.filter(|_| is_undefined(c, value)) {
         return Ok(default);
     }
@@ -134,9 +206,16 @@ pub(crate) fn mode(c: &mut Context<'_>, value: RootId, name: &str, default: Opti
         Some(text) => {
             let octal = !text.is_empty() && text.bytes().all(|byte| (b'0'..=b'7').contains(&byte));
             if !octal {
-                return Err(util::argument_value_error(c, value, name, "must be a 32-bit unsigned integer or an octal string")?);
+                return Err(util::argument_value_error(
+                    c,
+                    value,
+                    name,
+                    "must be a 32-bit unsigned integer or an octal string",
+                )?);
             }
-            let parsed = u64::from_str_radix(&text, OCTAL_RADIX).map(|mode| mode as f64).unwrap_or(f64::INFINITY);
+            let parsed = u64::from_str_radix(&text, OCTAL_RADIX)
+                .map(|mode| mode as f64)
+                .unwrap_or(f64::INFINITY);
             c.number(parsed)
         }
         None => value,
@@ -155,10 +234,16 @@ pub(crate) const UTF8: Encoding = Encoding::Text("utf8");
 
 impl Encoding {
     /// `bytes` as the value an operation returns under this encoding.
-    pub(crate) fn project(self, c: &mut Context<'_>, bytes: Vec<u8>) -> Result<RootId, RootedError> {
+    pub(crate) fn project(
+        self,
+        c: &mut Context<'_>,
+        bytes: Vec<u8>,
+    ) -> Result<RootId, RootedError> {
         match self {
             Self::Buffer => crate::modules::buffer_shared_vm::from_vec(c, bytes),
-            Self::Text(name) => crate::modules::buffer_binding_shared_vm::decode_bytes(c, &bytes, name),
+            Self::Text(name) => {
+                crate::modules::buffer_binding_shared_vm::decode_bytes(c, &bytes, name)
+            }
         }
     }
 }
@@ -175,7 +260,12 @@ pub(crate) fn options(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
     } else if c.is_object_rooted(value)? {
         value
     } else {
-        return Err(util::argument_type_error_with_expected(c, value, "options", "one of type string or object")?);
+        return Err(util::argument_type_error_with_expected(
+            c,
+            value,
+            "options",
+            "one of type string or object",
+        )?);
     };
     let encoding = get(c, options, "encoding")?;
     assert_encoding(c, encoding)?;
@@ -195,16 +285,29 @@ fn assert_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<(), RootedEr
     if known {
         return Ok(());
     }
-    Err(util::argument_value_error(c, encoding, "encoding", "is invalid encoding")?)
+    Err(util::argument_value_error(
+        c,
+        encoding,
+        "encoding",
+        "is invalid encoding",
+    )?)
 }
 
 /// `options.encoding`, already asserted by `options`; absent is `default`.
-pub(crate) fn encoding(c: &mut Context<'_>, options: RootId, default: Encoding) -> Result<Encoding, RootedError> {
+pub(crate) fn encoding(
+    c: &mut Context<'_>,
+    options: RootId,
+    default: Encoding,
+) -> Result<Encoding, RootedError> {
     let value = get(c, options, "encoding")?;
     encoding_value(c, value, default)
 }
 
-pub(crate) fn encoding_value(c: &mut Context<'_>, value: RootId, default: Encoding) -> Result<Encoding, RootedError> {
+pub(crate) fn encoding_value(
+    c: &mut Context<'_>,
+    value: RootId,
+    default: Encoding,
+) -> Result<Encoding, RootedError> {
     if !c.truthy_rooted(value)? {
         return Ok(default);
     }
@@ -216,7 +319,11 @@ pub(crate) fn encoding_value(c: &mut Context<'_>, value: RootId, default: Encodi
 }
 
 /// `toUnixTimestamp(time, name)`: seconds since the epoch.
-pub(crate) fn timestamp(c: &mut Context<'_>, value: RootId, name: &str) -> Result<f64, RootedError> {
+pub(crate) fn timestamp(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<f64, RootedError> {
     // `+time == time` holds for every string whose number is not NaN.
     if c.string_text(value)?.is_some() {
         let number = c.to_number(value)?;
@@ -233,7 +340,12 @@ pub(crate) fn timestamp(c: &mut Context<'_>, value: RootId, name: &str) -> Resul
         let time = crate::modules::js::call_method(c, value, "getTime", &[])?;
         return Ok(c.to_number(time)? / MILLISECONDS_PER_SECOND);
     }
-    Err(util::argument_type_error_with_expected(c, value, name, "an instance of Date or an Time in seconds")?)
+    Err(util::argument_type_error_with_expected(
+        c,
+        value,
+        name,
+        "an instance of Date or an Time in seconds",
+    )?)
 }
 
 fn now_seconds() -> f64 {

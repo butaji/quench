@@ -1,6 +1,6 @@
 use super::{
-    JsString, JsonBuilder, JsonLiteral, JsonParser, JsonStringUnits, JsonUnit, Range, Units, WORD_BYTES,
-    write_json_string,
+    JsString, JsonBuilder, JsonLiteral, JsonParser, JsonStringUnits, JsonUnit, Range, Units,
+    WORD_BYTES, write_json_string,
 };
 
 /// Keeps each string's value and the source range of the primitive the parse reports.
@@ -24,14 +24,23 @@ impl JsonBuilder for PrimitiveSpans {
         JsString::from_unit_run(units.units())
     }
     fn layout(&mut self, _parent: Option<&()>) {}
-    fn expected_key(&mut self, _layout: &mut (), _matches: impl Fn(&[u8]) -> bool) -> Option<((), usize)> {
+    fn expected_key(
+        &mut self,
+        _layout: &mut (),
+        _matches: impl Fn(&[u8]) -> bool,
+    ) -> Option<((), usize)> {
         None
     }
     fn key(&mut self, _layout: &mut (), _units: Units<'_>) {}
     fn array(&mut self, _values: std::vec::Drain<'_, JsString>) -> JsString {
         JsString::from_str("")
     }
-    fn object(&mut self, _layout: (), _keys: std::vec::Drain<'_, ()>, _values: std::vec::Drain<'_, JsString>) -> JsString {
+    fn object(
+        &mut self,
+        _layout: (),
+        _keys: std::vec::Drain<'_, ()>,
+        _values: std::vec::Drain<'_, JsString>,
+    ) -> JsString {
         JsString::from_str("")
     }
     fn primitive(&mut self, value: JsString, source: Range<usize>) -> JsString {
@@ -70,7 +79,9 @@ fn wide_string_runs_end_where_each_unit_scan_ends() {
     // Units that end no run before, and a spread of units that do, at every position of
     // three 8-unit blocks and a partial one, as the per-unit definition finds it.
     let fill = [b'a' as u16, 0x00e9, 0x3042, 0xd83e, b' ' as u16, 0x0100];
-    let endings: Vec<u16> = (0..=0x7f_u16).chain([0x80, 0xe9, 0x3042, 0xd800, 0xffff]).collect();
+    let endings: Vec<u16> = (0..=0x7f_u16)
+        .chain([0x80, 0xe9, 0x3042, 0xd800, 0xffff])
+        .collect();
     for &prefix in &fill {
         for length in 0..(3 * 8 + 3) {
             for position in 0..=length {

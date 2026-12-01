@@ -2,30 +2,61 @@ use super::*;
 
 /// Per block leader that a later PC enters (a loop's header, or a rotated body a latch enters), its forward edges and
 /// the last PC that enters it (`Lowering::carry_typed_views`). The entry `start` has edges no instruction names: none.
-pub(super) fn loop_carries(instructions: &[WideInstruction], leaders: &BitSet, start: usize) -> BTreeMap<usize, (usize, usize)> {
+pub(super) fn loop_carries(
+    instructions: &[WideInstruction],
+    leaders: &BitSet,
+    start: usize,
+) -> BTreeMap<usize, (usize, usize)> {
     let mut edges: BTreeMap<usize, (usize, Option<usize>)> = BTreeMap::new();
     let mut add = |pc: usize, target: usize| {
-        if !leaders.contains(target) || target == start { return; }
+        if !leaders.contains(target) || target == start {
+            return;
+        }
         let entry = edges.entry(target).or_insert((0, None));
-        if target > pc { entry.0 += 1 } else { entry.1 = Some(entry.1.map_or(pc, |last: usize| last.max(pc))) }
+        if target > pc {
+            entry.0 += 1
+        } else {
+            entry.1 = Some(entry.1.map_or(pc, |last: usize| last.max(pc)))
+        }
     };
     for (pc, instruction) in instructions.iter().enumerate() {
-        for target in successors(pc, *instruction) { add(pc, target); }
+        for target in successors(pc, *instruction) {
+            add(pc, target);
+        }
     }
     // A latch whose loop's header is a test repeats it (`edges::rotated_bodies`): its edges are the test's, from the latch.
     for (latch, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {
-        let Some(&test) = instructions.get(header) else { continue };
-        if !quench_runtime::staged::meaning::means(test, quench_runtime::staged::meaning::Meaning::ConditionalJump) { continue; }
-        for target in successors(header, test) { add(latch, target); }
+        let Some(&test) = instructions.get(header) else {
+            continue;
+        };
+        if !quench_runtime::staged::meaning::means(
+            test,
+            quench_runtime::staged::meaning::Meaning::ConditionalJump,
+        ) {
+            continue;
+        }
+        for target in successors(header, test) {
+            add(latch, target);
+        }
     }
-    edges.into_iter().filter_map(|(pc, (forward, last))| Some((pc, (forward, last?)))).collect()
+    edges
+        .into_iter()
+        .filter_map(|(pc, (forward, last))| Some((pc, (forward, last?))))
+        .collect()
 }
 
 /// A typed array view an access proved (`Proofs::typed`): the register holding the base, its native kind, the view's elements and
 /// length, whether it was proved for stores (which also answers reads), and whether an instruction that may change a view
 /// ran since (`kept`): a kept view is the same view once the code holds views (`Lowering::typed_view_of`).
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct TypedProof { pub(super) register: Register, pub(super) kind: quench_runtime::tier_surface::TypedArrayKind, pub(super) values: ir::Value, pub(super) length: ir::Value, pub(super) writable: bool, pub(super) kept: bool }
+pub(super) struct TypedProof {
+    pub(super) register: Register,
+    pub(super) kind: quench_runtime::tier_surface::TypedArrayKind,
+    pub(super) values: ir::Value,
+    pub(super) length: ir::Value,
+    pub(super) writable: bool,
+    pub(super) kept: bool,
+}
 
 /// Semantic proof and active machine view; tagged bits may also be current.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,31 +67,45 @@ pub(crate) struct RegisterFact {
 
 /// A current tagged view is either an entry/join variable or a dominating SSA value.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum TaggedView { Unavailable, Variable, Value(ir::Value) }
+pub(super) enum TaggedView {
+    Unavailable,
+    Variable,
+    Value(ir::Value),
+}
 
 impl TaggedView {
-    pub(super) fn current(self) -> bool { self != Self::Unavailable }
-
+    pub(super) fn current(self) -> bool {
+        self != Self::Unavailable
+    }
 }
 
 impl RegisterFact {
     pub(super) fn admit(value: Fact) -> Option<Self> {
-        Some(Self { value: value.verified()?, tagged: if value.representation == Representation::Tagged {
-            TaggedView::Variable
-        } else { TaggedView::Unavailable } })
+        Some(Self {
+            value: value.verified()?,
+            tagged: if value.representation == Representation::Tagged {
+                TaggedView::Variable
+            } else {
+                TaggedView::Unavailable
+            },
+        })
     }
 
     pub(super) fn definition(ty: Type, representation: Representation) -> Self {
-        Self::admit(Fact { ty, representation, binding: BindingTime::Dynamic,
-            proof: Proof::Definition, projection: Projection::Exact })
-            .expect("semantic operation's result type matches its representation")
+        Self::admit(Fact {
+            ty,
+            representation,
+            binding: BindingTime::Dynamic,
+            proof: Proof::Definition,
+            projection: Projection::Exact,
+        })
+        .expect("semantic operation's result type matches its representation")
     }
 
     pub(super) fn canonical() -> Self {
         Self::admit(Fact::tagged(BindingTime::Location, Proof::CanonicalValue))
             .expect("canonical tagged value")
     }
-
 }
 
 pub(super) struct Registers {
@@ -80,7 +125,9 @@ pub(super) struct State {
     pub(super) proofs: LocalProofs,
     /// What the jump just stepped proved of a register along each of its edges
     /// (`Frame::refine`), applied to the successors' states (`State::narrow`) once it branches.
-    pub(super) refinements: smallvec::SmallVec<[(quench_runtime::staged::Edge, Register, Type); INLINE_EDGE_REFINEMENTS]>,
+    pub(super) refinements: smallvec::SmallVec<
+        [(quench_runtime::staged::Edge, Register, Type); INLINE_EDGE_REFINEMENTS],
+    >,
     /// Receivers kept as their field values (`virtual_objects`), each live in its register.
     pub(super) virtuals: smallvec::SmallVec<[virtual_objects::VirtualObject; 1]>,
 }
@@ -117,18 +164,24 @@ pub(super) struct LocalProofs {
     /// Immutable reads; receiver definitions and memory effects retire these facts.
     pub(super) fields: smallvec::SmallVec<[FieldValue; INLINE_FIELD_BINDINGS]>,
     /// Pure ToInt32 results, separate from each source value's semantic type.
-    pub(super) int32_projections: smallvec::SmallVec<[(ir::Value, quench_runtime::staged::Int32<ir::Value>); INLINE_NUMBER_PROJECTIONS]>,
+    pub(super) int32_projections: smallvec::SmallVec<
+        [(ir::Value, quench_runtime::staged::Int32<ir::Value>); INLINE_NUMBER_PROJECTIONS],
+    >,
     /// Number views of tagged values a test proved (`frame_operands::register_number_value`): a
     /// second register defined as the same value (`p.x * p.x`) takes the double without a test.
-    pub(super) numbers: smallvec::SmallVec<[(ir::Value, quench_runtime::staged::Float64<ir::Value>); INLINE_NUMBER_PROJECTIONS]>,
+    pub(super) numbers: smallvec::SmallVec<
+        [(ir::Value, quench_runtime::staged::Float64<ir::Value>); INLINE_NUMBER_PROJECTIONS],
+    >,
     /// Dense array views by the tagged base they prove, until an instruction that could change an array's storage (`retains_array_views`).
-    pub(super) arrays: smallvec::SmallVec<[(ir::Value, super::super::DenseArrayView); INLINE_ARRAY_VIEWS]>,
+    pub(super) arrays:
+        smallvec::SmallVec<[(ir::Value, super::super::DenseArrayView); INLINE_ARRAY_VIEWS]>,
     /// Typed array views by the tagged base and the observed kind they prove (`row_or_typed`'s typed-only row), retired
     /// as `arrays` are: a later access of the same base and kind takes the view without proving it again.
     pub(super) typed: smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>,
     /// The dense capture views (values, length) a frameless admission of an inlined callee gave, by the
     /// callee's value: its frame's reads take them, all dominated by the one admission (`Lowering::admitted_captures`).
-    pub(super) admitted_captures: smallvec::SmallVec<[(ir::Value, (ir::Value, ir::Value)); INLINE_CAPTURE_ADMISSIONS]>,
+    pub(super) admitted_captures:
+        smallvec::SmallVec<[(ir::Value, (ir::Value, ir::Value)); INLINE_CAPTURE_ADMISSIONS]>,
     /// Whether this block read the code's invalidation word since the last helper that may change a Stable fact's subject
     /// (run JavaScript, write a prototype, name a method): every Stable fact the code folded holds until such a helper (`Lowering::hold_stable`).
     pub(super) stable: bool,
@@ -146,24 +199,42 @@ impl LocalProofs {
     /// Keeps the typed views past an instruction that may change one: the next access takes a kept view only
     /// where the code holds views (`Lowering::typed_view_of`), else proves it again.
     pub(crate) fn keep_typed_views(&mut self) {
-        for view in &mut self.typed { view.kept = true; }
+        for view in &mut self.typed {
+            view.kept = true;
+        }
     }
 
     /// Notes that tagged `bits` read as the double `number`: the most recent views win a full
     /// list (a loop body that proves many Numbers keeps the ones its next reads name).
-    pub(crate) fn note_number(&mut self, bits: ir::Value, number: quench_runtime::staged::Float64<ir::Value>) {
-        if self.numbers.len() >= NUMBER_LIST_LIMIT { self.numbers.remove(0); }
+    pub(crate) fn note_number(
+        &mut self,
+        bits: ir::Value,
+        number: quench_runtime::staged::Float64<ir::Value>,
+    ) {
+        if self.numbers.len() >= NUMBER_LIST_LIMIT {
+            self.numbers.remove(0);
+        }
         self.numbers.push((bits, number));
     }
 
     /// Notes the dense capture view `callee`'s admission gave; the oldest view goes once the list is full.
-    pub(crate) fn note_admitted_captures(&mut self, callee: ir::Value, view: (ir::Value, ir::Value)) {
-        if self.admitted_captures.len() >= INLINE_CAPTURE_ADMISSIONS { self.admitted_captures.remove(0); }
+    pub(crate) fn note_admitted_captures(
+        &mut self,
+        callee: ir::Value,
+        view: (ir::Value, ir::Value),
+    ) {
+        if self.admitted_captures.len() >= INLINE_CAPTURE_ADMISSIONS {
+            self.admitted_captures.remove(0);
+        }
         self.admitted_captures.push((callee, view));
     }
 
     pub(super) fn set_readable(&mut self, owner: usize, readable: bool) {
-        if readable { self.readable.insert(owner); } else { self.readable.remove(owner); }
+        if readable {
+            self.readable.insert(owner);
+        } else {
+            self.readable.remove(owner);
+        }
     }
 
     /// An admitted existing own-slot write changes only this name. Retire it for every receiver, since distinct receiver values may alias.
@@ -173,24 +244,49 @@ impl LocalProofs {
 
     /// Keeps the homes `other` also holds, for a state both arrivals reach.
     pub(super) fn meet_homed(&mut self, other: &BitSet) {
-        let dropped: Vec<usize> = self.homed.iter().filter(|register| !other.contains(*register)).collect();
-        for register in dropped { self.homed.remove(register); }
+        let dropped: Vec<usize> = self
+            .homed
+            .iter()
+            .filter(|register| !other.contains(*register))
+            .collect();
+        for register in dropped {
+            self.homed.remove(register);
+        }
     }
-
 }
 
 impl State {
     /// The proofs both `self` and `incoming` hold past a join of the two.
     pub(super) fn join_proofs(&mut self, incoming: &State) {
         // Only the same pre-branch SSA definition can survive both numeric arms.
-        self.proofs.fields.retain(|field| incoming.proofs.fields.contains(field));
+        self.proofs
+            .fields
+            .retain(|field| incoming.proofs.fields.contains(field));
         self.join_kept_shapes(incoming);
-        self.proofs.int32_projections.retain(|projection| incoming.proofs.int32_projections.contains(projection));
-        self.proofs.numbers.retain(|projection| incoming.proofs.numbers.contains(projection));
-        self.proofs.admitted_captures.retain(|view| incoming.proofs.admitted_captures.contains(view));
+        self.proofs
+            .int32_projections
+            .retain(|projection| incoming.proofs.int32_projections.contains(projection));
+        self.proofs
+            .numbers
+            .retain(|projection| incoming.proofs.numbers.contains(projection));
+        self.proofs
+            .admitted_captures
+            .retain(|view| incoming.proofs.admitted_captures.contains(view));
         // A view both arrivals prove is the join's, kept where either arrival kept it (`keep_typed_views`).
-        self.proofs.typed.retain_mut(|view| incoming.proofs.typed.iter().find(|other| TypedProof { kept: view.kept, ..**other } == *view)
-            .map(|other| view.kept |= other.kept).is_some());
+        self.proofs.typed.retain_mut(|view| {
+            incoming
+                .proofs
+                .typed
+                .iter()
+                .find(|other| {
+                    TypedProof {
+                        kept: view.kept,
+                        ..**other
+                    } == *view
+                })
+                .map(|other| view.kept |= other.kept)
+                .is_some()
+        });
         self.proofs.meet_homed(&incoming.proofs.homed);
     }
 
@@ -206,21 +302,48 @@ impl State {
     }
 
     pub(super) fn canonical(registers: usize) -> Self {
-        Self { values: vec![RegisterFact::canonical(); registers], refinements: smallvec::SmallVec::new(), virtuals: smallvec::SmallVec::new(), proofs: LocalProofs {
-            headers: vec![None; registers + 1], readable: BitSet::with_capacity(registers + 1),
-            layouts: BTreeMap::new(), global: None, kept_shapes: BTreeMap::new(), receivers: BTreeSet::new(),
-            fields: smallvec::SmallVec::new(), int32_projections: smallvec::SmallVec::new(), numbers: smallvec::SmallVec::new(), stable: false, realm: false, specialized: false,
-            arrays: smallvec::SmallVec::new(), typed: smallvec::SmallVec::new(), admitted_captures: smallvec::SmallVec::new(), homed: BitSet::new() } }
+        Self {
+            values: vec![RegisterFact::canonical(); registers],
+            refinements: smallvec::SmallVec::new(),
+            virtuals: smallvec::SmallVec::new(),
+            proofs: LocalProofs {
+                headers: vec![None; registers + 1],
+                readable: BitSet::with_capacity(registers + 1),
+                layouts: BTreeMap::new(),
+                global: None,
+                kept_shapes: BTreeMap::new(),
+                receivers: BTreeSet::new(),
+                fields: smallvec::SmallVec::new(),
+                int32_projections: smallvec::SmallVec::new(),
+                numbers: smallvec::SmallVec::new(),
+                stable: false,
+                realm: false,
+                specialized: false,
+                arrays: smallvec::SmallVec::new(),
+                typed: smallvec::SmallVec::new(),
+                admitted_captures: smallvec::SmallVec::new(),
+                homed: BitSet::new(),
+            },
+        }
     }
 
     /// The facts a jump proved along `edge` (`refinements`), each narrowing its register's type for
     /// the edge's successor.
-    pub(super) fn narrow(&mut self, edge: quench_runtime::staged::Edge, refinements: &[(quench_runtime::staged::Edge, Register, Type)]) {
+    pub(super) fn narrow(
+        &mut self,
+        edge: quench_runtime::staged::Edge,
+        refinements: &[(quench_runtime::staged::Edge, Register, Type)],
+    ) {
         for &(_, register, ty) in refinements.iter().filter(|(on, ..)| *on == edge) {
             let fact = self.values[usize::from(register)];
-            if fact.value.representation == Representation::Tagged && ty != fact.value.ty && ty.is_subtype(fact.value.ty) {
-                self.values[usize::from(register)] = RegisterFact { tagged: fact.tagged,
-                    ..RegisterFact::definition(ty, Representation::Tagged) };
+            if fact.value.representation == Representation::Tagged
+                && ty != fact.value.ty
+                && ty.is_subtype(fact.value.ty)
+            {
+                self.values[usize::from(register)] = RegisterFact {
+                    tagged: fact.tagged,
+                    ..RegisterFact::definition(ty, Representation::Tagged)
+                };
             }
         }
     }
@@ -248,19 +371,28 @@ impl State {
         for fact in &mut self.values {
             let unshaped = fact.value.ty.without_object_shape();
             if unshaped != fact.value.ty {
-                *fact = RegisterFact { tagged: fact.tagged,
-                    ..RegisterFact::definition(unshaped, fact.value.representation) };
+                *fact = RegisterFact {
+                    tagged: fact.tagged,
+                    ..RegisterFact::definition(unshaped, fact.value.representation)
+                };
             } else if fact.value.ty.body_index().is_some() {
-                *fact = RegisterFact { tagged: fact.tagged,
-                    ..RegisterFact::definition(Type::language(quench_runtime::ValueType::Function), fact.value.representation) };
+                *fact = RegisterFact {
+                    tagged: fact.tagged,
+                    ..RegisterFact::definition(
+                        Type::language(quench_runtime::ValueType::Function),
+                        fact.value.representation,
+                    )
+                };
             }
         }
     }
-
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReceiverRecovery { Object, ObjectOrNullish }
+pub(super) enum ReceiverRecovery {
+    Object,
+    ObjectOrNullish,
+}
 
 impl ReceiverRecovery {
     pub(super) fn for_body(body: &quench_runtime::bytecode::Function) -> Self {
@@ -272,7 +404,6 @@ impl ReceiverRecovery {
                     Some(FieldLookup::Atom { base, .. }) if base != quench_runtime::bytecode::FieldBase::THIS))
         }) { Self::ObjectOrNullish } else { Self::Object }
     }
-
 }
 
 /// The calls a region's entry admits: the callee bindings it guarded, the invariant receivers it recovers, and the
@@ -330,18 +461,35 @@ pub(crate) struct LoweredLane {
 /// facts' observed reads: each candidate's summary joins the result, and a candidate without one
 /// types none. A returning call (its result is its activation's) and a construction are not typed: the
 /// first completes the body with a value its completion does not check, and a construction's result is its receiver.
-pub(crate) fn call_results(direct: &DirectSites, instructions: &[WideInstruction]) -> Vec<super::super::facts::ObservedRead> {
-    direct.iter().filter_map(|(&pc, callees)| {
-        let instruction = *instructions.get(pc)?;
-        let Some(quench_runtime::staged::Operation::Call(quench_runtime::staged::CallOperation::Site(site))) = crate::compiled::decoded(instruction) else { return None };
-        if site.constructs() || site.returns || instruction.returns_from_frame() { return None; }
-        let ty = callees.iter().try_fold(Type::NEVER, |ty, callee| {
-            // SAFETY: the plan owns its direct callees for as long as it lowers (`LoweringJob::direct_sites`).
-            let callee = unsafe { &**callee };
-            callee.summary().map(|summary| ty.join(summary.result))
-        })?;
-        (ty != Type::NEVER && ty != Type::ANY).then_some(super::super::facts::ObservedRead { pc, ty, kind: None })
-    }).collect()
+pub(crate) fn call_results(
+    direct: &DirectSites,
+    instructions: &[WideInstruction],
+) -> Vec<super::super::facts::ObservedRead> {
+    direct
+        .iter()
+        .filter_map(|(&pc, callees)| {
+            let instruction = *instructions.get(pc)?;
+            let Some(quench_runtime::staged::Operation::Call(
+                quench_runtime::staged::CallOperation::Site(site),
+            )) = crate::compiled::decoded(instruction)
+            else {
+                return None;
+            };
+            if site.constructs() || site.returns || instruction.returns_from_frame() {
+                return None;
+            }
+            let ty = callees.iter().try_fold(Type::NEVER, |ty, callee| {
+                // SAFETY: the plan owns its direct callees for as long as it lowers (`LoweringJob::direct_sites`).
+                let callee = unsafe { &**callee };
+                callee.summary().map(|summary| ty.join(summary.result))
+            })?;
+            (ty != Type::NEVER && ty != Type::ANY).then_some(super::super::facts::ObservedRead {
+                pc,
+                ty,
+                kind: None,
+            })
+        })
+        .collect()
 }
 
 /// One typed numeric return edge, materialized after joining all return facts.
@@ -355,7 +503,6 @@ impl NamedRead {
     pub(super) fn is_plain(&self) -> bool {
         self.sink.is_none() && self.completes.is_none()
     }
-
 }
 
 /// A named read `get_field` lowers: its base and lookup, the register it reads and the one it defines, the sink it stores
@@ -384,16 +531,21 @@ impl BinaryKinds {
         let operator = instruction.binary_operator();
         // `%` is the shared Number remainder; the opcode's denotation is the catalog's, so the
         // meaning is not a second hand-written `Binary` arm.
-        let remainder = quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
-            && operator == super::super::operations::REMAINDER;
-        Self { arithmetic: crate::compiled::number_arithmetic(instruction, operator), bitwise: crate::compiled::number_bitwise(instruction, operator), remainder }
+        let remainder = quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::NumericBinary,
+        ) && operator == super::super::operations::REMAINDER;
+        Self {
+            arithmetic: crate::compiled::number_arithmetic(instruction, operator),
+            bitwise: crate::compiled::number_bitwise(instruction, operator),
+            remainder,
+        }
     }
 
     /// Whether the operator is one of the numeric operations, which take Number constants.
     pub(super) fn numeric(self) -> bool {
         self.arithmetic.is_some() || self.bitwise.is_some() || self.remainder
     }
-
 }
 
 /// One invariant read `hoist_reads` makes on its loop's entry edge: its instruction, the loop-field it carries, and the

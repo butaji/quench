@@ -36,14 +36,19 @@ impl Vm {
         let local_slots = local_slots(root);
         let mut values = Vec::with_capacity(imports.len());
         for import in imports {
-            let site = ImportSite { p, referrer, import };
+            let site = ImportSite {
+                p,
+                referrer,
+                import,
+            };
             let module_name = self.import_module_name(&site)?;
             let local = self
                 .lookup_atom(&import.local)
                 .and_then(|atom| local_slots.get(&atom).copied())
                 .and_then(|slot| u16::try_from(slot).ok())
                 .ok_or_else(|| self.type_error(p, "module import slot is unavailable".into()))?;
-            let Some(value) = self.resolve_module_import(&site, &module_name, local, active)? else {
+            let Some(value) = self.resolve_module_import(&site, &module_name, local, active)?
+            else {
                 return Ok(Vec::new());
             };
             values.push(value);
@@ -74,12 +79,18 @@ impl Vm {
                 let module = self.imported_module(p, site.referrer, &import.source)?;
                 self.module_source_value(p, &module)?
             };
-            return Ok(Some((local, crate::vm::program_store::ModuleImport::Value(value))));
+            return Ok(Some((
+                local,
+                crate::vm::program_store::ModuleImport::Value(value),
+            )));
         }
         let module_type = import.module_type.as_deref().unwrap_or("javascript");
         let Some(namespace) = self.import_namespace(site, module_name, module_type, active)? else {
             if let crate::bytecode::ModuleImportName::Named(name) = &import.imported
-                && Self::static_module_declares_export(&self.imported_module(p, site.referrer, &import.source)?, name) == Some(false)
+                && Self::static_module_declares_export(
+                    &self.imported_module(p, site.referrer, &import.source)?,
+                    name,
+                ) == Some(false)
             {
                 self.missing_module_export(p, &import.source, name)?;
                 return Ok(None);
@@ -128,9 +139,9 @@ impl Vm {
             .and_then(ModuleRecord::pending_namespace);
         if site.import.phase == crate::bytecode::ModuleRequestPhase::Defer {
             return Ok(deferred_namespace.or(match outcome {
-                Some(
-                    ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace),
-                ) => Some(namespace),
+                Some(ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace)) => {
+                    Some(namespace)
+                }
                 _ => None,
             }));
         }
@@ -149,13 +160,11 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         let p = site.p;
         match outcome {
-            Some(
-                ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace),
-            ) => Ok(Some(namespace)),
+            Some(ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace)) => {
+                Ok(Some(namespace))
+            }
             Some(ModuleOutcome::Pending(_)) if pending_namespace.is_some() => Ok(pending_namespace),
-            Some(ModuleOutcome::Pending(_))
-                if self_import_referrer(site.referrer, module_name) =>
-            {
+            Some(ModuleOutcome::Pending(_)) if self_import_referrer(site.referrer, module_name) => {
                 let module = self.imported_module(p, site.referrer, &site.import.source)?;
                 self.pending_self_import_namespace(p, &module, key, pending_namespace)
             }
@@ -176,7 +185,12 @@ impl Vm {
     }
 
     /// The module binding a named JavaScript import reads through, when its namespace has one.
-    fn import_named_binding(&mut self, import: &crate::bytecode::ModuleImportBinding, namespace: Value, module_type: &str) -> Option<(ProgramId, u16)> {
+    fn import_named_binding(
+        &mut self,
+        import: &crate::bytecode::ModuleImportBinding,
+        namespace: Value,
+        module_type: &str,
+    ) -> Option<(ProgramId, u16)> {
         match (&import.imported, module_type) {
             (crate::bytecode::ModuleImportName::Named(name), "javascript") => {
                 let atom = self.intern_atom(name);
@@ -265,7 +279,8 @@ impl Vm {
         }
         let module = self.host.resolve_dynamic_import(referrer, specifier)?;
         if let Some(module) = &module {
-            self.resolved_module_names.insert(key.clone(), module.name.clone());
+            self.resolved_module_names
+                .insert(key.clone(), module.name.clone());
             self.resolved_module_requests.insert(key, module.clone());
         }
         Ok(module)
@@ -273,16 +288,27 @@ impl Vm {
 
     /// The name of the module `host_resolved_module` resolves (referrer, specifier) to, from
     /// the resolutions kept across collections when it has been resolved before.
-    fn resolved_module_name(&mut self, referrer: &str, specifier: &str) -> Result<Option<String>, crate::ModuleLoadError> {
+    fn resolved_module_name(
+        &mut self,
+        referrer: &str,
+        specifier: &str,
+    ) -> Result<Option<String>, crate::ModuleLoadError> {
         let key = (referrer.to_owned(), specifier.to_owned());
         if let Some(name) = self.resolved_module_names.get(&key) {
             return Ok(Some(name.clone()));
         }
-        Ok(self.host_resolved_module(referrer, specifier)?.map(|module| module.name))
+        Ok(self
+            .host_resolved_module(referrer, specifier)?
+            .map(|module| module.name))
     }
 
     /// The module an import of `p` resolves to, as an import binding needs it.
-    fn imported_module(&mut self, p: &ResidualProgram, referrer: &str, specifier: &str) -> Result<ModuleSource, JsError> {
+    fn imported_module(
+        &mut self,
+        p: &ResidualProgram,
+        referrer: &str,
+        specifier: &str,
+    ) -> Result<ModuleSource, JsError> {
         self.host_resolved_module(referrer, specifier)
             .map_err(|error| self.module_load_error(p, error))?
             .ok_or_else(|| self.type_error(p, "module import was not resolved".into()))
@@ -300,7 +326,10 @@ impl Vm {
         if let Some(module) = &module
             && request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
         {
-            let requested = request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE);
+            let requested = request
+                .module_type
+                .as_deref()
+                .unwrap_or(JAVASCRIPT_MODULE_TYPE);
             self.host
                 .validate_module_type(module, requested)
                 .map_err(|error| self.module_load_error(p, error))?;

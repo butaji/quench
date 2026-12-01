@@ -4,15 +4,28 @@
 
 use std::{fs, process::Command};
 
-fn compile(directory: &std::path::Path, entry: &std::path::Path, name: &str) -> (std::path::PathBuf, serde_json::Value) {
+fn compile(
+    directory: &std::path::Path,
+    entry: &std::path::Path,
+    name: &str,
+) -> (std::path::PathBuf, serde_json::Value) {
     let binary = directory.join(name);
     let report = directory.join(format!("{name}.json"));
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
         .env("QUENCH_AUDIT_WARN", "1")
-        .args(["compile"]).arg(entry).arg("-o").arg(&binary)
-        .args(["--profile", "experiment", "--report"]).arg(&report)
-        .output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        .args(["compile"])
+        .arg(entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "experiment", "--report"])
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
     (binary, report)
 }
@@ -44,7 +57,11 @@ fn core_program_links_without_the_node_host_or_openssl() {
 
     #[cfg(target_os = "macos")]
     {
-        let dependencies = Command::new("otool").arg("-L").arg(&binary).output().unwrap();
+        let dependencies = Command::new("otool")
+            .arg("-L")
+            .arg(&binary)
+            .output()
+            .unwrap();
         let dependencies = String::from_utf8_lossy(&dependencies.stdout);
         assert!(!dependencies.contains("libssl"), "{dependencies}");
         assert!(!dependencies.contains("libcrypto"), "{dependencies}");

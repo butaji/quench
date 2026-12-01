@@ -11,7 +11,13 @@ const CENSUS_SAMPLES_PER_OP: u32 = 2;
 
 /// The parts of a lowering that no single bytecode op owns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Part { Entry, Edges, Leaves, Exits, Tail }
+pub(crate) enum Part {
+    Entry,
+    Edges,
+    Leaves,
+    Exits,
+    Tail,
+}
 
 pub(crate) struct Census {
     ops: BTreeMap<String, (u32, u32)>,
@@ -26,7 +32,12 @@ pub(crate) fn enabled() -> bool {
 
 impl Census {
     pub(crate) fn new() -> Option<Self> {
-        enabled().then(|| Self { ops: BTreeMap::new(), parts: BTreeMap::new(), blocks: BTreeMap::new(), units: 0 })
+        enabled().then(|| Self {
+            ops: BTreeMap::new(),
+            parts: BTreeMap::new(),
+            blocks: BTreeMap::new(),
+            units: 0,
+        })
     }
 
     pub(crate) fn op(&mut self, name: impl std::fmt::Debug, emitted: usize) {
@@ -40,7 +51,10 @@ impl Census {
     /// `QUENCH_CLIF_CENSUS=sample`.
     pub(crate) fn sample(&self, name: impl std::fmt::Debug) -> bool {
         quench_runtime::vm::switches::clif_census_sample()
-            && self.ops.get(&format!("{name:?}")).is_none_or(|(count, _)| *count < CENSUS_SAMPLES_PER_OP)
+            && self
+                .ops
+                .get(&format!("{name:?}"))
+                .is_none_or(|(count, _)| *count < CENSUS_SAMPLES_PER_OP)
     }
 
     pub(crate) fn blocks(&mut self, name: impl std::fmt::Debug, made: usize) {
@@ -52,9 +66,27 @@ impl Census {
     }
 
     pub(crate) fn report(&self, function: u32, total: usize) {
-        let ops: Vec<String> = self.ops.iter().map(|(name, (count, emitted))| format!("\"{name}\":[{count},{emitted}]")).collect();
-        let blocks: Vec<String> = self.blocks.iter().map(|(name, made)| format!("\"{name}\":{made}")).collect();
-        let parts: Vec<String> = self.parts.iter().map(|(part, emitted)| format!("\"{part:?}\":{emitted}")).collect();
-        eprintln!("QUENCH_CLIF_CENSUS {{\"function\":{function},\"ops\":{},\"ir\":{total},\"by_op\":{{{}}},\"parts\":{{{}}},\"blocks\":{{{}}}}}", self.units, ops.join(","), parts.join(","), blocks.join(","));
+        let ops: Vec<String> = self
+            .ops
+            .iter()
+            .map(|(name, (count, emitted))| format!("\"{name}\":[{count},{emitted}]"))
+            .collect();
+        let blocks: Vec<String> = self
+            .blocks
+            .iter()
+            .map(|(name, made)| format!("\"{name}\":{made}"))
+            .collect();
+        let parts: Vec<String> = self
+            .parts
+            .iter()
+            .map(|(part, emitted)| format!("\"{part:?}\":{emitted}"))
+            .collect();
+        eprintln!(
+            "QUENCH_CLIF_CENSUS {{\"function\":{function},\"ops\":{},\"ir\":{total},\"by_op\":{{{}}},\"parts\":{{{}}},\"blocks\":{{{}}}}}",
+            self.units,
+            ops.join(","),
+            parts.join(","),
+            blocks.join(",")
+        );
     }
 }

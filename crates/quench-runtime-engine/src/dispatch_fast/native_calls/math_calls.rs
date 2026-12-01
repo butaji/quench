@@ -49,9 +49,11 @@ const fn math_row_call(row: u8) -> quench_runtime::staged::call_native::MathCall
 /// sites (`MATH_CALL_SITE`, `MATH_CALL2_SITE`, `MATH_CALL2_CONST_SITE`). `FieldHit` reads a record
 /// of these as an own-field read.
 pub(crate) fn math_field_call_handlers() -> [*const (); 3] {
-    [generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE) as *const (),
+    [
+        generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE) as *const (),
         generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE) as *const (),
-        generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE) as *const ()]
+        generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE) as *const (),
+    ]
 }
 
 script_handler! {
@@ -73,8 +75,16 @@ script_handler! {
 /// frame does not compute continues at the record after the read, which makes the call as before.
 /// Returns the record the row continues at.
 #[inline(always)]
-pub(crate) fn math_row_resume<F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>, const SITE: u8>(
-    frame: &mut F, stage: &mut quench_runtime::staged::Concrete, r: Registers, ip: Ip, callee: u64) -> Ip {
+pub(crate) fn math_row_resume<
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    const SITE: u8,
+>(
+    frame: &mut F,
+    stage: &mut quench_runtime::staged::Concrete,
+    r: Registers,
+    ip: Ip,
+    callee: u64,
+) -> Ip {
     let first_ip = following(ip);
     // SAFETY: the installer matched the copies and the `Call` that follow in this view.
     unsafe {
@@ -82,16 +92,29 @@ pub(crate) fn math_row_resume<F: quench_runtime::staged::PropertyFrame<quench_ru
             let (copy, call_ip) = (&*first_ip, following(first_ip));
             let call = &*call_ip;
             let argument = r.get(copy.b);
-            let Some(value) = frame.math_call(stage, callee, [argument.to_bits(), 0], 1) else { return first_ip };
+            let Some(value) = frame.math_call(stage, callee, [argument.to_bits(), 0], 1) else {
+                return first_ip;
+            };
             r.set(copy.a, argument);
             r.set(call.a, Value::from_bits(value));
             return following(call_ip);
         }
         let (second_ip, call_ip) = (following(first_ip), following(following(first_ip)));
         let (first, second, call) = (&*first_ip, &*second_ip, &*call_ip);
-        let second_value = if const { SITE == MATH_CALL2_CONST_SITE } { second.constant() } else { r.get(second.b) };
+        let second_value = if const { SITE == MATH_CALL2_CONST_SITE } {
+            second.constant()
+        } else {
+            r.get(second.b)
+        };
         let arguments = [r.get(first.b), second_value];
-        let Some(value) = frame.math_call(stage, callee, [arguments[0].to_bits(), arguments[1].to_bits()], MATH_CALL2_ARITY) else { return first_ip };
+        let Some(value) = frame.math_call(
+            stage,
+            callee,
+            [arguments[0].to_bits(), arguments[1].to_bits()],
+            MATH_CALL2_ARITY,
+        ) else {
+            return first_ip;
+        };
         r.set(first.a, arguments[0]);
         r.set(second.a, arguments[1]);
         r.set(call.a, Value::from_bits(value));
@@ -105,7 +128,9 @@ pub(crate) fn math_row_resume<F: quench_runtime::staged::PropertyFrame<quench_ru
 /// register is the field's own read (`own_bound_handlers`), the copy a plain `Move` into the
 /// call's one-value window.
 pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native: Native) {
-    if math_handler(native).is_none() { return }
+    if math_handler(native).is_none() {
+        return;
+    }
     // SAFETY: `call_ip` is a record of the running view, which starts at the context's base.
     let pc = unsafe { record_pc(cx, call_ip) } as isize;
     if pc < ONE_ARG_FIELD_BACK as isize {
@@ -123,41 +148,76 @@ pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native:
     let (copy_ip, field_ip) = unsafe { (call_ip.sub(1), call_ip.sub(ONE_ARG_FIELD_BACK)) };
     let (copy, field) = unsafe { (&*copy_ip, &*field_ip) };
     if one_argument_field_shape(call, copy, field) {
-        requicken(field_ip, generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE) as Handler);
+        requicken(
+            field_ip,
+            generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE) as Handler,
+        );
     }
 }
 
 /// Whether the one-argument call `call` takes its one argument by the `Move` `copy` into its window,
 /// and its callee by the field read `field`, the callee register's own read (`install_math_field_call`).
-fn one_argument_field_shape(call: &LaneInstruction, copy: &LaneInstruction, field: &LaneInstruction) -> bool {
-    let one_argument = ImmediateLayout::argument_count(call.imm()) == 1 && ImmediateLayout::call_window_base(call.imm()) == copy.a;
-    let copies = copy.handler == generated_row!(quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD) as Handler as *const ();
+fn one_argument_field_shape(
+    call: &LaneInstruction,
+    copy: &LaneInstruction,
+    field: &LaneInstruction,
+) -> bool {
+    let one_argument = ImmediateLayout::argument_count(call.imm()) == 1
+        && ImmediateLayout::call_window_base(call.imm()) == copy.a;
+    let copies = copy.handler
+        == generated_row!(quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD) as Handler
+            as *const ();
     let reads_callee = field.a == call.b
-        && own_bound_handlers()[1..].iter().step_by(OWN_HANDLER_PAIR).any(|&handler| handler == field.handler);
+        && own_bound_handlers()[1..]
+            .iter()
+            .step_by(OWN_HANDLER_PAIR)
+            .any(|&handler| handler == field.handler);
     one_argument && copies && reads_callee && copy.a != field.a
 }
 
 /// Whether the field read `field` is the two-argument call `call`'s callee, its register outside the call's
 /// two-value window at `window` (`install_math_field_call2`).
 fn reads_callee_field(call: &LaneInstruction, field: &LaneInstruction, window: u16) -> bool {
-    field.a == call.b && field.a != window && field.a != window + 1
-        && own_bound_handlers()[1..].iter().step_by(OWN_HANDLER_PAIR).any(|&handler| handler == field.handler)
+    field.a == call.b
+        && field.a != window
+        && field.a != window + 1
+        && own_bound_handlers()[1..]
+            .iter()
+            .step_by(OWN_HANDLER_PAIR)
+            .any(|&handler| handler == field.handler)
 }
 
 /// `install_math_field_call` of a two-argument call: a field record, a `Move` of the first
 /// argument and a `Move` or `LoadConst` of the second into the call's two-value window.
 fn install_math_field_call2(call_ip: Ip) {
     // SAFETY: the three records precede the call in the same view (the caller checked).
-    let (second_ip, first_ip, field_ip) = unsafe { (call_ip.sub(1), call_ip.sub(TWO_ARG_FIRST_BACK), call_ip.sub(TWO_ARG_FIELD_BACK)) };
+    let (second_ip, first_ip, field_ip) = unsafe {
+        (
+            call_ip.sub(1),
+            call_ip.sub(TWO_ARG_FIRST_BACK),
+            call_ip.sub(TWO_ARG_FIELD_BACK),
+        )
+    };
     let (call, second, first, field) = unsafe { (&*call_ip, &*second_ip, &*first_ip, &*field_ip) };
     let window = ImmediateLayout::call_window_base(call.imm());
-    let copy = generated_row!(quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD) as Handler as *const ();
-    let constant_second = second.handler == generated_row!(quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD) as Handler as *const ();
-    let shaped = first.handler == copy && (second.handler == copy || constant_second)
-        && first.a == window && second.a == window + 1;
+    let copy = generated_row!(quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD) as Handler
+        as *const ();
+    let constant_second = second.handler
+        == generated_row!(
+            quench_runtime::staged::LOAD_CONST_ROW,
+            ACC_NONE,
+            FLAG_UNREAD
+        ) as Handler as *const ();
+    let shaped = first.handler == copy
+        && (second.handler == copy || constant_second)
+        && first.a == window
+        && second.a == window + 1;
     if shaped && reads_callee_field(call, field, window) {
-        let row = if constant_second { generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE) as Handler }
-            else { generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE) as Handler };
+        let row = if constant_second {
+            generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE) as Handler
+        } else {
+            generated_row!(FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE) as Handler
+        };
         requicken(field_ip, row);
     }
 }

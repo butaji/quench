@@ -17,11 +17,11 @@ mod effects;
 mod flow;
 mod gate;
 mod scope;
+#[cfg(test)]
+mod tests;
 mod truncation;
 mod types;
 mod value;
-#[cfg(test)]
-mod tests;
 
 pub use truncation::truncated;
 
@@ -31,8 +31,8 @@ use crate::bytecode::ResidualProgram;
 use crate::typed_ir::Representation;
 use census::Census;
 use flow::FunctionFlow;
-use scope::Scope;
 pub use gate::World;
+use scope::Scope;
 
 /// The facts of one program.
 #[derive(Default)]
@@ -69,25 +69,37 @@ impl AotFacts {
     /// first stores them (`AotFacts::prototype_fields`): a guess of its prototype's layout after
     /// `constructor`, which a loader checks against the object it finds (`aot_image::symbols`).
     pub fn prototype_fields(&self, function: u32) -> &[u32] {
-        self.prototype_fields.get(&function).map_or(&[], |fields| fields.as_slice())
+        self.prototype_fields
+            .get(&function)
+            .map_or(&[], |fields| fields.as_slice())
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.call_targets.is_empty() && self.call_candidates.is_empty() && self.construct_targets.is_empty() && self.numbers.is_empty()
+        self.call_targets.is_empty()
+            && self.call_candidates.is_empty()
+            && self.construct_targets.is_empty()
+            && self.numbers.is_empty()
     }
 
     /// The type of the values every store of field `atom` writes (`types`): a guess of what its
     /// slots hold, which a tier holds as the slot's type under the slot's dependency, so a store of
     /// anything else retires the code. Any value where a store may write the name unseen.
     pub fn field_type(&self, atom: u32) -> crate::typed_ir::Type {
-        self.field_types.get(&atom).copied().unwrap_or(crate::typed_ir::Type::ANY)
+        self.field_types
+            .get(&atom)
+            .copied()
+            .unwrap_or(crate::typed_ir::Type::ANY)
     }
 
     /// The Any ratchet: how many field names the program stores whose type is `any`, and how many
     /// field names it stores at all (`field_types`). A proof that sharpens a field's type lowers the
     /// first count, so it can only fall as the solve and the lowerings sharpen the types.
     pub fn any_fields(&self) -> (usize, usize) {
-        let any = self.field_types.values().filter(|ty| **ty == crate::typed_ir::Type::ANY).count();
+        let any = self
+            .field_types
+            .values()
+            .filter(|ty| **ty == crate::typed_ir::Type::ANY)
+            .count();
         (any, self.field_types.len())
     }
 
@@ -98,7 +110,10 @@ impl AotFacts {
 
     /// The facts of function `function`, for its lowering.
     pub fn function_facts(&self, function: u32) -> FunctionFacts<'_> {
-        FunctionFacts { facts: self, function }
+        FunctionFacts {
+            facts: self,
+            function,
+        }
     }
 }
 
@@ -125,7 +140,8 @@ impl<'a> FunctionFacts<'a> {
 
     /// The function the plain call at `pc` always calls, proven: a row may drop its callee guard for it.
     pub fn proven_call_target(&self, pc: u32) -> Option<u32> {
-        self.call_target(pc).filter(|_| !self.facts.guessed_calls.contains(&(self.function, pc)))
+        self.call_target(pc)
+            .filter(|_| !self.facts.guessed_calls.contains(&(self.function, pc)))
     }
 
     /// The class (constructed function) of every object the named field read or store at `pc` reads or stores,
@@ -141,12 +157,18 @@ impl<'a> FunctionFacts<'a> {
 
     /// The function the construction (`new`) at `pc` always constructs.
     pub fn construct_target(&self, pc: u32) -> Option<u32> {
-        self.facts.construct_targets.get(&(self.function, pc)).copied()
+        self.facts
+            .construct_targets
+            .get(&(self.function, pc))
+            .copied()
     }
 
     /// Per register, the Number representation it always holds.
     pub fn numbers(&self) -> Option<&'a [Option<Representation>]> {
-        self.facts.numbers.get(&self.function).map(|numbers| &**numbers)
+        self.facts
+            .numbers
+            .get(&self.function)
+            .map(|numbers| &**numbers)
     }
 }
 
@@ -171,17 +193,37 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     // binding of either names one closure (`Census::open_to_global_code`).
     let census_of = |flows: &[FunctionFlow]| {
         let mut census = Census::of(flows);
-        if world == World::Locals { census.open_to_global_code(); }
+        if world == World::Locals {
+            census.open_to_global_code();
+        }
         census
     };
     let scope = Scope::of(program);
-    let analyze_typed = |resolved: &std::collections::BTreeMap<super::aot_facts::value::Key, u32>, types: Option<&types::Types>| -> Vec<FunctionFlow> {
-        (0..program.function_count())
-            .map(|id| program.with_record(id, |function| flow::analyze_function(id as u32, function,
-                (&scope, crate::staged::DecodeContext::of(program), &program.method_arguments), resolved, types)))
-            .collect()
+    let analyze_typed =
+        |resolved: &std::collections::BTreeMap<super::aot_facts::value::Key, u32>,
+         types: Option<&types::Types>|
+         -> Vec<FunctionFlow> {
+            (0..program.function_count())
+                .map(|id| {
+                    program.with_record(id, |function| {
+                        flow::analyze_function(
+                            id as u32,
+                            function,
+                            (
+                                &scope,
+                                crate::staged::DecodeContext::of(program),
+                                &program.method_arguments,
+                            ),
+                            resolved,
+                            types,
+                        )
+                    })
+                })
+                .collect()
+        };
+    let analyze = |resolved: &std::collections::BTreeMap<super::aot_facts::value::Key, u32>| {
+        analyze_typed(resolved, None)
     };
-    let analyze = |resolved: &std::collections::BTreeMap<super::aot_facts::value::Key, u32>| analyze_typed(resolved, None);
     // The first pass finds the bindings that hold one closure; the second reads their loads as
     // that closure, so a class object or prototype reached through a binding keeps its identity
     // and its methods prove per class, not per property name.
@@ -192,23 +234,41 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     let mut facts = AotFacts::default();
     for (id, flow) in flows.iter().enumerate() {
         let id = id as u32;
-        for call in flow.calls.iter().filter(|call| call.target == flow::Target::Register) {
-            if !call.construct && let Some(set) = census.candidates(call.callee) {
-                facts.call_candidates.insert((id, call.pc), set.iter().copied().collect());
+        for call in flow
+            .calls
+            .iter()
+            .filter(|call| call.target == flow::Target::Register)
+        {
+            if !call.construct
+                && let Some(set) = census.candidates(call.callee)
+            {
+                facts
+                    .call_candidates
+                    .insert((id, call.pc), set.iter().copied().collect());
             }
-            let Some(target) = census.target(call.callee) else { continue };
+            let Some(target) = census.target(call.callee) else {
+                continue;
+            };
             let guessed = census.guessed(call.callee);
             if call.construct {
-                if !guessed { facts.construct_targets.insert((id, call.pc), target); }
+                if !guessed {
+                    facts.construct_targets.insert((id, call.pc), target);
+                }
             } else {
                 facts.call_targets.insert((id, call.pc), target);
-                if guessed { facts.guessed_calls.insert((id, call.pc)); }
+                if guessed {
+                    facts.guessed_calls.insert((id, call.pc));
+                }
             }
         }
         for &(base, atom) in &flow.prototype_writes {
-            let Some(owner) = census.prototype_owner(base) else { continue };
+            let Some(owner) = census.prototype_owner(base) else {
+                continue;
+            };
             let fields = facts.prototype_fields.entry(owner).or_default();
-            if !fields.contains(&atom) { fields.push(atom); }
+            if !fields.contains(&atom) {
+                fields.push(atom);
+            }
         }
         if flow.numbers.iter().any(Option::is_some) {
             facts.numbers.insert(id, flow.numbers.clone());
@@ -223,15 +283,49 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
         let next = types::Types::of(&analyze_typed(&resolved, Some(&found)), &facts, &census);
         settled = next == found;
         found = next;
-        if settled { break; }
+        if settled {
+            break;
+        }
     }
     if crate::trace::Channel::AotLanes.on() {
-        let name = |id: u32| program.with_record(id as usize, |function| function.name).and_then(|atom| program.atoms.get(atom as usize)).map_or("?", |name| name.as_ref());
-        eprintln!("aot-lanes: types settled {settled}; parameters {:?}", found.parameter_types().iter().filter(|(_, types)| !types.is_empty()).map(|(id, types)| (name(*id), types)).collect::<Vec<_>>());
+        let name = |id: u32| {
+            program
+                .with_record(id as usize, |function| function.name)
+                .and_then(|atom| program.atoms.get(atom as usize))
+                .map_or("?", |name| name.as_ref())
+        };
+        eprintln!(
+            "aot-lanes: types settled {settled}; parameters {:?}",
+            found
+                .parameter_types()
+                .iter()
+                .filter(|(_, types)| !types.is_empty())
+                .map(|(id, types)| (name(*id), types))
+                .collect::<Vec<_>>()
+        );
     }
     if crate::trace::Channel::AotLanes.on() {
-        let named = |atom: u32| program.atoms.get(atom as usize).map_or("?", |name| name.as_ref()).to_string();
-        eprintln!("aot-lanes: classes {:?}", found.class_trace().into_iter().map(|(key, class)| (match key { value::Key::Member(atom) => named(atom), other => format!("{other:?}") }, class)).collect::<Vec<_>>());
+        let named = |atom: u32| {
+            program
+                .atoms
+                .get(atom as usize)
+                .map_or("?", |name| name.as_ref())
+                .to_string()
+        };
+        eprintln!(
+            "aot-lanes: classes {:?}",
+            found
+                .class_trace()
+                .into_iter()
+                .map(|(key, class)| (
+                    match key {
+                        value::Key::Member(atom) => named(atom),
+                        other => format!("{other:?}"),
+                    },
+                    class
+                ))
+                .collect::<Vec<_>>()
+        );
     }
     // A method read off a value whose class the solve found (`value::Class`, a field holding instances of one
     // class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes above found no target for
@@ -240,26 +334,75 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
         for (id, flow) in analyze_typed(&resolved, Some(&found)).iter().enumerate() {
             let id = id as u32;
             for (&pc, &class) in &flow.field_owners {
-                if let value::Class::One { class, .. } = class { facts.field_owners.insert((id, pc), class); }
+                if let value::Class::One { class, .. } = class {
+                    facts.field_owners.insert((id, pc), class);
+                }
             }
-            if let value::Class::One { class, .. } = found.this_class(id) { facts.this_classes.insert(id, class); }
-            for call in flow.calls.iter().filter(|call| call.target == flow::Target::Register && !call.construct) {
-                if facts.call_targets.contains_key(&(id, call.pc)) { continue; }
-                let Some(target) = census.target(call.callee) else { continue };
+            if let value::Class::One { class, .. } = found.this_class(id) {
+                facts.this_classes.insert(id, class);
+            }
+            for call in flow
+                .calls
+                .iter()
+                .filter(|call| call.target == flow::Target::Register && !call.construct)
+            {
+                if facts.call_targets.contains_key(&(id, call.pc)) {
+                    continue;
+                }
+                let Some(target) = census.target(call.callee) else {
+                    continue;
+                };
                 facts.call_targets.insert((id, call.pc), target);
-                if census.guessed(call.callee) { facts.guessed_calls.insert((id, call.pc)); }
+                if census.guessed(call.callee) {
+                    facts.guessed_calls.insert((id, call.pc));
+                }
                 facts.call_candidates.remove(&(id, call.pc));
             }
         }
     }
     // A field no write of reaches (`Type::NEVER` at the fixpoint) is one the analysis sees no value of: any value.
-    if settled { facts.field_types = found.fields.into_iter().map(|(atom, ty)| (atom, if ty == crate::typed_ir::Type::NEVER { crate::typed_ir::Type::ANY } else { ty })).collect(); }
+    if settled {
+        facts.field_types = found
+            .fields
+            .into_iter()
+            .map(|(atom, ty)| {
+                (
+                    atom,
+                    if ty == crate::typed_ir::Type::NEVER {
+                        crate::typed_ir::Type::ANY
+                    } else {
+                        ty
+                    },
+                )
+            })
+            .collect();
+    }
     if crate::trace::Channel::AotLanes.on() {
-        let named = |atom: &u32| program.atoms.get(*atom as usize).map_or("?", |name| name.as_ref());
-        eprintln!("aot-lanes: field types {:?}", facts.field_types.iter().map(|(atom, ty)| (named(atom), *ty)).collect::<Vec<_>>());
+        let named = |atom: &u32| {
+            program
+                .atoms
+                .get(*atom as usize)
+                .map_or("?", |name| name.as_ref())
+        };
+        eprintln!(
+            "aot-lanes: field types {:?}",
+            facts
+                .field_types
+                .iter()
+                .map(|(atom, ty)| (named(atom), *ty))
+                .collect::<Vec<_>>()
+        );
         let (any, total) = facts.any_fields();
         eprintln!("aot-lanes: any fields {any} of {total}");
-        eprintln!("aot-lanes: closed world {world:?}: {} call targets ({} guessed), {} closed sets, {} constructions, {} field owners, {} this classes", facts.call_targets.len(), facts.guessed_calls.len(), facts.call_candidates.len(), facts.construct_targets.len(), facts.field_owners.len(), facts.this_classes.len());
+        eprintln!(
+            "aot-lanes: closed world {world:?}: {} call targets ({} guessed), {} closed sets, {} constructions, {} field owners, {} this classes",
+            facts.call_targets.len(),
+            facts.guessed_calls.len(),
+            facts.call_candidates.len(),
+            facts.construct_targets.len(),
+            facts.field_owners.len(),
+            facts.this_classes.len()
+        );
     }
     facts
 }

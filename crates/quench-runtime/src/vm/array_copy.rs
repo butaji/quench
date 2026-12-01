@@ -166,7 +166,11 @@ impl Vm {
                         .unwrap_or(Value::UNDEFINED),
                 };
                 let result = self.heap.root_value(result_root).unwrap();
-                if self.heap.grow_array_elements(result, |elements| elements.push(value)).is_none() {
+                if self
+                    .heap
+                    .grow_array_elements(result, |elements| elements.push(value))
+                    .is_none()
+                {
                     unreachable!("fresh copy target remains an array");
                 }
             }
@@ -192,14 +196,27 @@ impl Vm {
         if self.dense_array_length(array) != Some(0) || !self.array_iteration_intact(source) {
             return false;
         }
-        let Some(length) = self.heap.array(source).map(|object| object.elements().len()) else {
+        let Some(length) = self
+            .heap
+            .array(source)
+            .map(|object| object.elements().len())
+        else {
             return false;
         };
         if self.present_dense_elements(source, 0..length).is_none() {
             return false;
         }
-        let elements = self.heap.array(source).expect("matched an array above").elements().clone();
-        *self.heap.array_mut(array).expect("matched an array above").elements_mut() = elements;
+        let elements = self
+            .heap
+            .array(source)
+            .expect("matched an array above")
+            .elements()
+            .clone();
+        *self
+            .heap
+            .array_mut(array)
+            .expect("matched an array above")
+            .elements_mut() = elements;
         true
     }
 }

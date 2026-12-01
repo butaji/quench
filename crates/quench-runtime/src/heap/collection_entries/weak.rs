@@ -20,7 +20,10 @@ pub(crate) type WeakSetEntries = WeakEntries<Value>;
 
 impl<T> Default for WeakEntries<T> {
     fn default() -> Self {
-        Self { entries: Vec::new(), positions: FxHashMap::default() }
+        Self {
+            entries: Vec::new(),
+            positions: FxHashMap::default(),
+        }
     }
 }
 
@@ -31,7 +34,11 @@ fn position(index: usize) -> u32 {
 impl<T: CollectionEntry> WeakEntries<T> {
     /// Entries as a snapshot or `retain` left them: keys distinct.
     pub(crate) fn from_entries(entries: Vec<T>) -> Self {
-        let positions = entries.iter().enumerate().map(|(index, entry)| (entry.key(), position(index))).collect();
+        let positions = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.key(), position(index)))
+            .collect();
         Self { entries, positions }
     }
 
@@ -48,7 +55,8 @@ impl<T: CollectionEntry> WeakEntries<T> {
         match self.find(entry.key()) {
             Some(index) => self.entries[index] = entry,
             None => {
-                self.positions.insert(entry.key(), position(self.entries.len()));
+                self.positions
+                    .insert(entry.key(), position(self.entries.len()));
                 self.entries.push(entry);
             }
         }
@@ -84,7 +92,8 @@ impl<T: CollectionEntry> WeakEntries<T> {
     }
 
     pub(crate) fn allocated_bytes(&self) -> usize {
-        self.entries.capacity() * size_of::<T>() + self.positions.capacity() * size_of::<(Value, u32)>()
+        self.entries.capacity() * size_of::<T>()
+            + self.positions.capacity() * size_of::<(Value, u32)>()
     }
 }
 

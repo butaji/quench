@@ -27,8 +27,15 @@ impl Mode {
     }
 
     /// The modes a `binding.Zlib` handle accepts.
-    pub(crate) const ZLIB: [Self; 7] =
-        [Self::Deflate, Self::Inflate, Self::Gzip, Self::Gunzip, Self::DeflateRaw, Self::InflateRaw, Self::Unzip];
+    pub(crate) const ZLIB: [Self; 7] = [
+        Self::Deflate,
+        Self::Inflate,
+        Self::Gzip,
+        Self::Gunzip,
+        Self::DeflateRaw,
+        Self::InflateRaw,
+        Self::Unzip,
+    ];
 }
 
 /// The constants lib/zlib.js reads by name, each the value of its table entry.
@@ -115,7 +122,10 @@ const ZLIB_CONSTANTS: &[(&str, f64)] = &[
     ("BROTLI_OPERATION_PROCESS", BROTLI_OPERATION_PROCESS),
     ("BROTLI_OPERATION_FLUSH", BROTLI_OPERATION_FLUSH),
     ("BROTLI_OPERATION_FINISH", BROTLI_OPERATION_FINISH),
-    ("BROTLI_OPERATION_EMIT_METADATA", BROTLI_OPERATION_EMIT_METADATA),
+    (
+        "BROTLI_OPERATION_EMIT_METADATA",
+        BROTLI_OPERATION_EMIT_METADATA,
+    ),
     ("BROTLI_PARAM_MODE", 0.0),
     ("BROTLI_MODE_GENERIC", 0.0),
     ("BROTLI_MODE_TEXT", 1.0),
@@ -241,11 +251,18 @@ const ZLIB_CONSTANTS: &[(&str, f64)] = &[
 fn vernum(version: &str) -> f64 {
     const NIBBLE_BITS: u32 = 4;
     const NIBBLES: usize = 4;
-    let digits = version.split(|c: char| !c.is_ascii_digit()).filter(|part| !part.is_empty()).take(NIBBLES);
+    let digits = version
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .take(NIBBLES);
     let mut number = 0u32;
     let mut count = 0;
     for digit in digits {
-        number = (number << NIBBLE_BITS) | digit.parse::<u32>().unwrap_or(0).min((1 << NIBBLE_BITS) - 1);
+        number = (number << NIBBLE_BITS)
+            | digit
+                .parse::<u32>()
+                .unwrap_or(0)
+                .min((1 << NIBBLE_BITS) - 1);
         count += 1;
     }
     f64::from(number << (NIBBLE_BITS * (NIBBLES - count) as u32))
@@ -260,13 +277,20 @@ pub(crate) fn constants(context: &mut NativeContext<'_>) -> Result<RootId, Roote
     }
     let object = context.object_rooted()?;
     for (name, number) in ZLIB_CONSTANTS {
-        let number = if number.is_nan() { vernum(&super::zlib_native_codec::version()) } else { *number };
+        let number = if number.is_nan() {
+            vernum(&super::zlib_native_codec::version())
+        } else {
+            *number
+        };
         let key = context.string_rooted(name);
         let value = context.number(number);
         context.define_data_property_rooted(object, key, value, false, true, false)?;
     }
     let retained = context.retain(object)?;
-    shared.borrow_mut().builtin_cache.insert(CACHE_KEY.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(CACHE_KEY.to_owned(), retained);
     Ok(object)
 }
 
@@ -289,4 +313,3 @@ mod tests {
         assert_eq!(super::vernum("1.3.1-zlib-rs-0.6.8"), f64::from(0x1310));
     }
 }
-

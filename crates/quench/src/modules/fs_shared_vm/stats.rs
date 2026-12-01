@@ -2,7 +2,7 @@
 //! fields and nanosecond times are the one record each view projects.
 
 use super::classes::{self, Root};
-use crate::modules::js::{arg, get, put, call_method, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
 use quench_runtime::{NativeArithmetic, RootId, RootedError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -10,12 +10,40 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// (`StatsBase`), then each time in milliseconds. A `BigIntStats` adds each in nanoseconds.
 /// Each list is its own static array: a record's shape is keyed by its list.
 const NUMBER_FIELDS: [&str; 14] = [
-    "dev", "mode", "nlink", "uid", "gid", "rdev", "blksize", "ino", "size", "blocks",
-    "atimeMs", "mtimeMs", "ctimeMs", "birthtimeMs",
+    "dev",
+    "mode",
+    "nlink",
+    "uid",
+    "gid",
+    "rdev",
+    "blksize",
+    "ino",
+    "size",
+    "blocks",
+    "atimeMs",
+    "mtimeMs",
+    "ctimeMs",
+    "birthtimeMs",
 ];
 const BIGINT_FIELDS: [&str; 18] = [
-    "dev", "mode", "nlink", "uid", "gid", "rdev", "blksize", "ino", "size", "blocks",
-    "atimeMs", "mtimeMs", "ctimeMs", "birthtimeMs", "atimeNs", "mtimeNs", "ctimeNs", "birthtimeNs",
+    "dev",
+    "mode",
+    "nlink",
+    "uid",
+    "gid",
+    "rdev",
+    "blksize",
+    "ino",
+    "size",
+    "blocks",
+    "atimeMs",
+    "mtimeMs",
+    "ctimeMs",
+    "birthtimeMs",
+    "atimeNs",
+    "mtimeNs",
+    "ctimeNs",
+    "birthtimeNs",
 ];
 const BASE_COUNT: usize = 10;
 const NUMBER_COUNT: usize = NUMBER_FIELDS.len();
@@ -25,7 +53,9 @@ const TIME_NS_FIELDS: &[&str] = BIGINT_FIELDS.split_at(NUMBER_COUNT).1;
 /// The time fields, each with `<name>Ms` (and `<name>Ns` for BigInt) members.
 pub(crate) const TIME_FIELDS: [&str; 4] = ["atime", "mtime", "ctime", "birthtime"];
 /// `StatFs`'s fields, in Node's order.
-pub(crate) const STATFS_FIELDS: [&str; 8] = ["type", "bsize", "frsize", "blocks", "bfree", "bavail", "files", "ffree"];
+pub(crate) const STATFS_FIELDS: [&str; 8] = [
+    "type", "bsize", "frsize", "blocks", "bfree", "bavail", "files", "ffree",
+];
 
 use quench_runtime::units::{NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND};
 
@@ -55,7 +85,9 @@ impl StatRecord {
             return Self::default();
         };
         use std::os::unix::fs::MetadataExt;
-        let time = |seconds: i64, nanoseconds: i64| i128::from(seconds) * NANOSECONDS_PER_SECOND + i128::from(nanoseconds);
+        let time = |seconds: i64, nanoseconds: i64| {
+            i128::from(seconds) * NANOSECONDS_PER_SECOND + i128::from(nanoseconds)
+        };
         let birth = metadata.created().ok().map_or(0, exact_time_ns);
         Self {
             fields: [
@@ -96,7 +128,12 @@ fn milliseconds(time: i128) -> f64 {
 
 /// The object of `class` whose own fields are `names` holding `values`, made at its final
 /// shape.
-fn record(c: &mut Context<'_>, class: Root, names: &'static [&'static str], values: &[RootId]) -> Outcome {
+fn record(
+    c: &mut Context<'_>,
+    class: Root,
+    names: &'static [&'static str],
+    values: &[RootId],
+) -> Outcome {
     let object = c.record_rooted(false, names, values)?;
     let prototype = classes::prototype(c, class)?;
     c.set_prototype_rooted(object, prototype)?;
@@ -107,10 +144,18 @@ fn record(c: &mut Context<'_>, class: Root, names: &'static [&'static str], valu
 pub(crate) fn stats(c: &mut Context<'_>, stat: &StatRecord, bigint: bool) -> Outcome {
     let mut values = Vec::with_capacity(BIGINT_FIELDS.len());
     for value in stat.fields {
-        values.push(if bigint { c.bigint_rooted(value) } else { c.number(value as f64) });
+        values.push(if bigint {
+            c.bigint_rooted(value)
+        } else {
+            c.number(value as f64)
+        });
     }
     for time in stat.times {
-        values.push(if bigint { c.bigint_rooted(time.div_euclid(NANOSECONDS_PER_MILLISECOND)) } else { c.number(milliseconds(time)) });
+        values.push(if bigint {
+            c.bigint_rooted(time.div_euclid(NANOSECONDS_PER_MILLISECOND))
+        } else {
+            c.number(milliseconds(time))
+        });
     }
     if !bigint {
         return record(c, Root::Stats, &NUMBER_FIELDS, &values);
@@ -122,13 +167,28 @@ pub(crate) fn stats(c: &mut Context<'_>, stat: &StatRecord, bigint: bool) -> Out
 }
 
 /// The `StatFs` object of `statfs(2)`'s fields.
-pub(crate) fn statfs(c: &mut Context<'_>, fields: [i128; STATFS_FIELDS.len()], bigint: bool) -> Outcome {
-    let values = fields.map(|value| if bigint { c.bigint_rooted(value) } else { c.number(value as f64) });
+pub(crate) fn statfs(
+    c: &mut Context<'_>,
+    fields: [i128; STATFS_FIELDS.len()],
+    bigint: bool,
+) -> Outcome {
+    let values = fields.map(|value| {
+        if bigint {
+            c.bigint_rooted(value)
+        } else {
+            c.number(value as f64)
+        }
+    });
     record(c, Root::StatFs, &STATFS_FIELDS, &values)
 }
 
 /// Assign `values` to `names` of `this` as a constructor does (`this.name = value`).
-fn assign(c: &mut Context<'_>, this: RootId, names: &[&str], args: &[RootId]) -> Result<(), RootedError> {
+fn assign(
+    c: &mut Context<'_>,
+    this: RootId,
+    names: &[&str],
+    args: &[RootId],
+) -> Result<(), RootedError> {
     for (index, name) in names.iter().enumerate() {
         let value = arg(c, args, index);
         put(c, this, name, value)?;
@@ -151,7 +211,12 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
 /// `fs.Stats`: `deprecate(Stats, 'fs.Stats constructor is deprecated.', 'DEP0180')`.
 pub(crate) fn construct_deprecated(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let deprecated = classes::root(c, Root::DeprecatedStats)?;
-    super::emit_deprecation(c, "fs.Stats constructor is deprecated.", "DEP0180", deprecated)?;
+    super::emit_deprecation(
+        c,
+        "fs.Stats constructor is deprecated.",
+        "DEP0180",
+        deprecated,
+    )?;
     construct(c, this, args)
 }
 
@@ -184,7 +249,10 @@ pub(crate) fn check_mode(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     let mode = get(c, this, "mode")?;
     let (mask, property) = if bigint {
         let property = c.to_number(property)?;
-        (c.bigint_rooted(i128::from(libc::S_IFMT)), c.bigint_rooted(property as i128))
+        (
+            c.bigint_rooted(i128::from(libc::S_IFMT)),
+            c.bigint_rooted(property as i128),
+        )
     } else {
         (c.number(f64::from(libc::S_IFMT)), property)
     };
@@ -197,11 +265,19 @@ pub(crate) fn check_mode(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 fn time_field(c: &mut Context<'_>) -> Result<&'static str, RootedError> {
     let index = c.host_function_data()?;
     let index = c.to_number(index)? as usize;
-    TIME_FIELDS.get(index).copied().ok_or_else(|| RootedError::host("unknown stat time field"))
+    TIME_FIELDS
+        .get(index)
+        .copied()
+        .ok_or_else(|| RootedError::host("unknown stat time field"))
 }
 
 /// `ObjectDefineProperty(this, name, { value, writable: true })`.
-fn define_time(c: &mut Context<'_>, this: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
+fn define_time(
+    c: &mut Context<'_>,
+    this: RootId,
+    name: &str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
     let fields = quench_runtime::DescriptorFields {
         value: Some(value),
@@ -216,7 +292,10 @@ pub(crate) fn time_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outco
     let name = time_field(c)?;
     let milliseconds = get(c, this, &format!("{name}Ms"))?;
     // `Number(value)`: a BigInt converts by its digits, which `ToNumber` refuses.
-    let milliseconds = if matches!(c.value_type_rooted(milliseconds), Some(quench_runtime::ValueType::BigInt)) {
+    let milliseconds = if matches!(
+        c.value_type_rooted(milliseconds),
+        Some(quench_runtime::ValueType::BigInt)
+    ) {
         c.to_string(milliseconds)?.parse().unwrap_or(f64::NAN)
     } else {
         c.to_number(milliseconds)?
@@ -231,7 +310,11 @@ pub(crate) fn time_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outco
 /// `Math.round`: halves round toward positive infinity.
 fn round_half_up(value: f64) -> f64 {
     let floor = value.floor();
-    if value - floor >= 0.5 { floor + 1.0 } else { floor }
+    if value - floor >= 0.5 {
+        floor + 1.0
+    } else {
+        floor
+    }
 }
 
 /// `set atime(value)`: an own data property.
@@ -251,16 +334,33 @@ pub(crate) fn construct_statfs(c: &mut Context<'_>, this: RootId, args: &[RootId
 
 /// `existsSync(path)`: whether `access(path, F_OK)` succeeds; an invalid path is `false`,
 /// and a path of an invalid type deprecates `existsSync` (DEP0187), as Node's `lib/fs.js` does.
-pub(super) fn exists(c: &mut Context<'_>, args: &[RootId], flavor: super::api::Flavor) -> super::api::Call {
-    let exists = match crate::modules::stream_shared_vm::attempt(super::args::path(c, args[0], "path"))? {
-        Ok(path) => super::ops::c_path(&path.io).is_ok_and(|target| unsafe { libc::access(target.as_ptr(), libc::F_OK) } == 0),
-        Err(error) => {
-            if flavor == super::api::Flavor::Sync && crate::modules::stream_shared_vm::errors::has_code(c, error, crate::modules::codes::INVALID_ARG_TYPE)? {
-                let undefined = c.undefined();
-                super::emit_deprecation(c, "Passing invalid argument types to fs.existsSync is deprecated", "DEP0187", undefined)?;
+pub(super) fn exists(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    flavor: super::api::Flavor,
+) -> super::api::Call {
+    let exists =
+        match crate::modules::stream_shared_vm::attempt(super::args::path(c, args[0], "path"))? {
+            Ok(path) => super::ops::c_path(&path.io)
+                .is_ok_and(|target| unsafe { libc::access(target.as_ptr(), libc::F_OK) } == 0),
+            Err(error) => {
+                if flavor == super::api::Flavor::Sync
+                    && crate::modules::stream_shared_vm::errors::has_code(
+                        c,
+                        error,
+                        crate::modules::codes::INVALID_ARG_TYPE,
+                    )?
+                {
+                    let undefined = c.undefined();
+                    super::emit_deprecation(
+                        c,
+                        "Passing invalid argument types to fs.existsSync is deprecated",
+                        "DEP0187",
+                        undefined,
+                    )?;
+                }
+                false
             }
-            false
-        }
-    };
+        };
     Ok(Ok(super::api::Reply::Exists(exists)))
 }

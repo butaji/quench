@@ -185,7 +185,10 @@ pub(crate) fn fs_constants(c: &mut Context<'_>) -> Outcome {
         c.define_data_property_rooted(constants, key, value, false, true, false)?;
     }
     let retained = c.retain(constants)?;
-    shared.borrow_mut().builtin_cache.insert(CACHE_KEY.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(CACHE_KEY.to_owned(), retained);
     Ok(constants)
 }
 
@@ -197,82 +200,152 @@ enum Member {
     Other(&'static str),
 }
 
-use Member::{Call, Other};
 use Flavor::{Callback as Cb, Promise as Pr, Sync as Sy};
+use Member::{Call, Other};
 
 const MODULE_MEMBERS: &[Member] = &[
-    Call("appendFile", 4, Op::AppendFile, Cb), Call("appendFileSync", 3, Op::AppendFile, Sy),
-    Call("access", 3, Op::Access, Cb), Call("accessSync", 2, Op::Access, Sy),
-    Call("chown", 4, Op::Chown, Cb), Call("chownSync", 3, Op::Chown, Sy),
-    Call("chmod", 3, Op::Chmod, Cb), Call("chmodSync", 2, Op::Chmod, Sy),
-    Call("close", 1, Op::Close, Cb), Call("closeSync", 1, Op::Close, Sy),
-    Call("copyFile", 4, Op::CopyFile, Cb), Call("copyFileSync", 3, Op::CopyFile, Sy),
-    Call("cp", 4, Op::Cp, Cb), Call("cpSync", 3, Op::Cp, Sy),
-    Other("createReadStream"), Other("createWriteStream"),
-    Call("exists", 2, Op::Exists, Cb), Call("existsSync", 1, Op::Exists, Sy),
-    Call("fchown", 4, Op::Fchown, Cb), Call("fchownSync", 3, Op::Fchown, Sy),
-    Call("fchmod", 3, Op::Fchmod, Cb), Call("fchmodSync", 2, Op::Fchmod, Sy),
-    Call("fdatasync", 2, Op::Fdatasync, Cb), Call("fdatasyncSync", 1, Op::Fdatasync, Sy),
-    Call("fstat", 1, Op::Fstat, Cb), Call("fstatSync", 1, Op::Fstat, Sy),
-    Call("fsync", 2, Op::Fsync, Cb), Call("fsyncSync", 1, Op::Fsync, Sy),
-    Call("ftruncate", 1, Op::Ftruncate, Cb), Call("ftruncateSync", 1, Op::Ftruncate, Sy),
-    Call("futimes", 4, Op::Futimes, Cb), Call("futimesSync", 3, Op::Futimes, Sy),
-    Call("glob", 3, Op::Glob, Cb), Call("globSync", 2, Op::Glob, Sy),
-    Call("lchown", 4, Op::Lchown, Cb), Call("lchownSync", 3, Op::Lchown, Sy),
-    Other("lchmod"), Other("lchmodSync"),
-    Call("link", 3, Op::Link, Cb), Call("linkSync", 2, Op::Link, Sy),
-    Call("lstat", 1, Op::Lstat, Cb), Call("lstatSync", 1, Op::Lstat, Sy),
-    Call("lutimes", 4, Op::Lutimes, Cb), Call("lutimesSync", 3, Op::Lutimes, Sy),
-    Call("mkdir", 3, Op::Mkdir, Cb), Call("mkdirSync", 2, Op::Mkdir, Sy),
-    Call("mkdtemp", 3, Op::Mkdtemp, Cb), Call("mkdtempSync", 2, Op::Mkdtemp, Sy),
+    Call("appendFile", 4, Op::AppendFile, Cb),
+    Call("appendFileSync", 3, Op::AppendFile, Sy),
+    Call("access", 3, Op::Access, Cb),
+    Call("accessSync", 2, Op::Access, Sy),
+    Call("chown", 4, Op::Chown, Cb),
+    Call("chownSync", 3, Op::Chown, Sy),
+    Call("chmod", 3, Op::Chmod, Cb),
+    Call("chmodSync", 2, Op::Chmod, Sy),
+    Call("close", 1, Op::Close, Cb),
+    Call("closeSync", 1, Op::Close, Sy),
+    Call("copyFile", 4, Op::CopyFile, Cb),
+    Call("copyFileSync", 3, Op::CopyFile, Sy),
+    Call("cp", 4, Op::Cp, Cb),
+    Call("cpSync", 3, Op::Cp, Sy),
+    Other("createReadStream"),
+    Other("createWriteStream"),
+    Call("exists", 2, Op::Exists, Cb),
+    Call("existsSync", 1, Op::Exists, Sy),
+    Call("fchown", 4, Op::Fchown, Cb),
+    Call("fchownSync", 3, Op::Fchown, Sy),
+    Call("fchmod", 3, Op::Fchmod, Cb),
+    Call("fchmodSync", 2, Op::Fchmod, Sy),
+    Call("fdatasync", 2, Op::Fdatasync, Cb),
+    Call("fdatasyncSync", 1, Op::Fdatasync, Sy),
+    Call("fstat", 1, Op::Fstat, Cb),
+    Call("fstatSync", 1, Op::Fstat, Sy),
+    Call("fsync", 2, Op::Fsync, Cb),
+    Call("fsyncSync", 1, Op::Fsync, Sy),
+    Call("ftruncate", 1, Op::Ftruncate, Cb),
+    Call("ftruncateSync", 1, Op::Ftruncate, Sy),
+    Call("futimes", 4, Op::Futimes, Cb),
+    Call("futimesSync", 3, Op::Futimes, Sy),
+    Call("glob", 3, Op::Glob, Cb),
+    Call("globSync", 2, Op::Glob, Sy),
+    Call("lchown", 4, Op::Lchown, Cb),
+    Call("lchownSync", 3, Op::Lchown, Sy),
+    Other("lchmod"),
+    Other("lchmodSync"),
+    Call("link", 3, Op::Link, Cb),
+    Call("linkSync", 2, Op::Link, Sy),
+    Call("lstat", 1, Op::Lstat, Cb),
+    Call("lstatSync", 1, Op::Lstat, Sy),
+    Call("lutimes", 4, Op::Lutimes, Cb),
+    Call("lutimesSync", 3, Op::Lutimes, Sy),
+    Call("mkdir", 3, Op::Mkdir, Cb),
+    Call("mkdirSync", 2, Op::Mkdir, Sy),
+    Call("mkdtemp", 3, Op::Mkdtemp, Cb),
+    Call("mkdtempSync", 2, Op::Mkdtemp, Sy),
     Call("mkdtempDisposableSync", 2, Op::MkdtempDisposable, Sy),
-    Call("open", 4, Op::Open, Cb), Call("openSync", 3, Op::Open, Sy),
-    Call("readdir", 3, Op::Readdir, Cb), Call("readdirSync", 2, Op::Readdir, Sy),
-    Call("read", 6, Op::Read, Cb), Call("readSync", 5, Op::Read, Sy),
-    Call("readv", 4, Op::Readv, Cb), Call("readvSync", 3, Op::Readv, Sy),
-    Call("readFile", 3, Op::ReadFile, Cb), Call("readFileSync", 2, Op::ReadFile, Sy),
-    Call("readlink", 3, Op::Readlink, Cb), Call("readlinkSync", 2, Op::Readlink, Sy),
-    Call("realpath", 3, Op::Realpath, Cb), Call("realpathSync", 2, Op::Realpath, Sy),
-    Call("rename", 3, Op::Rename, Cb), Call("renameSync", 2, Op::Rename, Sy),
-    Call("rm", 3, Op::Rm, Cb), Call("rmSync", 2, Op::Rm, Sy),
-    Call("rmdir", 3, Op::Rmdir, Cb), Call("rmdirSync", 2, Op::Rmdir, Sy),
-    Call("stat", 1, Op::Stat, Cb), Call("statfs", 1, Op::Statfs, Cb),
-    Call("statSync", 1, Op::Stat, Sy), Call("statfsSync", 1, Op::Statfs, Sy),
-    Call("symlink", 4, Op::Symlink, Cb), Call("symlinkSync", 3, Op::Symlink, Sy),
-    Call("truncate", 3, Op::Truncate, Cb), Call("truncateSync", 2, Op::Truncate, Sy),
+    Call("open", 4, Op::Open, Cb),
+    Call("openSync", 3, Op::Open, Sy),
+    Call("readdir", 3, Op::Readdir, Cb),
+    Call("readdirSync", 2, Op::Readdir, Sy),
+    Call("read", 6, Op::Read, Cb),
+    Call("readSync", 5, Op::Read, Sy),
+    Call("readv", 4, Op::Readv, Cb),
+    Call("readvSync", 3, Op::Readv, Sy),
+    Call("readFile", 3, Op::ReadFile, Cb),
+    Call("readFileSync", 2, Op::ReadFile, Sy),
+    Call("readlink", 3, Op::Readlink, Cb),
+    Call("readlinkSync", 2, Op::Readlink, Sy),
+    Call("realpath", 3, Op::Realpath, Cb),
+    Call("realpathSync", 2, Op::Realpath, Sy),
+    Call("rename", 3, Op::Rename, Cb),
+    Call("renameSync", 2, Op::Rename, Sy),
+    Call("rm", 3, Op::Rm, Cb),
+    Call("rmSync", 2, Op::Rm, Sy),
+    Call("rmdir", 3, Op::Rmdir, Cb),
+    Call("rmdirSync", 2, Op::Rmdir, Sy),
+    Call("stat", 1, Op::Stat, Cb),
+    Call("statfs", 1, Op::Statfs, Cb),
+    Call("statSync", 1, Op::Stat, Sy),
+    Call("statfsSync", 1, Op::Statfs, Sy),
+    Call("symlink", 4, Op::Symlink, Cb),
+    Call("symlinkSync", 3, Op::Symlink, Sy),
+    Call("truncate", 3, Op::Truncate, Cb),
+    Call("truncateSync", 2, Op::Truncate, Sy),
     Other("unwatchFile"),
-    Call("unlink", 2, Op::Unlink, Cb), Call("unlinkSync", 1, Op::Unlink, Sy),
-    Call("utimes", 4, Op::Utimes, Cb), Call("utimesSync", 3, Op::Utimes, Sy),
-    Other("watch"), Other("watchFile"),
-    Call("writeFile", 4, Op::WriteFile, Cb), Call("writeFileSync", 3, Op::WriteFile, Sy),
-    Call("write", 6, Op::Write, Cb), Call("writeSync", 5, Op::Write, Sy),
-    Call("writev", 4, Op::Writev, Cb), Call("writevSync", 3, Op::Writev, Sy),
-    Other("Dirent"), Other("Stats"),
-    Other("ReadStream"), Other("WriteStream"), Other("FileReadStream"), Other("FileWriteStream"),
-    Other("_toUnixTimestamp"), Other("Dir"),
-    Call("opendir", 3, Op::Opendir, Cb), Call("opendirSync", 2, Op::Opendir, Sy),
-    Other("F_OK"), Other("R_OK"), Other("W_OK"), Other("X_OK"),
-    Other("constants"), Other("promises"),
+    Call("unlink", 2, Op::Unlink, Cb),
+    Call("unlinkSync", 1, Op::Unlink, Sy),
+    Call("utimes", 4, Op::Utimes, Cb),
+    Call("utimesSync", 3, Op::Utimes, Sy),
+    Other("watch"),
+    Other("watchFile"),
+    Call("writeFile", 4, Op::WriteFile, Cb),
+    Call("writeFileSync", 3, Op::WriteFile, Sy),
+    Call("write", 6, Op::Write, Cb),
+    Call("writeSync", 5, Op::Write, Sy),
+    Call("writev", 4, Op::Writev, Cb),
+    Call("writevSync", 3, Op::Writev, Sy),
+    Other("Dirent"),
+    Other("Stats"),
+    Other("ReadStream"),
+    Other("WriteStream"),
+    Other("FileReadStream"),
+    Other("FileWriteStream"),
+    Other("_toUnixTimestamp"),
+    Other("Dir"),
+    Call("opendir", 3, Op::Opendir, Cb),
+    Call("opendirSync", 2, Op::Opendir, Sy),
+    Other("F_OK"),
+    Other("R_OK"),
+    Other("W_OK"),
+    Other("X_OK"),
+    Other("constants"),
+    Other("promises"),
 ];
 
 const PROMISES_MEMBERS: &[Member] = &[
-    Call("access", 1, Op::Access, Pr), Call("copyFile", 3, Op::CopyFile, Pr),
-    Call("cp", 3, Op::Cp, Pr), Other("glob"), Call("open", 3, Op::Open, Pr),
-    Call("opendir", 3, Op::Opendir, Pr), Call("rename", 2, Op::Rename, Pr),
-    Call("truncate", 1, Op::Truncate, Pr), Call("rm", 2, Op::Rm, Pr),
-    Call("rmdir", 2, Op::Rmdir, Pr), Call("mkdir", 2, Op::Mkdir, Pr),
-    Call("readdir", 2, Op::Readdir, Pr), Call("readlink", 2, Op::Readlink, Pr),
-    Call("symlink", 3, Op::Symlink, Pr), Call("lstat", 1, Op::Lstat, Pr),
-    Call("stat", 1, Op::Stat, Pr), Call("statfs", 1, Op::Statfs, Pr),
-    Call("link", 2, Op::Link, Pr), Call("unlink", 1, Op::Unlink, Pr),
-    Call("chmod", 2, Op::Chmod, Pr), Call("lchmod", 2, Op::Lchmod, Pr),
-    Call("lchown", 3, Op::Lchown, Pr), Call("chown", 3, Op::Chown, Pr),
-    Call("utimes", 3, Op::Utimes, Pr), Call("lutimes", 3, Op::Lutimes, Pr),
-    Call("realpath", 2, Op::Realpath, Pr), Call("mkdtemp", 2, Op::Mkdtemp, Pr),
+    Call("access", 1, Op::Access, Pr),
+    Call("copyFile", 3, Op::CopyFile, Pr),
+    Call("cp", 3, Op::Cp, Pr),
+    Other("glob"),
+    Call("open", 3, Op::Open, Pr),
+    Call("opendir", 3, Op::Opendir, Pr),
+    Call("rename", 2, Op::Rename, Pr),
+    Call("truncate", 1, Op::Truncate, Pr),
+    Call("rm", 2, Op::Rm, Pr),
+    Call("rmdir", 2, Op::Rmdir, Pr),
+    Call("mkdir", 2, Op::Mkdir, Pr),
+    Call("readdir", 2, Op::Readdir, Pr),
+    Call("readlink", 2, Op::Readlink, Pr),
+    Call("symlink", 3, Op::Symlink, Pr),
+    Call("lstat", 1, Op::Lstat, Pr),
+    Call("stat", 1, Op::Stat, Pr),
+    Call("statfs", 1, Op::Statfs, Pr),
+    Call("link", 2, Op::Link, Pr),
+    Call("unlink", 1, Op::Unlink, Pr),
+    Call("chmod", 2, Op::Chmod, Pr),
+    Call("lchmod", 2, Op::Lchmod, Pr),
+    Call("lchown", 3, Op::Lchown, Pr),
+    Call("chown", 3, Op::Chown, Pr),
+    Call("utimes", 3, Op::Utimes, Pr),
+    Call("lutimes", 3, Op::Lutimes, Pr),
+    Call("realpath", 2, Op::Realpath, Pr),
+    Call("mkdtemp", 2, Op::Mkdtemp, Pr),
     Call("mkdtempDisposable", 2, Op::MkdtempDisposable, Pr),
-    Call("writeFile", 3, Op::WriteFile, Pr), Call("appendFile", 3, Op::AppendFile, Pr),
+    Call("writeFile", 3, Op::WriteFile, Pr),
+    Call("appendFile", 3, Op::AppendFile, Pr),
     Call("readFile", 2, Op::ReadFile, Pr),
-    Other("watch"), Other("constants"),
+    Other("watch"),
+    Other("constants"),
 ];
 
 /// The names `util.promisify` gives the values a callback receives after its error.
@@ -287,20 +360,45 @@ const PROMISIFY_ARGUMENTS: [(&str, [&str; 2]); 4] = [
 const PROMISES_GLOB_LENGTH: f64 = 2.0;
 
 /// The access constants `fs` also exposes at its top level.
-const ACCESS_CONSTANTS: [(&str, i32); 4] = [("F_OK", libc::F_OK), ("R_OK", libc::R_OK), ("W_OK", libc::W_OK), ("X_OK", libc::X_OK)];
+const ACCESS_CONSTANTS: [(&str, i32); 4] = [
+    ("F_OK", libc::F_OK),
+    ("R_OK", libc::R_OK),
+    ("W_OK", libc::W_OK),
+    ("X_OK", libc::X_OK),
+];
 
 /// The stream classes `fs` defines on first use: the cache key of each and its builder.
-const STREAM_CLASSES: [(&str, fn(&mut Context<'_>) -> Outcome); 2] =
-    [("\0fs:ReadStream", streams::read_stream_class), ("\0fs:WriteStream", streams::write_stream_class)];
+const STREAM_CLASSES: [(&str, fn(&mut Context<'_>) -> Outcome); 2] = [
+    ("\0fs:ReadStream", streams::read_stream_class),
+    ("\0fs:WriteStream", streams::write_stream_class),
+];
 /// The names that reach each stream class, by its index in `STREAM_CLASSES`.
-const STREAM_ACCESSORS: [(&str, usize); 4] = [("ReadStream", 0), ("WriteStream", 1), ("FileReadStream", 0), ("FileWriteStream", 1)];
+const STREAM_ACCESSORS: [(&str, usize); 4] = [
+    ("ReadStream", 0),
+    ("WriteStream", 1),
+    ("FileReadStream", 0),
+    ("FileWriteStream", 1),
+];
 
-fn define(c: &mut Context<'_>, target: RootId, name: &str, value: RootId, writable: bool, configurable: bool) -> Result<(), RootedError> {
+fn define(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    value: RootId,
+    writable: bool,
+    configurable: bool,
+) -> Result<(), RootedError> {
     let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, value, writable, true, configurable).map(drop)
+    c.define_data_property_rooted(target, key, value, writable, true, configurable)
+        .map(drop)
 }
 
-fn functions(c: &mut Context<'_>, target: RootId, members: &[Member], other: &mut dyn FnMut(&mut Context<'_>, &str) -> Result<(), RootedError>) -> Result<(), RootedError> {
+fn functions(
+    c: &mut Context<'_>,
+    target: RootId,
+    members: &[Member],
+    other: &mut dyn FnMut(&mut Context<'_>, &str) -> Result<(), RootedError>,
+) -> Result<(), RootedError> {
     for member in members {
         match *member {
             Call(name, length, op, flavor) => {
@@ -318,22 +416,36 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
     let promises = promises_module(c)?;
     let mut other = |c: &mut Context<'_>, name: &str| -> Result<(), RootedError> {
-        let constant = ACCESS_CONSTANTS.iter().find(|(constant, _)| *constant == name);
+        let constant = ACCESS_CONSTANTS
+            .iter()
+            .find(|(constant, _)| *constant == name);
         if let Some(&(_, value)) = constant {
             let value = c.number(f64::from(value));
             return define(c, module, name, value, false, false);
         }
         if let Some(&(_, index)) = STREAM_ACCESSORS.iter().find(|(stream, _)| *stream == name) {
             let data = c.number(index as f64);
-            let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("fsStreamClassGet"), "get", data)?;
-            let setter = c.host_function_named_with_data(crate::host::shared_vm::operation!("fsStreamClassSet"), "set", data)?;
+            let getter = c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("fsStreamClassGet"),
+                "get",
+                data,
+            )?;
+            let setter = c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("fsStreamClassSet"),
+                "set",
+                data,
+            )?;
             return classes::accessor(c, module, name, getter, Some(setter), true);
         }
         let value = match name {
             "createReadStream" | "createWriteStream" => {
                 let (_, index) = STREAM_ACCESSORS[usize::from(name == "createWriteStream")];
                 let index = c.number(index as f64);
-                c.host_function_named_with_data(crate::host::shared_vm::operation!("fsCreateStream"), name, index)?
+                c.host_function_named_with_data(
+                    crate::host::shared_vm::operation!("fsCreateStream"),
+                    name,
+                    index,
+                )?
             }
             "lchmod" | "lchmodSync" => c.undefined(),
             "watch" => super::fs_watch_shared_vm::watch_function(c)?,
@@ -341,16 +453,27 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
             "Dirent" => classes::root(c, classes::Root::Dirent)?,
             "Stats" => classes::root(c, classes::Root::DeprecatedStats)?,
             "Dir" => classes::root(c, classes::Root::Dir)?,
-            "_toUnixTimestamp" => c.host_function_named(crate::host::shared_vm::operation!("fsToUnixTimestamp"), "toUnixTimestamp")?,
+            "_toUnixTimestamp" => c.host_function_named(
+                crate::host::shared_vm::operation!("fsToUnixTimestamp"),
+                "toUnixTimestamp",
+            )?,
             "constants" => {
                 let constants = fs_constants(c)?;
                 return define(c, module, name, constants, false, false);
             }
             "promises" => {
-                let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("fsPromisesGet"), "get promises", promises)?;
+                let getter = c.host_function_named_with_data(
+                    crate::host::shared_vm::operation!("fsPromisesGet"),
+                    "get promises",
+                    promises,
+                )?;
                 return classes::accessor(c, module, name, getter, None, true);
             }
-            _ => return Err(RootedError::host(format!("fs member {name} has no builder"))),
+            _ => {
+                return Err(RootedError::host(format!(
+                    "fs member {name} has no builder"
+                )));
+            }
         };
         define(c, module, name, value, true, true)
     };
@@ -360,7 +483,8 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         let native = api::function(c, Op::RealpathNative, op, "native", 2)?;
         put(c, function, "native", native)?;
     }
-    let promisify_arguments = crate::modules::util_inspect_shared_vm::primordial(c, "promisifyArgs")?;
+    let promisify_arguments =
+        crate::modules::util_inspect_shared_vm::primordial(c, "promisifyArgs")?;
     for (name, values) in PROMISIFY_ARGUMENTS {
         let function = get(c, module, name)?;
         let names = values.map(|value| c.string_rooted(value));
@@ -380,7 +504,10 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
         let value = match name {
             "watch" => super::fs_watch_shared_vm::promise_watch_function(c)?,
             "glob" => {
-                let glob = c.host_function_named(crate::host::shared_vm::operation!("fsPromisesGlob"), "glob")?;
+                let glob = c.host_function_named(
+                    crate::host::shared_vm::operation!("fsPromisesGlob"),
+                    "glob",
+                )?;
                 let key = c.string_rooted("length");
                 let length = c.number(PROMISES_GLOB_LENGTH);
                 c.define_data_property_rooted(glob, key, length, false, false, true)?;
@@ -408,7 +535,10 @@ fn stream_class(c: &mut Context<'_>, index: usize) -> Outcome {
     }
     let class = build(c)?;
     let retained = c.retain(class)?;
-    shared.borrow_mut().builtin_cache.insert(key.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(key.to_owned(), retained);
     Ok(class)
 }
 
@@ -428,7 +558,10 @@ pub(crate) fn stream_class_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     let (key, _) = STREAM_CLASSES[data_index(c)?];
     let value = arg(c, args, 0);
     let retained = c.retain(value)?;
-    node_state(c).borrow_mut().builtin_cache.insert(key.to_owned(), retained);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(key.to_owned(), retained);
     Ok(c.undefined())
 }
 
@@ -443,7 +576,11 @@ pub(crate) fn create_stream(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 /// `fs._toUnixTimestamp(time, name)`.
 pub(crate) fn to_unix_timestamp(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let name = arg(c, args, 1);
-    let name = if crate::modules::js::is_undefined(c, name) { "time".to_owned() } else { c.to_string(name)? };
+    let name = if crate::modules::js::is_undefined(c, name) {
+        "time".to_owned()
+    } else {
+        c.to_string(name)?
+    };
     let time = arg(c, args, 0);
     let time = args::timestamp(c, time, &name)?;
     Ok(c.number(time))
@@ -451,12 +588,27 @@ pub(crate) fn to_unix_timestamp(c: &mut Context<'_>, _: RootId, args: &[RootId])
 
 /// `process.emitWarning(message, 'DeprecationWarning', code, deprecated)` the first time
 /// `code` is deprecated, unless `--no-deprecation` silences it.
-pub(crate) fn emit_deprecation(c: &mut Context<'_>, message: &str, code: &str, deprecated: RootId) -> Result<(), RootedError> {
+pub(crate) fn emit_deprecation(
+    c: &mut Context<'_>,
+    message: &str,
+    code: &str,
+    deprecated: RootId,
+) -> Result<(), RootedError> {
     let shared = node_state(c);
-    if shared.borrow().fs_classes.deprecations.iter().any(|warned| warned == code) {
+    if shared
+        .borrow()
+        .fs_classes
+        .deprecations
+        .iter()
+        .any(|warned| warned == code)
+    {
         return Ok(());
     }
-    shared.borrow_mut().fs_classes.deprecations.push(code.to_owned());
+    shared
+        .borrow_mut()
+        .fs_classes
+        .deprecations
+        .push(code.to_owned());
     let global = c.global_root()?;
     let process = get(c, global, "process")?;
     let silenced = get(c, process, "noDeprecation")?;
@@ -466,7 +618,13 @@ pub(crate) fn emit_deprecation(c: &mut Context<'_>, message: &str, code: &str, d
     let message = c.string_rooted(message);
     let kind = c.string_rooted("DeprecationWarning");
     let code = c.string_rooted(code);
-    crate::modules::js::call_method(c, process, "emitWarning", &[message, kind, code, deprecated]).map(drop)
+    crate::modules::js::call_method(
+        c,
+        process,
+        "emitWarning",
+        &[message, kind, code, deprecated],
+    )
+    .map(drop)
 }
 
 #[cfg(all(test, not(target_os = "linux")))]
@@ -478,26 +636,83 @@ mod constants_tests {
     /// library's `open` OR these values together, and an absent `O_CREAT`/`O_WRONLY` turns
     /// every create-and-write into a read-only open (ENOENT, then EBADF on the write).
     const DARWIN_CONSTANTS: &[&str] = &[
-        "UV_FS_SYMLINK_DIR", "UV_FS_SYMLINK_JUNCTION", "O_RDONLY", "O_WRONLY", "O_RDWR",
-        "UV_DIRENT_UNKNOWN", "UV_DIRENT_FILE", "UV_DIRENT_DIR", "UV_DIRENT_LINK",
-        "UV_DIRENT_FIFO", "UV_DIRENT_SOCKET", "UV_DIRENT_CHAR", "UV_DIRENT_BLOCK", "S_IFMT",
-        "S_IFREG", "S_IFDIR", "S_IFCHR", "S_IFBLK", "S_IFIFO", "S_IFLNK", "S_IFSOCK", "O_CREAT",
-        "O_EXCL", "UV_FS_O_FILEMAP", "UV_FS_O_TEMPORARY", "UV_FS_O_SHORT_LIVED",
-        "UV_FS_O_SEQUENTIAL", "UV_FS_O_RANDOM", "O_NOCTTY", "O_TRUNC", "O_APPEND",
-        "O_DIRECTORY", "O_NOFOLLOW", "O_SYNC", "O_DSYNC", "O_SYMLINK", "O_NONBLOCK", "S_IRWXU",
-        "S_IRUSR", "S_IWUSR", "S_IXUSR", "S_IRWXG", "S_IRGRP", "S_IWGRP", "S_IXGRP", "S_IRWXO",
-        "S_IROTH", "S_IWOTH", "S_IXOTH", "F_OK", "R_OK", "W_OK", "X_OK", "UV_FS_COPYFILE_EXCL",
-        "COPYFILE_EXCL", "UV_FS_COPYFILE_FICLONE", "COPYFILE_FICLONE",
-        "UV_FS_COPYFILE_FICLONE_FORCE", "COPYFILE_FICLONE_FORCE",
+        "UV_FS_SYMLINK_DIR",
+        "UV_FS_SYMLINK_JUNCTION",
+        "O_RDONLY",
+        "O_WRONLY",
+        "O_RDWR",
+        "UV_DIRENT_UNKNOWN",
+        "UV_DIRENT_FILE",
+        "UV_DIRENT_DIR",
+        "UV_DIRENT_LINK",
+        "UV_DIRENT_FIFO",
+        "UV_DIRENT_SOCKET",
+        "UV_DIRENT_CHAR",
+        "UV_DIRENT_BLOCK",
+        "S_IFMT",
+        "S_IFREG",
+        "S_IFDIR",
+        "S_IFCHR",
+        "S_IFBLK",
+        "S_IFIFO",
+        "S_IFLNK",
+        "S_IFSOCK",
+        "O_CREAT",
+        "O_EXCL",
+        "UV_FS_O_FILEMAP",
+        "UV_FS_O_TEMPORARY",
+        "UV_FS_O_SHORT_LIVED",
+        "UV_FS_O_SEQUENTIAL",
+        "UV_FS_O_RANDOM",
+        "O_NOCTTY",
+        "O_TRUNC",
+        "O_APPEND",
+        "O_DIRECTORY",
+        "O_NOFOLLOW",
+        "O_SYNC",
+        "O_DSYNC",
+        "O_SYMLINK",
+        "O_NONBLOCK",
+        "S_IRWXU",
+        "S_IRUSR",
+        "S_IWUSR",
+        "S_IXUSR",
+        "S_IRWXG",
+        "S_IRGRP",
+        "S_IWGRP",
+        "S_IXGRP",
+        "S_IRWXO",
+        "S_IROTH",
+        "S_IWOTH",
+        "S_IXOTH",
+        "F_OK",
+        "R_OK",
+        "W_OK",
+        "X_OK",
+        "UV_FS_COPYFILE_EXCL",
+        "COPYFILE_EXCL",
+        "UV_FS_COPYFILE_FICLONE",
+        "COPYFILE_FICLONE",
+        "UV_FS_COPYFILE_FICLONE_FORCE",
+        "COPYFILE_FICLONE_FORCE",
     ];
 
     #[test]
     fn exposes_every_darwin_fs_constant() {
-        let names = FS_CONSTANT_VALUES.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+        let names = FS_CONSTANT_VALUES
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>();
         for expected in DARWIN_CONSTANTS {
-            assert!(names.contains(expected), "fs.constants does not expose {expected}");
+            assert!(
+                names.contains(expected),
+                "fs.constants does not expose {expected}"
+            );
         }
-        assert_eq!(names, DARWIN_CONSTANTS, "fs.constants order diverges from Node's");
+        assert_eq!(
+            names, DARWIN_CONSTANTS,
+            "fs.constants order diverges from Node's"
+        );
     }
 
     #[test]
@@ -510,8 +725,20 @@ mod constants_tests {
                 .unwrap_or_else(|| panic!("fs.constants does not expose {name}"))
         };
         let flags = value("O_WRONLY") | value("O_CREAT") | value("O_TRUNC");
-        assert_ne!(value("O_WRONLY"), 0, "O_WRONLY must ask for a writable descriptor");
-        assert_ne!(flags & value("O_CREAT"), 0, "the write flag set must create");
-        assert_ne!(flags & value("O_TRUNC"), 0, "the write flag set must truncate");
+        assert_ne!(
+            value("O_WRONLY"),
+            0,
+            "O_WRONLY must ask for a writable descriptor"
+        );
+        assert_ne!(
+            flags & value("O_CREAT"),
+            0,
+            "the write flag set must create"
+        );
+        assert_ne!(
+            flags & value("O_TRUNC"),
+            0,
+            "the write flag set must truncate"
+        );
     }
 }

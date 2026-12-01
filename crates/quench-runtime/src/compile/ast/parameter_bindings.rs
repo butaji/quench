@@ -10,7 +10,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         Self::parameter_local_names(params)
     }
 
-    pub(super) fn parameter_local_names(params: &oxc_ast::ast::FormalParameters<'_>) -> Vec<String> {
+    pub(super) fn parameter_local_names(
+        params: &oxc_ast::ast::FormalParameters<'_>,
+    ) -> Vec<String> {
         let non_simple = !Self::binds_parameters_directly(params);
         let mut result = params
             .items
@@ -33,9 +35,12 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// fills with the rest array. Such a list evaluates nothing and binds no pattern, so it
     /// needs no parameter-scope bindings; a rest one is still non-simple to the language
     /// (`has_non_simple_parameters`): its `arguments` is unmapped.
-    pub(in crate::compile) fn binds_parameters_directly(params: &oxc_ast::ast::FormalParameters<'_>) -> bool {
+    pub(in crate::compile) fn binds_parameters_directly(
+        params: &oxc_ast::ast::FormalParameters<'_>,
+    ) -> bool {
         params.items.iter().all(|item| {
-            item.initializer.is_none() && matches!(item.pattern, BindingPattern::BindingIdentifier(_))
+            item.initializer.is_none()
+                && matches!(item.pattern, BindingPattern::BindingIdentifier(_))
         }) && params
             .rest
             .as_ref()
@@ -45,12 +50,19 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// Whether a list binding its names apart (`binds_parameters_directly` fails) keeps each
     /// argument in a hidden slot a register can hold: no rest list, and patterns and defaults
     /// that reach no parameter scope (`early::parameters_reach_no_scope`).
-    pub(in crate::compile) fn arguments_promotable_apart(params: &oxc_ast::ast::FormalParameters<'_>) -> bool {
+    pub(in crate::compile) fn arguments_promotable_apart(
+        params: &oxc_ast::ast::FormalParameters<'_>,
+    ) -> bool {
         params.rest.is_none()
-            && super::super::early::parameters_reach_no_scope(params, &Self::parameter_bound_names(params))
+            && super::super::early::parameters_reach_no_scope(
+                params,
+                &Self::parameter_bound_names(params),
+            )
     }
 
-    pub(in crate::compile) fn has_non_simple_parameters(params: &oxc_ast::ast::FormalParameters<'_>) -> bool {
+    pub(in crate::compile) fn has_non_simple_parameters(
+        params: &oxc_ast::ast::FormalParameters<'_>,
+    ) -> bool {
         params.rest.is_some()
             || params.items.iter().any(|item| {
                 item.initializer.is_some()
@@ -58,7 +70,11 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             })
     }
 
-    pub(super) fn parameter_name(pattern: &BindingPattern<'_>, index: usize, hidden: bool) -> String {
+    pub(super) fn parameter_name(
+        pattern: &BindingPattern<'_>,
+        index: usize,
+        hidden: bool,
+    ) -> String {
         if hidden {
             return format!("{}{index}", crate::bytecode::HIDDEN_PARAMETER_PREFIX);
         }
@@ -103,7 +119,9 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         if let Some(made) = self.code.last()
             && made.op() == Op::MakeClosure
             && made.result_register() == value
-            && self.owner.name_made_function(made.closure_function_index(), name)
+            && self
+                .owner
+                .name_made_function(made.closure_function_index(), name)
         {
             return;
         }
@@ -119,9 +137,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         let mut atom = base;
         while self.local_slots.contains_key(&atom) {
             suffix += 1;
-            atom = self
-                .owner
-                .atom(&format!("{name}{}{suffix}", crate::bytecode::HIDDEN_LOCAL_SUFFIX));
+            atom = self.owner.atom(&format!(
+                "{name}{}{suffix}",
+                crate::bytecode::HIDDEN_LOCAL_SUFFIX
+            ));
         }
         self.hidden_local_suffixes.insert(base, suffix);
         let slot = self.locals.len() as u16;
@@ -158,7 +177,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         }
     }
 
-    pub(in crate::compile) fn emit_parameter_bindings(&mut self, params: &oxc_ast::ast::FormalParameters<'_>) {
+    pub(in crate::compile) fn emit_parameter_bindings(
+        &mut self,
+        params: &oxc_ast::ast::FormalParameters<'_>,
+    ) {
         // A list that binds directly names each parameter by the slot its argument (or the
         // rest array) already fills, so there is nothing to initialize.
         if Self::binds_parameters_directly(params) {

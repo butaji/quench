@@ -17,7 +17,12 @@ impl Object {
     /// An object of header words `meta` and `auxiliary` (`layout`) and `payload`.
     #[inline(always)]
     pub(super) fn from_header(meta: u32, auxiliary: u32, payload: u64) -> Self {
-        Self { head: ObjectHead { payload, layout: super::layouts::intern(header_word(meta, auxiliary)) } }
+        Self {
+            head: ObjectHead {
+                payload,
+                layout: super::layouts::intern(header_word(meta, auxiliary)),
+            },
+        }
     }
 
     /// The header words as one: the auxiliary word low, which shape tests read most, and
@@ -72,7 +77,11 @@ impl Object {
         // does: one header word, one intern.
         let object = Self::with_inline_values(proto, 0, &[]).expect("undefined is narrow");
         debug_assert!({
-            let slow = std::mem::ManuallyDrop::new(Self::with_property_storage(proto, ValueVec::inline_property_storage(0), [Value::UNDEFINED; INLINE_PROPERTY_COUNT]));
+            let slow = std::mem::ManuallyDrop::new(Self::with_property_storage(
+                proto,
+                ValueVec::inline_property_storage(0),
+                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+            ));
             slow.layout == object.layout && { slow.payload } == { object.payload }
         });
         object
@@ -100,22 +109,39 @@ impl Object {
     #[inline]
     pub(super) fn encode_other_proto(proto: Value) -> u32 {
         match proto.heap_reference() {
-            Some(HeapReference::LegacySlot(index)) => windowed(proto, 0, LEGACY_SLOT_CAPACITY, index),
-            Some(HeapReference::ObjectRecord(id)) => windowed(proto, PROTO_OBJECT_RECORD_BASE, OBJECT_PROTO_WINDOW, id),
-            Some(HeapReference::ArrayRecord(id)) => windowed(proto, PROTO_ARRAY_RECORD_BASE, ARRAY_PROTO_WINDOW, id),
-            Some(HeapReference::FunctionRecord(id)) => windowed(proto, PROTO_FUNCTION_RECORD_BASE, FUNCTION_PROTO_WINDOW, id),
-            Some(HeapReference::PromiseRecord(id)) => windowed(proto, PROTO_PROMISE_RECORD_BASE, PROMISE_PROTO_WINDOW, id),
-            Some(HeapReference::IteratorRecord(id)) => windowed(proto, PROTO_ITERATOR_RECORD_BASE, ITERATOR_PROTO_WINDOW, id),
-            Some(HeapReference::CollectionRecord(id)) => {
-                windowed(proto, PROTO_COLLECTION_RECORD_BASE, COLLECTION_PROTO_WINDOW, id)
+            Some(HeapReference::LegacySlot(index)) => {
+                windowed(proto, 0, LEGACY_SLOT_CAPACITY, index)
             }
+            Some(HeapReference::ObjectRecord(id)) => {
+                windowed(proto, PROTO_OBJECT_RECORD_BASE, OBJECT_PROTO_WINDOW, id)
+            }
+            Some(HeapReference::ArrayRecord(id)) => {
+                windowed(proto, PROTO_ARRAY_RECORD_BASE, ARRAY_PROTO_WINDOW, id)
+            }
+            Some(HeapReference::FunctionRecord(id)) => {
+                windowed(proto, PROTO_FUNCTION_RECORD_BASE, FUNCTION_PROTO_WINDOW, id)
+            }
+            Some(HeapReference::PromiseRecord(id)) => {
+                windowed(proto, PROTO_PROMISE_RECORD_BASE, PROMISE_PROTO_WINDOW, id)
+            }
+            Some(HeapReference::IteratorRecord(id)) => {
+                windowed(proto, PROTO_ITERATOR_RECORD_BASE, ITERATOR_PROTO_WINDOW, id)
+            }
+            Some(HeapReference::CollectionRecord(id)) => windowed(
+                proto,
+                PROTO_COLLECTION_RECORD_BASE,
+                COLLECTION_PROTO_WINDOW,
+                id,
+            ),
             // A Wasm GC object is a prototype past every window: its link is an overflow link.
             Some(HeapReference::WasmGcRecord(_)) => overflow_link(proto),
-            Some(reference @ (HeapReference::SymbolRecord(_)
-            | HeapReference::AwaitRecord(_)
-            | HeapReference::StringRecord(_)
-            | HeapReference::V128Record(_)
-            | HeapReference::EnvironmentRecord(_))) => unreachable_prototype(reference),
+            Some(
+                reference @ (HeapReference::SymbolRecord(_)
+                | HeapReference::AwaitRecord(_)
+                | HeapReference::StringRecord(_)
+                | HeapReference::V128Record(_)
+                | HeapReference::EnvironmentRecord(_)),
+            ) => unreachable_prototype(reference),
             None if proto.is_null() => PROTO_NULL,
             None => {
                 debug_assert!(proto.is_undefined(), "a prototype is an object or null");
@@ -123,10 +149,6 @@ impl Object {
             }
         }
     }
-
-
-
-
 
     /// The prototype reference as stored (`ProtoLink`), undecoded.
     #[inline(always)]
@@ -219,20 +241,26 @@ impl Object {
     }
 
     /// Construction before publication has no shape dependents.
-    #[inline(always)] pub(super) fn initialize_properties(&mut self, properties: ValueVec) {
+    #[inline(always)]
+    pub(super) fn initialize_properties(&mut self, properties: ValueVec) {
         let (start, auxiliary) = properties.into_parts();
         // Exotic access is a fact of the object, not of the storage that replaces its own.
         // A storage change ends the object's constancy (`note_constant_write`): its readers
         // retire here, and the new word carries no mark.
         self.note_constant_write();
         let (meta, current) = (self.meta(), self.aux());
-        let auxiliary = (auxiliary & !crate::value_vec::CONSTANT_FORM) | (current & crate::value_vec::EXOTIC_ACCESS);
+        let auxiliary = (auxiliary & !crate::value_vec::CONSTANT_FORM)
+            | (current & crate::value_vec::EXOTIC_ACCESS);
         let flags = meta & !(VALUE_VEC_INTEGRITY_BITS | OBJECT_INLINE_STORAGE);
         let position = start & VALUE_VEC_START_BITS;
         if properties.has_inline_property_storage() {
             let meta = flags | (start & VALUE_VEC_INTEGRITY_BITS) | OBJECT_INLINE_STORAGE;
             // Inline storage leaves the payload word alone, and its form is decided here.
-            let extras = if self.extras_pointer().is_some() { crate::value_vec::EXTRAS_FORM } else { 0 };
+            let extras = if self.extras_pointer().is_some() {
+                crate::value_vec::EXTRAS_FORM
+            } else {
+                0
+            };
             let form = OBJECT_INLINE_STORAGE | extras;
             self.set_header(meta, (auxiliary & !crate::value_vec::STORAGE_FORM) | form);
         } else {
@@ -264,7 +292,10 @@ impl Object {
     /// is `heap::layouts::auxiliary(hint)`.
     #[inline(always)]
     pub(crate) fn hint_shape(&self) -> u32 {
-        debug_assert_eq!(self.aux() & crate::value_vec::STORAGE_FORM, self.storage_form());
+        debug_assert_eq!(
+            self.aux() & crate::value_vec::STORAGE_FORM,
+            self.storage_form()
+        );
         self.layout
     }
 
@@ -277,16 +308,24 @@ impl Object {
     /// backing and an extras word are other words.
     #[inline(always)]
     pub(super) fn holds_narrow_run(&self) -> bool {
-        self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == 0 && self.payload >> u32::BITS == NARROW_RUN_TAG >> u32::BITS
+        self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == 0
+            && self.payload >> u32::BITS == NARROW_RUN_TAG >> u32::BITS
     }
 
     #[inline(always)]
     pub(super) fn storage_form(&self) -> u32 {
-        let extras = if self.extras_pointer().is_some() { crate::value_vec::EXTRAS_FORM } else { 0 };
-        let narrow = if self.holds_narrow_run() { crate::value_vec::NARROW_FORM } else { 0 };
+        let extras = if self.extras_pointer().is_some() {
+            crate::value_vec::EXTRAS_FORM
+        } else {
+            0
+        };
+        let narrow = if self.holds_narrow_run() {
+            crate::value_vec::NARROW_FORM
+        } else {
+            0
+        };
         (self.meta() & OBJECT_INLINE_STORAGE) | extras | narrow
     }
-
 
     /// The storage start of an object whose values live in the arena and that has no
     /// extras: its payload word is then that start alone (`set_properties`), and its upper
@@ -295,7 +334,8 @@ impl Object {
     #[inline(always)]
     pub(crate) fn plain_storage_start(&self) -> Option<usize> {
         // An array's word is its backing; one with values in the arena has extras.
-        let plain = self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == 0 && self.payload >> u32::BITS == 0;
+        let plain = self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == 0
+            && self.payload >> u32::BITS == 0;
         debug_assert!(!plain || self.extras_pointer().is_none());
         plain.then_some(self.payload as usize)
     }
@@ -305,11 +345,11 @@ impl Object {
     #[inline(always)]
     pub(crate) fn formed_narrow_start(&self, hint: u32) -> Option<usize> {
         use crate::value_vec::{NARROW_FORM, STORAGE_FORM};
-        let narrow = self.layout == hint && super::layouts::auxiliary(hint) & STORAGE_FORM == NARROW_FORM
+        let narrow = self.layout == hint
+            && super::layouts::auxiliary(hint) & STORAGE_FORM == NARROW_FORM
             && self.payload >> u32::BITS == NARROW_RUN_TAG >> u32::BITS;
         narrow.then_some(self.payload as u32 as usize)
     }
-
 
     /// The arena storage start of an object whose layout's form a hint proved the arena form
     /// (`staged::ic::layout_form` 0): its payload word.
@@ -335,8 +375,12 @@ impl Object {
     /// payload at most that bound is the start itself.
     #[inline(always)]
     pub(crate) fn plain_arena_start(&self) -> Option<usize> {
-        let plain = self.meta() & OBJECT_INLINE_STORAGE == 0 && self.payload <= u64::from(VALUE_VEC_START_BITS);
-        debug_assert_eq!(plain.then_some(self.payload as usize), self.plain_storage_start());
+        let plain = self.meta() & OBJECT_INLINE_STORAGE == 0
+            && self.payload <= u64::from(VALUE_VEC_START_BITS);
+        debug_assert_eq!(
+            plain.then_some(self.payload as usize),
+            self.plain_storage_start()
+        );
         plain.then_some(self.payload as usize)
     }
 
@@ -362,7 +406,8 @@ impl Object {
             return None;
         }
         // SAFETY: an extras pointer names the extras this object owns.
-        self.extras_pointer().map(|extras| unsafe { (*extras).head.arena_start } as usize)
+        self.extras_pointer()
+            .map(|extras| unsafe { (*extras).head.arena_start } as usize)
     }
 
     /// `plain_storage_start` of an object outside dictionary storage, whose start bits are
@@ -388,7 +433,11 @@ impl Object {
     /// array, whose word holds its backing, the empty position (`set_storage_position`).
     #[inline(always)]
     pub(super) fn payload_position(&self) -> u32 {
-        if self.meta() & OBJECT_ARRAY != 0 { EMPTY_POSITION } else { self.payload as u32 }
+        if self.meta() & OBJECT_ARRAY != 0 {
+            EMPTY_POSITION
+        } else {
+            self.payload as u32
+        }
     }
 
     #[inline]
@@ -420,7 +469,8 @@ impl Object {
         EXTRAS_TAG | address
     }
 
-    #[inline] pub(super) fn extras_pointer(&self) -> Option<*mut ObjectExtras> {
+    #[inline]
+    pub(super) fn extras_pointer(&self) -> Option<*mut ObjectExtras> {
         let word = self.payload;
         (word & EXTRAS_TAG_MASK == EXTRAS_TAG)
             .then_some((word & !EXTRAS_TAG_MASK) as usize as *mut ObjectExtras)

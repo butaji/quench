@@ -1,7 +1,12 @@
 //! Frozen module inputs. These are loader assets, not a replacement filesystem.
 use quench_runtime::SourceKind;
 use std::cell::RefCell;
-use std::{collections::BTreeMap, path::{Path, PathBuf}, rc::Rc, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PreparedModuleSource<T> {
@@ -30,23 +35,38 @@ pub struct ModuleAssets {
 impl ModuleAssets {
     pub(super) fn extend(&mut self, other: Self) -> Result<(), String> {
         for (path, file) in &other.files {
-            if self.files.get(path).is_some_and(|old| old.bytes != file.bytes || old.kind != file.kind || matches!((&old.prepared, &file.prepared), (Some(a), Some(b)) if a != b)) {
+            if self.files.get(path).is_some_and(|old| {
+                old.bytes != file.bytes
+                    || old.kind != file.kind
+                    || matches!((&old.prepared, &file.prepared), (Some(a), Some(b)) if a != b)
+            }) {
                 return Err(format!("conflicting module input: {}", path.display()));
             }
         }
         for (edge, target) in &other.resolutions {
             if self.resolutions.get(edge).is_some_and(|old| old != target) {
-                return Err(format!("conflicting module resolution: {} from {}", edge.1, edge.0.display()));
+                return Err(format!(
+                    "conflicting module resolution: {} from {}",
+                    edge.1,
+                    edge.0.display()
+                ));
             }
         }
         for (key, view) in &other.views {
             if self.views.get(key).is_some_and(|previous| previous != view) {
-                return Err(format!("conflicting SDK source view: {} {}", key.0.display(), key.1));
+                return Err(format!(
+                    "conflicting SDK source view: {} {}",
+                    key.0.display(),
+                    key.1
+                ));
             }
         }
         for (edge, target) in &other.imports {
             if self.imports.get(edge).is_some_and(|old| old != target) {
-                return Err(format!("conflicting import resolution: {} from {}", edge.1, edge.0));
+                return Err(format!(
+                    "conflicting import resolution: {} from {}",
+                    edge.1, edge.0
+                ));
             }
         }
         for (name, source) in &other.modules {
@@ -67,7 +87,9 @@ impl ModuleAssets {
         self.views.extend(other.views);
         self.imports.extend(other.imports);
         self.modules.extend(other.modules);
-        if other.entry.is_some() { self.entry = other.entry; }
+        if other.entry.is_some() {
+            self.entry = other.entry;
+        }
         Ok(())
     }
 }
@@ -114,20 +136,43 @@ pub struct EmbeddedModules {
 }
 
 impl EmbeddedModules {
-    pub(crate) fn import_source(&self, referrer: &str, specifier: &str) -> Option<&EmbeddedModuleSource> {
-        let edge = self.imports.binary_search_by(|edge| edge.referrer.cmp(referrer).then_with(|| edge.specifier.cmp(specifier))).ok()?;
+    pub(crate) fn import_source(
+        &self,
+        referrer: &str,
+        specifier: &str,
+    ) -> Option<&EmbeddedModuleSource> {
+        let edge = self
+            .imports
+            .binary_search_by(|edge| {
+                edge.referrer
+                    .cmp(referrer)
+                    .then_with(|| edge.specifier.cmp(specifier))
+            })
+            .ok()?;
         let name = self.imports[edge].target;
-        let source = self.modules.binary_search_by(|source| source.name.cmp(name)).ok()?;
+        let source = self
+            .modules
+            .binary_search_by(|source| source.name.cmp(name))
+            .ok()?;
         Some(&self.modules[source])
     }
 
     pub(crate) fn file(&self, path: &Path) -> Option<&EmbeddedModuleFile> {
-        self.files.binary_search_by(|file| Path::new(file.path).cmp(path)).ok().map(|index| &self.files[index])
+        self.files
+            .binary_search_by(|file| Path::new(file.path).cmp(path))
+            .ok()
+            .map(|index| &self.files[index])
     }
 
     pub(crate) fn resolve(&self, parent: &Path, specifier: &str) -> Option<&'static Path> {
-        self.resolutions.binary_search_by(|edge| Path::new(edge.parent).cmp(parent).then_with(|| edge.specifier.cmp(specifier)))
-            .ok().map(|index| Path::new(self.resolutions[index].target))
+        self.resolutions
+            .binary_search_by(|edge| {
+                Path::new(edge.parent)
+                    .cmp(parent)
+                    .then_with(|| edge.specifier.cmp(specifier))
+            })
+            .ok()
+            .map(|index| Path::new(self.resolutions[index].target))
     }
 }
 
@@ -147,10 +192,18 @@ impl crate::NodeHost {
     /// Use frozen compiler inputs for bundled modules; ordinary data-file APIs
     /// retain their existing filesystem behavior.
     pub fn with_embedded_modules(mut self, modules: &'static EmbeddedModules) -> Self {
-        if let Some(entry) = modules.entry.filter(|entry| modules.file(Path::new(entry)).is_none_or(|file| file.kind != SourceKind::Module)) {
+        if let Some(entry) = modules.entry.filter(|entry| {
+            modules
+                .file(Path::new(entry))
+                .is_none_or(|file| file.kind != SourceKind::Module)
+        }) {
             self = self.with_commonjs_entry(entry.into());
         }
-        self.module_assets = ModuleAssetState::Embedded { modules, source_cache: BTreeMap::new(), missing_source: None };
+        self.module_assets = ModuleAssetState::Embedded {
+            modules,
+            source_cache: BTreeMap::new(),
+            missing_source: None,
+        };
         self
     }
 
@@ -161,48 +214,97 @@ impl crate::NodeHost {
         }
     }
 
-    pub(crate) fn embedded_import(&mut self, referrer: &str, specifier: &str) -> Result<Option<quench_runtime::ModuleSource>, String> {
+    pub(crate) fn embedded_import(
+        &mut self,
+        referrer: &str,
+        specifier: &str,
+    ) -> Result<Option<quench_runtime::ModuleSource>, String> {
         match &mut self.module_assets {
-            ModuleAssetState::Embedded { modules, source_cache, .. } => {
-                let module = modules.import_source(referrer, specifier)
-                    .ok_or_else(|| format!("module import outside frozen image: {specifier} from {referrer}"))?;
+            ModuleAssetState::Embedded {
+                modules,
+                source_cache,
+                ..
+            } => {
+                let module = modules.import_source(referrer, specifier).ok_or_else(|| {
+                    format!("module import outside frozen image: {specifier} from {referrer}")
+                })?;
                 // ModuleSource's owned contract needs one Arc per immutable
                 // source, shared across the loader's many referring edges.
-                let source = source_cache.entry(module.name).or_insert_with(|| Arc::from(module.source));
-                Ok(Some(quench_runtime::ModuleSource::text(module.name, source.clone()).with_typescript(module.typescript)))
-            },
+                let source = source_cache
+                    .entry(module.name)
+                    .or_insert_with(|| Arc::from(module.source));
+                Ok(Some(
+                    quench_runtime::ModuleSource::text(module.name, source.clone())
+                        .with_typescript(module.typescript),
+                ))
+            }
             _ => Ok(None),
         }
     }
 
-    pub(crate) fn record_import(&mut self, referrer: &str, specifier: &str, module: &quench_runtime::ModuleSource) -> Result<(), String> {
+    pub(crate) fn record_import(
+        &mut self,
+        referrer: &str,
+        specifier: &str,
+        module: &quench_runtime::ModuleSource,
+    ) -> Result<(), String> {
         if let ModuleAssetState::Capture(assets) = &self.module_assets {
             let mut assets = assets.borrow_mut();
             let edge = (referrer.to_owned(), specifier.to_owned());
-            if assets.imports.get(&edge).is_some_and(|name| name != &module.name)
-                || assets.modules.get(&module.name).is_some_and(|(source, typescript)| source != &module.source || *typescript != module.typescript) {
-                return Err(format!("module import changed during capture: {specifier} from {referrer}"));
+            if assets
+                .imports
+                .get(&edge)
+                .is_some_and(|name| name != &module.name)
+                || assets
+                    .modules
+                    .get(&module.name)
+                    .is_some_and(|(source, typescript)| {
+                        source != &module.source || *typescript != module.typescript
+                    })
+            {
+                return Err(format!(
+                    "module import changed during capture: {specifier} from {referrer}"
+                ));
             }
             assets.imports.insert(edge, module.name.clone());
-            assets.modules.insert(module.name.clone(), (module.source.clone(), module.typescript));
+            assets.modules.insert(
+                module.name.clone(),
+                (module.source.clone(), module.typescript),
+            );
         }
         Ok(())
     }
 
     pub(crate) fn module_path(&self, path: &Path) -> std::io::Result<PathBuf> {
-        if self.embedded_module(path).is_some() { return Ok(path.to_owned()); }
+        if self.embedded_module(path).is_some() {
+            return Ok(path.to_owned());
+        }
         std::fs::canonicalize(path)
     }
 
-    pub(crate) fn module_bytes(&mut self, path: &Path, _kind: SourceKind) -> std::io::Result<Vec<u8>> {
-        if let ModuleAssetState::Embedded { modules, missing_source, .. } = &mut self.module_assets {
-            return modules.file(path).map(|file| file.bytes.to_vec()).ok_or_else(|| {
-                // A caught loader error cannot turn an incomplete frozen image
-                // into successful native execution. Retain only its first cause.
-                missing_source.get_or_insert_with(|| path.to_owned());
-                std::io::Error::new(std::io::ErrorKind::NotFound,
-                    format!("module source outside frozen image: {}", path.display()))
-            });
+    pub(crate) fn module_bytes(
+        &mut self,
+        path: &Path,
+        _kind: SourceKind,
+    ) -> std::io::Result<Vec<u8>> {
+        if let ModuleAssetState::Embedded {
+            modules,
+            missing_source,
+            ..
+        } = &mut self.module_assets
+        {
+            return modules
+                .file(path)
+                .map(|file| file.bytes.to_vec())
+                .ok_or_else(|| {
+                    // A caught loader error cannot turn an incomplete frozen image
+                    // into successful native execution. Retain only its first cause.
+                    missing_source.get_or_insert_with(|| path.to_owned());
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("module source outside frozen image: {}", path.display()),
+                    )
+                });
         }
         let bytes = std::fs::read(path)?;
         self.record_module_bytes(path, _kind, &bytes)?;
@@ -216,32 +318,56 @@ impl crate::NodeHost {
         }
     }
 
-    pub(crate) fn record_module_bytes(&mut self, path: &Path, kind: SourceKind, bytes: &[u8]) -> std::io::Result<()> {
+    pub(crate) fn record_module_bytes(
+        &mut self,
+        path: &Path,
+        kind: SourceKind,
+        bytes: &[u8],
+    ) -> std::io::Result<()> {
         if let ModuleAssetState::Capture(assets) = &self.module_assets {
             let mut assets = assets.borrow_mut();
             match assets.files.entry(path.to_owned()) {
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(ModuleFile { bytes: Rc::from(bytes), kind, prepared: None });
-                },
+                    entry.insert(ModuleFile {
+                        bytes: Rc::from(bytes),
+                        kind,
+                        prepared: None,
+                    });
+                }
                 std::collections::btree_map::Entry::Occupied(entry) => {
                     if entry.get().bytes.as_ref() != bytes || entry.get().kind != kind {
-                        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("module changed during source capture: {}", path.display())));
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            format!("module changed during source capture: {}", path.display()),
+                        ));
                     }
-                },
+                }
             }
         }
         Ok(())
     }
 
-
     pub(crate) fn record_prepared_module(&mut self, path: &Path, text: &str) -> Result<(), String> {
         if let ModuleAssetState::Capture(assets) = &self.module_assets {
             let mut assets = assets.borrow_mut();
-            let file = assets.files.get_mut(path).ok_or("prepared module has no captured original input")?;
-            let prepared = if file.bytes.as_ref() == text.as_bytes() { PreparedModuleSource::Original }
-                else { PreparedModuleSource::Projected(Rc::from(text)) };
-            if file.prepared.as_ref().is_some_and(|previous| previous != &prepared) {
-                return Err(format!("module preparation changed during source capture: {}", path.display()));
+            let file = assets
+                .files
+                .get_mut(path)
+                .ok_or("prepared module has no captured original input")?;
+            let prepared = if file.bytes.as_ref() == text.as_bytes() {
+                PreparedModuleSource::Original
+            } else {
+                PreparedModuleSource::Projected(Rc::from(text))
+            };
+            if file
+                .prepared
+                .as_ref()
+                .is_some_and(|previous| previous != &prepared)
+            {
+                return Err(format!(
+                    "module preparation changed during source capture: {}",
+                    path.display()
+                ));
             }
             file.prepared = Some(prepared);
         }
@@ -250,17 +376,31 @@ impl crate::NodeHost {
 
     pub(crate) fn embedded_resolution(&self, parent: &Path, specifier: &str) -> Option<PathBuf> {
         match &self.module_assets {
-            ModuleAssetState::Embedded { modules, .. } => modules.resolve(parent, specifier).map(Path::to_owned),
+            ModuleAssetState::Embedded { modules, .. } => {
+                modules.resolve(parent, specifier).map(Path::to_owned)
+            }
             _ => None,
         }
     }
 
-    pub(crate) fn record_module_resolution(&mut self, parent: &Path, specifier: &str, target: &Path) -> Result<(), String> {
+    pub(crate) fn record_module_resolution(
+        &mut self,
+        parent: &Path,
+        specifier: &str,
+        target: &Path,
+    ) -> Result<(), String> {
         if let ModuleAssetState::Capture(assets) = &self.module_assets {
             let mut assets = assets.borrow_mut();
             let edge = (parent.to_owned(), specifier.to_owned());
-            if assets.resolutions.get(&edge).is_some_and(|previous| previous != target) {
-                return Err(format!("module resolution changed during source capture: {specifier} from {}", parent.display()));
+            if assets
+                .resolutions
+                .get(&edge)
+                .is_some_and(|previous| previous != target)
+            {
+                return Err(format!(
+                    "module resolution changed during source capture: {specifier} from {}",
+                    parent.display()
+                ));
             }
             assets.resolutions.insert(edge, target.to_owned());
         }

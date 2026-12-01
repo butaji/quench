@@ -28,9 +28,15 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
                 WasmOperation::FloatBinary { .. } => vec![b, instruction.c()],
                 _ => vec![b],
             };
-            return Some(Roles::Wide { uses, definitions, neutral_uses: read });
+            return Some(Roles::Wide {
+                uses,
+                definitions,
+                neutral_uses: read,
+            });
         }
-        WasmOperation::Unary { .. } | WasmOperation::FloatUnary { .. } | WasmOperation::Convert { .. } => {
+        WasmOperation::Unary { .. }
+        | WasmOperation::FloatUnary { .. }
+        | WasmOperation::Convert { .. } => {
             if operand_wide {
                 uses.push(b);
             }
@@ -42,7 +48,11 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
         }
         _ => return None,
     }
-    return (!uses.is_empty() || !definitions.is_empty()).then_some(Roles::Wide { uses, definitions, neutral_uses: vec![] });
+    return (!uses.is_empty() || !definitions.is_empty()).then_some(Roles::Wide {
+        uses,
+        definitions,
+        neutral_uses: vec![],
+    });
 }
 
 /// The roles of `instruction`, or `None` where it touches every register boxed. `constant_neutral`
@@ -51,13 +61,21 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
 /// With `rewritten`, of code the lowering already switched: only raw forms are wide (an op
 /// it left boxed is boxed), and every constant load and fill is neutral, since a web holding a
 /// constant whose `Value` is not its word was boxed when the lowering decided.
-pub(super) fn roles(instruction: WideInstruction, constant_neutral: &dyn Fn(usize) -> bool, returns_wide: bool, rewritten: bool) -> Option<Roles> {
+pub(super) fn roles(
+    instruction: WideInstruction,
+    constant_neutral: &dyn Fn(usize) -> bool,
+    returns_wide: bool,
+    rewritten: bool,
+) -> Option<Roles> {
     let op = instruction.op();
     if let Some(roles) = field_roles(instruction, rewritten) {
         return Some(roles);
     }
-    if (if rewritten { is_raw(op) } else { raw_form(op).is_some() || is_raw(op) })
-        && let Some(operation) = WasmOperation::of(op, instruction.imm())
+    if (if rewritten {
+        is_raw(op)
+    } else {
+        raw_form(op).is_some() || is_raw(op)
+    }) && let Some(operation) = WasmOperation::of(op, instruction.imm())
     {
         return wasm_operation_roles(instruction, operation);
     }
@@ -66,22 +84,41 @@ pub(super) fn roles(instruction: WideInstruction, constant_neutral: &dyn Fn(usiz
 
 /// The roles an instruction makes by its traits alone: a copy, a select, a constant or a register fill
 /// that is neutral, and a return of a wide value.
-fn trait_roles(instruction: WideInstruction, constant_neutral: &dyn Fn(usize) -> bool, returns_wide: bool, rewritten: bool) -> Option<Roles> {
+fn trait_roles(
+    instruction: WideInstruction,
+    constant_neutral: &dyn Fn(usize) -> bool,
+    returns_wide: bool,
+    rewritten: bool,
+) -> Option<Roles> {
     let op = instruction.op();
     let (a, b) = (instruction.a(), instruction.b());
     let traits = op.traits();
     if traits.has(Traits::REGISTER_COPY) {
-        Some(Roles::Copy { destination: a, sources: vec![b] })
+        Some(Roles::Copy {
+            destination: a,
+            sources: vec![b],
+        })
     } else if traits.has(Traits::WASM_SELECT) {
-        Some(Roles::Copy { destination: a, sources: vec![b, instruction.c()] })
+        Some(Roles::Copy {
+            destination: a,
+            sources: vec![b, instruction.c()],
+        })
     } else if (traits.has(Traits::CONSTANT_LOAD) || traits.has(Traits::REGISTER_FILL))
         && (rewritten || constant_neutral(instruction.constant_index()))
     {
         Some(Roles::Neutral)
     } else if traits.has(Traits::RETURN_VALUE) && returns_wide && !rewritten {
-        Some(Roles::Wide { uses: vec![a], definitions: vec![], neutral_uses: vec![] })
+        Some(Roles::Wide {
+            uses: vec![a],
+            definitions: vec![],
+            neutral_uses: vec![],
+        })
     } else if traits.has(Traits::RETURN_FAMILY) && traits.has(Traits::RAW_FORM) {
-        Some(Roles::Wide { uses: vec![a], definitions: vec![], neutral_uses: vec![] })
+        Some(Roles::Wide {
+            uses: vec![a],
+            definitions: vec![],
+            neutral_uses: vec![],
+        })
     } else {
         None
     }
@@ -96,7 +133,11 @@ fn field_roles(instruction: WideInstruction, rewritten: bool) -> Option<Roles> {
     use crate::staged::wasm_gc::{Aggregate, GcStep};
     use crate::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
     let op = instruction.op();
-    if !(if rewritten { is_raw(op) } else { raw_form(op).is_some() || is_raw(op) }) {
+    if !(if rewritten {
+        is_raw(op)
+    } else {
+        raw_form(op).is_some() || is_raw(op)
+    }) {
         return None;
     }
     let (aggregate, access) = GcStep::of(op)?.field()?;
@@ -110,8 +151,16 @@ fn field_roles(instruction: WideInstruction, rewritten: bool) -> Option<Roles> {
         (_, false) => instruction.a(),
     };
     Some(if write {
-        Roles::Wide { uses: vec![data], definitions: vec![], neutral_uses: vec![] }
+        Roles::Wide {
+            uses: vec![data],
+            definitions: vec![],
+            neutral_uses: vec![],
+        }
     } else {
-        Roles::Wide { uses: vec![], definitions: vec![data], neutral_uses: vec![] }
+        Roles::Wide {
+            uses: vec![],
+            definitions: vec![data],
+            neutral_uses: vec![],
+        }
     })
 }

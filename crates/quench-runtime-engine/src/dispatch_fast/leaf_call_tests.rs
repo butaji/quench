@@ -1,6 +1,6 @@
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 
@@ -48,7 +48,9 @@ fn leaf_bodies_take_the_leaf_entry_and_others_activate() {
     ] {
         let atom = vm.intern_atom(name);
         let callee = vm.own_property(vm.realm.globals, atom).unwrap();
-        let entry = vm.resolve_script_call_target(&program, callee).map(|target| target.entry);
+        let entry = vm
+            .resolve_script_call_target(&program, callee)
+            .map(|target| target.entry);
         match expected {
             Some(expected) => assert!(entry == Some(expected), "{name} is a leaf"),
             None => assert!(!entry.is_some_and(leaf), "{name} is no leaf"),
@@ -72,7 +74,8 @@ fn a_leaf_returning_construction_completes() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
-    let program = quench_runtime::Engine::specialize(source, "leaf-returning-construct.js").unwrap();
+    let program =
+        quench_runtime::Engine::specialize(source, "leaf-returning-construct.js").unwrap();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["65"]);
 }

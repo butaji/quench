@@ -27,8 +27,14 @@ pub(super) fn coalesce_distant_producer_moves(
     {
         return false;
     }
-    let Some(mut analysis) = CodeLiveness::of(current, function, methods, field_sites, superinstructions, scratch)
-    else {
+    let Some(mut analysis) = CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+    ) else {
         return false;
     };
     let protected = protected_positions(
@@ -41,7 +47,9 @@ pub(super) fn coalesce_distant_producer_moves(
     let storage = function
         .local_registers
         .iter()
-        .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register));
+        .fold(RegisterSet::default(), |mask, entry| {
+            mask | register_bit(entry.register)
+        });
     let mut changed = Vec::new();
     // A move of a register onto itself may have kept the register live upstream, so after
     // one is dropped the live sets are derived anew and no span is coalesced on stale ones.
@@ -62,12 +70,15 @@ pub(super) fn coalesce_distant_producer_moves(
         if !live_exact
             || pair.count_ones() != 2
             || pair & storage != 0
-            || liveness::live_out(&analysis.successors, &analysis.live, target) & register_bit(source)
+            || liveness::live_out(&analysis.successors, &analysis.live, target)
+                & register_bit(source)
                 != 0
         {
             continue;
         }
-        let Some(producer) = block_producer(function, &protected, &analysis.transfers, target, pair) else {
+        let Some(producer) =
+            block_producer(function, &protected, &analysis.transfers, target, pair)
+        else {
             continue;
         };
         let instruction = function.code[producer];
@@ -101,5 +112,13 @@ pub(super) fn coalesce_distant_producer_moves(
         *current = Some(CodeFacts::Live(analysis));
         return !changed.is_empty();
     }
-    hand_on(analysis, &changed, function, methods, field_sites, superinstructions, current)
+    hand_on(
+        analysis,
+        &changed,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        current,
+    )
 }

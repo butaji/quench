@@ -3,7 +3,13 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn collection_iterator_protocol(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn collection_iterator_protocol(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IteratorNext => self.iterator_next_with_args(p, this, args),
             Native::StringIteratorNext => self.string_iterator_next(p, this, args),
@@ -16,7 +22,13 @@ impl Vm {
         }
     }
 
-    pub(super) fn collection_iterator_helpers(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn collection_iterator_helpers(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IteratorHelperNext => self.iterator_helper_next(p, this, args),
             Native::IteratorHelperReturn => self.iterator_helper_return(p, this),
@@ -38,12 +50,18 @@ impl Vm {
         }
     }
 
-    pub(super) fn collection_iterator_prototype_accessors(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn collection_iterator_prototype_accessors(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IteratorPrototypeConstructorGetter => self.iterator_prototype_getter(p),
-            Native::IteratorPrototypeToStringTagGetter => Ok(self
-                .heap
-                .alloc_string(JsString::from_str("Iterator"))),
+            Native::IteratorPrototypeToStringTagGetter => {
+                Ok(self.heap.alloc_string(JsString::from_str("Iterator")))
+            }
             Native::IteratorPrototypeConstructorSetter => {
                 self.iterator_prototype_setter(p, this, "constructor", args)
             }
@@ -54,7 +72,13 @@ impl Vm {
         }
     }
 
-    pub(super) fn collection_iterator_completion(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn collection_iterator_completion(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::ArrayIteratorNext => self.array_iterator_next(p, this, args),
             Native::IteratorClose => self.iterator_close(p, this),
@@ -66,7 +90,13 @@ impl Vm {
         }
     }
 
-    pub(super) fn collection_generator_methods(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn collection_generator_methods(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => {
                 self.generator_prototype_method(p, native, this, args)
@@ -78,25 +108,57 @@ impl Vm {
         }
     }
 
-    pub(super) fn collection_iterator_native(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn collection_iterator_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
-            Native::IteratorNext | Native::StringIteratorNext | Native::RegExpStringIteratorNext
-            | Native::IteratorProtocolNext | Native::IteratorProtocolReturn | Native::IteratorFrom
+            Native::IteratorNext
+            | Native::StringIteratorNext
+            | Native::RegExpStringIteratorNext
+            | Native::IteratorProtocolNext
+            | Native::IteratorProtocolReturn
+            | Native::IteratorFrom
             | Native::IteratorDispose => self.collection_iterator_protocol(p, native, this, args),
-            Native::IteratorHelperNext | Native::IteratorHelperReturn | Native::IteratorMap
-            | Native::IteratorFilter | Native::IteratorTake | Native::IteratorDrop
-            | Native::IteratorFlatMap | Native::IteratorReduce | Native::IteratorToArray
-            | Native::IteratorForEach | Native::IteratorEvery | Native::IteratorFind
-            | Native::IteratorSome | Native::IteratorConcat | Native::IteratorZip
+            Native::IteratorHelperNext
+            | Native::IteratorHelperReturn
+            | Native::IteratorMap
+            | Native::IteratorFilter
+            | Native::IteratorTake
+            | Native::IteratorDrop
+            | Native::IteratorFlatMap
+            | Native::IteratorReduce
+            | Native::IteratorToArray
+            | Native::IteratorForEach
+            | Native::IteratorEvery
+            | Native::IteratorFind
+            | Native::IteratorSome
+            | Native::IteratorConcat
+            | Native::IteratorZip
             | Native::IteratorZipKeyed => self.collection_iterator_helpers(p, native, this, args),
-            Native::IteratorPrototypeConstructorGetter | Native::IteratorPrototypeToStringTagGetter
+            Native::IteratorPrototypeConstructorGetter
+            | Native::IteratorPrototypeToStringTagGetter
             | Native::IteratorPrototypeConstructorSetter
-            | Native::IteratorPrototypeToStringTagSetter => self.collection_iterator_prototype_accessors(p, native, this, args),
-            Native::ArrayIteratorNext | Native::IteratorClose | Native::IteratorSelf
-            | Native::AsyncIteratorSelf | Native::IteratorReturn | Native::IteratorThrow => self.collection_iterator_completion(p, native, this, args),
-            Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow
-            | Native::AsyncGeneratorNext | Native::AsyncGeneratorReturn
-            | Native::AsyncGeneratorThrow => self.collection_generator_methods(p, native, this, args),
+            | Native::IteratorPrototypeToStringTagSetter => {
+                self.collection_iterator_prototype_accessors(p, native, this, args)
+            }
+            Native::ArrayIteratorNext
+            | Native::IteratorClose
+            | Native::IteratorSelf
+            | Native::AsyncIteratorSelf
+            | Native::IteratorReturn
+            | Native::IteratorThrow => self.collection_iterator_completion(p, native, this, args),
+            Native::GeneratorNext
+            | Native::GeneratorReturn
+            | Native::GeneratorThrow
+            | Native::AsyncGeneratorNext
+            | Native::AsyncGeneratorReturn
+            | Native::AsyncGeneratorThrow => {
+                self.collection_generator_methods(p, native, this, args)
+            }
             _ => unreachable!("collection_iterator_native dispatch is exhaustive"),
         }
     }

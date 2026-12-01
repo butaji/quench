@@ -123,7 +123,11 @@ impl Vm {
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
-    fn install_number_format_getter(&mut self, global: Value, prototype: Value) -> Result<(), JsError> {
+    fn install_number_format_getter(
+        &mut self,
+        global: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         let format_getter =
             self.native_with_realm(Native::IntlNumberFormatFormatGetter, global, global);
         self.set_builtin_function_name(format_getter, "get format")?;

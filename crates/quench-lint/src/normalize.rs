@@ -28,8 +28,22 @@ pub fn sources(paths: &[PathBuf]) -> Result<Vec<String>, String> {
     let workers = thread::available_parallelism().map_or(1, usize::from);
     let chunk = paths.len().div_ceil(workers).max(1);
     thread::scope(|scope| {
-        let jobs: Vec<_> = paths.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(|path| read(path, version)).collect::<Vec<_>>())).collect();
-        jobs.into_iter().flat_map(|job| job.join().unwrap_or_else(|_| vec![Err("rustfmt worker panicked".to_owned())])).collect()
+        let jobs: Vec<_> = paths
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|path| read(path, version))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .flat_map(|job| {
+                job.join()
+                    .unwrap_or_else(|_| vec![Err("rustfmt worker panicked".to_owned())])
+            })
+            .collect()
     })
 }
 
@@ -48,7 +62,10 @@ fn read(path: &PathBuf, version: &str) -> Result<String, String> {
 
 /// The rustfmt version, part of every cache key: another rustfmt may lay code out differently.
 fn rustfmt_version() -> Result<String, String> {
-    let output = Command::new("rustfmt").arg("--version").output().map_err(|error| format!("rustfmt: {error}"))?;
+    let output = Command::new("rustfmt")
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("rustfmt: {error}"))?;
     String::from_utf8(output.stdout).map_err(|error| error.to_string())
 }
 
@@ -62,7 +79,11 @@ fn key(version: &str, raw: &str) -> u64 {
 
 /// `source` without the attributes that exempt items from formatting.
 fn unskipped(source: &str) -> String {
-    SKIP_ATTRIBUTES.iter().fold(source.to_owned(), |text, attribute| text.replace(attribute, ""))
+    SKIP_ATTRIBUTES
+        .iter()
+        .fold(source.to_owned(), |text, attribute| {
+            text.replace(attribute, "")
+        })
 }
 
 /// `source` as rustfmt prints it.
@@ -77,10 +98,19 @@ fn layout(source: &str) -> Result<String, String> {
     let mut input = child.stdin.take().ok_or("no stdin")?;
     let text = source.to_owned();
     let writer = thread::spawn(move || input.write_all(text.as_bytes()));
-    let output = child.wait_with_output().map_err(|error| error.to_string())?;
-    writer.join().map_err(|_| "stdin writer panicked".to_owned())?.map_err(|error| error.to_string())?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    writer
+        .join()
+        .map_err(|_| "stdin writer panicked".to_owned())?
+        .map_err(|error| error.to_string())?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("failed").to_owned());
+        return Err(String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .next()
+            .unwrap_or("failed")
+            .to_owned());
     }
     String::from_utf8(output.stdout).map_err(|error| error.to_string())
 }

@@ -35,7 +35,6 @@ fn a_generator_keeps_its_with_scope_across_yields() {
     assert_eq!(lines, ["60:1,2,3"]);
 }
 
-
 #[test]
 fn functions_resolving_names_through_a_scope_ride_windows_unless_they_copy_their_environment() {
     let layouts = layouts(
@@ -44,7 +43,10 @@ fn functions_resolving_names_through_a_scope_ride_windows_unless_they_copy_their
          function* looping(o) { with (o) { for (let i = 0; i < 2; i++) yield () => i; } }
          async function awaiting(o) { with (o) { return (await a) + (await b); } }",
     );
-    assert_eq!(layouts, [(false, true), (false, true), (false, false), (false, true)]);
+    assert_eq!(
+        layouts,
+        [(false, true), (false, true), (false, false), (false, true)]
+    );
 }
 
 #[test]
@@ -133,7 +135,11 @@ fn an_ordinary_function_with_locals_and_a_with_statement_runs_as_an_environment_
     let program = crate::Engine::specialize(source, "scoped-activation.js").unwrap();
     let pick = program
         .compiled_functions()
-        .find(|function| function.name.is_some_and(|atom| program.atoms[atom as usize].to_string() == "pick"))
+        .find(|function| {
+            function
+                .name
+                .is_some_and(|atom| program.atoms[atom as usize].to_string() == "pick")
+        })
         .expect("the function is in the program");
     assert!(pick.call_plan(&program).environment_activation);
 }
@@ -142,10 +148,18 @@ fn an_ordinary_function_with_locals_and_a_with_statement_runs_as_an_environment_
 fn an_ordinary_function_reading_implicit_bindings_stays_a_frame() {
     // A direct eval reads the activation's implicit bindings, which a frameless activation has
     // no record to keep.
-    let program = crate::Engine::specialize("function f(o) { let t = 0; with (o) { t = eval('a'); } return () => t; }", "eval-frame.js").unwrap();
+    let program = crate::Engine::specialize(
+        "function f(o) { let t = 0; with (o) { t = eval('a'); } return () => t; }",
+        "eval-frame.js",
+    )
+    .unwrap();
     let f = program
         .compiled_functions()
-        .find(|function| function.name.is_some_and(|atom| program.atoms[atom as usize].to_string() == "f"))
+        .find(|function| {
+            function
+                .name
+                .is_some_and(|atom| program.atoms[atom as usize].to_string() == "f")
+        })
         .expect("the function is in the program");
     assert!(!f.call_plan(&program).environment_activation);
 }

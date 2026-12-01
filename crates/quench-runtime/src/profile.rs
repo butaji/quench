@@ -8,6 +8,7 @@ pub(crate) mod field_primitives;
 mod instruction_words;
 #[cfg(feature = "profile-aggregate")]
 pub(crate) use instruction_words::fits as instruction_word_domains_fit;
+mod call_kinds;
 #[cfg(feature = "profile-aggregate")]
 mod method_cache;
 #[cfg(feature = "profile-aggregate")]
@@ -15,18 +16,17 @@ mod regional;
 #[cfg(feature = "profile-aggregate")]
 mod root_maps;
 mod virtual_opcode;
-mod call_kinds;
 pub use call_kinds::{CallSource, TerminalCall};
 #[cfg(any(feature = "profile-aggregate", feature = "profile-memory"))]
 mod size_histogram;
 #[cfg(any(feature = "profile-aggregate", feature = "profile-memory"))]
 pub(crate) use size_histogram::{SIZE_BUCKETS, size_bucket};
 
-mod opcode_counts;
-mod dispatch_census_reports;
-mod transition_caches;
 mod binary_and_index_paths;
 mod callee_targets;
+mod dispatch_census_reports;
+mod opcode_counts;
+mod transition_caches;
 
 #[cfg(feature = "profile-aggregate")]
 const BINARY_OPERATOR_COUNT: usize = oxc_ast::ast::BinaryOperator::Instanceof as usize + 1;
@@ -159,7 +159,9 @@ fn object_literal_site(
     let (op, site) = if encoded.is_wide() {
         let instruction = function.widened(encoded);
         match instruction.op() {
-            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => (instruction.op(), instruction.superinstruction_index()),
+            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
+                (instruction.op(), instruction.superinstruction_index())
+            }
             op if op.traits().has(crate::bytecode::Traits::OBJECT_LITERAL) => {
                 (op, instruction.object_site_index())
             }
@@ -167,12 +169,18 @@ fn object_literal_site(
         }
     } else {
         match encoded.op() {
-            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => (encoded.op(), encoded.superinstruction_index()),
-            op if op.traits().has(crate::bytecode::Traits::OBJECT_LITERAL) => (op, encoded.object_site_index()),
+            crate::bytecode::SUPER_CONST_ARRAY_OBJECT => {
+                (encoded.op(), encoded.superinstruction_index())
+            }
+            op if op.traits().has(crate::bytecode::Traits::OBJECT_LITERAL) => {
+                (op, encoded.object_site_index())
+            }
             _ => return None,
         }
     };
-    let object = (op == crate::bytecode::SUPER_CONST_ARRAY_OBJECT).then(|| program.superinstructions[site].wide).map(|[.., object]| object);
+    let object = (op == crate::bytecode::SUPER_CONST_ARRAY_OBJECT)
+        .then(|| program.superinstructions[site].wide)
+        .map(|[.., object]| object);
     let site_op = object.map_or(op, |instruction| instruction.op());
     let site = object.map_or(site, |instruction| instruction.object_site_index());
     Some((op, site_op, site))
@@ -185,7 +193,12 @@ fn object_literal_site_executions(
     program: &crate::bytecode::ResidualProgram,
 ) -> Vec<ObjectLiteralSiteExecution> {
     let mut sites = Vec::new();
-    for (function_id, function) in program.functions.iter().enumerate().filter_map(|(id, slot)| slot.record().map(|function| (id, function))) {
+    for (function_id, function) in program
+        .functions
+        .iter()
+        .enumerate()
+        .filter_map(|(id, slot)| slot.record().map(|function| (id, function)))
+    {
         for (pc, encoded) in function.code.iter().copied().enumerate() {
             let Some((dispatch_op, site_op, site)) =
                 object_literal_site(encoded, function, program)
@@ -214,7 +227,10 @@ fn object_literal_site_executions(
 #[derive(Default)]
 pub struct Profile;
 
-#[cfg(all(feature = "profile-field-primitives", not(feature = "profile-aggregate")))]
+#[cfg(all(
+    feature = "profile-field-primitives",
+    not(feature = "profile-aggregate")
+))]
 #[derive(Default)]
 pub(crate) struct Profile {
     pub field_primitives: field_primitives::Census,
@@ -245,6 +261,9 @@ mod tests {
         assert_eq!(profile.site_counts[0][0][0], 1);
         assert_eq!(profile.site_counts[1][0][0], 1);
         assert_eq!(profile.dispatched_opcodes[0][LOCAL_LOAD_ROW as usize], 1);
-        assert_eq!(profile.dispatched_opcodes[1][Operation::<u64, ()>::RETURN_ROW as usize], 1);
+        assert_eq!(
+            profile.dispatched_opcodes[1][Operation::<u64, ()>::RETURN_ROW as usize],
+            1
+        );
     }
 }

@@ -12,7 +12,12 @@ impl Vm {
     /// conversion the method makes is then the value itself, so the search reads both strings'
     /// units in place, as `call_primitive_native` would after copying them. `None` leaves any
     /// other call to it.
-    pub(super) fn string_search_in_place(&self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub(super) fn string_search_in_place(
+        &self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if !matches!(
             native,
             Native::StringIndexOf
@@ -38,8 +43,16 @@ impl Vm {
     /// bounds: every conversion is then the value itself, so the result is cut from the units
     /// in place rather than from a copy of the receiver. `None` leaves any other call to
     /// `call_primitive_native`.
-    pub(super) fn substring_in_place(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
-        if !matches!(native, Native::StringSlice | Native::StringSubstring | Native::StringSubstr) {
+    pub(super) fn substring_in_place(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
+        if !matches!(
+            native,
+            Native::StringSlice | Native::StringSubstring | Native::StringSubstr
+        ) {
             return None;
         }
         let flat = self.heap.string(receiver)?.existing_flat()?;
@@ -56,7 +69,12 @@ impl Vm {
     /// made, so the receiver is cut in place without the general path's roots and copies. The
     /// parts are gathered once and the array is made from them in one step. `None` leaves any
     /// other call to `call_primitive_native`.
-    pub(in crate::vm) fn split_in_place(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub(in crate::vm) fn split_in_place(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if native != Native::StringSplit {
             return None;
         }
@@ -69,8 +87,13 @@ impl Vm {
         separator.existing_flat()?;
         let separator = separator.clone();
         let mut parts = SplitParts::<Value>::new();
-        string_split::runs(input.units(), separator.units(), limit, |run| parts.push(self.split_piece(run)));
-        Some(self.heap.alloc_literal_array_from_parts(self.array_proto, &[parts.as_slice()]))
+        string_split::runs(input.units(), separator.units(), limit, |run| {
+            parts.push(self.split_piece(run))
+        });
+        Some(
+            self.heap
+                .alloc_literal_array_from_parts(self.array_proto, &[parts.as_slice()]),
+        )
     }
 
     /// The string of one piece of a split: an ASCII run is written as `alloc_ascii_run` makes it,
@@ -119,7 +142,10 @@ impl Vm {
         let input = self.flat_string(receiver)?;
         let search = self.flat_string(*search)?;
         let template = self.flat_string(*replacement)?;
-        Some(self.replace_units(p, &input, &search, &template, replace_all).map(|replaced| replaced.unwrap_or(receiver)))
+        Some(
+            self.replace_units(p, &input, &search, &template, replace_all)
+                .map(|replaced| replaced.unwrap_or(receiver)),
+        )
     }
 
     /// `replace` or `replaceAll` of a flat ASCII receiver at a flat ASCII pattern, with a flat
@@ -127,10 +153,18 @@ impl Vm {
     /// matches are found and the result is written from the same borrow, then allocated after
     /// the borrow ends. The receiver itself when nothing matches. `None` leaves the call to the
     /// general path.
-    fn ascii_replace(&mut self, receiver: Value, search: Value, replacement: Value, replace_all: bool) -> Option<Value> {
+    fn ascii_replace(
+        &mut self,
+        receiver: Value,
+        search: Value,
+        replacement: Value,
+        replace_all: bool,
+    ) -> Option<Value> {
         let plan = self
             .heap
-            .with_ascii_sources([receiver, search, replacement], |[text, needle, with]| string_replace::ascii_plan(text, needle, with, replace_all))
+            .with_ascii_sources([receiver, search, replacement], |[text, needle, with]| {
+                string_replace::ascii_plan(text, needle, with, replace_all)
+            })
             .flatten()?;
         match plan {
             ReplacePlan::Unchanged => Some(receiver),
@@ -160,7 +194,15 @@ impl Vm {
         search: &JsString,
     ) -> Result<(), JsError> {
         if substitutes {
-            let text = self.replacement_substitution(p, template, input, index, search, &[], Value::UNDEFINED)?;
+            let text = self.replacement_substitution(
+                p,
+                template,
+                input,
+                index,
+                search,
+                &[],
+                Value::UNDEFINED,
+            )?;
             output.append(&text);
         } else {
             output.append(template);
@@ -197,7 +239,15 @@ impl Vm {
                         output.append_slice(input, gap);
                         Ok(())
                     }
-                    Piece::Match(index) => self.append_replacement(p, &mut output, substitutes, template, input, index, search),
+                    Piece::Match(index) => self.append_replacement(
+                        p,
+                        &mut output,
+                        substitutes,
+                        template,
+                        input,
+                        index,
+                        search,
+                    ),
                 }
             },
         )?;
@@ -214,8 +264,17 @@ fn in_place_range(native: Native, length: i64, args: &[Value]) -> Option<std::op
         Some(value) if !value.is_undefined() => value.as_int().map(i64::from),
         _ => Some(default),
     };
-    let end_default = if native == Native::StringSubstr { string_search::SUBSTR_REST } else { length };
-    Some(string_search::cut(native, length, bound(0, 0)?, bound(1, end_default)?))
+    let end_default = if native == Native::StringSubstr {
+        string_search::SUBSTR_REST
+    } else {
+        length
+    };
+    Some(string_search::cut(
+        native,
+        length,
+        bound(0, 0)?,
+        bound(1, end_default)?,
+    ))
 }
 
 /// A search's position argument as the number the in-place body searches from: an integer

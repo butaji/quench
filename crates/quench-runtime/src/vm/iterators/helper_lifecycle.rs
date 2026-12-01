@@ -34,7 +34,11 @@ impl Vm {
         Ok(iterator)
     }
 
-    pub(super) fn iterator_record(&mut self, p: &ResidualProgram, iterator: Value) -> Result<Value, JsError> {
+    pub(super) fn iterator_record(
+        &mut self,
+        p: &ResidualProgram,
+        iterator: Value,
+    ) -> Result<Value, JsError> {
         match self.heap.iterator(iterator) {
             Some(IteratorRecord { ext, .. }) if ext.next_method.is_none() => {
                 self.iterator_get_direct(p, iterator)
@@ -52,9 +56,12 @@ impl Vm {
         let (source, state, running, done) = match self.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source, done, ext, ..
-            }) if let Some(helper) = &ext.helper => {
-                (*source, helper.as_ref().clone(), ext.helper_phase == HelperPhase::Running, *done)
-            }
+            }) if let Some(helper) = &ext.helper => (
+                *source,
+                helper.as_ref().clone(),
+                ext.helper_phase == HelperPhase::Running,
+                *done,
+            ),
             _ => return Err(self.type_error(p, "iterator helper receiver is invalid".into())),
         };
         if done {
@@ -163,7 +170,12 @@ impl Vm {
                 source, done, ext, ..
             }) if let Some(helper) = &ext.helper => {
                 let active = helper_open_iterators(helper.as_ref(), *source);
-                (*done, ext.helper_phase == HelperPhase::Running, ext.helper_phase != HelperPhase::Fresh, active)
+                (
+                    *done,
+                    ext.helper_phase == HelperPhase::Running,
+                    ext.helper_phase != HelperPhase::Fresh,
+                    active,
+                )
             }
             _ => return Err(self.type_error(p, "iterator helper receiver is invalid".into())),
         };
@@ -207,7 +219,9 @@ impl Vm {
         let next_atom = self.runtime_atoms.next;
         self.with_call_roots([source], |vm| {
             let next = vm.get_property(p, source, next_atom)?;
-            vm.with_call_roots([next], |vm| vm.iterator_step_with_method(p, source, next, args))
+            vm.with_call_roots([next], |vm| {
+                vm.iterator_step_with_method(p, source, next, args)
+            })
         })
     }
 

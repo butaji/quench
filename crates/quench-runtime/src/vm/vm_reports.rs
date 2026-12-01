@@ -1,8 +1,8 @@
 //! Diagnostic reports of a finished or running VM: the profile-gated and execution-end reports.
 
-use super::*;
 #[cfg(feature = "profile-aggregate")]
 use super::vm_constants::REPORTED_DISPATCH_ROWS;
+use super::*;
 
 impl Vm {
     /// Diagnostic: general-loop dispatches by the register width of their function, since
@@ -20,8 +20,16 @@ impl Vm {
                 if total == 0 {
                     continue;
                 }
-                let Some(code) = residual.function_get(function) else { continue };
-                rows.push((total, code.registers, code.local_atoms.len(), program, function));
+                let Some(code) = residual.function_get(function) else {
+                    continue;
+                };
+                rows.push((
+                    total,
+                    code.registers,
+                    code.local_atoms.len(),
+                    program,
+                    function,
+                ));
             }
         }
         let all: u64 = rows.iter().map(|row| row.0).sum();
@@ -32,8 +40,12 @@ impl Vm {
             .sum();
         rows.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
         eprintln!("register-width: dispatches {all}, in functions over the root mask {wide}");
-        for (total, registers, locals, program, function) in rows.iter().take(REPORTED_DISPATCH_ROWS) {
-            eprintln!("  {total:>12} registers={registers} locals={locals} program={program} function={function}");
+        for (total, registers, locals, program, function) in
+            rows.iter().take(REPORTED_DISPATCH_ROWS)
+        {
+            eprintln!(
+                "  {total:>12} registers={registers} locals={locals} program={program} function={function}"
+            );
         }
     }
 
@@ -79,7 +91,8 @@ impl Vm {
             self.report_memory_if_enabled("complete");
             return;
         }
-        self.profile.report(&self.heap, ProgramId::MAIN.raw(), program);
+        self.profile
+            .report(&self.heap, ProgramId::MAIN.raw(), program);
         #[cfg(feature = "profile-memory")]
         self.report_memory_if_enabled("complete");
     }
@@ -100,16 +113,29 @@ impl Vm {
         let gc = self.heap.gc_profile();
         eprintln!(
             "{{\"kind\":\"quench-gc-time\",\"collections\":{collections},\"full_collections\":{},\"full_mark_nanos\":{},\"minor_mark_nanos\":{},\"mark_nanos\":{},\"sweep_nanos\":{},\"sweep_phase_nanos\":{:?},\"mark_clear_nanos\":{},\"vm_owner_edges_nanos\":{},\"vm_roots_nanos\":{},\"vm_shape_setup_nanos\":{},\"vm_after_nanos\":{}}}",
-            gc.full_collections, gc.full_mark_nanos, gc.minor_mark_nanos,
-            gc.mark_nanos, gc.sweep_nanos, gc.sweep_phase_nanos, gc.mark_clear_nanos, gc.vm_phase_nanos[0], gc.vm_phase_nanos[1], gc.vm_phase_nanos[2], gc.vm_phase_nanos[3],
+            gc.full_collections,
+            gc.full_mark_nanos,
+            gc.minor_mark_nanos,
+            gc.mark_nanos,
+            gc.sweep_nanos,
+            gc.sweep_phase_nanos,
+            gc.mark_clear_nanos,
+            gc.vm_phase_nanos[0],
+            gc.vm_phase_nanos[1],
+            gc.vm_phase_nanos[2],
+            gc.vm_phase_nanos[3],
         );
         // Sizes of the VM-side tables beside the heap: a table that grows with work done
         // rather than with live data is retention.
         let mut kinds: std::collections::BTreeMap<&'static str, usize> = Default::default();
-        self.heap.for_each_live_cell(|cell| *kinds.entry(cell.profile_variant_name()).or_default() += 1);
+        self.heap
+            .for_each_live_cell(|cell| *kinds.entry(cell.profile_variant_name()).or_default() += 1);
         let mut kinds: Vec<_> = kinds.into_iter().collect();
         kinds.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        eprintln!("{{\"kind\":\"quench-live-cells\",\"top\":{:?}}}", &kinds[..kinds.len().min(8)]);
+        eprintln!(
+            "{{\"kind\":\"quench-live-cells\",\"top\":{:?}}}",
+            &kinds[..kinds.len().min(8)]
+        );
         let promise = &self.realm.promise;
         eprintln!(
             "{{\"kind\":\"quench-vm-tables\",\"live_slots\":{},\"reaction_capabilities\":{},\"jobs\":{},\"descriptors\":{},\"function_values\":{},\"frames\":{},\"active_call_roots\":{}}}",
@@ -136,7 +162,11 @@ impl Vm {
     pub(crate) fn report_function_use(&self) {
         let (mut functions, mut called, mut uncalled_bytes) = (0usize, 0usize, 0usize);
         for program in self.programs.residuals() {
-            for function in program.functions.iter().filter_map(crate::bytecode::FunctionSlot::record) {
+            for function in program
+                .functions
+                .iter()
+                .filter_map(crate::bytecode::FunctionSlot::record)
+            {
                 functions += 1;
                 if function.call_plan.get().is_some() {
                     called += 1;
@@ -381,7 +411,10 @@ impl Vm {
             heap.cell_payload_bytes,
             shape_table_bytes,
             self.shapes.len(),
-            self.shapes.iter().filter(|shape| shape.is_dictionary()).count(),
+            self.shapes
+                .iter()
+                .filter(|shape| shape.is_dictionary())
+                .count(),
             shape_lookup_bytes,
             transition_table_bytes,
             descriptor_side_table_bytes,

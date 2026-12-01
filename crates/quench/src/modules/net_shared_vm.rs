@@ -1,6 +1,9 @@
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::net_connect_error::TcpConnectFailure;
-use crate::{host::shared_vm::marked_operation, modules::js::{node_host, node_state}};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::{
+    host::shared_vm::marked_operation,
+    modules::js::{node_host, node_state},
+};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
@@ -11,14 +14,13 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 pub(crate) mod encrypted;
-pub(crate) mod transport_poll;
 #[cfg(all(test, feature = "bench-primitives"))]
 mod primitive_bench;
+pub(crate) mod transport_poll;
 
 const FIRST_TRANSPORT_ID: u64 = 1;
 const TCP_READ_CHUNK: usize = 16 * 1024;
 const TCP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
 
 /// TCP resources for the shared-VM projection. Protocol modules keep only
 /// endpoint IDs and parsed state; this is the one owner of socket bytes and
@@ -176,7 +178,11 @@ impl SocketStream {
     fn announce_sessions(&self, socket: u64, events: &mut Vec<TransportEvent>) {
         if let Self::Encrypted(tls) = self {
             let sessions = tls.take_sessions();
-            events.extend(sessions.into_iter().map(|session| TransportEvent::Session { socket, session }));
+            events.extend(
+                sessions
+                    .into_iter()
+                    .map(|session| TransportEvent::Session { socket, session }),
+            );
         }
     }
 }
@@ -593,7 +599,9 @@ pub(super) fn connect_resolved(
                 })
                 .map_err(ConnectFailure::Tcp);
             let _ = sender.send(result);
-            if let Some(wake) = &wake { crate::modules::napi::notify_wake(wake); }
+            if let Some(wake) = &wake {
+                crate::modules::napi::notify_wake(wake);
+            }
         })
         .map_err(|error| format!("cannot start TCP connect: {error}"))?;
     transport
@@ -634,7 +642,9 @@ pub(crate) fn socket_address(
 }
 
 pub(crate) fn write(transport: &mut Transport, socket: u64, bytes: &[u8]) -> Result<(), String> {
-    write_with(transport, socket, |pending| pending.extend_from_slice(bytes))
+    write_with(transport, socket, |pending| {
+        pending.extend_from_slice(bytes)
+    })
 }
 
 /// Queue bytes that `encode` appends straight to the socket's pending output,
@@ -687,8 +697,7 @@ pub(crate) fn write_with_completion(
         {
             Ok(0) => stream.write_failure = Some(std::io::ErrorKind::WriteZero.into()),
             Ok(written) => stream.write_offset += written,
-            Err(error)
-                if crate::io_transient::is_transient(error.kind()) => {}
+            Err(error) if crate::io_transient::is_transient(error.kind()) => {}
             Err(error) => stream.write_failure = Some(error),
         }
     }
@@ -856,7 +865,11 @@ pub(crate) fn wait_ready(
     timeout: std::time::Duration,
 ) {
     use std::os::fd::AsRawFd;
-    let watch = |fd: std::os::fd::RawFd, events: libc::c_short| libc::pollfd { fd, events, revents: 0 };
+    let watch = |fd: std::os::fd::RawFd, events: libc::c_short| libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    };
     let mut descriptors = transport
         .listeners
         .values()
@@ -1053,7 +1066,11 @@ fn poll_sockets(transport: &mut Transport) -> Vec<TransportEvent> {
             let handshake = tls.handshake();
             // The handshake writes its key log lines as it runs, ahead of its outcome.
             let lines = tls.take_keylog();
-            events.extend(lines.into_iter().map(|line| TransportEvent::Keylog { socket: id, line }));
+            events.extend(
+                lines
+                    .into_iter()
+                    .map(|line| TransportEvent::Keylog { socket: id, line }),
+            );
             match handshake {
                 Ok(true) => events.push(TransportEvent::Secure { socket: id }),
                 Ok(false) => {}
@@ -1098,8 +1115,7 @@ fn poll_sockets(transport: &mut Transport) -> Vec<TransportEvent> {
                     continue;
                 }
                 Ok(written) => socket.write_offset += written,
-                Err(error)
-                    if crate::io_transient::is_transient(error.kind()) => {}
+                Err(error) if crate::io_transient::is_transient(error.kind()) => {}
                 Err(error) => {
                     events.push(TransportEvent::Error {
                         socket: id,
@@ -1233,9 +1249,8 @@ fn connect_resolved_address(
             address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port),
         })?;
     if local_address.is_none() && local_port == 0 {
-        return TcpStream::connect_timeout(&address, TCP_CONNECT_TIMEOUT).map_err(|error| {
-            TcpConnectFailure::Connect { error, address }
-        });
+        return TcpStream::connect_timeout(&address, TCP_CONNECT_TIMEOUT)
+            .map_err(|error| TcpConnectFailure::Connect { error, address });
     }
 
     let source_ip = local_address.unwrap_or_else(|| match address.ip() {
@@ -1276,11 +1291,9 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         close_outcome,
     )?;
     let close_completed = context.retain(close_completed)?;
-    node_state(context)
-        .borrow_mut()
-        .net_socket_close_completed = Some(close_completed);
-    let listen =
-        context.host_constructor_named(crate::host::shared_vm::operation!("netServerListen"), "")?;
+    node_state(context).borrow_mut().net_socket_close_completed = Some(close_completed);
+    let listen = context
+        .host_constructor_named(crate::host::shared_vm::operation!("netServerListen"), "")?;
     let close =
         context.host_constructor_named(crate::host::shared_vm::operation!("netServerClose"), "")?;
     let address = context
@@ -1315,8 +1328,12 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         emitter,
     )?;
     let internal_net = super::net_internal_shared_vm::module(context)?;
-    let [init_socket_options, set_no_delay, set_keep_alive, init_server_options] =
-        super::net_socket_options::install(context, internal_net)?;
+    let [
+        init_socket_options,
+        set_no_delay,
+        set_keep_alive,
+        init_server_options,
+    ] = super::net_socket_options::install(context, internal_net)?;
     let duplex_prototype = context.get_named_property_rooted(duplex, "prototype")?;
     let original_end = context.get_named_property_rooted(duplex_prototype, "end")?;
     let end_data = context.array_rooted(&[original_end, byte_length])?;
@@ -1333,17 +1350,24 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         write: context.host_function(crate::host::shared_vm::operation!("netSocketWrite"))?,
         end: context.host_function(crate::host::shared_vm::operation!("netSocketEnd"))?,
         destroy,
-        encoding: context.host_function(crate::host::shared_vm::operation!("netSocketSetEncoding"))?,
+        encoding: context
+            .host_function(crate::host::shared_vm::operation!("netSocketSetEncoding"))?,
         listen,
         close,
         address,
         account,
-        endpoint: context.host_function(crate::host::shared_vm::operation!("netNormalizeEndpoint"))?,
-        server_reference: context.host_function(crate::host::shared_vm::operation!("netServerReference"))?,
-        socket_reference: context.host_function(crate::host::shared_vm::operation!("netSocketReference"))?,
-        unref_timeout: context.host_function(crate::host::shared_vm::operation!("netSocketUnrefTimeout"))?,
-        socket_options: context.host_function(crate::host::shared_vm::operation!("netSocketOptions"))?,
-        server_options: context.host_function(crate::host::shared_vm::operation!("netServerOptions"))?,
+        endpoint: context
+            .host_function(crate::host::shared_vm::operation!("netNormalizeEndpoint"))?,
+        server_reference: context
+            .host_function(crate::host::shared_vm::operation!("netServerReference"))?,
+        socket_reference: context
+            .host_function(crate::host::shared_vm::operation!("netSocketReference"))?,
+        unref_timeout: context
+            .host_function(crate::host::shared_vm::operation!("netSocketUnrefTimeout"))?,
+        socket_options: context
+            .host_function(crate::host::shared_vm::operation!("netSocketOptions"))?,
+        server_options: context
+            .host_function(crate::host::shared_vm::operation!("netServerOptions"))?,
         init_end: context.host_function(crate::host::shared_vm::operation!("netSocketInitEnd"))?,
         readable_end,
         init_server_emitter,
@@ -1351,10 +1375,15 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         set_no_delay,
         set_keep_alive,
         init_server_options,
-        get_connections: context.host_function(crate::host::shared_vm::operation!("netServerGetConnections"))?,
-        initialize_read: context.host_function(crate::host::shared_vm::operation!("netSocketInitializeRead"))?,
+        get_connections: context.host_function(crate::host::shared_vm::operation!(
+            "netServerGetConnections"
+        ))?,
+        initialize_read: context.host_function(crate::host::shared_vm::operation!(
+            "netSocketInitializeRead"
+        ))?,
         read: {
-            let read = context.host_function(crate::host::shared_vm::operation!("netSocketRead"))?;
+            let read =
+                context.host_function(crate::host::shared_vm::operation!("netSocketRead"))?;
             super::net_internal_shared_vm::method(context, read, "_read")?
         },
         end_stream,
@@ -1365,7 +1394,9 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     };
     let surface = super::net_class_shared_vm::build(context, &operations)?;
     let export = |context: &mut NativeContext<'_>, name: &str, value: RootId| {
-        context.assign_named_property_rooted(module, name, value).map(drop)
+        context
+            .assign_named_property_rooted(module, name, value)
+            .map(drop)
     };
     let find = |name: &str| {
         surface
@@ -1398,10 +1429,22 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         export(context, name, find(name))?;
     }
     for (name, operation) in [
-        ("getDefaultAutoSelectFamily", marked_operation!("netGetAutoSelectFamily")),
-        ("setDefaultAutoSelectFamily", marked_operation!("netSetAutoSelectFamily")),
-        ("getDefaultAutoSelectFamilyAttemptTimeout", marked_operation!("netGetAutoSelectFamilyAttemptTimeout")),
-        ("setDefaultAutoSelectFamilyAttemptTimeout", marked_operation!("netSetAutoSelectFamilyAttemptTimeout")),
+        (
+            "getDefaultAutoSelectFamily",
+            marked_operation!("netGetAutoSelectFamily"),
+        ),
+        (
+            "setDefaultAutoSelectFamily",
+            marked_operation!("netSetAutoSelectFamily"),
+        ),
+        (
+            "getDefaultAutoSelectFamilyAttemptTimeout",
+            marked_operation!("netGetAutoSelectFamilyAttemptTimeout"),
+        ),
+        (
+            "setDefaultAutoSelectFamilyAttemptTimeout",
+            marked_operation!("netSetAutoSelectFamilyAttemptTimeout"),
+        ),
     ] {
         let function = context.host_function_named(operation.id(), name)?;
         export(context, name, function)?;
@@ -1413,9 +1456,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let key = context.string_rooted("module");
     context.define_data_property_rooted(options_data, key, module, false, false, false)?;
     let retained = context.retain(find("Socket"))?;
-    node_state(context)
-        .borrow_mut()
-        .net_socket_constructor = Some(retained);
+    node_state(context).borrow_mut().net_socket_constructor = Some(retained);
     Ok(module)
 }
 
@@ -1666,7 +1707,11 @@ pub(crate) fn write_operation(
         .ok_or_else(|| RootedError::host("socket write callback is missing"))?;
     if !bytes.is_empty() {
         // A TLS session's first write starts its handshake (`tlsStartForWrite`).
-        crate::host::shared_vm::call_linked(context, crate::host::shared_vm::static_operation("tlsStartForWrite"), &[socket])?;
+        crate::host::shared_vm::call_linked(
+            context,
+            crate::host::shared_vm::static_operation("tlsStartForWrite"),
+            &[socket],
+        )?;
     }
     let state = node_state(context);
     if !state.borrow().net_sockets.contains_key(&id) {
@@ -1803,11 +1848,7 @@ pub(crate) fn set_encoding_operation(
         .copied()
         .map(|value| context.to_string(value))
         .transpose()?;
-    if let Some(socket) = node_state(context)
-        .borrow_mut()
-        .net_sockets
-        .get_mut(&id)
-    {
+    if let Some(socket) = node_state(context).borrow_mut().net_sockets.get_mut(&id) {
         socket.encoding = encoding;
     }
     Ok(context.undefined())
@@ -2000,7 +2041,9 @@ fn connect_local(
                 error,
                 path: display,
             }));
-            if let Some(wake) = &wake { crate::modules::napi::notify_wake(wake); }
+            if let Some(wake) = &wake {
+                crate::modules::napi::notify_wake(wake);
+            }
         })
         .map_err(|error| error.to_string())?;
     transport.connecting.insert(
@@ -2138,11 +2181,13 @@ fn queue_listen_error(
         .next()
         .unwrap_or(&reason)
         .to_lowercase();
-    let error = plain_coded(context, Plain::Error, &code, &format!("listen {code}: {reason} {path}"))?;
-    for (name, text) in [
-        ("syscall", "listen"),
-        ("address", path),
-    ] {
+    let error = plain_coded(
+        context,
+        Plain::Error,
+        &code,
+        &format!("listen {code}: {reason} {path}"),
+    )?;
+    for (name, text) in [("syscall", "listen"), ("address", path)] {
         let key = context.string_rooted(name);
         let value = context.string_rooted(text);
         context.define_data_property_rooted(error, key, value, true, true, true)?;
@@ -2444,10 +2489,7 @@ pub(crate) fn deliver_data(
         super::net_socket_read::delivered(context, receiver, result)?;
         Ok(result)
     })();
-    release_delivery(
-        &mut node_state(context).borrow_mut().tcp,
-        socket,
-    );
+    release_delivery(&mut node_state(context).borrow_mut().tcp, socket);
     result
 }
 enum ConnectionDelivery {
@@ -2543,7 +2585,12 @@ pub(crate) fn write_after_fin(
     } else {
         args[3]
     };
-    let error = plain_coded(context, Plain::Error, "EPIPE", "This socket has been ended by the other party")?;
+    let error = plain_coded(
+        context,
+        Plain::Error,
+        "EPIPE",
+        "This socket has been ended by the other party",
+    )?;
     if context.is_callable_rooted(callback)? {
         let receiver = context.undefined();
         super::shared_event_loop::queue_next_tick(context, callback, receiver, &[error])?;
@@ -2912,11 +2959,7 @@ pub(crate) fn try_native_write(
     let written = match stream.stream.write(bytes, 0) {
         Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
         Ok(written) => written,
-        Err(error)
-            if crate::io_transient::is_transient(error.kind()) =>
-        {
-            0
-        }
+        Err(error) if crate::io_transient::is_transient(error.kind()) => 0,
         Err(error) => return Err(error),
     };
     Ok(if written == bytes.len() {
@@ -3153,7 +3196,17 @@ pub(crate) fn listener_is_tcp(transport: &Transport, id: u64) -> bool {
 impl Transport {
     /// No owned endpoint, connection, close completion or queued transport event.
     pub(crate) fn is_quiescent(&self) -> bool {
-        let Self { native_tcp_connecting, native_tcp_unbound, next_id: _, listeners, sockets, connecting, closing_sockets, read_buffer: _, pending_events } = self;
+        let Self {
+            native_tcp_connecting,
+            native_tcp_unbound,
+            next_id: _,
+            listeners,
+            sockets,
+            connecting,
+            closing_sockets,
+            read_buffer: _,
+            pending_events,
+        } = self;
         native_tcp_connecting.is_empty()
             && native_tcp_unbound.is_empty()
             && listeners.is_empty()
@@ -3163,12 +3216,18 @@ impl Transport {
             && pending_events.is_empty()
     }
 
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         require_quiescent(self.is_quiescent(), "a TCP socket")?;
         self.next_id.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         self.next_id = crate::host::startup_snapshot::HostSnap::read(reader)?;
         Ok(())
     }
@@ -3211,6 +3270,9 @@ mod tests {
         super::wait_ready(&transport, &[], Duration::from_secs(5));
         let elapsed = started.elapsed();
         notifier.join().expect("notifier thread");
-        assert!(elapsed < Duration::from_secs(1), "wait_ready slept {elapsed:?}");
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "wait_ready slept {elapsed:?}"
+        );
     }
 }

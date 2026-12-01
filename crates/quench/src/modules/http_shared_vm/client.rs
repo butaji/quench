@@ -3,57 +3,67 @@
 //! a response parser, handing a reusable socket back to the agent.
 
 use super::outgoing;
-use super::parser::{is_informational, HeadOutcome, Kind};
+use super::parser::{HeadOutcome, Kind, is_informational};
 use super::parsing::{self, Executed};
-use super::{captured, class, current, function, get_slot, put_slot, throw_coded, Class, ErrorClass, Slot};
-use crate::modules::js::{arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, listener_count, next_tick, number, on, once, put_bool, remove_listener, truthy_member};
+use super::{
+    Class, ErrorClass, Slot, captured, class, current, function, get_slot, put_slot, throw_coded,
+};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, get, is_nullish, is_string, is_undefined, put,
+};
+use crate::modules::stream_shared_vm::{
+    emit, listener_count, next_tick, number, on, once, put_bool, remove_listener, truthy_member,
+};
 use quench_runtime::{RootId, RootedError};
 
-crate::modules::host_members::members!(Member, "httpClient", [
-    Construct,
-    Finish,
-    ImplicitHeader,
-    Abort,
-    Destroy,
-    OnSocket,
-    DeferToConnect,
-    SetTimeout,
-    SetNoDelay,
-    SetSocketKeepAlive,
-    ClearTimeout,
-    /// `emitAbortNT(req)`.
-    EmitAbort,
-    /// `onSocketNT(req, socket, err)`.
-    OnSocketTick,
-    /// `_destroy(req, err)` once a socket destroyed for a destroyed request finishes.
-    SocketDestroyed,
-    /// The socket listeners a request installs: `socketCloseListener`,
-    /// `socketErrorListener`, `socketOnEnd`, `socketOnData` and `ondrain`.
-    SocketClose,
-    SocketError,
-    SocketEnd,
-    SocketData,
-    SocketDrain,
-    /// `responseOnTimeout` and `emitRequestTimeout`, on the socket.
-    ResponseTimeout,
-    RequestTimeout,
-    /// `responseOnEnd`, on the response; `requestOnFinish`, on the request.
-    ResponseEnd,
-    RequestFinish,
-    /// `emitFreeNT(req)`.
-    EmitFree,
-    /// `listenSocketTimeout`'s `socket` listener.
-    ListenSocketTimeout,
-    /// `setSocketTimeout(sock, msecs)`, once a socket is assigned or connects.
-    SocketSetTimeout,
-    /// `_deferToConnect`'s `onSocket` and `callSocketMethod`, each over the request, the
-    /// method name and its arguments.
-    DeferredOnSocket,
-    DeferredCall,
-    /// The `createConnection` callback, called at most once.
-    ConnectionCreated,
-]);
+crate::modules::host_members::members!(
+    Member,
+    "httpClient",
+    [
+        Construct,
+        Finish,
+        ImplicitHeader,
+        Abort,
+        Destroy,
+        OnSocket,
+        DeferToConnect,
+        SetTimeout,
+        SetNoDelay,
+        SetSocketKeepAlive,
+        ClearTimeout,
+        /// `emitAbortNT(req)`.
+        EmitAbort,
+        /// `onSocketNT(req, socket, err)`.
+        OnSocketTick,
+        /// `_destroy(req, err)` once a socket destroyed for a destroyed request finishes.
+        SocketDestroyed,
+        /// The socket listeners a request installs: `socketCloseListener`,
+        /// `socketErrorListener`, `socketOnEnd`, `socketOnData` and `ondrain`.
+        SocketClose,
+        SocketError,
+        SocketEnd,
+        SocketData,
+        SocketDrain,
+        /// `responseOnTimeout` and `emitRequestTimeout`, on the socket.
+        ResponseTimeout,
+        RequestTimeout,
+        /// `responseOnEnd`, on the response; `requestOnFinish`, on the request.
+        ResponseEnd,
+        RequestFinish,
+        /// `emitFreeNT(req)`.
+        EmitFree,
+        /// `listenSocketTimeout`'s `socket` listener.
+        ListenSocketTimeout,
+        /// `setSocketTimeout(sock, msecs)`, once a socket is assigned or connects.
+        SocketSetTimeout,
+        /// `_deferToConnect`'s `onSocket` and `callSocketMethod`, each over the request, the
+        /// method name and its arguments.
+        DeferredOnSocket,
+        DeferredCall,
+        /// The `createConnection` callback, called at most once.
+        ConnectionCreated,
+    ]
+);
 
 /// The methods whose requests carry no body by default.
 const BODYLESS_METHODS: [&str; 6] = ["GET", "HEAD", "DELETE", "OPTIONS", "TRACE", "CONNECT"];
@@ -65,28 +75,56 @@ pub(crate) fn build(c: &mut Context<'_>, outgoing: RootId) -> Outcome {
     let class = super::constructor(c, Member::Construct, "ClientRequest")?;
     crate::modules::stream_shared_vm::inherit(c, class, outgoing)?;
     let prototype = get(c, class, "prototype")?;
-    super::methods(c, prototype, &[
-        ("_finish", Member::Finish),
-        ("_implicitHeader", Member::ImplicitHeader),
-        ("abort", Member::Abort),
-        ("destroy", Member::Destroy),
-        ("onSocket", Member::OnSocket),
-        ("_deferToConnect", Member::DeferToConnect),
-        ("setTimeout", Member::SetTimeout),
-        ("setNoDelay", Member::SetNoDelay),
-        ("setSocketKeepAlive", Member::SetSocketKeepAlive),
-        ("clearTimeout", Member::ClearTimeout),
-    ])?;
+    super::methods(
+        c,
+        prototype,
+        &[
+            ("_finish", Member::Finish),
+            ("_implicitHeader", Member::ImplicitHeader),
+            ("abort", Member::Abort),
+            ("destroy", Member::Destroy),
+            ("onSocket", Member::OnSocket),
+            ("_deferToConnect", Member::DeferToConnect),
+            ("setTimeout", Member::SetTimeout),
+            ("setNoDelay", Member::SetNoDelay),
+            ("setSocketKeepAlive", Member::SetSocketKeepAlive),
+            ("clearTimeout", Member::ClearTimeout),
+        ],
+    )?;
     for (which, member, name) in [
-        (Class::ClientSocketClose, Member::SocketClose, "socketCloseListener"),
-        (Class::ClientSocketError, Member::SocketError, "socketErrorListener"),
+        (
+            Class::ClientSocketClose,
+            Member::SocketClose,
+            "socketCloseListener",
+        ),
+        (
+            Class::ClientSocketError,
+            Member::SocketError,
+            "socketErrorListener",
+        ),
         (Class::ClientSocketEnd, Member::SocketEnd, "socketOnEnd"),
         (Class::ClientSocketData, Member::SocketData, "socketOnData"),
         (Class::ClientSocketDrain, Member::SocketDrain, "ondrain"),
-        (Class::ClientResponseTimeout, Member::ResponseTimeout, "responseOnTimeout"),
-        (Class::ClientRequestTimeout, Member::RequestTimeout, "emitRequestTimeout"),
-        (Class::ClientResponseEnd, Member::ResponseEnd, "responseOnEnd"),
-        (Class::ClientRequestFinish, Member::RequestFinish, "requestOnFinish"),
+        (
+            Class::ClientResponseTimeout,
+            Member::ResponseTimeout,
+            "responseOnTimeout",
+        ),
+        (
+            Class::ClientRequestTimeout,
+            Member::RequestTimeout,
+            "emitRequestTimeout",
+        ),
+        (
+            Class::ClientResponseEnd,
+            Member::ResponseEnd,
+            "responseOnEnd",
+        ),
+        (
+            Class::ClientRequestFinish,
+            Member::RequestFinish,
+            "requestOnFinish",
+        ),
     ] {
         let listener = function(c, member, name, &[])?;
         super::set_class(c, which, listener)?;
@@ -138,7 +176,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::OnSocket => {
             let (socket, error) = (at(0), at(1));
-            let tick = function(c, Member::OnSocketTick, "onSocketNT", &[this, socket, error])?;
+            let tick = function(
+                c,
+                Member::OnSocketTick,
+                "onSocketNT",
+                &[this, socket, error],
+            )?;
             next_tick(c, tick, &[])?;
             Ok(c.undefined())
         }
@@ -180,10 +223,18 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::SocketDestroyed => {
             let [request, error] = captured(c)?;
             let mut failure = at(0);
-            if crate::modules::stream_shared_vm::errors::has_code(c, failure, crate::modules::codes::STREAM_PREMATURE_CLOSE)? {
+            if crate::modules::stream_shared_vm::errors::has_code(
+                c,
+                failure,
+                crate::modules::codes::STREAM_PREMATURE_CLOSE,
+            )? {
                 failure = c.null();
             }
-            let error = if c.truthy_rooted(failure)? { failure } else { error };
+            let error = if c.truthy_rooted(failure)? {
+                failure
+            } else {
+                error
+            };
             destroyed(c, request, error)?;
             Ok(c.undefined())
         }
@@ -284,7 +335,12 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let (error, socket) = (at(0), at(1));
             if c.truthy_rooted(error)? {
                 let nop = crate::modules::stream_shared_vm::intrinsic(c, |i| i.nop)?;
-                let emit_error = function(c, super::outgoing::Member::EmitError, "", &[request, error, nop])?;
+                let emit_error = function(
+                    c,
+                    super::outgoing::Member::EmitError,
+                    "",
+                    &[request, error, nop],
+                )?;
                 next_tick(c, emit_error, &[])?;
             } else {
                 call_method(c, request, "onSocket", &[socket])?;
@@ -297,14 +353,16 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 /// `validateHost(host, name)`.
 fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Outcome {
     if !is_nullish(c, host) && !is_string(c, host) {
-        return Err(match crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            host,
-            &format!("options.{name}"),
-            "of type string or one of undefined or null",
-        ) {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                host,
+                &format!("options.{name}"),
+                "of type string or one of undefined or null",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     Ok(host)
 }
@@ -312,9 +370,11 @@ fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Outcome {
 /// `getTimerDuration(msecs, name)`.
 fn timer_duration(c: &mut Context<'_>, msecs: RootId, name: &str) -> Result<f64, RootedError> {
     let Some(value) = c.rooted_value(msecs).and_then(|value| value.as_number()) else {
-        return Err(match crate::modules::util_shared_vm::argument_type_error(c, msecs, name, "number") {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error(c, msecs, name, "number") {
+                Ok(error) | Err(error) => error,
+            },
+        );
     };
     if value < 0.0 || !value.is_finite() {
         let received = crate::modules::util_shared_vm::range_error_received(c, msecs)?;
@@ -322,7 +382,9 @@ fn timer_duration(c: &mut Context<'_>, msecs: RootId, name: &str) -> Result<f64,
             c,
             ErrorClass::RangeError,
             crate::modules::codes::OUT_OF_RANGE,
-            &format!("The value of \"{name}\" is out of range. It must be a non-negative finite number. Received {received}"),
+            &format!(
+                "The value of \"{name}\" is out of range. It must be a non-negative finite number. Received {received}"
+            ),
         ));
     }
     Ok(value.min(crate::modules::timers_shared_vm::MAX_TIMER_DELAY_MS as f64))
@@ -331,7 +393,8 @@ fn timer_duration(c: &mut Context<'_>, msecs: RootId, name: &str) -> Result<f64,
 /// The request options from `(input, options, cb)`: a URL string or object, options, or
 /// both merged.
 fn request_options(c: &mut Context<'_>, args: &[RootId]) -> Result<(RootId, RootId), RootedError> {
-    let (mut input, mut options, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut input, mut options, mut callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     if is_string(c, input) {
         let global = c.global_root()?;
         // A lazy global read by name: its initializer is linked with this read.
@@ -350,9 +413,17 @@ fn request_options(c: &mut Context<'_>, args: &[RootId]) -> Result<(RootId, Root
     }
     if c.is_callable_rooted(options)? {
         callback = options;
-        options = if is_nullish(c, input) { c.object_rooted()? } else { input };
+        options = if is_nullish(c, input) {
+            c.object_rooted()?
+        } else {
+            input
+        };
     } else {
-        let target = if is_nullish(c, input) { c.object_rooted()? } else { input };
+        let target = if is_nullish(c, input) {
+            c.object_rooted()?
+        } else {
+            input
+        };
         if !is_nullish(c, options) {
             for key in c.enumerable_own_keys_rooted(options, true, true)? {
                 let value = c.get_property_rooted(options, key)?;
@@ -365,13 +436,21 @@ fn request_options(c: &mut Context<'_>, args: &[RootId]) -> Result<(RootId, Root
 }
 
 /// `new ClientRequest(input, options, cb)`.
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     let undefined = c.undefined();
     outgoing::initialize(c, this, undefined)?;
     let (options, callback) = request_options(c, args)?;
     let mut agent = get(c, options, "agent")?;
     let default_agent = get(c, options, "_defaultAgent")?;
-    let default_agent = if c.truthy_rooted(default_agent)? { default_agent } else { class(c, Class::GlobalAgent)? };
+    let default_agent = if c.truthy_rooted(default_agent)? {
+        default_agent
+    } else {
+        class(c, Class::GlobalAgent)?
+    };
     let create_connection = get(c, options, "createConnection")?;
     if c.rooted_value(agent).and_then(|value| value.as_bool()) == Some(false) {
         let constructor = get(c, default_agent, "constructor")?;
@@ -383,33 +462,61 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     } else {
         let add_request = get(c, agent, "addRequest")?;
         if !c.is_callable_rooted(add_request)? {
-            return Err(match crate::modules::util_shared_vm::argument_type_error_with_expected(
-                c,
-                agent,
-                "options.agent",
-                "one of Agent-like Object, undefined, or false",
-            ) {
-                Ok(error) | Err(error) => error,
-            });
+            return Err(
+                match crate::modules::util_shared_vm::argument_type_error_with_expected(
+                    c,
+                    agent,
+                    "options.agent",
+                    "one of Agent-like Object, undefined, or false",
+                ) {
+                    Ok(error) | Err(error) => error,
+                },
+            );
         }
     }
     put(c, this, "agent", agent)?;
     let has_agent = c.truthy_rooted(agent)?;
     let protocol = get(c, options, "protocol")?;
     let default_protocol = get(c, default_agent, "protocol")?;
-    let protocol = if c.truthy_rooted(protocol)? { protocol } else { default_protocol };
-    let agent_protocol = if has_agent { get(c, agent, "protocol")? } else { c.undefined() };
-    let expected = if c.truthy_rooted(agent_protocol)? { agent_protocol } else { default_protocol };
+    let protocol = if c.truthy_rooted(protocol)? {
+        protocol
+    } else {
+        default_protocol
+    };
+    let agent_protocol = if has_agent {
+        get(c, agent, "protocol")?
+    } else {
+        c.undefined()
+    };
+    let expected = if c.truthy_rooted(agent_protocol)? {
+        agent_protocol
+    } else {
+        default_protocol
+    };
     let path = get(c, options, "path")?;
     if c.truthy_rooted(path)? {
         let units = c.to_string_code_units(path)?;
         if units.iter().any(|unit| !PATH_BYTES.contains(unit)) {
-            return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::UNESCAPED_CHARACTERS, "Request path contains unescaped characters"));
+            return Err(throw_coded(
+                c,
+                ErrorClass::TypeError,
+                crate::modules::codes::UNESCAPED_CHARACTERS,
+                "Request path contains unescaped characters",
+            ));
         }
     }
     if !c.strict_equal_rooted(protocol, expected)? {
-        let message = super::format(c, "Protocol \"%s\" not supported. Expected \"%s\"", &[protocol, expected])?;
-        return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_PROTOCOL, &message));
+        let message = super::format(
+            c,
+            "Protocol \"%s\" not supported. Expected \"%s\"",
+            &[protocol, expected],
+        )?;
+        return Err(throw_coded(
+            c,
+            ErrorClass::TypeError,
+            crate::modules::codes::INVALID_PROTOCOL,
+            &message,
+        ));
     }
     let default_port = get(c, options, "defaultPort")?;
     let default_port = if c.truthy_rooted(default_port)? {
@@ -440,7 +547,11 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         hostname
     } else {
         let host = validate_host(c, host_option, "host")?;
-        if c.truthy_rooted(host)? { host } else { c.string_rooted("localhost") }
+        if c.truthy_rooted(host)? {
+            host
+        } else {
+            c.string_rooted("localhost")
+        }
     };
     put(c, connect_options, "host", host)?;
     let set_host = get(c, options, "setHost")?;
@@ -466,16 +577,35 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     } else if is_string(c, method) {
         c.string_text(method)?.filter(|method| !method.is_empty())
     } else {
-        return Err(match crate::modules::util_shared_vm::argument_type_error(c, method, "options.method", "string") {
-            Ok(error) | Err(error) => error,
-        });
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error(
+                c,
+                method,
+                "options.method",
+                "string",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     };
     let method_text = match method_text {
         Some(text) => {
-            if !text.chars().all(crate::modules::http_protocol::is_http_token_char) {
+            if !text
+                .chars()
+                .all(crate::modules::http_protocol::is_http_token_char)
+            {
                 let label = c.string_rooted("Method");
-                let message = super::format(c, "%s must be a valid HTTP token [\"%s\"]", &[label, method])?;
-                return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_HTTP_TOKEN, &message));
+                let message = super::format(
+                    c,
+                    "%s must be a valid HTTP token [\"%s\"]",
+                    &[label, method],
+                )?;
+                return Err(throw_coded(
+                    c,
+                    ErrorClass::TypeError,
+                    crate::modules::codes::INVALID_HTTP_TOKEN,
+                    &message,
+                ));
             }
             text.to_uppercase()
         }
@@ -486,29 +616,66 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     let max_header_size = get(c, options, "maxHeaderSize")?;
     if !is_undefined(c, max_header_size) {
         let maximum = c.number(super::MAX_SAFE_INTEGER);
-        crate::modules::util_shared_vm::validate_integer(c, max_header_size, "maxHeaderSize", 0.0, maximum)?;
+        crate::modules::util_shared_vm::validate_integer(
+            c,
+            max_header_size,
+            "maxHeaderSize",
+            0.0,
+            maximum,
+        )?;
     }
     put(c, this, "maxHeaderSize", max_header_size)?;
     let insecure = get(c, options, "insecureHTTPParser")?;
-    if !is_undefined(c, insecure) && c.rooted_value(insecure).and_then(|value| value.as_bool()).is_none() {
-        return Err(match crate::modules::util_shared_vm::argument_type_error(c, insecure, "options.insecureHTTPParser", "boolean") {
-            Ok(error) | Err(error) => error,
-        });
+    if !is_undefined(c, insecure)
+        && c.rooted_value(insecure)
+            .and_then(|value| value.as_bool())
+            .is_none()
+    {
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error(
+                c,
+                insecure,
+                "options.insecureHTTPParser",
+                "boolean",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     put(c, this, "insecureHTTPParser", insecure)?;
     let join = get(c, options, "joinDuplicateHeaders")?;
-    if !is_undefined(c, join) && c.rooted_value(join).and_then(|value| value.as_bool()).is_none() {
-        return Err(match crate::modules::util_shared_vm::argument_type_error(c, join, "options.joinDuplicateHeaders", "boolean") {
-            Ok(error) | Err(error) => error,
-        });
+    if !is_undefined(c, join)
+        && c.rooted_value(join)
+            .and_then(|value| value.as_bool())
+            .is_none()
+    {
+        return Err(
+            match crate::modules::util_shared_vm::argument_type_error(
+                c,
+                join,
+                "options.joinDuplicateHeaders",
+                "boolean",
+            ) {
+                Ok(error) | Err(error) => error,
+            },
+        );
     }
     put(c, this, "joinDuplicateHeaders", join)?;
-    let path = if c.truthy_rooted(path)? { path } else { c.string_rooted("/") };
+    let path = if c.truthy_rooted(path)? {
+        path
+    } else {
+        c.string_rooted("/")
+    };
     put(c, this, "path", path)?;
     if c.truthy_rooted(callback)? {
         once(c, this, "response", callback)?;
     }
-    put_bool(c, this, "useChunkedEncodingByDefault", !BODYLESS_METHODS.contains(&method_text.as_str()))?;
+    put_bool(
+        c,
+        this,
+        "useChunkedEncodingByDefault",
+        !BODYLESS_METHODS.contains(&method_text.as_str()),
+    )?;
     put_bool(c, this, "_ended", false)?;
     let null = c.null();
     put(c, this, "res", null)?;
@@ -547,7 +714,11 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
                 }
             }
             let port_number = c.to_number(port)?;
-            let default_number = if c.truthy_rooted(default_port)? { c.to_number(default_port)? } else { f64::NAN };
+            let default_number = if c.truthy_rooted(default_port)? {
+                c.to_number(default_port)?
+            } else {
+                f64::NAN
+            };
             if c.truthy_rooted(port)? && port_number != default_number {
                 host_header.push(':');
                 host_header.push_str(&c.to_string(port)?);
@@ -603,7 +774,11 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         let called = c.array_rooted(&[])?;
         let created = function(c, Member::ConnectionCreated, "", &[this, called])?;
         let undefined = c.undefined();
-        match crate::modules::stream_shared_vm::attempt(c.call_rooted(create_connection, undefined, &[connect_options, created]))? {
+        match crate::modules::stream_shared_vm::attempt(c.call_rooted(
+            create_connection,
+            undefined,
+            &[connect_options, created],
+        ))? {
             Ok(socket) => {
                 if c.truthy_rooted(socket)? {
                     let null = c.null();
@@ -638,7 +813,11 @@ pub(crate) fn implicit_header(c: &mut Context<'_>, this: RootId) -> Result<(), R
     }
     let method = get(c, this, "method")?;
     let path = get(c, this, "path")?;
-    let first_line = format!("{} {} HTTP/1.1\r\n", c.to_string(method)?, c.to_string(path)?);
+    let first_line = format!(
+        "{} {} HTTP/1.1\r\n",
+        c.to_string(method)?,
+        c.to_string(path)?
+    );
     let headers = get_slot(c, this, Slot::OutHeaders)?;
     outgoing::store_header(c, this, first_line, headers)
 }
@@ -657,15 +836,27 @@ fn destroyed(c: &mut Context<'_>, request: RootId, error: RootId) -> Result<(), 
 }
 
 /// `onSocketNT(req, socket, err)`.
-fn on_socket_tick(c: &mut Context<'_>, request: RootId, socket: RootId, error: RootId) -> Result<(), RootedError> {
+fn on_socket_tick(
+    c: &mut Context<'_>,
+    request: RootId,
+    socket: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     if truthy_member(c, request, "destroyed")? || c.truthy_rooted(error)? {
         put_bool(c, request, "destroyed", true)?;
         if c.truthy_rooted(socket)? {
             let agent = get(c, request, "agent")?;
-            if !c.truthy_rooted(error)? && c.truthy_rooted(agent)? && !truthy_member(c, socket, "destroyed")? {
+            if !c.truthy_rooted(error)?
+                && c.truthy_rooted(agent)?
+                && !truthy_member(c, socket, "destroyed")?
+            {
                 emit(c, socket, "free", &[])?;
             } else {
-                let cause = if c.truthy_rooted(error)? { error } else { get_slot(c, request, Slot::Error)? };
+                let cause = if c.truthy_rooted(error)? {
+                    error
+                } else {
+                    get_slot(c, request, Slot::Error)?
+                };
                 let destroyed_socket = call_method(c, socket, "destroy", &[cause])?;
                 let done = function(c, Member::SocketDestroyed, "", &[request, error])?;
                 let undefined = c.undefined();
@@ -673,7 +864,11 @@ fn on_socket_tick(c: &mut Context<'_>, request: RootId, socket: RootId, error: R
                 return Ok(());
             }
         }
-        let error = if c.truthy_rooted(error)? { error } else { get_slot(c, request, Slot::Error)? };
+        let error = if c.truthy_rooted(error)? {
+            error
+        } else {
+            get_slot(c, request, Slot::Error)?
+        };
         return destroyed(c, request, error);
     }
     tick_on_socket(c, request, socket)?;
@@ -692,7 +887,10 @@ fn tick_on_socket(c: &mut Context<'_>, request: RootId, socket: RootId) -> Resul
     put(c, socket, "parser", parser)?;
     put(c, socket, "_httpMessage", request)?;
     let max_headers = get(c, request, "maxHeadersCount")?;
-    if let Some(count) = c.rooted_value(max_headers).and_then(|value| value.as_number()) {
+    if let Some(count) = c
+        .rooted_value(max_headers)
+        .and_then(|value| value.as_number())
+    {
         crate::modules::stream_shared_vm::put_number(c, parser, "maxHeaderPairs", count * 2.0)?;
     }
     let join = get(c, request, "joinDuplicateHeaders")?;
@@ -711,7 +909,11 @@ fn tick_on_socket(c: &mut Context<'_>, request: RootId, socket: RootId) -> Resul
     let agent = get(c, request, "agent")?;
     let agent_timeout = if c.truthy_rooted(agent)? {
         let options = get(c, agent, "options")?;
-        if c.truthy_rooted(options)? { get(c, options, "timeout")? } else { c.undefined() }
+        if c.truthy_rooted(options)? {
+            get(c, options, "timeout")?
+        } else {
+            c.undefined()
+        }
     } else {
         c.undefined()
     };
@@ -737,7 +939,11 @@ fn listen_socket_timeout(c: &mut Context<'_>, request: RootId) -> Result<(), Roo
     }
 }
 
-fn set_socket_timeout(c: &mut Context<'_>, socket: RootId, msecs: RootId) -> Result<(), RootedError> {
+fn set_socket_timeout(
+    c: &mut Context<'_>,
+    socket: RootId,
+    msecs: RootId,
+) -> Result<(), RootedError> {
     if truthy_member(c, socket, "connecting")? {
         let later = function(c, Member::SocketSetTimeout, "", &[msecs, socket])?;
         once(c, socket, "connect", later)
@@ -767,20 +973,39 @@ fn set_timeout(c: &mut Context<'_>, this: RootId, msecs: RootId, callback: RootI
     Ok(this)
 }
 
-fn call_socket_method(c: &mut Context<'_>, socket: RootId, method: RootId, values: RootId) -> Result<(), RootedError> {
+fn call_socket_method(
+    c: &mut Context<'_>,
+    socket: RootId,
+    method: RootId,
+    values: RootId,
+) -> Result<(), RootedError> {
     if !c.truthy_rooted(method)? {
         return Ok(());
     }
     let function = c.get_property_rooted(socket, method)?;
-    let values = if is_nullish(c, values) { Vec::new() } else { c.array_like_values_rooted(values)? };
+    let values = if is_nullish(c, values) {
+        Vec::new()
+    } else {
+        c.array_like_values_rooted(values)?
+    };
     c.call_rooted(function, socket, &values).map(drop)
 }
 
 /// `_deferToConnect(method, arguments_)`: a socket call once the socket is writable.
-fn defer_to_connect(c: &mut Context<'_>, this: RootId, method: RootId, values: RootId) -> Result<(), RootedError> {
+fn defer_to_connect(
+    c: &mut Context<'_>,
+    this: RootId,
+    method: RootId,
+    values: RootId,
+) -> Result<(), RootedError> {
     let socket = outgoing::socket(c, this)?;
     if !c.truthy_rooted(socket)? {
-        let later = function(c, Member::DeferredOnSocket, "onSocket", &[this, method, values])?;
+        let later = function(
+            c,
+            Member::DeferredOnSocket,
+            "onSocket",
+            &[this, method, values],
+        )?;
         return once(c, this, "socket", later);
     }
     on_socket_deferred(c, this, method, values)
@@ -788,19 +1013,33 @@ fn defer_to_connect(c: &mut Context<'_>, this: RootId, method: RootId, values: R
 
 /// `_deferToConnect`'s `onSocket`: the call now if the request's socket is writable, else
 /// once it connects.
-fn on_socket_deferred(c: &mut Context<'_>, request: RootId, method: RootId, values: RootId) -> Result<(), RootedError> {
+fn on_socket_deferred(
+    c: &mut Context<'_>,
+    request: RootId,
+    method: RootId,
+    values: RootId,
+) -> Result<(), RootedError> {
     let socket = outgoing::socket(c, request)?;
     if truthy_member(c, socket, "writable")? {
         call_socket_method(c, socket, method, values)
     } else {
-        let later = function(c, Member::DeferredCall, "callSocketMethod", &[request, method, values])?;
+        let later = function(
+            c,
+            Member::DeferredCall,
+            "callSocketMethod",
+            &[request, method, values],
+        )?;
         once(c, socket, "connect", later)
     }
 }
 
 fn hang_up(c: &mut Context<'_>, request: RootId, socket: RootId) -> Result<(), RootedError> {
     let carrier = outgoing::socket(c, request)?;
-    let carrier = if c.truthy_rooted(carrier)? { carrier } else { socket };
+    let carrier = if c.truthy_rooted(carrier)? {
+        carrier
+    } else {
+        socket
+    };
     if !truthy_member(c, carrier, "_hadError")? {
         put_bool(c, carrier, "_hadError", true)?;
         let error = super::connection_reset(c, "socket hang up")?;
@@ -844,7 +1083,11 @@ fn socket_close(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> 
     Ok(())
 }
 
-fn detach_parser_listeners(c: &mut Context<'_>, socket: RootId, events: &[(&str, Class)]) -> Result<(), RootedError> {
+fn detach_parser_listeners(
+    c: &mut Context<'_>,
+    socket: RootId,
+    events: &[(&str, Class)],
+) -> Result<(), RootedError> {
     for &(event, listener) in events {
         let listener = class(c, listener)?;
         remove_listener(c, socket, event, listener)?;
@@ -856,17 +1099,32 @@ fn socket_error(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<()
     let request = get(c, socket, "_httpMessage")?;
     if c.truthy_rooted(request)? {
         let carrier = outgoing::socket(c, request)?;
-        let carrier = if c.truthy_rooted(carrier)? { carrier } else { socket };
+        let carrier = if c.truthy_rooted(carrier)? {
+            carrier
+        } else {
+            socket
+        };
         put_bool(c, carrier, "_hadError", true)?;
         emit(c, request, "error", &[error])?;
     }
     let parser = get(c, socket, "parser")?;
     if !is_nullish(c, parser) {
         parsing::finish(c, parser)?;
-        let request = if c.truthy_rooted(request)? { Some(request) } else { None };
+        let request = if c.truthy_rooted(request)? {
+            Some(request)
+        } else {
+            None
+        };
         parsing::free(c, parser, request, socket)?;
     }
-    detach_parser_listeners(c, socket, &[("data", Class::ClientSocketData), ("end", Class::ClientSocketEnd)])?;
+    detach_parser_listeners(
+        c,
+        socket,
+        &[
+            ("data", Class::ClientSocketData),
+            ("end", Class::ClientSocketEnd),
+        ],
+    )?;
     call_method(c, socket, "destroy", &[]).map(drop)
 }
 
@@ -881,7 +1139,11 @@ fn socket_end(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
     }
     if !is_nullish(c, parser) {
         parsing::finish(c, parser)?;
-        let request = if c.truthy_rooted(request)? { Some(request) } else { None };
+        let request = if c.truthy_rooted(request)? {
+            Some(request)
+        } else {
+            None
+        };
         parsing::free(c, parser, request, socket)?;
     }
     call_method(c, socket, "destroy", &[]).map(drop)
@@ -897,7 +1159,14 @@ fn socket_data(c: &mut Context<'_>, socket: RootId, data: RootId) -> Result<(), 
         Executed::Failed(error) => {
             put(c, error, "rawPacket", data)?;
             parsing::free(c, parser, Some(request), socket)?;
-            detach_parser_listeners(c, socket, &[("data", Class::ClientSocketData), ("end", Class::ClientSocketEnd)])?;
+            detach_parser_listeners(
+                c,
+                socket,
+                &[
+                    ("data", Class::ClientSocketData),
+                    ("end", Class::ClientSocketEnd),
+                ],
+            )?;
             call_method(c, socket, "destroy", &[])?;
             put_bool(c, socket, "_hadError", true)?;
             emit(c, request, "error", &[error])?;
@@ -905,22 +1174,37 @@ fn socket_data(c: &mut Context<'_>, socket: RootId, data: RootId) -> Result<(), 
         Executed::Upgraded(rest) => {
             let response = get(c, parser, "incoming")?;
             put(c, request, "res", response)?;
-            detach_parser_listeners(c, socket, &[
-                ("data", Class::ClientSocketData),
-                ("end", Class::ClientSocketEnd),
-                ("drain", Class::ClientSocketDrain),
-                ("timeout", Class::ClientRequestTimeout),
-                ("timeout", Class::ClientResponseTimeout),
-            ])?;
+            detach_parser_listeners(
+                c,
+                socket,
+                &[
+                    ("data", Class::ClientSocketData),
+                    ("end", Class::ClientSocketEnd),
+                    ("drain", Class::ClientSocketDrain),
+                    ("timeout", Class::ClientRequestTimeout),
+                    ("timeout", Class::ClientResponseTimeout),
+                ],
+            )?;
             parsing::finish(c, parser)?;
             parsing::free(c, parser, Some(request), socket)?;
             let head = crate::modules::buffer_shared_vm::from_vec(c, rest)?;
             let method = get(c, request, "method")?;
-            let event = if c.string_text(method)?.as_deref() == Some("CONNECT") { "connect" } else { "upgrade" };
+            let event = if c.string_text(method)?.as_deref() == Some("CONNECT") {
+                "connect"
+            } else {
+                "upgrade"
+            };
             if listener_count(c, request, event)? > 0.0 {
                 put_bool(c, request, "upgradeOrConnect", true)?;
                 emit(c, socket, "agentRemove", &[])?;
-                detach_parser_listeners(c, socket, &[("close", Class::ClientSocketClose), ("error", Class::ClientSocketError)])?;
+                detach_parser_listeners(
+                    c,
+                    socket,
+                    &[
+                        ("close", Class::ClientSocketClose),
+                        ("error", Class::ClientSocketError),
+                    ],
+                )?;
                 let null = c.null();
                 put(c, socket, "_httpMessage", null)?;
                 put(c, socket, "readableFlowing", null)?;
@@ -937,11 +1221,15 @@ fn socket_data(c: &mut Context<'_>, socket: RootId, data: RootId) -> Result<(), 
             if c.truthy_rooted(response)? && truthy_member(c, response, "complete")? {
                 let status = number(c, response, "statusCode")?;
                 if !is_informational(status as u16) {
-                    detach_parser_listeners(c, socket, &[
-                        ("data", Class::ClientSocketData),
-                        ("end", Class::ClientSocketEnd),
-                        ("drain", Class::ClientSocketDrain),
-                    ])?;
+                    detach_parser_listeners(
+                        c,
+                        socket,
+                        &[
+                            ("data", Class::ClientSocketData),
+                            ("end", Class::ClientSocketEnd),
+                            ("drain", Class::ClientSocketDrain),
+                        ],
+                    )?;
                     parsing::free(c, parser, Some(request), socket)?;
                 }
             }
@@ -951,7 +1239,12 @@ fn socket_data(c: &mut Context<'_>, socket: RootId, data: RootId) -> Result<(), 
 }
 
 /// `parserOnIncomingClient(res, shouldKeepAlive)`.
-pub(crate) fn on_incoming(c: &mut Context<'_>, socket: RootId, response: RootId, keep_alive: bool) -> Result<HeadOutcome, RootedError> {
+pub(crate) fn on_incoming(
+    c: &mut Context<'_>,
+    socket: RootId,
+    response: RootId,
+    keep_alive: bool,
+) -> Result<HeadOutcome, RootedError> {
     let request = get(c, socket, "_httpMessage")?;
     if truthy_member(c, request, "res")? {
         call_method(c, socket, "destroy", &[])?;
@@ -977,14 +1270,25 @@ pub(crate) fn on_incoming(c: &mut Context<'_>, socket: RootId, response: RootId,
             emit(c, request, "continue", &[])?;
         }
         let information = c.object_rooted()?;
-        for name in ["statusCode", "statusMessage", "httpVersion", "httpVersionMajor", "httpVersionMinor", "headers", "rawHeaders"] {
+        for name in [
+            "statusCode",
+            "statusMessage",
+            "httpVersion",
+            "httpVersionMajor",
+            "httpVersionMinor",
+            "headers",
+            "rawHeaders",
+        ] {
             let value = get(c, response, name)?;
             put(c, information, name, value)?;
         }
         emit(c, request, "information", &[information])?;
         return Ok(HeadOutcome::SkipBody);
     }
-    if truthy_member(c, request, "shouldKeepAlive")? && !keep_alive && !truthy_member(c, request, "upgradeOrConnect")? {
+    if truthy_member(c, request, "shouldKeepAlive")?
+        && !keep_alive
+        && !truthy_member(c, request, "upgradeOrConnect")?
+    {
         put_bool(c, request, "shouldKeepAlive", false)?;
     }
     put(c, request, "res", response)?;
@@ -1018,12 +1322,16 @@ fn response_keep_alive(c: &mut Context<'_>, request: RootId) -> Result<(), Roote
         let null = c.null();
         put(c, request, "timeoutCb", null)?;
     }
-    detach_parser_listeners(c, socket, &[
-        ("close", Class::ClientSocketClose),
-        ("error", Class::ClientSocketError),
-        ("data", Class::ClientSocketData),
-        ("end", Class::ClientSocketEnd),
-    ])?;
+    detach_parser_listeners(
+        c,
+        socket,
+        &[
+            ("close", Class::ClientSocketClose),
+            ("error", Class::ClientSocketError),
+            ("data", Class::ClientSocketData),
+            ("end", Class::ClientSocketEnd),
+        ],
+    )?;
     let free = function(c, Member::EmitFree, "emitFreeNT", &[request])?;
     next_tick(c, free, &[])?;
     put_bool(c, request, "destroyed", true)?;

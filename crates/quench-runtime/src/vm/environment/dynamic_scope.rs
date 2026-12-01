@@ -3,13 +3,21 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn outer_dynamic_binding(&self, caller: &dyn CallerView, atom: Atom) -> Option<(Value, usize)> {
+    pub(super) fn outer_dynamic_binding(
+        &self,
+        caller: &dyn CallerView,
+        atom: Atom,
+    ) -> Option<(Value, usize)> {
         self.outer_dynamic_binding_in(&NameLookup::new(caller, atom))
     }
 
     /// The environment a captured name's binding is read from: the environment `named` reaches
     /// `depth` out of `caller`, for a capture; `None` for a local or no binding.
-    pub(super) fn named_capture_owner(&self, caller: &dyn CallerView, named: Option<crate::bytecode::EvalBinding>) -> Option<Value> {
+    pub(super) fn named_capture_owner(
+        &self,
+        caller: &dyn CallerView,
+        named: Option<crate::bytecode::EvalBinding>,
+    ) -> Option<Value> {
         named.and_then(|binding| match binding.location {
             crate::bytecode::EvalBindingLocation::Capture { depth, .. } => {
                 self.caller_capture_env(caller, depth)
@@ -81,12 +89,16 @@ impl Vm {
 
     /// The dynamic binding `lookup`'s name has: the activation's own (last declared), else the
     /// outer one, unless the activation declares the name statically.
-    pub(in crate::vm) fn dynamic_binding_slot_in(&self, lookup: &NameLookup) -> Option<DynamicSlot> {
+    pub(in crate::vm) fn dynamic_binding_slot_in(
+        &self,
+        lookup: &NameLookup,
+    ) -> Option<DynamicSlot> {
         let (caller, atom) = (lookup.caller, lookup.atom);
-        if let Some(index) = self
-            .own_dynamic_bindings(caller)
-            .and_then(|bindings| bindings.iter().rposition(|(candidate, _)| *candidate == atom))
-        {
+        if let Some(index) = self.own_dynamic_bindings(caller).and_then(|bindings| {
+            bindings
+                .iter()
+                .rposition(|(candidate, _)| *candidate == atom)
+        }) {
             return Some(DynamicSlot::Own(index));
         }
         if self.activation_has_static_binding(caller, atom) {
@@ -97,10 +109,21 @@ impl Vm {
     }
 
     /// The value at `slot` of the dynamic bindings `caller` reads it from (`dynamic_binding_slot_in`).
-    pub(in crate::vm) fn dynamic_slot_value(&self, caller: &dyn CallerView, slot: DynamicSlot) -> Option<Value> {
+    pub(in crate::vm) fn dynamic_slot_value(
+        &self,
+        caller: &dyn CallerView,
+        slot: DynamicSlot,
+    ) -> Option<Value> {
         match slot {
-            DynamicSlot::Own(index) => self.own_dynamic_bindings(caller)?.get(index).map(|(_, value)| *value),
-            DynamicSlot::Outer(env, index) => self.heap.environment_bindings(env)?.get(index).map(|(_, value)| *value),
+            DynamicSlot::Own(index) => self
+                .own_dynamic_bindings(caller)?
+                .get(index)
+                .map(|(_, value)| *value),
+            DynamicSlot::Outer(env, index) => self
+                .heap
+                .environment_bindings(env)?
+                .get(index)
+                .map(|(_, value)| *value),
         }
     }
 }

@@ -3,13 +3,13 @@
 //! that can reach dynamic source needs the interpreter and JIT linked beside its
 //! native code, and one that cannot is linked execution-only.
 
-use super::{constructors, NativeSourceKey};
+use super::{NativeSourceKey, constructors};
 use crate::Engine;
 use oxc_ast::ast::{
     AssignmentExpression, AssignmentTargetPropertyProperty, BinaryExpression, BindingIdentifier,
-    BindingPattern, BindingProperty, CallExpression, ComputedMemberExpression, Expression, IdentifierReference,
-    NewExpression, Program, SimpleAssignmentTarget, StaticMemberExpression, UpdateExpression, VariableDeclarator,
-    WithStatement,
+    BindingPattern, BindingProperty, CallExpression, ComputedMemberExpression, Expression,
+    IdentifierReference, NewExpression, Program, SimpleAssignmentTarget, StaticMemberExpression,
+    UpdateExpression, VariableDeclarator, WithStatement,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{Scoping, SymbolId};
@@ -64,7 +64,10 @@ impl SourceDemands {
 }
 
 #[derive(Clone, Copy)]
-enum Hazard { Eval, Reflective }
+enum Hazard {
+    Eval,
+    Reflective,
+}
 
 fn named(name: &str) -> Option<Hazard> {
     match name {
@@ -88,36 +91,68 @@ struct NumericBindings<'s> {
 }
 
 fn numeric_literal(expression: &Expression<'_>) -> bool {
-    matches!(expression.get_inner_expression(), Expression::NumericLiteral(_))
+    matches!(
+        expression.get_inner_expression(),
+        Expression::NumericLiteral(_)
+    )
 }
 
 impl NumericBindings<'_> {
     fn symbols(program: &Program<'_>, scoping: &Scoping) -> HashSet<SymbolId> {
-        let mut bindings = NumericBindings { scoping, declarations: HashMap::new(), numeric_init: HashSet::new(), numeric_writes: HashMap::new(), with_statement: false };
+        let mut bindings = NumericBindings {
+            scoping,
+            declarations: HashMap::new(),
+            numeric_init: HashSet::new(),
+            numeric_writes: HashMap::new(),
+            with_statement: false,
+        };
         bindings.visit_program(program);
-        if bindings.with_statement { return HashSet::new(); }
-        bindings.numeric_init.iter().copied().filter(|symbol| {
-            bindings.declarations.get(symbol) == Some(&1)
-                && scoping.get_resolved_references(*symbol).filter(|reference| reference.is_write()).count()
-                    == bindings.numeric_writes.get(symbol).copied().unwrap_or(0)
-        }).collect()
+        if bindings.with_statement {
+            return HashSet::new();
+        }
+        bindings
+            .numeric_init
+            .iter()
+            .copied()
+            .filter(|symbol| {
+                bindings.declarations.get(symbol) == Some(&1)
+                    && scoping
+                        .get_resolved_references(*symbol)
+                        .filter(|reference| reference.is_write())
+                        .count()
+                        == bindings.numeric_writes.get(symbol).copied().unwrap_or(0)
+            })
+            .collect()
     }
 
     fn numeric_write(&mut self, target: &SimpleAssignmentTarget<'_>, keeps_number: bool) {
-        let SimpleAssignmentTarget::AssignmentTargetIdentifier(name) = target else { return };
-        let symbol = name.reference_id.get().and_then(|id| self.scoping.get_reference(id).symbol_id());
-        if let (Some(symbol), true) = (symbol, keeps_number) { *self.numeric_writes.entry(symbol).or_default() += 1; }
+        let SimpleAssignmentTarget::AssignmentTargetIdentifier(name) = target else {
+            return;
+        };
+        let symbol = name
+            .reference_id
+            .get()
+            .and_then(|id| self.scoping.get_reference(id).symbol_id());
+        if let (Some(symbol), true) = (symbol, keeps_number) {
+            *self.numeric_writes.entry(symbol).or_default() += 1;
+        }
     }
 }
 
 impl<'a> Visit<'a> for NumericBindings<'_> {
     fn visit_binding_identifier(&mut self, binding: &BindingIdentifier<'a>) {
-        if let Some(symbol) = binding.symbol_id.get() { *self.declarations.entry(symbol).or_default() += 1; }
+        if let Some(symbol) = binding.symbol_id.get() {
+            *self.declarations.entry(symbol).or_default() += 1;
+        }
     }
 
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        if let (BindingPattern::BindingIdentifier(binding), Some(init)) = (&declarator.id, &declarator.init) {
-            if let (Some(symbol), true) = (binding.symbol_id.get(), numeric_literal(init)) { self.numeric_init.insert(symbol); }
+        if let (BindingPattern::BindingIdentifier(binding), Some(init)) =
+            (&declarator.id, &declarator.init)
+        {
+            if let (Some(symbol), true) = (binding.symbol_id.get(), numeric_literal(init)) {
+                self.numeric_init.insert(symbol);
+            }
         }
         walk::walk_variable_declarator(self, declarator);
     }
@@ -129,10 +164,14 @@ impl<'a> Visit<'a> for NumericBindings<'_> {
 
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
         let keeps_number = match assignment.operator {
-            AssignmentOperator::Assign | AssignmentOperator::Addition => numeric_literal(&assignment.right),
+            AssignmentOperator::Assign | AssignmentOperator::Addition => {
+                numeric_literal(&assignment.right)
+            }
             operator => operator.is_arithmetic() || operator.is_bitwise(),
         };
-        if let Some(target) = assignment.left.as_simple_assignment_target() { self.numeric_write(target, keeps_number); }
+        if let Some(target) = assignment.left.as_simple_assignment_target() {
+            self.numeric_write(target, keeps_number);
+        }
         walk::walk_assignment_expression(self, assignment);
     }
 
@@ -158,10 +197,18 @@ impl Hazards<'_> {
         match key.get_inner_expression() {
             Expression::StringLiteral(text) => Some(named(text.value.as_str())),
             Expression::NumericLiteral(_) | Expression::BigIntLiteral(_) => Some(None),
-            Expression::TemplateLiteral(template) => template.single_quasi().map(|text| named(text.as_str())),
-            Expression::Identifier(name) if name.reference_id.get()
-                .and_then(|id| self.scoping.get_reference(id).symbol_id())
-                .is_some_and(|symbol| self.numeric.contains(&symbol)) => Some(None),
+            Expression::TemplateLiteral(template) => {
+                template.single_quasi().map(|text| named(text.as_str()))
+            }
+            Expression::Identifier(name)
+                if name
+                    .reference_id
+                    .get()
+                    .and_then(|id| self.scoping.get_reference(id).symbol_id())
+                    .is_some_and(|symbol| self.numeric.contains(&symbol)) =>
+            {
+                Some(None)
+            }
             _ => None,
         }
     }
@@ -174,15 +221,25 @@ impl Hazards<'_> {
 
     fn note(&mut self, hazard: Option<Hazard>, offset: u32) {
         match hazard {
-            Some(Hazard::Eval) => { self.eval.push(offset); },
-            Some(Hazard::Reflective) => { self.reflective.push(offset); },
-            None => {},
+            Some(Hazard::Eval) => {
+                self.eval.push(offset);
+            }
+            Some(Hazard::Reflective) => {
+                self.reflective.push(offset);
+            }
+            None => {}
         }
     }
 
     fn global_value(&self, name: &IdentifierReference<'_>) -> bool {
-        name.reference_id.get().map(|id| self.scoping.get_reference(id))
-            .is_some_and(|reference| reference.is_value() && !reference.flags().is_value_as_type() && reference.symbol_id().is_none())
+        name.reference_id
+            .get()
+            .map(|id| self.scoping.get_reference(id))
+            .is_some_and(|reference| {
+                reference.is_value()
+                    && !reference.flags().is_value_as_type()
+                    && reference.symbol_id().is_none()
+            })
     }
 
     fn key(&mut self, key: &oxc_ast::ast::PropertyKey<'_>, computed: bool, offset: u32) {
@@ -241,7 +298,10 @@ impl<'a> Visit<'a> for Hazards<'_> {
         walk::walk_binding_property(self, property);
     }
 
-    fn visit_assignment_target_property_property(&mut self, property: &AssignmentTargetPropertyProperty<'a>) {
+    fn visit_assignment_target_property_property(
+        &mut self,
+        property: &AssignmentTargetPropertyProperty<'a>,
+    ) {
         self.key(&property.name, property.computed, property.span.start);
         walk::walk_assignment_target_property_property(self, property);
     }
@@ -249,66 +309,128 @@ impl<'a> Visit<'a> for Hazards<'_> {
     fn visit_binary_expression(&mut self, expression: &BinaryExpression<'a>) {
         let type_test = expression.operator == BinaryOperator::Instanceof
             && matches!(expression.right.get_inner_expression(), Expression::Identifier(name) if name.name == FUNCTION);
-        if type_test { self.visit_expression(&expression.left); } else { walk::walk_binary_expression(self, expression); }
+        if type_test {
+            self.visit_expression(&expression.left);
+        } else {
+            walk::walk_binary_expression(self, expression);
+        }
     }
 }
 
 impl Engine {
     /// Literal constructor sources and every site that may receive source first
     /// known at execution (see [`SourceDemands`]), over the caller's authoritative scopes.
-    pub fn source_demands(program: &Program<'_>, scoping: &Scoping, specialized: bool) -> SourceDemands {
+    pub fn source_demands(
+        program: &Program<'_>,
+        scoping: &Scoping,
+        specialized: bool,
+    ) -> SourceDemands {
         let (keys, function) = constructors::analyze(program, scoping, specialized);
-        let mut hazards = Hazards { scoping, numeric: NumericBindings::symbols(program, scoping), eval: Vec::new(), reflective: Vec::new(), computed: Vec::new() };
+        let mut hazards = Hazards {
+            scoping,
+            numeric: NumericBindings::symbols(program, scoping),
+            eval: Vec::new(),
+            reflective: Vec::new(),
+            computed: Vec::new(),
+        };
         hazards.visit_program(program);
-        for sites in [&mut hazards.eval, &mut hazards.reflective] { sites.sort_unstable(); sites.dedup(); }
-        hazards.computed.sort_unstable(); hazards.computed.dedup();
-        SourceDemands { keys, eval: hazards.eval, function, reflective: hazards.reflective, computed: hazards.computed }
+        for sites in [&mut hazards.eval, &mut hazards.reflective] {
+            sites.sort_unstable();
+            sites.dedup();
+        }
+        hazards.computed.sort_unstable();
+        hazards.computed.dedup();
+        SourceDemands {
+            keys,
+            eval: hazards.eval,
+            function,
+            reflective: hazards.reflective,
+            computed: hazards.computed,
+        }
     }
 
     /// Whether a standalone Script or Module may receive source first known at
     /// execution. Source that does not parse cannot be proved closed.
     /// Without the source routes (`source_routes`) the answer is the conservative one.
     pub fn source_requires_dynamic_source(source: &str, kind: crate::SourceKind) -> bool {
-        Self::standalone_source_demands(source, kind).is_none_or(|demands| demands.requires_dynamic_source())
+        Self::standalone_source_demands(source, kind)
+            .is_none_or(|demands| demands.requires_dynamic_source())
     }
 
     /// The demands (`source_demands`) of a standalone Script or Module; `None` where it does not
     /// parse, or without the source routes (`source_routes`), which link the parser.
-    pub fn standalone_source_demands(source: &str, kind: crate::SourceKind) -> Option<SourceDemands> {
-        crate::compile::source_routes::routes().and_then(|routes| (routes.standalone_source_demands)(source, kind))
+    pub fn standalone_source_demands(
+        source: &str,
+        kind: crate::SourceKind,
+    ) -> Option<SourceDemands> {
+        crate::compile::source_routes::routes()
+            .and_then(|routes| (routes.standalone_source_demands)(source, kind))
     }
 
-    pub(crate) fn standalone_source_demands_parsed(source: &str, kind: crate::SourceKind) -> Option<SourceDemands> {
+    pub(crate) fn standalone_source_demands_parsed(
+        source: &str,
+        kind: crate::SourceKind,
+    ) -> Option<SourceDemands> {
         let allocator = oxc_allocator::Allocator::default();
         let source_type = match kind {
             crate::SourceKind::Module => oxc_span::SourceType::mjs(),
             crate::SourceKind::Script | crate::SourceKind::Eval => oxc_span::SourceType::script(),
         };
         let parsed = oxc_parser::Parser::new(&allocator, source, source_type).parse();
-        if !parsed.diagnostics.is_empty() { return None; }
+        if !parsed.diagnostics.is_empty() {
+            return None;
+        }
         let semantic = oxc_semantic::SemanticBuilder::new().build(&parsed.program);
-        Some(Self::source_demands(&parsed.program, semantic.semantic.scoping(), true))
+        Some(Self::source_demands(
+            &parsed.program,
+            semantic.semantic.scoping(),
+            true,
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::SourceKind;
     use super::*;
+    use crate::SourceKind;
 
-    fn requires(source: &str) -> bool { Engine::source_requires_dynamic_source(source, SourceKind::Script) }
+    fn requires(source: &str) -> bool {
+        Engine::source_requires_dynamic_source(source, SourceKind::Script)
+    }
 
     #[test]
     fn dynamic_source_forms_require_the_interpreter_and_jit() {
         for source in [
-            "eval('1')", "const e = eval; e('1')", "globalThis.eval('1')", "globalThis['eval']('1')", "({ eval } = globalThis)",
-            "new Function('a', 'return a')", "Function(s)", "const F = Function; new F(s)",
-            "(function () {}).constructor('return 1')", "(async () => {}).constructor(s)", "x.constructor(s)", "x?.constructor",
-            "o[k]()", "new o[k]()", "o['constructor']", "const { constructor: C } = f", "const { [k]: v } = o",
-            "Reflect.construct(Function, [s])", "Reflect.apply(f, null, [])",
-            "let i = 0; i = 'constructor'; o[i]()", "let i = 0; i += 'x'; o[i]()", "var i = 0; var i = s; o[i]()",
-            "let i = 0; [i] = a; o[i]()", "let i = 0; ({ i } = a); o[i]()", "let i = 0; i ||= s; o[i]()", "let i; o[i]()",
-            "function f(i) { return o[i](); }", "var i = 0; with (o) { o[i](); }", "for (let k in o) o[k]()", "o[`eval`]",
+            "eval('1')",
+            "const e = eval; e('1')",
+            "globalThis.eval('1')",
+            "globalThis['eval']('1')",
+            "({ eval } = globalThis)",
+            "new Function('a', 'return a')",
+            "Function(s)",
+            "const F = Function; new F(s)",
+            "(function () {}).constructor('return 1')",
+            "(async () => {}).constructor(s)",
+            "x.constructor(s)",
+            "x?.constructor",
+            "o[k]()",
+            "new o[k]()",
+            "o['constructor']",
+            "const { constructor: C } = f",
+            "const { [k]: v } = o",
+            "Reflect.construct(Function, [s])",
+            "Reflect.apply(f, null, [])",
+            "let i = 0; i = 'constructor'; o[i]()",
+            "let i = 0; i += 'x'; o[i]()",
+            "var i = 0; var i = s; o[i]()",
+            "let i = 0; [i] = a; o[i]()",
+            "let i = 0; ({ i } = a); o[i]()",
+            "let i = 0; i ||= s; o[i]()",
+            "let i; o[i]()",
+            "function f(i) { return o[i](); }",
+            "var i = 0; with (o) { o[i](); }",
+            "for (let k in o) o[k]()",
+            "o[`eval`]",
         ] {
             assert!(requires(source), "{source}");
         }
@@ -321,10 +443,14 @@ mod tests {
     #[test]
     fn closed_programs_stay_execution_only() {
         for source in [
-            "const o = { a: 1 }; o.a + o['b'] + [1, 2][0] + o[1];", "function f(eval, Function) { return eval(Function); }",
-            "x instanceof Function", "'use strict'; const { a, b: c } = o; let g = 'eval';",
-            "for (let i = 1; i < a.length; i++) s += Number(a[i]);", "let i = 0; i += 2; i *= s; i = 3; i <<= 1; o[i]",
-            "const n = 4; o[n](); let j = 0; function f() { j--; return new o[j](); }", "o['f']()",
+            "const o = { a: 1 }; o.a + o['b'] + [1, 2][0] + o[1];",
+            "function f(eval, Function) { return eval(Function); }",
+            "x instanceof Function",
+            "'use strict'; const { a, b: c } = o; let g = 'eval';",
+            "for (let i = 1; i < a.length; i++) s += Number(a[i]);",
+            "let i = 0; i += 2; i *= s; i = 3; i <<= 1; o[i]",
+            "const n = 4; o[n](); let j = 0; function f() { j--; return new o[j](); }",
+            "o['f']()",
         ] {
             assert!(!requires(source), "{source}");
         }
@@ -334,10 +460,22 @@ mod tests {
     #[test]
     fn demands_separate_literal_sources_from_dynamic_sites() {
         let allocator = oxc_allocator::Allocator::default();
-        let parsed = oxc_parser::Parser::new(&allocator, "Function('return 1'); Function(s); eval(t);", oxc_span::SourceType::script()).parse();
+        let parsed = oxc_parser::Parser::new(
+            &allocator,
+            "Function('return 1'); Function(s); eval(t);",
+            oxc_span::SourceType::script(),
+        )
+        .parse();
         let semantic = oxc_semantic::SemanticBuilder::new().build(&parsed.program);
         let demands = Engine::source_demands(&parsed.program, semantic.semantic.scoping(), true);
-        assert_eq!((demands.keys.len(), demands.function.len(), demands.eval.len()), (1, 1, 1));
+        assert_eq!(
+            (
+                demands.keys.len(),
+                demands.function.len(),
+                demands.eval.len()
+            ),
+            (1, 1, 1)
+        );
         assert!(demands.requires_dynamic_source());
     }
 }

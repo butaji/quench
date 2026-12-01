@@ -1,7 +1,7 @@
 //! Errors and the pending exception.
 
 use super::abi::node_api;
-use super::{api, c_text, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, c_text, js_api, out};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::ffi::c_char;
 

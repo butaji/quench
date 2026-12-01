@@ -22,10 +22,20 @@ impl Vm {
     }
 
     pub(crate) fn evaluate_embedding_typescript_script_with_origin(
-        &mut self, source: &str, name: &str, origin: Option<(u32, u32)>, keep_records: bool,
+        &mut self,
+        source: &str,
+        name: &str,
+        origin: Option<(u32, u32)>,
+        keep_records: bool,
     ) -> Result<Value, JsError> {
         let prepared = self.prepare_embedding_specialized_script_retaining(
-            source, name, origin, None, keep_records, true, None,
+            source,
+            name,
+            origin,
+            None,
+            keep_records,
+            true,
+            None,
         )?;
         self.evaluate_embedding_prepared_script(&prepared)
     }
@@ -39,39 +49,57 @@ impl Vm {
         name: &str,
         origin: Option<(u32, u32)>,
     ) -> Result<Value, JsError> {
-        let prepared =
-            self.prepare_embedding_specialized_script_retaining(source, name, origin, None, true, false, None)?;
+        let prepared = self.prepare_embedding_specialized_script_retaining(
+            source, name, origin, None, true, false, None,
+        )?;
         self.evaluate_embedding_prepared_script(&prepared)
     }
 
     pub(crate) fn evaluate_embedding_compiled_script(
-        &mut self, script: &crate::CompiledScript,
+        &mut self,
+        script: &crate::CompiledScript,
     ) -> Result<Value, JsError> {
         let context = self.embedding_program()?;
         if !self.compiled_script_is_current(script) {
-            return Err(self.type_error(&context, "compiled Script belongs to a different runtime state".into()));
+            return Err(self.type_error(
+                &context,
+                "compiled Script belongs to a different runtime state".into(),
+            ));
         }
-        let realm = self.heap.weak_handle(self.realm.globals).expect("live realm global");
-        let id = match self.programs.owned_script_instance(script.state.source, realm) {
+        let realm = self
+            .heap
+            .weak_handle(self.realm.globals)
+            .expect("live realm global");
+        let id = match self
+            .programs
+            .owned_script_instance(script.state.source, realm)
+        {
             Some(id) => id,
             None => {
-                let Some(id) = self.store_dynamic_program_shared(script.state.program.clone()) else {
+                let Some(id) = self.store_dynamic_program_shared(script.state.program.clone())
+                else {
                     return Err(self.type_error(&context, "dynamic program store is full".into()));
                 };
-                self.programs.bind_script_instance(script.state.source, realm, id);
+                self.programs
+                    .bind_script_instance(script.state.source, realm, id);
                 id
             }
         };
-        self.declare_compiled_script_globals(&context, id).and_then(|()| self.run_global_eval_program(&context, id))
+        self.declare_compiled_script_globals(&context, id)
+            .and_then(|()| self.run_global_eval_program(&context, id))
     }
 
     #[cfg(feature = "native-execution")]
     pub fn evaluate_prepared_global_script(
-        &mut self, prepared: &crate::PreparedScript,
+        &mut self,
+        prepared: &crate::PreparedScript,
     ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
         if !self.prepared_script_is_current(prepared) {
-            return Err(self.type_error(&program, "prepared Script belongs to a different runtime state".into()));
+            return Err(self.type_error(
+                &program,
+                "prepared Script belongs to a different runtime state".into(),
+            ));
         }
         let Some(program_id) = self.store_prepared_script(prepared)? else {
             return Err(self.type_error(&program, "global Script program store is full".into()));
@@ -80,11 +108,15 @@ impl Vm {
     }
 
     pub(crate) fn evaluate_embedding_prepared_script(
-        &mut self, prepared: &crate::PreparedScript,
+        &mut self,
+        prepared: &crate::PreparedScript,
     ) -> Result<Value, JsError> {
         let program = self.embedding_program()?;
         if !self.prepared_script_is_current(prepared) {
-            return Err(self.type_error(&program, "prepared Script belongs to a different runtime state".into()));
+            return Err(self.type_error(
+                &program,
+                "prepared Script belongs to a different runtime state".into(),
+            ));
         }
         let Some(program_id) = self.store_prepared_script(prepared)? else {
             return Err(self.type_error(&program, "dynamic program store is full".into()));

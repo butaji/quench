@@ -45,7 +45,9 @@ pub(crate) fn adopt(path: &Path, teardown: Teardown) -> Option<Box<EntryRuntime>
         return None;
     }
     let root = image_dump::adopt_from(path, ROOT)?;
-    crate::host::resident_pages::hold_read_only_pages(crate::host::resident_pages::ADOPTED_HOLD_WORK);
+    crate::host::resident_pages::hold_read_only_pages(
+        crate::host::resident_pages::ADOPTED_HOLD_WORK,
+    );
     // SAFETY: the image's root is the `EntryRuntime` its dumping run leaked (`dump`), mapped
     // back at its address by the binary that made it. Kept in place: moving it out of its box
     // would copy the runtime whole.
@@ -65,14 +67,22 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
         // Interpreted: a compile on the code generator's thread would land at a point that
         // differs between the two dumping runs. The run that maps the image sets its own mode.
         let mode = Some(quench_runtime::ExecutionMode::Interpreted);
-        let bytes = crate::host::startup_snapshot::bootstrap_bytes(crate::host::startup_snapshot::SnapshotKind::Image, mode)?;
-        let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
+        let bytes = crate::host::startup_snapshot::bootstrap_bytes(
+            crate::host::startup_snapshot::SnapshotKind::Image,
+            mode,
+        )?;
+        let executable =
+            crate::shared_run::current_executable().map_err(|error| error.to_string())?;
         scrub_stack();
         let host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
         let mut runtime = quench_runtime::Runtime::new(host);
         runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
         let program = crate::host::startup_snapshot::empty_entry(&mut runtime)?;
-        runtime.restore_snapshot(std::rc::Rc::new(bytes) as quench_runtime::KeptBytes, &program, |host, reader| host.read_snapshot(reader))?;
+        runtime.restore_snapshot(
+            std::rc::Rc::new(bytes) as quench_runtime::KeptBytes,
+            &program,
+            |host, reader| host.read_snapshot(reader),
+        )?;
         // Every run that maps the image sets the process object's identity first
         // (`process_shared_vm::refresh_identity`): indexed here, its shape's transition chain
         // is not walked and indexed again at each start (P0 hello, 2026-11-29: about 0.03 ms).
@@ -90,19 +100,30 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
 /// finished against its own symbol table (`aot::image::finish_dumps`).
 pub(crate) fn build(path: &Path) -> Result<(), String> {
     crate::host::startup_snapshot::publish(path, |temporary| {
-        let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
+        let executable =
+            crate::shared_run::current_executable().map_err(|error| error.to_string())?;
         let raw = |name: &str| -> Result<Vec<u8>, String> {
             let raw_path = temporary.with_extension(name);
             let mut run = std::process::Command::new(&executable);
             crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut run);
             // No compile cache: a dumping run that found a program another process cached
             // meanwhile would decode it where the other compiled it, a different layout.
-            for name in ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS", "XDG_CACHE_HOME", "HOME", BUILD_ENV] {
+            for name in [
+                "QUENCH_DEV",
+                "QUENCH_TRACE",
+                "NODE_OPTIONS",
+                "XDG_CACHE_HOME",
+                "HOME",
+                BUILD_ENV,
+            ] {
                 run.env_remove(name);
             }
-            run.env(image_dump::DUMP_VARIABLE, format!("{ROOT}:{}", raw_path.display()))
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null());
+            run.env(
+                image_dump::DUMP_VARIABLE,
+                format!("{ROOT}:{}", raw_path.display()),
+            )
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null());
             let status = run.status().map_err(|error| error.to_string())?;
             let bytes = std::fs::read(&raw_path).map_err(|error| error.to_string());
             let _ = std::fs::remove_file(&raw_path);

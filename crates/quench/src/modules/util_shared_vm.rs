@@ -31,21 +31,15 @@ fn intrinsics(context: &mut NativeContext<'_>) -> Result<UtilIntrinsics, RootedE
         .ok_or_else(|| RootedError::host("util intrinsics missing"))
 }
 
-pub(crate) fn internal_formatters(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn internal_formatters(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     intrinsics(context).map(|api| api.formatters)
 }
 
-pub(crate) fn internal_inspect(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn internal_inspect(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     intrinsics(context).map(|api| api.inspect)
 }
 
-pub(crate) fn primordials(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn primordials(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     intrinsics(context).map(|api| api.primordials)
 }
 
@@ -142,7 +136,10 @@ pub(crate) fn validate_boolean(
     value: RootId,
     name: &str,
 ) -> Result<bool, RootedError> {
-    match context.rooted_value(value).and_then(|value| value.as_bool()) {
+    match context
+        .rooted_value(value)
+        .and_then(|value| value.as_bool())
+    {
         Some(flag) => Ok(flag),
         None => Err(argument_type_error(context, value, name, "boolean")?),
     }
@@ -154,7 +151,10 @@ pub(crate) fn validate_number(
     value: RootId,
     name: &str,
 ) -> Result<f64, RootedError> {
-    match context.rooted_value(value).and_then(|value| value.as_number()) {
+    match context
+        .rooted_value(value)
+        .and_then(|value| value.as_number())
+    {
         Some(number) => Ok(number),
         None => Err(argument_type_error(context, value, name, "number")?),
     }
@@ -303,7 +303,11 @@ pub(crate) fn argument_value_error_inspected_units(
     let error = context.type_error_rooted("")?;
     let key = context.string_rooted("message");
     context.set_property_rooted(error, key, message, error)?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_VALUE)?;
+    super::node_errors_shared_vm::decorate_type_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_ARG_VALUE,
+    )?;
     Ok(context.throw(error))
 }
 
@@ -353,7 +357,10 @@ pub(crate) fn argument_type_description(
                 "an instance of Object".to_owned()
             }
         } else {
-            let shallow = super::console_format_shared_vm::Options { depth: Some(-1.0), ..Default::default() };
+            let shallow = super::console_format_shared_vm::Options {
+                depth: Some(-1.0),
+                ..Default::default()
+            };
             super::console_format_shared_vm::inspect(context, root, shallow)?
         }
     } else {
@@ -373,7 +380,11 @@ pub(crate) fn out_of_range_error(
     let error = context.range_error_rooted(&format!(
         "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
     ))?;
-    super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
+    super::node_errors_shared_vm::decorate_range_error(
+        context,
+        error,
+        crate::modules::codes::OUT_OF_RANGE,
+    )?;
     Ok(context.throw(error))
 }
 
@@ -451,7 +462,11 @@ pub(crate) fn validate_integer(
         let error = context.range_error_rooted(&format!(
             "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
+        super::node_errors_shared_vm::decorate_range_error(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(context.throw(error));
     }
     Ok(number)
@@ -583,9 +598,7 @@ pub(crate) fn mark_promise_handled(
 }
 
 /// Cache the genuine internal key binding in Core-owned private formatter data.
-pub(crate) fn key_binding(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(
         context,
         "\0binding:util",
@@ -661,20 +674,60 @@ const PRIVATE_SYMBOL_PROPERTIES: &[(&str, &str)] = &[
 
 fn build_key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
-    functions(context, binding, &[
-        ("guessHandleType", crate::host::shared_vm::marked_operation!("utilGuessHandleType")),
-        ("getConstructorName", crate::host::shared_vm::marked_operation!("utilConstructorName")),
-        ("getCallSites", crate::host::shared_vm::marked_operation!("utilGetCallSites")),
-        ("getCallerLocation", crate::host::shared_vm::marked_operation!("utilGetCallerLocation")),
-        ("getOwnNonIndexProperties", crate::host::shared_vm::marked_operation!("utilOwnNonIndexProperties")),
-        ("getPromiseDetails", crate::host::shared_vm::marked_operation!("utilPromiseDetails")),
-        ("getProxyDetails", crate::host::shared_vm::marked_operation!("utilProxyDetails")),
-        ("previewEntries", crate::host::shared_vm::marked_operation!("utilPreviewEntries")),
-        ("getExternalValue", crate::host::shared_vm::marked_operation!("utilExternalValue")),
-        ("markPromiseAsHandled", crate::host::shared_vm::marked_operation!("utilMarkPromiseHandled")),
-        ("defineLazyProperties", crate::host::shared_vm::marked_operation!("utilDefineLazyProperties")),
-        ("isInsideNodeModules", crate::host::shared_vm::marked_operation!("utilIsInsideNodeModules")),
-    ])?;
+    functions(
+        context,
+        binding,
+        &[
+            (
+                "guessHandleType",
+                crate::host::shared_vm::marked_operation!("utilGuessHandleType"),
+            ),
+            (
+                "getConstructorName",
+                crate::host::shared_vm::marked_operation!("utilConstructorName"),
+            ),
+            (
+                "getCallSites",
+                crate::host::shared_vm::marked_operation!("utilGetCallSites"),
+            ),
+            (
+                "getCallerLocation",
+                crate::host::shared_vm::marked_operation!("utilGetCallerLocation"),
+            ),
+            (
+                "getOwnNonIndexProperties",
+                crate::host::shared_vm::marked_operation!("utilOwnNonIndexProperties"),
+            ),
+            (
+                "getPromiseDetails",
+                crate::host::shared_vm::marked_operation!("utilPromiseDetails"),
+            ),
+            (
+                "getProxyDetails",
+                crate::host::shared_vm::marked_operation!("utilProxyDetails"),
+            ),
+            (
+                "previewEntries",
+                crate::host::shared_vm::marked_operation!("utilPreviewEntries"),
+            ),
+            (
+                "getExternalValue",
+                crate::host::shared_vm::marked_operation!("utilExternalValue"),
+            ),
+            (
+                "markPromiseAsHandled",
+                crate::host::shared_vm::marked_operation!("utilMarkPromiseHandled"),
+            ),
+            (
+                "defineLazyProperties",
+                crate::host::shared_vm::marked_operation!("utilDefineLazyProperties"),
+            ),
+            (
+                "isInsideNodeModules",
+                crate::host::shared_vm::marked_operation!("utilIsInsideNodeModules"),
+            ),
+        ],
+    )?;
     let symbols = context.object_rooted()?;
     for &(name, description) in PRIVATE_SYMBOL_PROPERTIES {
         let key = context.string_rooted(name);
@@ -711,9 +764,7 @@ fn build_key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 }
 
 /// Messaging hooks use realm-owned unique symbols, never registry aliases.
-pub(crate) fn symbols_binding(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(
         context,
         "\0binding:symbols",
@@ -741,9 +792,7 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
     Ok(binding)
 }
 
-pub(crate) fn types_binding(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
+pub(crate) fn types_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(
         context,
         "\0binding:types",
@@ -952,10 +1001,22 @@ const DEFAULT_NODE_MODULES_FRAMES: usize = 10;
 /// `isInsideNodeModules(frameLimit)`: whether the nearest frame outside Node's builtins
 /// runs from a node_modules path.
 pub(crate) fn is_inside_node_modules(
-    context: &mut NativeContext<'_>, _: RootId, args: &[RootId],
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let limit = match args.first().and_then(|value| context.rooted_value(*value)).and_then(|value| value.as_number()) {
-        Some(limit) if limit.fract() == 0.0 && limit >= f64::from(i32::MIN) && limit <= f64::from(i32::MAX) => limit.max(0.0) as usize,
+    let limit = match args
+        .first()
+        .and_then(|value| context.rooted_value(*value))
+        .and_then(|value| value.as_number())
+    {
+        Some(limit)
+            if limit.fract() == 0.0
+                && limit >= f64::from(i32::MIN)
+                && limit <= f64::from(i32::MAX) =>
+        {
+            limit.max(0.0) as usize
+        }
         _ => DEFAULT_NODE_MODULES_FRAMES,
     };
     let inside = context
@@ -963,7 +1024,16 @@ pub(crate) fn is_inside_node_modules(
         .into_iter()
         .take(limit)
         .find(|name| !name.is_empty() && !name.starts_with("node:") && !name.starts_with('<'))
-        .is_some_and(|name| ["/node_modules/", "\\node_modules\\", "/node_modules\\", "\\node_modules/"].iter().any(|part| name.contains(part)));
+        .is_some_and(|name| {
+            [
+                "/node_modules/",
+                "\\node_modules\\",
+                "/node_modules\\",
+                "\\node_modules/",
+            ]
+            .iter()
+            .any(|part| name.contains(part))
+        });
     Ok(context.boolean(inside))
 }
 
@@ -978,4 +1048,9 @@ pub(crate) fn guess_handle_type(
     Ok(context.number(super::fd_handle_type::guess(fd) as u8 as f64))
 }
 
-crate::host::startup_snapshot::host_snap_struct!(UtilIntrinsics { module, inspect, formatters, primordials });
+crate::host::startup_snapshot::host_snap_struct!(UtilIntrinsics {
+    module,
+    inspect,
+    formatters,
+    primordials
+});

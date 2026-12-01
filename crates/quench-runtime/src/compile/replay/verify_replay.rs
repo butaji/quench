@@ -41,7 +41,9 @@ pub(crate) fn verify(program: &crate::bytecode::ResidualProgram) {
                     .unwrap_or(replayed.len().min(loaded.len()));
                 let window = |text: &str| {
                     let start = at.saturating_sub(120);
-                    text.get(start..(at + 240).min(text.len())).unwrap_or("").to_owned()
+                    text.get(start..(at + 240).min(text.len()))
+                        .unwrap_or("")
+                        .to_owned()
                 };
                 lines.push(format!(
                     "{{\"kind\":\"replay-differs\",\"program\":{:?},\"function\":{id},\"replayed\":{:?},\"loaded\":{:?},\"entry\":{:?}}}",
@@ -65,7 +67,11 @@ pub(crate) fn verify(program: &crate::bytecode::ResidualProgram) {
         program.source_name,
         program.functions.len()
     ));
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         let _ = file.write_all((lines.join("\n") + "\n").as_bytes());
     }
 }

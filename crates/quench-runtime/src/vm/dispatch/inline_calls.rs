@@ -30,7 +30,12 @@ impl Vm {
     /// and exhaustion accounting), `f` is not the top frame, `f` is the root activation, or the
     /// call is a strict terminal one that the host makes a proper tail call (`call_forms`).
     #[inline(always)]
-    pub(super) fn inline_call_blocked(&self, p: &ResidualProgram, f: usize, i: WideInstruction) -> bool {
+    pub(super) fn inline_call_blocked(
+        &self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+    ) -> bool {
         self.direct_eval
             || self.parameter_eval
             || p.kind == crate::bytecode::ProgramKind::Wasm
@@ -44,10 +49,17 @@ impl Vm {
     /// Whether the call at `pc` made by frame `f` is a JavaScript proper tail call: the host
     /// permits them, the call returns from its frame, and the call site permits it.
     #[inline(always)]
-    pub(in crate::vm) fn js_tail_call_allowed(&self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize) -> bool {
+    pub(in crate::vm) fn js_tail_call_allowed(
+        &self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> bool {
         self.host.proper_tail_calls()
             && i.returns_from_frame()
-            && p.function(self.frames[f].function as usize).permits_js_tail_call_at(pc.saturating_sub(1) as u32)
+            && p.function(self.frames[f].function as usize)
+                .permits_js_tail_call_at(pc.saturating_sub(1) as u32)
     }
 
     /// Starts a plain or array-spread call of an eligible same-realm user function as an
@@ -55,14 +67,25 @@ impl Vm {
     /// call involves no direct eval (its callee is not the eval intrinsic) and neither eval mode
     /// is set before it, so the frame push leaves both untouched.
     #[inline(always)]
-    pub fn try_inline_user_call(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize) -> Option<Result<StepResult, JsError>> {
+    pub fn try_inline_user_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> Option<Result<StepResult, JsError>> {
         // A sloppy call that falls into a return of its result is pushed like any other; its
         // caller then returns the callee's completion (see `PendingGeneralCall::returns`).
-        if !crate::staged::calls_ordinary(i.op()) || i.direct_eval() || self.inline_call_blocked(p, f, i) {
+        if !crate::staged::calls_ordinary(i.op())
+            || i.direct_eval()
+            || self.inline_call_blocked(p, f, i)
+        {
             return None;
         }
         let callee = self.read(f, i.register_b());
-        let Some(entry) = self.in_loop_call_entry(p, callee) else { return self.try_forwarded_user_call(p, f, i, pc, callee) };
+        let Some(entry) = self.in_loop_call_entry(p, callee) else {
+            return self.try_forwarded_user_call(p, f, i, pc, callee);
+        };
         let target = (entry.program, entry.function, entry.env);
         if entry.push == super::super::InLoopPush::Settles {
             return self.try_settling_entry(p, f, i, pc, callee, target);
@@ -92,9 +115,16 @@ impl Vm {
 
     /// The frame push of an in-loop user call: the window's arguments, or the copied `CallArray` values, run the
     /// callee's compiled entry when it has one, else the frame is pushed (`push_user_call`).
-    fn push_in_loop_user_entry(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize,
-        target: (ProgramId, u32, Value), callee: Value, array_arguments: Option<Vec<Value>>)
-        -> Option<Result<StepResult, JsError>> {
+    fn push_in_loop_user_entry(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        target: (ProgramId, u32, Value),
+        callee: Value,
+        array_arguments: Option<Vec<Value>>,
+    ) -> Option<Result<StepResult, JsError>> {
         let window = i.call_window();
         let register_arguments: *const [Value] = self.register_window(f, window);
         // SAFETY: the window lies in the caller frame, which the tier's direct call only reads.
@@ -109,13 +139,30 @@ impl Vm {
         }
         let this = self.read(f, i.register_c());
         self.profile.call_target(1, arguments.len());
-        self.push_user_call(p, f, pc, target, callee, this, arguments, i.result_register(), array_arguments.is_some())
+        self.push_user_call(
+            p,
+            f,
+            pc,
+            target,
+            callee,
+            this,
+            arguments,
+            i.result_register(),
+            array_arguments.is_some(),
+        )
     }
 
     /// The settling call of an in-loop entry: it consumes the ordinary register window, so a `CallArray` (whose
     /// materialized argument vector this continuation cannot take) is left to the original.
-    fn try_settling_entry(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize, callee: Value,
-        target: (ProgramId, u32, Value)) -> Option<Result<StepResult, JsError>> {
+    fn try_settling_entry(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        callee: Value,
+        target: (ProgramId, u32, Value),
+    ) -> Option<Result<StepResult, JsError>> {
         if crate::staged::calls_array(i.op()) {
             return None;
         }
@@ -124,7 +171,11 @@ impl Vm {
 
     /// The values of the argument array a `CallArray` names, copied before its frame is pushed (`None` for any
     /// other call).
-    fn call_array_values(&self, f: usize, i: WideInstruction) -> Result<Option<Vec<Value>>, JsError> {
+    fn call_array_values(
+        &self,
+        f: usize,
+        i: WideInstruction,
+    ) -> Result<Option<Vec<Value>>, JsError> {
         if !crate::staged::calls_array(i.op()) {
             return Ok(None);
         }
@@ -133,9 +184,18 @@ impl Vm {
 
     /// `push_in_loop_call` of `target` for `callee` with receiver `this` and `arguments`. A copied array's
     /// values (`rooted`) are rooted through the callee's setup, since the caller resumes past the array's register.
-    fn push_user_call(&mut self, p: &ResidualProgram, f: usize, pc: usize, target: (ProgramId, u32, Value), callee: Value,
-        this: Value, arguments: &[Value], destination: crate::bytecode::Register, rooted: bool)
-        -> Option<Result<StepResult, JsError>> {
+    fn push_user_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        pc: usize,
+        target: (ProgramId, u32, Value),
+        callee: Value,
+        this: Value,
+        arguments: &[Value],
+        destination: crate::bytecode::Register,
+        rooted: bool,
+    ) -> Option<Result<StepResult, JsError>> {
         if !rooted {
             return self.push_in_loop_call(p, f, pc, target, callee, this, arguments, destination);
         }
@@ -149,25 +209,50 @@ impl Vm {
     }
 
     /// A plain construction the loop pushes in place (`inline_construct_target`), its receiver bound.
-    pub(in crate::vm) fn try_inline_construct(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize)
-        -> Option<Result<StepResult, JsError>> {
+    pub(in crate::vm) fn try_inline_construct(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> Option<Result<StepResult, JsError>> {
         if i.is_super_construct() {
             return self.try_inline_super_construct(p, f, i, pc);
         }
-        let crate::bytecode::ConstructArguments::Registers(window) = i.construct_arguments() else { return None };
+        let crate::bytecode::ConstructArguments::Registers(window) = i.construct_arguments() else {
+            return None;
+        };
         let callee = self.read(f, i.register_b());
         let arguments: *const [Value] = self.register_window(f, window);
         if let Some((program, id, env, this)) = self.inline_construct_target(p, f, callee) {
             // SAFETY: see `push_general_user_frame`; the window outlives callee setup.
-            return self.push_in_loop_activation(p, f, pc, (program, id, env), callee, this, unsafe { &*arguments },
-                i.result_register(), CallCompletion::Constructor(this));
+            return self.push_in_loop_activation(
+                p,
+                f,
+                pc,
+                (program, id, env),
+                callee,
+                this,
+                unsafe { &*arguments },
+                i.result_register(),
+                CallCompletion::Constructor(this),
+            );
         }
         // A derived class constructor: its frame binds `this` at `super(...)`, and its pending
         // call applies the derived return rules, as `construct_value` would around a nested run.
         let (program, id, env) = self.inline_derived_construct_target(p, f, callee)?;
         // SAFETY: as above.
-        self.push_in_loop_activation(p, f, pc, (program, id, env), callee, Value::UNDEFINED, unsafe { &*arguments },
-            i.result_register(), CallCompletion::DerivedConstructor)
+        self.push_in_loop_activation(
+            p,
+            f,
+            pc,
+            (program, id, env),
+            callee,
+            Value::UNDEFINED,
+            unsafe { &*arguments },
+            i.result_register(),
+            CallCompletion::DerivedConstructor,
+        )
     }
 
     /// `super(...)` of the running constructor pushed in place (`inline_super_construct_target`):
@@ -178,21 +263,37 @@ impl Vm {
     /// `construct_super_value`. Applied arguments (an implicit constructor's rest list) are
     /// passed where a dense array holds them (`dense_super_arguments`); arguments that reading
     /// would run guest code for, and any other parent, keep that path.
-    pub(super) fn try_inline_super_construct(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize)
-        -> Option<Result<StepResult, JsError>> {
+    pub(super) fn try_inline_super_construct(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> Option<Result<StepResult, JsError>> {
         let parent = self.read(f, i.register_b());
         let construction = self.inline_super_construct_target(p, f, parent)?;
         let listed;
         let arguments: *const [Value] = match i.construct_arguments() {
-            crate::bytecode::ConstructArguments::Registers(window) => std::ptr::from_ref(self.register_window(f, window)),
+            crate::bytecode::ConstructArguments::Registers(window) => {
+                std::ptr::from_ref(self.register_window(f, window))
+            }
             crate::bytecode::ConstructArguments::Array(register) => {
                 listed = self.dense_super_arguments(self.read(f, register))?;
                 std::ptr::from_ref(listed.as_slice())
             }
         };
         // SAFETY: see `push_general_user_frame`; the window (or list) outlives callee setup.
-        self.push_in_loop_construction(p, f, pc, construction.target, (parent, Some(construction.new_target)), construction.this,
-            unsafe { &*arguments }, i.result_register(), construction.completion)
+        self.push_in_loop_construction(
+            p,
+            f,
+            pc,
+            construction.target,
+            (parent, Some(construction.new_target)),
+            construction.this,
+            unsafe { &*arguments },
+            i.result_register(),
+            construction.completion,
+        )
     }
 
     /// A field read's `getter`, a user function the loop may push in place, run as the next
@@ -236,7 +337,11 @@ impl Vm {
     /// The program, function and environment of `callee` when the loop pushes it as a settling
     /// call (`InLoopPush::Settles`): an async body, which the lane starts as a job
     /// (`Vm::start_async_call`).
-    pub fn in_loop_settling_target(&mut self, p: &ResidualProgram, callee: Value) -> Option<(ProgramId, u32, Value)> {
+    pub fn in_loop_settling_target(
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+    ) -> Option<(ProgramId, u32, Value)> {
         self.in_loop_call_entry(p, callee)
             .filter(|target| target.push == super::super::InLoopPush::Settles)
             .map(|target| (target.program, target.function, target.env))
@@ -246,7 +351,11 @@ impl Vm {
     /// entry of `callee`'s slot, resolved and cached on a miss. Its `push` may be
     /// `InLoopPush::Unpushed`, and its `construct` classifies a construction.
     #[inline(always)]
-    pub(in crate::vm) fn in_loop_entry(&mut self, p: &ResidualProgram, callee: Value) -> Option<super::super::InLoopCallTarget> {
+    pub(in crate::vm) fn in_loop_entry(
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+    ) -> Option<super::super::InLoopCallTarget> {
         let heap_index = callee.heap_index()?;
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
         let cached = self.call_targets[index];
@@ -258,17 +367,25 @@ impl Vm {
 
     /// The cached in-loop push of `callee`, of either kind (`InLoopPush`).
     #[inline(always)]
-    pub(super) fn in_loop_call_entry(&mut self, p: &ResidualProgram, callee: Value) -> Option<super::super::InLoopCallTarget> {
+    pub(super) fn in_loop_call_entry(
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+    ) -> Option<super::super::InLoopCallTarget> {
         let Some(heap_index) = callee.heap_index() else {
             #[cfg(feature = "profile-lane-exits")]
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::NonHeapCallee);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::NonHeapCallee,
+            );
             return None;
         };
         let index = heap_index as usize & (super::super::CALL_TARGET_CACHE_SIZE - 1);
         let cached = self.call_targets[index];
         if cached.callee == callee && cached.push != super::super::InLoopPush::Unpushed {
             #[cfg(feature = "profile-lane-exits")]
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::PositiveCacheHit);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::PositiveCacheHit,
+            );
             return Some(cached);
         }
         let target = self
@@ -276,7 +393,9 @@ impl Vm {
             .filter(|target| target.push != super::super::InLoopPush::Unpushed);
         #[cfg(feature = "profile-lane-exits")]
         if target.is_some() {
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::PositiveResolution);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::PositiveResolution,
+            );
         } else {
             self.record_call_eligibility_miss(p, callee);
         }
@@ -286,15 +405,21 @@ impl Vm {
     #[cfg(feature = "profile-lane-exits")]
     pub(super) fn record_call_eligibility_miss(&self, p: &ResidualProgram, callee: Value) {
         let Some(record) = self.heap.function(callee) else {
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable,
+            );
             return;
         };
         let FunctionKind::User(program, function) = &record.kind else {
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable,
+            );
             return;
         };
         if self.record_realm(record) != self.realm.globals {
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::NativeOrWrongRealmOrNonCallable,
+            );
             return;
         }
         let Some(owner) = (if *program == self.active_program {
@@ -302,7 +427,9 @@ impl Vm {
         } else {
             self.programs.residual(*program)
         }) else {
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::MissingProgramOrFunction);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::MissingProgramOrFunction,
+            );
             return;
         };
         let unsupported = owner.function_get(*function as usize).is_none_or(|body| {
@@ -313,16 +440,23 @@ impl Vm {
             || owner.kind == crate::bytecode::ProgramKind::Wasm
             || unsupported
         {
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::UnsupportedCallPlan);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::UnsupportedCallPlan,
+            );
         } else {
             // Keep this bucket conservative if a new resolver rejection is added.
-            super::super::lane_exits::call_eligibility(super::super::lane_exits::CallEligibility::MissingProgramOrFunction);
+            super::super::lane_exits::call_eligibility(
+                super::super::lane_exits::CallEligibility::MissingProgramOrFunction,
+            );
         }
     }
 
     #[inline(never)]
     pub(super) fn resolve_in_loop_call_target(
-        &mut self, p: &ResidualProgram, callee: Value, index: usize,
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+        index: usize,
     ) -> Option<super::super::InLoopCallTarget> {
         let (program, function, env) = self.same_realm_user_target(callee)?;
         let owner = if program == self.active_program {
@@ -330,7 +464,9 @@ impl Vm {
         } else {
             self.programs.residual(program)?
         };
-        if function == super::super::ROOT_FUNCTION_ID || owner.kind == crate::bytecode::ProgramKind::Wasm {
+        if function == super::super::ROOT_FUNCTION_ID
+            || owner.kind == crate::bytecode::ProgramKind::Wasm
+        {
             return None;
         }
         let body = owner.function_get(function as usize)?;
@@ -353,7 +489,9 @@ impl Vm {
         };
         // A callee that neither a call nor a construction may push is not cached, so plain calls
         // of it leave the slots they had.
-        if push != super::super::InLoopPush::Unpushed || construct != super::super::ConstructKind::No {
+        if push != super::super::InLoopPush::Unpushed
+            || construct != super::super::ConstructKind::No
+        {
             self.call_targets[index] = target;
         }
         Some(target)
@@ -361,7 +499,11 @@ impl Vm {
 
     /// The construction class of `callee`, whose body is `body`. A call-only closure (`Value::known_closure`)
     /// has no heap record and is never constructed.
-    fn in_loop_construct_kind(&self, callee: Value, body: &crate::bytecode::Function) -> super::super::ConstructKind {
+    fn in_loop_construct_kind(
+        &self,
+        callee: Value,
+        body: &crate::bytecode::Function,
+    ) -> super::super::ConstructKind {
         if self.heap.function(callee).is_some() {
             Self::construct_kind(body)
         } else {
@@ -377,7 +519,13 @@ impl Vm {
     /// program. It applies `try_inline_user_call`'s conditions to the call; it stays out of
     /// line so ordinary user calls keep their code.
     #[inline(never)]
-    pub(in crate::vm) fn try_inline_call_apply(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize) -> Option<Result<StepResult, JsError>> {
+    pub(in crate::vm) fn try_inline_call_apply(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+    ) -> Option<Result<StepResult, JsError>> {
         if !crate::staged::calls_positional(i.op()) || self.inline_call_blocked(p, f, i) {
             return None;
         }
@@ -390,14 +538,24 @@ impl Vm {
         // `f.call(...)`, a bound function without bound arguments, or an uncurried builtin
         // (`Vm::forwarded_call`). A forwarded `arguments` reaches here unmaterialized, which
         // only `apply` takes as its list.
-        let forwarded = if crate::staged::calls(i.op()) { self.forwarded_call(callee, target, window) } else { None };
+        let forwarded = if crate::staged::calls(i.op()) {
+            self.forwarded_call(callee, target, window)
+        } else {
+            None
+        };
         let list = match forwarded {
-            Some(super::super::function::Forwarded { callee: forwarded_target, receiver: forwarded_this, args: forwarded_arguments, .. }) => {
+            Some(super::super::function::Forwarded {
+                callee: forwarded_target,
+                receiver: forwarded_this,
+                args: forwarded_arguments,
+                ..
+            }) => {
                 (target, this) = (forwarded_target, forwarded_this);
                 ApplyList::Borrowed(std::ptr::from_ref(forwarded_arguments))
             }
             None => {
-                let (native_target, native_this, list) = self.native_apply_target(f, i, callee, target, this, window)?;
+                let (native_target, native_this, list) =
+                    self.native_apply_target(f, i, callee, target, this, window)?;
                 (target, this) = (native_target, native_this);
                 list
             }
@@ -406,14 +564,30 @@ impl Vm {
         let resolved = self.in_loop_call_target(p, target)?;
         self.profile.call_source(CallSource::Dynamic);
         self.profile.call_target(1, arguments.len());
-        self.push_in_loop_call(p, f, pc, resolved, target, this, arguments, i.result_register())
+        self.push_in_loop_call(
+            p,
+            f,
+            pc,
+            resolved,
+            target,
+            this,
+            arguments,
+            i.result_register(),
+        )
     }
 
     /// The target, receiver and argument list of an inline apply whose callee is a native that takes them: a bound
     /// function without bound arguments, `Reflect.apply`, or `Function.prototype.apply`. `None` leaves the call to
     /// the original.
-    fn native_apply_target(&self, f: usize, i: WideInstruction, callee: Value, target: Value, this: Value, window: &[Value])
-        -> Option<(Value, Value, ApplyList)> {
+    fn native_apply_target(
+        &self,
+        f: usize,
+        i: WideInstruction,
+        callee: Value,
+        target: Value,
+        this: Value,
+        window: &[Value],
+    ) -> Option<(Value, Value, ApplyList)> {
         match self.heap.function(callee) {
             // A bound function calls its target with its bound `this`, its bound arguments
             // and then the call's, and takes no observable step of its own.
@@ -437,7 +611,11 @@ impl Vm {
                     let kept: *const [Value] = self.frames[f].original_arguments.as_slice();
                     Some((target, this, ApplyList::Borrowed(kept)))
                 }
-                list => Some((target, this, ApplyList::Dense(self.dense_apply_arguments(list)?))),
+                list => Some((
+                    target,
+                    this,
+                    ApplyList::Dense(self.dense_apply_arguments(list)?),
+                )),
             },
             _ => None,
         }
@@ -445,8 +623,12 @@ impl Vm {
 
     /// The target, receiver and list of an inline apply of a bound function: its bound arguments, then the
     /// call's. `None` leaves the call to the original.
-    fn bound_apply_target(&self, i: WideInstruction, env: Value, window: &[Value])
-        -> Option<(Value, Value, ApplyList)> {
+    fn bound_apply_target(
+        &self,
+        i: WideInstruction,
+        env: Value,
+        window: &[Value],
+    ) -> Option<(Value, Value, ApplyList)> {
         // A forwarded `arguments` reaches here unmaterialized, which only `apply`
         // takes as its list.
         if !crate::staged::calls(i.op()) {
@@ -458,8 +640,15 @@ impl Vm {
     }
 
     /// The target, receiver and list of an inline `Reflect.apply`: the list must be a dense array.
-    fn reflect_apply_target(&self, i: WideInstruction, window: &[Value]) -> Option<(Value, Value, ApplyList)> {
-        let list = window.get(REFLECT_APPLY_LIST_INDEX).copied().unwrap_or(Value::UNDEFINED);
+    fn reflect_apply_target(
+        &self,
+        i: WideInstruction,
+        window: &[Value],
+    ) -> Option<(Value, Value, ApplyList)> {
+        let list = window
+            .get(REFLECT_APPLY_LIST_INDEX)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
         if !crate::staged::calls(i.op()) || self.heap.array(list).is_none() {
             return None;
         }
@@ -483,7 +672,10 @@ impl Vm {
         if !crate::staged::calls(i.op())
             || !matches!(
                 self.heap.function(callee),
-                Some(FunctionRecord { kind: FunctionKind::Native(Native::ReflectApply), .. })
+                Some(FunctionRecord {
+                    kind: FunctionKind::Native(Native::ReflectApply),
+                    ..
+                })
             )
         {
             return None;

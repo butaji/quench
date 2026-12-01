@@ -78,7 +78,10 @@ fn regexp_match_all_creation_roots_fresh_species_matcher_and_inputs() {
                     vm.collect_now(&program);
                     assert_eq!(vm.heap.weak_value(matcher_handle), Some(matcher));
                     // The iterator keeps the string it matches, not the receiver.
-                    assert!(vm.heap.weak_value(handles[0]).is_none() && vm.heap.weak_value(handles[1]) == Some(input));
+                    assert!(
+                        vm.heap.weak_value(handles[0]).is_none()
+                            && vm.heap.weak_value(handles[1]) == Some(input)
+                    );
                     vm.heap.release_root(owner);
                     vm.collect_now(&program);
                     assert!(vm.heap.weak_value(matcher_handle).is_none());
@@ -139,11 +142,13 @@ fn regexp_iterator_advance_roots_fresh_exec_result_and_restores_scopes() {
                 let matcher = vm
                     .call_value(&program, factory, Value::UNDEFINED, &[])
                     .unwrap();
-                let input = vm.heap.alloc_string(JsString::from_units(if full { &[0xd800, 97] } else { &[97] }));
+                let input = vm.heap.alloc_string(JsString::from_units(if full {
+                    &[0xd800, 97]
+                } else {
+                    &[97]
+                }));
                 let iterator = vm.heap.alloc_iterator(crate::heap::IteratorRecord {
-                    object: Vm::empty_object(
-                        vm.regexp_string_iterator_proto,
-                    ),
+                    object: Vm::empty_object(vm.regexp_string_iterator_proto),
                     source: matcher,
                     kind: super::super::IteratorKind::RegExpStringMatchAll,
                     index: 0,

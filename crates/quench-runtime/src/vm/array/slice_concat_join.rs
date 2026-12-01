@@ -127,7 +127,8 @@ impl Vm {
             Some(index) => index,
             None => {
                 let range = crate::units::relative_index(from, length);
-                match self.search_dense(object, range..length, false, search, Match::SameValueZero) {
+                match self.search_dense(object, range..length, false, search, Match::SameValueZero)
+                {
                     Search::Found(_) => return Ok(Value::TRUE),
                     Search::Missing => return Ok(Value::FALSE),
                     Search::Resume(index) => index,

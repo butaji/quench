@@ -80,9 +80,7 @@ fn initializer_facts_fold_once_and_unresolved_dependencies_remain_instance_owned
         let array = Engine::lower_wasm_constant_expression(
             "array-facts",
             WasmType::Reference {
-                kind: super::super::WasmReferenceKind::Internal(
-                    wasmparser::AbstractHeapType::Any,
-                ),
+                kind: super::super::WasmReferenceKind::Internal(wasmparser::AbstractHeapType::Any),
                 nullable: true,
             },
             &[],
@@ -104,7 +102,14 @@ fn initializer_facts_fold_once_and_unresolved_dependencies_remain_instance_owned
         );
     }
     // A function reference is an instance's fact: with no owner its dependency stays unresolved.
-    assert!(function.evaluate("function-facts", None, |_| Err(Diagnostic::unsupported("function-facts", "no owner"))).is_err());
+    assert!(
+        function
+            .evaluate("function-facts", None, |_| Err(Diagnostic::unsupported(
+                "function-facts",
+                "no owner"
+            )))
+            .is_err()
+    );
     let expression = Engine::lower_wasm_constant_expression(
         "initializer-facts",
         WasmType::I32,
@@ -116,7 +121,14 @@ fn initializer_facts_fold_once_and_unresolved_dependencies_remain_instance_owned
         expression.representation,
         ConstantExpression::Dependent { .. }
     ));
-    assert!(expression.evaluate("initializer-facts", None, |_| Err(Diagnostic::unsupported("initializer-facts", "unresolved import"))).is_err());
+    assert!(
+        expression
+            .evaluate("initializer-facts", None, |_| Err(Diagnostic::unsupported(
+                "initializer-facts",
+                "unresolved import"
+            )))
+            .is_err()
+    );
     for value in [7, 11] {
         assert_eq!(
             expression

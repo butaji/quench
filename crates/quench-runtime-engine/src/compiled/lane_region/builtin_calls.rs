@@ -4,9 +4,9 @@
 //! interpreter's own step takes, and the call leaves at its PC to run it. Each row reads what
 //! it proves once: a string record's form in place, an array's backing through its record.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::ImmediateLayout;
 use quench_runtime::staged::array_search::{DenseNeedle, scan_dense};
 use quench_runtime::staged::region::Region;
@@ -58,7 +58,17 @@ impl Builtin {
 
     /// The arguments the builtin reads; a call passing another count takes the native.
     pub(crate) const fn arguments(self) -> u16 {
-        match self { Self::Pop => 0, Self::CharCodeAt | Self::CharAt | Self::Push | Self::IsInteger | Self::Includes | Self::IndexOf | Self::IsArray | Self::At => 1 }
+        match self {
+            Self::Pop => 0,
+            Self::CharCodeAt
+            | Self::CharAt
+            | Self::Push
+            | Self::IsInteger
+            | Self::Includes
+            | Self::IndexOf
+            | Self::IsArray
+            | Self::At => 1,
+        }
     }
 
     /// Whether the builtin changes an array's elements.
@@ -75,14 +85,29 @@ pub(crate) fn continues<T>(row: Option<T>) -> T {
 impl Lowering<'_, '_> {
     /// The call `builtin` whose callee `exit` guarded: its result is the call's register, or
     /// the call leaves through `exit` before it changes anything.
-    pub(crate) fn builtin_call(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, builtin: Builtin, exit: ir::Block) {
+    pub(crate) fn builtin_call(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        instruction: WideInstruction,
+        builtin: Builtin,
+        exit: ir::Block,
+    ) {
         let argument = ImmediateLayout::call_window_base(instruction.imm());
         let (receiver, result) = (instruction.register_c(), instruction.result_register());
         match builtin {
             Builtin::CharCodeAt => self.char_code_call(state, pc, receiver, argument, result, exit),
             Builtin::CharAt => {
                 let character = self.char_at(state, receiver, argument, exit);
-                self.define(state, result, character, RegisterFact::definition(Type::language(quench_runtime::ValueType::String), Representation::Tagged));
+                self.define(
+                    state,
+                    result,
+                    character,
+                    RegisterFact::definition(
+                        Type::language(quench_runtime::ValueType::String),
+                        Representation::Tagged,
+                    ),
+                );
             }
             Builtin::Push => {
                 let length = self.push(state, pc, receiver, argument, exit);
@@ -112,7 +137,15 @@ impl Lowering<'_, '_> {
     }
 
     /// The `String.prototype.charCodeAt` call on its staged row: its result is an int32.
-    fn char_code_call(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, result: Register, exit: ir::Block) {
+    fn char_code_call(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        receiver: Register,
+        argument: Register,
+        result: Register,
+        exit: ir::Block,
+    ) {
         // The row answers NaN past the string's end, which leaves at `exit` before the call
         // changes anything: the result is an int32 wherever the call completes.
         // A read whose index the point proves below the string's length takes no bounds test.
@@ -128,7 +161,13 @@ impl Lowering<'_, '_> {
     }
 
     /// The `Number.isInteger` call of a Number argument.
-    fn is_integer_call(&mut self, state: &mut State, argument: Register, result: Register, exit: ir::Block) {
+    fn is_integer_call(
+        &mut self,
+        state: &mut State,
+        argument: Register,
+        result: Register,
+        exit: ir::Block,
+    ) {
         let number = self.number(state, argument, exit);
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         let integral = builtins::is_integral(&mut stage, Domain::Float64, number);
@@ -137,7 +176,13 @@ impl Lowering<'_, '_> {
     }
 
     /// The `Array.isArray` call: an ordinary array answers true.
-    fn is_array_call(&mut self, state: &mut State, argument: Register, result: Register, exit: ir::Block) {
+    fn is_array_call(
+        &mut self,
+        state: &mut State,
+        argument: Register,
+        result: Register,
+        exit: ir::Block,
+    ) {
         // An ordinary array answers true; any other value leaves before the call changes anything, and the
         // call's own step answers it (`Vm::is_array`).
         self.plain_array_argument(state, argument, exit);
@@ -152,9 +197,12 @@ impl Lowering<'_, '_> {
     /// at `exit`.
     fn plain_array_argument(&mut self, state: &mut State, register: Register, exit: ir::Block) {
         let base = self.tagged(state, register);
-        let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
+        let records =
+            self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
-        continues(quench_runtime::staged::builtins::is_plain_array(&mut stage, records, base, exit));
+        continues(quench_runtime::staged::builtins::is_plain_array(
+            &mut stage, records, base, exit,
+        ));
     }
 
     /// The word of the dispatch payload at `offset`.
@@ -163,42 +211,85 @@ impl Lowering<'_, '_> {
     }
 
     /// The flat string `register` holds, its units and length (`strings::flat_string`).
-    fn flat_string(&mut self, state: &mut State, register: Register, exit: ir::Block) -> strings::FlatString<ir::Value> {
+    fn flat_string(
+        &mut self,
+        state: &mut State,
+        register: Register,
+        exit: ir::Block,
+    ) -> strings::FlatString<ir::Value> {
         let string = self.tagged(state, register);
-        let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.string_record_base));
+        let records = self.dispatch_word(std::mem::offset_of!(
+            JsStepDispatch,
+            head.string_record_base
+        ));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         continues(strings::flat_string(&mut stage, records, string, exit))
     }
 
     /// `charCodeAt` of the string in `receiver` at the index in `index`: a tagged int32, or NaN. An
     /// index `within` proved below the length has no NaN, so the row reads the unit alone.
-    fn char_code_at(&mut self, state: &mut State, receiver: Register, index: Register, within: bool, exit: ir::Block) -> ir::Value {
+    fn char_code_at(
+        &mut self,
+        state: &mut State,
+        receiver: Register,
+        index: Register,
+        within: bool,
+        exit: ir::Block,
+    ) -> ir::Value {
         let string = self.flat_string(state, receiver, exit);
         let index = self.tagged(state, index);
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         continues(if within {
             strings::string_char_code_at_within(&mut stage, string, index, exit)
         } else {
-            strings::step_string_native_of(&mut stage, strings::StringNative::CharCodeAt { string, index }, exit)
+            strings::step_string_native_of(
+                &mut stage,
+                strings::StringNative::CharCodeAt { string, index },
+                exit,
+            )
         })
     }
 
     /// `charAt` of the string in `receiver` at the index in `index`, the unit's shared string.
-    fn char_at(&mut self, state: &mut State, receiver: Register, index: Register, exit: ir::Block) -> ir::Value {
+    fn char_at(
+        &mut self,
+        state: &mut State,
+        receiver: Register,
+        index: Register,
+        exit: ir::Block,
+    ) -> ir::Value {
         let string = self.flat_string(state, receiver, exit);
         let index = self.tagged(state, index);
-        let table = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.ascii_unit_strings));
+        let table = self.dispatch_word(std::mem::offset_of!(
+            JsStepDispatch,
+            head.ascii_unit_strings
+        ));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
-        continues(strings::step_string_native_of(&mut stage, strings::StringNative::CharAt { string, index, table }, exit))
+        continues(strings::step_string_native_of(
+            &mut stage,
+            strings::StringNative::CharAt {
+                string,
+                index,
+                table,
+            },
+            exit,
+        ))
     }
 
     /// The `length` of the flat string `base` (tagged) as an int32; any other value, or a
     /// length past int32, leaves through `miss`.
     pub(crate) fn string_length(&mut self, base: ir::Value, miss: ir::Block) -> ir::Value {
-        let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.string_record_base));
+        let records = self.dispatch_word(std::mem::offset_of!(
+            JsStepDispatch,
+            head.string_record_base
+        ));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         let string = continues(strings::flat_string(&mut stage, records, base, miss));
-        let length = continues(quench_runtime::staged::value::length_value(&mut stage, string.length, miss));
+        let length = continues(quench_runtime::staged::value::length_value(
+            &mut stage,
+            string.length,
+            miss,
+        ));
         self.raw_unary(Unary::Narrow(Lane::I32), length)
     }
 
@@ -208,11 +299,21 @@ impl Lowering<'_, '_> {
     /// (`LaneHelper::AppendRoom`: dense, extensible, its backing its own, no prototype holding
     /// an index), which it declines where a collection is due; the row then appends a value no
     /// write barrier logs.
-    fn push(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, exit: ir::Block) -> ir::Value {
+    fn push(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        receiver: Register,
+        argument: Register,
+        exit: ir::Block,
+    ) -> ir::Value {
         let (array, value) = (self.tagged(state, receiver), self.tagged(state, argument));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         continues(builtins::unreferenced(&mut stage, value, exit));
-        if let Some(hoisted) = self.loop_array(pc, Some(receiver)).filter(|hoisted| hoisted.views == ElementViews::Dense) {
+        if let Some(hoisted) = self
+            .loop_array(pc, Some(receiver))
+            .filter(|hoisted| hoisted.views == ElementViews::Dense)
+        {
             return self.hoisted_push(hoisted, pc, array, value, exit);
         }
         let room = self.helper_call(LaneHelper::AppendRoom, &[array]);
@@ -220,10 +321,16 @@ impl Lowering<'_, '_> {
         emit_js_guard(&mut self.builder, granted, exit);
         // The reserve may have moved the backing of every view hoisted around `pc`.
         self.reload_dense_arrays(pc);
-        let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
+        let records =
+            self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         let backing = continues(elements::array_backing(&mut stage, records, array, exit));
-        let length = continues(builtins::step_array_native_of(&mut stage, builtins::ArrayNative::Push { room, value }, backing, exit));
+        let length = continues(builtins::step_array_native_of(
+            &mut stage,
+            builtins::ArrayNative::Push { room, value },
+            backing,
+            exit,
+        ));
         self.raw_unary(Unary::Narrow(Lane::I32), length)
     }
 
@@ -231,7 +338,14 @@ impl Lowering<'_, '_> {
     /// stored at its length within the proved room, else after a reserve (`dense_append`), and the
     /// new length, which the array's view holds. The general push leaves at `exit` before it
     /// changes anything.
-    fn hoisted_push(&mut self, array: LoopArray, pc: usize, base: ir::Value, value: ir::Value, exit: ir::Block) -> ir::Value {
+    fn hoisted_push(
+        &mut self,
+        array: LoopArray,
+        pc: usize,
+        base: ir::Value,
+        value: ir::Value,
+        exit: ir::Block,
+    ) -> ir::Value {
         let (_, length) = self.hoisted_view(array);
         let done = self.builder.create_block();
         self.dense_append(array, pc as u32, length, value, base, done);
@@ -271,9 +385,18 @@ impl Lowering<'_, '_> {
     /// equal to the int's tagged word. Pass 2 finds the first double float-equal to the int, and
     /// runs only where the backing may hold one (its count of other values is nonzero): over
     /// [0, k) where pass 1 hit at k, over the whole backing where it missed.
-    fn element_search(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, exit: ir::Block) -> ir::Value {
+    fn element_search(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        receiver: Register,
+        argument: Register,
+        exit: ir::Block,
+    ) -> ir::Value {
         let base = self.tagged(state, receiver);
-        let hoisted = self.loop_array(pc, Some(receiver)).filter(|hoisted| hoisted.views == ElementViews::Dense);
+        let hoisted = self
+            .loop_array(pc, Some(receiver))
+            .filter(|hoisted| hoisted.views == ElementViews::Dense);
         let (values, length) = self.dense_words(hoisted, base, exit);
         self.guard_search_prototypes(hoisted, base, exit);
         let populated = self.raw_compare_imm(Relation::NotEqual, length, 0);
@@ -290,11 +413,22 @@ impl Lowering<'_, '_> {
 
     /// The values and length words of the dense array `receiver` holds: the loop's hoisted view where `hoisted` names
     /// one, else the array's own view, guarded at `exit`.
-    fn dense_words(&mut self, hoisted: Option<LoopArray>, base: ir::Value, exit: ir::Block) -> (ir::Value, ir::Value) {
+    fn dense_words(
+        &mut self,
+        hoisted: Option<LoopArray>,
+        base: ir::Value,
+        exit: ir::Block,
+    ) -> (ir::Value, ir::Value) {
         match hoisted {
             Some(hoisted) => self.hoisted_view(hoisted),
             None => {
-                let view = emit_dense_array_view(&mut self.builder, self.values.payload, base, false, exit);
+                let view = emit_dense_array_view(
+                    &mut self.builder,
+                    self.values.payload,
+                    base,
+                    false,
+                    exit,
+                );
                 (view.values, view.length)
             }
         }
@@ -302,8 +436,14 @@ impl Lowering<'_, '_> {
 
     /// Guards that the prototypes of the array `base` hold no index it could search past. A loop's entry proved them once
     /// (`hoist_arrays`); an invalidation unsets the flag, and the next search re-checks.
-    fn guard_search_prototypes(&mut self, hoisted: Option<LoopArray>, base: ir::Value, exit: ir::Block) {
-        match hoisted.and_then(|hoisted| self.hoists.prototype_clear.get(&hoisted.source).copied()) {
+    fn guard_search_prototypes(
+        &mut self,
+        hoisted: Option<LoopArray>,
+        base: ir::Value,
+        exit: ir::Block,
+    ) {
+        match hoisted.and_then(|hoisted| self.hoists.prototype_clear.get(&hoisted.source).copied())
+        {
             Some(checked) => self.prototypes_checked(base, checked, exit),
             None => {
                 let clear = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);
@@ -316,16 +456,28 @@ impl Lowering<'_, '_> {
     /// `at` of the dense array in `receiver` at the int32 in `argument`: the element at the index, or at
     /// the index past the length where it is negative. The read changes nothing, so an index outside the
     /// backing (undefined) and a hole (a prototype's element) leave at `exit` before any result is defined.
-    fn element_at(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, exit: ir::Block) -> ir::Value {
+    fn element_at(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        receiver: Register,
+        argument: Register,
+        exit: ir::Block,
+    ) -> ir::Value {
         let base = self.tagged(state, receiver);
-        let hoisted = self.loop_array(pc, Some(receiver)).filter(|hoisted| hoisted.views == ElementViews::Dense);
+        let hoisted = self
+            .loop_array(pc, Some(receiver))
+            .filter(|hoisted| hoisted.views == ElementViews::Dense);
         let (values, length) = self.dense_words(hoisted, base, exit);
         let int = self.int(state, argument, exit);
         let negative = self.raw_compare_imm(Relation::SignedLess, int, 0);
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         let from_end = stage.add(int, length);
         let index = stage.select(negative, from_end, int);
-        continues(elements::dense_element(&mut stage, values, length, index, exit)).1
+        continues(elements::dense_element(
+            &mut stage, values, length, index, exit,
+        ))
+        .1
     }
 
     /// Whether the backing at `values` holds only int32 words, by its count of other values
@@ -334,7 +486,11 @@ impl Lowering<'_, '_> {
     fn holds_no_double(&mut self, values: ir::Value) -> ir::Value {
         let others = {
             let mut stage = super::super::object_slots::emit(&mut self.builder);
-            stage.load_u32(Region::Elements.mutable(), values, quench_runtime::tier_surface::OTHERS_FROM_VALUES)
+            stage.load_u32(
+                Region::Elements.mutable(),
+                values,
+                quench_runtime::tier_surface::OTHERS_FROM_VALUES,
+            )
         };
         self.raw_compare_imm(Relation::Equal, others, 0)
     }
@@ -343,12 +499,24 @@ impl Lowering<'_, '_> {
     /// and the lane's array storage proofs retire (`LaneHelper::RetireArrayProofs`). Each view a
     /// loop around `pc` hoisted reads its count again (`reload_dense_views`): the pop shortened one in
     /// place, through whichever register names it.
-    fn pop(&mut self, state: &mut State, pc: usize, receiver: Register, exit: ir::Block) -> ir::Value {
+    fn pop(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        receiver: Register,
+        exit: ir::Block,
+    ) -> ir::Value {
         let array = self.tagged(state, receiver);
-        let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
+        let records =
+            self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
         let mut stage = super::super::object_slots::emit(&mut self.builder);
         let backing = continues(elements::array_backing(&mut stage, records, array, exit));
-        let popped = continues(builtins::step_array_native_of(&mut stage, builtins::ArrayNative::Pop, backing, exit));
+        let popped = continues(builtins::step_array_native_of(
+            &mut stage,
+            builtins::ArrayNative::Pop,
+            backing,
+            exit,
+        ));
         self.helper_call(LaneHelper::RetireArrayProofs, &[]);
         self.reload_dense_views(pc);
         popped
@@ -358,12 +526,29 @@ impl Lowering<'_, '_> {
 /// The two scans of an element search (`element_search`): pass 1 finds the first word equal to the key, or `length`;
 /// pass 2 finds the first double float-equal to the int `search`, over [0, end) where pass 1 hit at `end`, else over the
 /// whole backing, and runs only where the backing may hold one (`ints_only` is false). Returns the index word.
-fn search_passes(stage: &mut super::super::object_slots::Emit<'_, '_>, values: ir::Value, length: ir::Value, key: ir::Value,
-    search: ir::Value, ints_only: ir::Value) -> ir::Value {
+fn search_passes(
+    stage: &mut super::super::object_slots::Emit<'_, '_>,
+    values: ir::Value,
+    length: ir::Value,
+    key: ir::Value,
+    search: ir::Value,
+    ints_only: ir::Value,
+) -> ir::Value {
     let zero = stage.constant(0);
     // Pass 1: the first word equal to the key, or `length`.
     let words = [key];
-    let at = scan_dense(stage, values, zero, length, DenseNeedle { words: &words, number: None, hole: None }, DENSE_ELEMENT_BYTES);
+    let at = scan_dense(
+        stage,
+        values,
+        zero,
+        length,
+        DenseNeedle {
+            words: &words,
+            number: None,
+            hole: None,
+        },
+        DENSE_ELEMENT_BYTES,
+    );
     let hit = stage.ult(at, length);
     // What the search answers when no double is equal: the word hit, else -1.
     let fallback = {
@@ -372,9 +557,24 @@ fn search_passes(stage: &mut super::super::object_slots::Emit<'_, '_>, values: i
     };
     // Pass 2, over [0, end): the first double equal to the int, else `fallback`.
     let end = stage.select(hit, at, length);
-    stage.choose(ints_only, |_| fallback, |stage| {
-        let double = scan_dense(stage, values, zero, end, DenseNeedle { words: &[], number: Some(search), hole: None }, DENSE_ELEMENT_BYTES);
-        let none = stage.eq(double, end);
-        stage.select(none, fallback, double)
-    })
+    stage.choose(
+        ints_only,
+        |_| fallback,
+        |stage| {
+            let double = scan_dense(
+                stage,
+                values,
+                zero,
+                end,
+                DenseNeedle {
+                    words: &[],
+                    number: Some(search),
+                    hole: None,
+                },
+                DENSE_ELEMENT_BYTES,
+            );
+            let none = stage.eq(double, end);
+            stage.select(none, fallback, double)
+        },
+    )
 }

@@ -7,14 +7,29 @@ use super::*;
 impl Vm {
     /// Enters the native call of `callable`, which keeps `receiver` alive, above `frame_depth` frames.
     #[inline(always)]
-    pub(super) fn push_host_frame(&mut self, callable: Value, receiver: Value, frame_depth: usize, boundary: NativeCallBoundary) {
-        self.realm.promise.active_native.push(NativeActivation { callable, receiver, frame_depth, boundary });
+    pub(super) fn push_host_frame(
+        &mut self,
+        callable: Value,
+        receiver: Value,
+        frame_depth: usize,
+        boundary: NativeCallBoundary,
+    ) {
+        self.realm.promise.active_native.push(NativeActivation {
+            callable,
+            receiver,
+            frame_depth,
+            boundary,
+        });
     }
 
     /// Leaves the innermost native call: what it kept alive, if one was running.
     #[inline(always)]
     pub(super) fn pop_host_frame(&mut self) -> Option<Value> {
-        self.realm.promise.active_native.pop().map(|activation| activation.receiver)
+        self.realm
+            .promise
+            .active_native
+            .pop()
+            .map(|activation| activation.receiver)
     }
 
     /// The count of native calls running.
@@ -30,12 +45,22 @@ impl Vm {
 
     /// What the running natives keep alive: each callable and receiver.
     pub(super) fn host_frame_roots(&self, roots: &mut Vec<Value>) {
-        roots.extend(self.realm.promise.active_native.iter().flat_map(|activation| [activation.callable, activation.receiver]));
+        roots.extend(
+            self.realm
+                .promise
+                .active_native
+                .iter()
+                .flat_map(|activation| [activation.callable, activation.receiver]),
+        );
     }
 
     /// The innermost running native's callable.
     pub(super) fn active_native_callable(&self) -> Option<Value> {
-        self.realm.promise.active_native.last().map(|activation| activation.callable)
+        self.realm
+            .promise
+            .active_native
+            .last()
+            .map(|activation| activation.callable)
     }
 
     /// Whether an opaque native runs directly above frame `index`, which hides its callers

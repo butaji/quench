@@ -1,5 +1,5 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 
@@ -40,7 +40,12 @@ fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
 
 use crate::modules::js::{define, get};
 fn format_error(context: &mut NativeContext<'_>) -> RootedError {
-    throw_plain_coded(context, Plain::SyntaxError, crate::modules::codes::TLS_CERT_ALTNAME_FORMAT, "Invalid subject alternative name string")
+    throw_plain_coded(
+        context,
+        Plain::SyntaxError,
+        crate::modules::codes::TLS_CERT_ALTNAME_FORMAT,
+        "Invalid subject alternative name string",
+    )
 }
 // JSON string boundaries follow ECMA-404. Parsing uses the shared VM JSON owner.
 fn quoted_end(text: &str) -> Option<usize> {
@@ -58,10 +63,7 @@ fn quoted_end(text: &str) -> Option<usize> {
     }
     None
 }
-fn alt_names(
-    context: &mut NativeContext<'_>,
-    text: &str,
-) -> Result<Vec<String>, RootedError> {
+fn alt_names(context: &mut NativeContext<'_>, text: &str) -> Result<Vec<String>, RootedError> {
     if !text.contains('"') {
         return Ok(text.split(", ").map(str::to_owned).collect());
     }
@@ -159,9 +161,12 @@ pub(crate) fn check_server_identity(
     let ascii_is_ip = context.call_rooted(is_ip_fn, net, &[ascii_root])?;
     if !context.truthy_rooted(hostname_is_ip)? && context.truthy_rooted(ascii_is_ip)? {
         let reason = "Host is a non-canonical IP address";
-        let error = plain_coded(context, Plain::Error, crate::modules::codes::TLS_CERT_ALTNAME_INVALID, &format!(
-            "Hostname/IP does not match certificate's altnames: {reason}"
-        ))?;
+        let error = plain_coded(
+            context,
+            Plain::Error,
+            crate::modules::codes::TLS_CERT_ALTNAME_INVALID,
+            &format!("Hostname/IP does not match certificate's altnames: {reason}"),
+        )?;
         let reason = context.string_rooted(reason);
         define(context, error, "reason", reason)?;
         let hostname = context.string_rooted(hostname);
@@ -203,8 +208,10 @@ pub(crate) fn check_server_identity(
             let host = pattern_text(context, ascii_root)?;
             let host = context.string_rooted(&host);
             let data = context.array_rooted(&[host])?;
-            let matcher = context
-                .host_function_with_data(crate::host::shared_vm::operation!("tlsMatchName"), data)?;
+            let matcher = context.host_function_with_data(
+                crate::host::shared_vm::operation!("tlsMatchName"),
+                data,
+            )?;
             if has_dns {
                 let some = get(context, dns_array, "some")?;
                 let valid = context.call_rooted(some, dns_array, &[matcher])?;
@@ -238,9 +245,12 @@ pub(crate) fn check_server_identity(
             "Cert does not contain a DNS name".to_owned()
         }
     };
-    let error = plain_coded(context, Plain::Error, crate::modules::codes::TLS_CERT_ALTNAME_INVALID, &format!(
-        "Hostname/IP does not match certificate's altnames: {reason}"
-    ))?;
+    let error = plain_coded(
+        context,
+        Plain::Error,
+        crate::modules::codes::TLS_CERT_ALTNAME_INVALID,
+        &format!("Hostname/IP does not match certificate's altnames: {reason}"),
+    )?;
     let reason = context.string_rooted(&reason);
     define(context, error, "reason", reason)?;
     let hostname = context.string_rooted(hostname);

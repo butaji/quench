@@ -1,9 +1,9 @@
 //! What a lane stack keeps alive (`LaneStack::extend_roots`): the values of its windows, the
 //! objects its activations name and what they own. One walk serves the stack of the running lane
 //! and every stack a nested run parked (`Vm::lane_roots`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 #[quench_macros::ext(LaneStackOps12)]
 impl LaneStack {
@@ -17,8 +17,13 @@ impl LaneStack {
             return;
         }
         let pc = pc as u32;
-        if let Some(ActivationKind::Wasm { pc: at, .. } | ActivationKind::WasmEntry { pc: at, .. }) =
-            self.activation_records.get_mut().last_mut().map(|activation| activation.kind_mut())
+        if let Some(
+            ActivationKind::Wasm { pc: at, .. } | ActivationKind::WasmEntry { pc: at, .. },
+        ) = self
+            .activation_records
+            .get_mut()
+            .last_mut()
+            .map(|activation| activation.kind_mut())
         {
             *at = pc;
         }
@@ -28,8 +33,8 @@ impl LaneStack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quench_runtime::test_host::TestHost;
     use quench_runtime::Engine;
+    use quench_runtime::test_host::TestHost;
 
     #[test]
     fn a_collection_in_a_nested_run_keeps_the_references_of_a_parked_wasm_activation() {
@@ -46,18 +51,28 @@ mod tests {
             std::ptr::null(),
             Registers(std::ptr::null_mut()),
             ProgramId::MAIN,
-            ActivationKind::Wasm { memory: MemoryView::NONE, frame_storage_bytes: std::mem::size_of_val(&registers), program: ProgramId::MAIN, pc: 0 },
+            ActivationKind::Wasm {
+                memory: MemoryView::NONE,
+                frame_storage_bytes: std::mem::size_of_val(&registers),
+                program: ProgramId::MAIN,
+                pc: 0,
+            },
         );
         let window = vm.lane_stack.values.top();
         // SAFETY: the fresh stack's capacity holds the window, the next one's context words and
         // the activation, and the window's values are initialized.
         unsafe {
             window.copy_from_nonoverlapping(registers.as_ptr(), registers.len());
-            vm.lane_stack.values.set_top(window.add(registers.len() + lane_values::CONTEXT));
+            vm.lane_stack
+                .values
+                .set_top(window.add(registers.len() + lane_values::CONTEXT));
             vm.lane_stack.push_activation(wasm, window);
         }
         vm.nested_lane_run([Value::UNDEFINED; 2], |vm| vm.collect_now(&program));
-        assert!(vm.heap.is_live(held), "the parked activation's reference survived the nested collection");
+        assert!(
+            vm.heap.is_live(held),
+            "the parked activation's reference survived the nested collection"
+        );
         vm.lane_stack.pop_activation();
         vm.lane_stack.values.clear();
     }

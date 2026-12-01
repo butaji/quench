@@ -20,7 +20,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// its functions do (`name_row`).
     pub(in crate::compile) fn frame_var(&self, atom: Atom) -> bool {
         self.function_scope.contains(&atom)
-            && (self.function_id != 0 || self.owner.module_goal || self.owner.eval_context.is_some() || self.owner.dynamic_binding_scopes != 0)
+            && (self.function_id != 0
+                || self.owner.module_goal
+                || self.owner.eval_context.is_some()
+                || self.owner.dynamic_binding_scopes != 0)
     }
 
     pub(super) fn is_compiler_binding(&self, atom: Atom) -> bool {
@@ -33,11 +36,19 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     pub(in crate::compile) fn push_private_bindings(&mut self, bindings: FxHashMap<Atom, Atom>) {
         self.push_lexical_bindings(bindings);
-        let scope = self.lexical_scopes.last_mut().expect("private lexical scope");
-        for kind in scope.kinds.values_mut() { *kind = LexicalBindingKind::PrivateName; }
+        let scope = self
+            .lexical_scopes
+            .last_mut()
+            .expect("private lexical scope");
+        for kind in scope.kinds.values_mut() {
+            *kind = LexicalBindingKind::PrivateName;
+        }
     }
 
-    pub(in crate::compile) fn push_body_lexical_bindings(&mut self, bindings: &[(Atom, LexicalBindingKind)]) {
+    pub(in crate::compile) fn push_body_lexical_bindings(
+        &mut self,
+        bindings: &[(Atom, LexicalBindingKind)],
+    ) {
         self.push_immutable_lexical_bindings(
             bindings.iter().map(|(atom, _)| (*atom, *atom)).collect(),
             bindings
@@ -78,7 +89,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         bindings: FxHashMap<Atom, Atom>,
         immutable: FxHashSet<Atom>,
     ) {
-        let kind = |atom| if immutable.contains(atom) { LexicalBindingKind::Immutable } else { LexicalBindingKind::Mutable };
+        let kind = |atom| {
+            if immutable.contains(atom) {
+                LexicalBindingKind::Immutable
+            } else {
+                LexicalBindingKind::Mutable
+            }
+        };
         let kinds = bindings.keys().map(|atom| (*atom, kind(atom))).collect();
         self.enter_lexical_scope(LexicalScope {
             bindings,
@@ -171,7 +188,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             self.collect_lexical_binding(statement, &mut scope, &mut immutable);
         }
         self.push_immutable_lexical_bindings(scope, immutable);
-        self.lexical_scopes.last_mut().expect("switch lexical scope").constants = None;
+        self.lexical_scopes
+            .last_mut()
+            .expect("switch lexical scope")
+            .constants = None;
         self.initialize_lexical_scope();
     }
 
@@ -232,7 +252,11 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         }
     }
 
-    pub(in crate::compile) fn push_catch_binding(&mut self, handler: &CatchClause<'_>, binding: Option<Atom>) {
+    pub(in crate::compile) fn push_catch_binding(
+        &mut self,
+        handler: &CatchClause<'_>,
+        binding: Option<Atom>,
+    ) {
         let mut scope = FxHashMap::default();
         let mut requires_initialization = false;
         if let Some(parameter) = &handler.param {

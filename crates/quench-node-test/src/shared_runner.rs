@@ -1,7 +1,7 @@
 //! Shared-VM worker adapter for the inventory-driven compatibility runner.
 
 use crate::NodeOutcome;
-use quench::shared_run::{execute_shared, EntryGoal, SharedCompletion, SharedInput};
+use quench::shared_run::{EntryGoal, SharedCompletion, SharedInput, execute_shared};
 use std::path::Path;
 
 pub fn run_file(path: &Path) -> NodeOutcome {

@@ -64,7 +64,12 @@ impl Vm {
 
     /// The text `String.raw` joins: each of `raw`'s segments, with the substitutions `args`
     /// past the template between them.
-    fn join_raw_segments(&mut self, p: &ResidualProgram, raw: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn join_raw_segments(
+        &mut self,
+        p: &ResidualProgram,
+        raw: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let atom = self.length_atom;
         let length = self.get_property(p, raw, atom)?;
         let length = self.regexp_to_length_value(p, length)?;
@@ -75,10 +80,11 @@ impl Vm {
             let segment = self.coerce_js_string(p, segment)?;
             output.push_js_string(&segment);
             if index + 1 < length
-                && let Some(substitution) = args.get(index + 1) {
-                    let substitution = self.coerce_js_string(p, *substitution)?;
-                    output.push_js_string(&substitution);
-                }
+                && let Some(substitution) = args.get(index + 1)
+            {
+                let substitution = self.coerce_js_string(p, *substitution)?;
+                output.push_js_string(&substitution);
+            }
         }
         Ok(self.heap.alloc_string(output))
     }

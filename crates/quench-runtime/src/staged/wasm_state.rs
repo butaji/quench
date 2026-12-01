@@ -11,11 +11,18 @@ use crate::bytecode::{Op, Register};
 #[derive(Clone, Copy)]
 pub(crate) enum WasmStateOperation {
     /// `destination = global bound in binding` (`WasmGlobalGet`).
-    GlobalGet { destination: Register, binding: Register },
+    GlobalGet {
+        destination: Register,
+        binding: Register,
+    },
     /// The global bound in `binding` `= source` (`WasmGlobalSet`).
     GlobalSet { source: Register, binding: Register },
     /// Every register of the window from `base`, `count` of them, `= constant` (`WasmFillRegisters`).
-    Fill { constant: Constant, base: Register, count: u16 },
+    Fill {
+        constant: Constant,
+        base: Register,
+        count: u16,
+    },
     /// `destination = slot of the running instance` (`WasmInstanceBinding`): the instance's slot
     /// the frame reads, which a memory binding's view update leaves to its hand handler.
     InstanceBinding { destination: Register, slot: u32 },
@@ -53,7 +60,10 @@ impl WasmStateOperation {
 
 impl<W, P> Operation<W, P> {
     /// The instance-state operation `instruction` denotes (`Decoder::WasmState`).
-    pub fn decode_wasm_state<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
+    pub fn decode_wasm_state<F: Fields>(
+        instruction: F,
+        context: DecodeContext<'_>,
+    ) -> Option<Self> {
         WasmStateOperation::decode(instruction, context).map(Self::WasmState)
     }
 }
@@ -67,7 +77,10 @@ pub(crate) fn step<F: Frame<Concrete>>(
     operation: WasmStateOperation,
 ) -> Step<u64, F::Control> {
     match operation {
-        WasmStateOperation::GlobalGet { destination, binding } => {
+        WasmStateOperation::GlobalGet {
+            destination,
+            binding,
+        } => {
             let Some(binding) = frame.wasm_read(stage, binding, WasmRep::Tagged) else {
                 return Step::Unresolved;
             };
@@ -91,7 +104,11 @@ pub(crate) fn step<F: Frame<Concrete>>(
                 None => Step::Unresolved,
             }
         }
-        WasmStateOperation::Fill { constant, base, count } => {
+        WasmStateOperation::Fill {
+            constant,
+            base,
+            count,
+        } => {
             let (word, fact) = frame.constant(stage, constant);
             for register in base..base + count {
                 frame.write(stage, register, word, fact);

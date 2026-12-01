@@ -32,10 +32,7 @@ fn set(
     context.set_property_rooted(socket, key, value, socket)?;
     Ok(())
 }
-fn seconds(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<RootId, RootedError> {
+fn seconds(context: &mut NativeContext<'_>, value: RootId) -> Result<RootId, RootedError> {
     let scale = context.number(MILLISECONDS_PER_SECOND);
     let quotient = context.arithmetic_rooted(NativeArithmetic::Divide, value, scale)?;
     let mask = context.number(SIGNED_INTEGER_MASK);
@@ -58,9 +55,7 @@ pub(crate) fn install(
         context.define_data_property_rooted(data, key, symbol, false, false, false)?;
     }
     let retained = context.retain(data)?;
-    node_state(context)
-        .borrow_mut()
-        .net_socket_option_keys = Some(retained);
+    node_state(context).borrow_mut().net_socket_option_keys = Some(retained);
     let initialize = context.host_function_with_data(
         crate::host::shared_vm::operation!("netSocketInitializeOptions"),
         data,
@@ -129,10 +124,7 @@ pub(crate) fn initialize(
     let socket = args[0];
     let handle = get(context, socket, "_handle")?;
     if let Some(id) = super::net_reference_shared_vm::optional_handle_id(context, handle)? {
-        let already_registered = node_state(context)
-            .borrow()
-            .net_sockets
-            .contains_key(&id);
+        let already_registered = node_state(context).borrow().net_sockets.contains_key(&id);
         if !already_registered {
             super::net_shared_vm::register_socket(context, socket, id)?;
         }
@@ -321,7 +313,11 @@ pub(crate) fn initialize_server(
             .and_then(|value| value.as_number())
             .is_some_and(|value| value < 0.0)
     {
-        high_water = super::stream_shared_vm::state::get_default_high_water_mark(context, undefined, &[object_mode])?;
+        high_water = super::stream_shared_vm::state::get_default_high_water_mark(
+            context,
+            undefined,
+            &[object_mode],
+        )?;
     }
     let allow = get(context, options, "allowHalfOpen")?;
     let allow = if context.truthy_rooted(allow)? {

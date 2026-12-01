@@ -54,15 +54,31 @@ pub fn resume_fixed_space(next: usize) {
 ///
 /// # Safety
 /// As `libc::mmap` with a null hint: the mapping aliases nothing the process holds.
-pub unsafe fn map_anonymous(length: usize, protection: libc::c_int, flags: libc::c_int) -> *mut libc::c_void {
+pub unsafe fn map_anonymous(
+    length: usize,
+    protection: libc::c_int,
+    flags: libc::c_int,
+) -> *mut libc::c_void {
     let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | flags;
     #[cfg(target_os = "linux")]
     {
         let span = length.div_ceil(FIXED_ALIGN) * FIXED_ALIGN;
         let start = NEXT.fetch_add(span, Ordering::Relaxed);
-        if start.checked_add(span).is_some_and(|end| end <= FIXED_SPACE_END) {
+        if start
+            .checked_add(span)
+            .is_some_and(|end| end <= FIXED_SPACE_END)
+        {
             // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
-            let mapped = unsafe { libc::mmap(start as *mut libc::c_void, length, protection, flags | MAP_FIXED_NOREPLACE, -1, 0) };
+            let mapped = unsafe {
+                libc::mmap(
+                    start as *mut libc::c_void,
+                    length,
+                    protection,
+                    flags | MAP_FIXED_NOREPLACE,
+                    -1,
+                    0,
+                )
+            };
             if mapped as usize == start {
                 return mapped;
             }

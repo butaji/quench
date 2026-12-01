@@ -60,7 +60,10 @@ impl Default for FunctionTable<'_> {
 impl<'a> FunctionTable<'a> {
     /// A table whose first id follows the `program`'s functions: a chunk's.
     pub(super) fn chunk(program: &'a [crate::bytecode::FunctionSlot]) -> Self {
-        Self::Entries { program, entries: Vec::new() }
+        Self::Entries {
+            program,
+            entries: Vec::new(),
+        }
     }
 
     fn entry(&self, id: u32) -> Option<&FunctionEntry> {
@@ -72,7 +75,9 @@ impl<'a> FunctionTable<'a> {
 
     fn entry_mut(&mut self, id: u32) -> Option<&mut FunctionEntry> {
         match self {
-            Self::Entries { program, entries } => entries.get_mut(id.checked_sub(program.len() as u32)? as usize),
+            Self::Entries { program, entries } => {
+                entries.get_mut(id.checked_sub(program.len() as u32)? as usize)
+            }
             Self::Replay { .. } => None,
         }
     }
@@ -131,7 +136,11 @@ impl<'a> FunctionTable<'a> {
     pub(super) fn get_mut(&mut self, id: u32) -> Option<&mut crate::bytecode::Function> {
         match self {
             Self::Replay { target, record, .. } => {
-                if id == *target { record.as_deref_mut() } else { None }
+                if id == *target {
+                    record.as_deref_mut()
+                } else {
+                    None
+                }
             }
             Self::Entries { .. } => match self.entry_mut(id)? {
                 FunctionEntry::Compiled(function) => Some(function),
@@ -146,7 +155,9 @@ impl<'a> FunctionTable<'a> {
     pub(super) fn header_without_record(&self, id: u32) -> Option<crate::bytecode::FunctionHeader> {
         match self {
             Self::Replay { program, .. } => Some(program.get(id as usize)?.header()),
-            Self::Entries { program, .. } if (id as usize) < program.len() => Some(program[id as usize].header()),
+            Self::Entries { program, .. } if (id as usize) < program.len() => {
+                Some(program[id as usize].header())
+            }
             Self::Entries { .. } => match self.entry(id)? {
                 FunctionEntry::Released(released) => Some(released.header),
                 _ => None,
@@ -193,10 +204,12 @@ impl<'a> FunctionTable<'a> {
 
     pub(super) fn first_mut(&mut self) -> Option<&mut crate::bytecode::Function> {
         match self {
-            Self::Entries { program, entries } if program.is_empty() => match entries.first_mut()? {
-                FunctionEntry::Compiled(function) => Some(function),
-                _ => None,
-            },
+            Self::Entries { program, entries } if program.is_empty() => {
+                match entries.first_mut()? {
+                    FunctionEntry::Compiled(function) => Some(function),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -205,7 +218,9 @@ impl<'a> FunctionTable<'a> {
     pub(super) fn into_entries(self) -> Vec<FunctionEntry> {
         match self {
             Self::Entries { entries, .. } => entries,
-            Self::Replay { record, .. } => record.into_iter().map(FunctionEntry::Compiled).collect(),
+            Self::Replay { record, .. } => {
+                record.into_iter().map(FunctionEntry::Compiled).collect()
+            }
         }
     }
 
@@ -229,11 +244,15 @@ pub(super) struct FunctionRecords<T> {
 impl<T: Clone + Default> FunctionRecords<T> {
     /// Records for the functions from id `base` on.
     pub(super) fn from_base(base: u32) -> Self {
-        Self { base, entries: Vec::new() }
+        Self {
+            base,
+            entries: Vec::new(),
+        }
     }
 
     fn index(&self, id: u32) -> usize {
-        id.checked_sub(self.base).expect("a record lies at or after the first function made") as usize
+        id.checked_sub(self.base)
+            .expect("a record lies at or after the first function made") as usize
     }
 
     pub(super) fn set(&mut self, id: u32, value: T) {
@@ -265,7 +284,9 @@ impl<T: Clone + Default> FunctionRecords<T> {
 
     /// The records from id `from` on.
     pub(super) fn after(&self, from: u32) -> &[T] {
-        self.entries.get(from.saturating_sub(self.base) as usize..).unwrap_or_default()
+        self.entries
+            .get(from.saturating_sub(self.base) as usize..)
+            .unwrap_or_default()
     }
 
     /// The records in id order.

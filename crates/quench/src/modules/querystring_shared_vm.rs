@@ -1,6 +1,6 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::js::{arg, Context};
+use crate::modules::js::{Context, arg};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) const PERCENT: u16 = b'%' as u16;
@@ -28,22 +28,61 @@ const SUPPLEMENTARY_START: u32 = 0x10000;
 
 /// The exports, in Node's order: (export, function name, operation, length).
 const EXPORTS: &[(&str, &str, crate::host::shared_vm::MarkedOperation, f64)] = &[
-    ("unescapeBuffer", "unescapeBuffer", crate::host::shared_vm::marked_operation!("querystringUnescapeBuffer"), 2.0),
-    ("unescape", "qsUnescape", crate::host::shared_vm::marked_operation!("querystringUnescape"), 2.0),
-    ("escape", "qsEscape", crate::host::shared_vm::marked_operation!("querystringEscape"), 1.0),
-    ("stringify", "stringify", crate::host::shared_vm::marked_operation!("querystringStringify"), 4.0),
-    ("encode", "stringify", crate::host::shared_vm::marked_operation!("querystringStringify"), 4.0),
-    ("parse", "parse", crate::host::shared_vm::marked_operation!("querystringParse"), 4.0),
-    ("decode", "parse", crate::host::shared_vm::marked_operation!("querystringParse"), 4.0),
+    (
+        "unescapeBuffer",
+        "unescapeBuffer",
+        crate::host::shared_vm::marked_operation!("querystringUnescapeBuffer"),
+        2.0,
+    ),
+    (
+        "unescape",
+        "qsUnescape",
+        crate::host::shared_vm::marked_operation!("querystringUnescape"),
+        2.0,
+    ),
+    (
+        "escape",
+        "qsEscape",
+        crate::host::shared_vm::marked_operation!("querystringEscape"),
+        1.0,
+    ),
+    (
+        "stringify",
+        "stringify",
+        crate::host::shared_vm::marked_operation!("querystringStringify"),
+        4.0,
+    ),
+    (
+        "encode",
+        "stringify",
+        crate::host::shared_vm::marked_operation!("querystringStringify"),
+        4.0,
+    ),
+    (
+        "parse",
+        "parse",
+        crate::host::shared_vm::marked_operation!("querystringParse"),
+        4.0,
+    ),
+    (
+        "decode",
+        "parse",
+        crate::host::shared_vm::marked_operation!("querystringParse"),
+        4.0,
+    ),
 ];
 
 /// `noEscape`: the characters `querystring.escape` keeps.
 fn unreserved(unit: u16) -> bool {
-    u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!'()*-._~".contains(&byte))
+    u8::try_from(unit)
+        .is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!'()*-._~".contains(&byte))
 }
 
 fn hex_value(unit: u16) -> Option<u8> {
-    u8::try_from(unit).ok().and_then(|byte| (byte as char).to_digit(16)).map(|digit| digit as u8)
+    u8::try_from(unit)
+        .ok()
+        .and_then(|byte| (byte as char).to_digit(16))
+        .map(|digit| digit as u8)
 }
 
 /// `node:querystring`. Its functions share data (`Codecs`): the module and its own codecs.
@@ -53,7 +92,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let mut created: Vec<(quench_runtime::HostFunctionId, RootId)> = Vec::new();
     for &(export, name, operation, length) in EXPORTS {
         let operation_name = operation.id();
-        let function = match created.iter().find(|(existing, _)| *existing == operation_name) {
+        let function = match created
+            .iter()
+            .find(|(existing, _)| *existing == operation_name)
+        {
             Some(&(_, function)) => function,
             None => {
                 let function = c.host_function_named_with_data(operation_name, name, data)?;
@@ -81,7 +123,8 @@ use crate::modules::util_shared_vm::type_of_value as type_of;
 /// surrogate at the end of the string.
 pub(crate) fn encode_units(units: &[u16], keep: fn(u16) -> bool) -> Option<Vec<u16>> {
     let mut output = Vec::with_capacity(units.len());
-    let push_byte = |output: &mut Vec<u16>, byte: u32| output.extend(format!("%{byte:02X}").encode_utf16());
+    let push_byte =
+        |output: &mut Vec<u16>, byte: u32| output.extend(format!("%{byte:02X}").encode_utf16());
     let mut index = 0;
     while index < units.len() {
         let unit = units[index];
@@ -97,15 +140,24 @@ pub(crate) fn encode_units(units: &[u16], keep: fn(u16) -> bool) -> Option<Vec<u
             push_byte(&mut output, CONTINUATION | (code & CONTINUATION_BITS));
         } else if !(SURROGATE_START..SURROGATE_END).contains(&unit) {
             push_byte(&mut output, THREE_BYTE_LEAD | (code >> 12));
-            push_byte(&mut output, CONTINUATION | ((code >> 6) & CONTINUATION_BITS));
+            push_byte(
+                &mut output,
+                CONTINUATION | ((code >> 6) & CONTINUATION_BITS),
+            );
             push_byte(&mut output, CONTINUATION | (code & CONTINUATION_BITS));
         } else {
             index += 1;
             let low = u32::from(*units.get(index)?) & SURROGATE_BITS;
             let point = SUPPLEMENTARY_START + (((code & SURROGATE_BITS) << 10) | low);
             push_byte(&mut output, FOUR_BYTE_LEAD | (point >> 18));
-            push_byte(&mut output, CONTINUATION | ((point >> 12) & CONTINUATION_BITS));
-            push_byte(&mut output, CONTINUATION | ((point >> 6) & CONTINUATION_BITS));
+            push_byte(
+                &mut output,
+                CONTINUATION | ((point >> 12) & CONTINUATION_BITS),
+            );
+            push_byte(
+                &mut output,
+                CONTINUATION | ((point >> 6) & CONTINUATION_BITS),
+            );
             push_byte(&mut output, CONTINUATION | (point & CONTINUATION_BITS));
         }
         index += 1;
@@ -125,7 +177,11 @@ fn invalid_uri(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
 }
 
 /// `querystring.escape(str)`.
-pub(crate) fn escape(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn escape(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let units = c.to_string_code_units(value)?;
     match encode_units(&units, unreserved) {
@@ -168,7 +224,11 @@ fn unescape_bytes(units: &[u16], decode_spaces: bool) -> (Vec<u8>, bool) {
 }
 
 /// `querystring.unescapeBuffer(s, decodeSpaces)`.
-pub(crate) fn unescape_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn unescape_buffer(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let decode_spaces = arg(c, args, 1);
     let decode_spaces = c.truthy_rooted(decode_spaces)?;
@@ -178,7 +238,11 @@ pub(crate) fn unescape_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 }
 
 /// `qsUnescape`: `decodeURIComponent`, or `unescapeBuffer(s).toString()` when it throws.
-fn unescape_units(c: &mut Context<'_>, value: RootId, decode_spaces: bool) -> Result<Vec<u16>, RootedError> {
+fn unescape_units(
+    c: &mut Context<'_>,
+    value: RootId,
+    decode_spaces: bool,
+) -> Result<Vec<u16>, RootedError> {
     let global = c.global_root()?;
     let decode = c.get_named_property_rooted(global, "decodeURIComponent")?;
     let undefined = c.undefined();
@@ -191,7 +255,11 @@ fn unescape_units(c: &mut Context<'_>, value: RootId, decode_spaces: bool) -> Re
 }
 
 /// `querystring.unescape(s, decodeSpaces)`.
-pub(crate) fn unescape(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn unescape(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let decode_spaces = arg(c, args, 1);
     let decode_spaces = c.truthy_rooted(decode_spaces)?;
@@ -223,7 +291,11 @@ fn codecs(c: &mut Context<'_>) -> Result<Codecs, RootedError> {
 }
 
 /// `encodeStringified` with Node's escape (`None`), or `encodeStringifiedCustom`.
-fn stringify_value(c: &mut Context<'_>, value: RootId, encoder: Option<RootId>) -> Result<Vec<u16>, RootedError> {
+fn stringify_value(
+    c: &mut Context<'_>,
+    value: RootId,
+    encoder: Option<RootId>,
+) -> Result<Vec<u16>, RootedError> {
     let finite_number = type_of(c, value) == ValueType::Number && c.to_number(value)?.is_finite();
     let Some(encoder) = encoder else {
         let text = match type_of(c, value) {
@@ -261,7 +333,12 @@ fn stringify_value(c: &mut Context<'_>, value: RootId, encoder: Option<RootId>) 
 }
 
 /// A separator argument: its code units, or the default when it is falsy.
-fn separator(c: &mut Context<'_>, args: &[RootId], index: usize, default: u16) -> Result<Vec<u16>, RootedError> {
+fn separator(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    index: usize,
+    default: u16,
+) -> Result<Vec<u16>, RootedError> {
     let value = arg(c, args, index);
     if c.truthy_rooted(value)? {
         c.to_string_code_units(value)
@@ -271,7 +348,11 @@ fn separator(c: &mut Context<'_>, args: &[RootId], index: usize, default: u16) -
 }
 
 /// `querystring.stringify(obj, sep, eq, options)`.
-pub(crate) fn stringify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn stringify(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let object = arg(c, args, 0);
     let separator_units = separator(c, args, 1, DEFAULT_SEPARATOR)?;
     let equals_units = separator(c, args, 2, DEFAULT_EQUALS)?;
@@ -328,7 +409,12 @@ enum Decoder {
 
 impl Decoder {
     /// `decodeStr`: the decoder, falling back to `QueryString.unescape(s, true)` when it throws.
-    fn decode(self, c: &mut Context<'_>, module: RootId, units: &[u16]) -> Result<Vec<u16>, RootedError> {
+    fn decode(
+        self,
+        c: &mut Context<'_>,
+        module: RootId,
+        units: &[u16],
+    ) -> Result<Vec<u16>, RootedError> {
         let text = c.string_units_rooted(units);
         match self {
             Decoder::Own => unescape_units(c, text, false),
@@ -351,10 +437,25 @@ impl Decoder {
 /// `addKeyVal`: a repeated key collects its values in an array.
 #[allow(clippy::too_many_arguments)]
 fn add_pair(
-    c: &mut Context<'_>, result: RootId, module: RootId, key: &[u16], value: &[u16], key_encoded: bool, value_encoded: bool, decoder: Decoder,
+    c: &mut Context<'_>,
+    result: RootId,
+    module: RootId,
+    key: &[u16],
+    value: &[u16],
+    key_encoded: bool,
+    value_encoded: bool,
+    decoder: Decoder,
 ) -> Result<(), RootedError> {
-    let key = if !key.is_empty() && key_encoded { decoder.decode(c, module, key)? } else { key.to_vec() };
-    let value = if !value.is_empty() && value_encoded { decoder.decode(c, module, value)? } else { value.to_vec() };
+    let key = if !key.is_empty() && key_encoded {
+        decoder.decode(c, module, key)?
+    } else {
+        key.to_vec()
+    };
+    let value = if !value.is_empty() && value_encoded {
+        decoder.decode(c, module, value)?
+    } else {
+        value.to_vec()
+    };
     let key = c.string_units_rooted(&key);
     let value = c.string_units_rooted(&value);
     let current = c.get_property_rooted(result, key)?;
@@ -371,7 +472,11 @@ fn add_pair(
 }
 
 /// `querystring.parse(qs, sep, eq, options)`, Node's single-pass scanner.
-pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parse(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = arg(c, args, 0);
     let result = c.null_object_rooted()?;
     let units = match c.string_code_units(input)? {
@@ -395,8 +500,16 @@ pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
         }
     }
     let custom = !c.strict_equal_rooted(decoder, codecs.unescape)?;
-    let decoder = if custom { Decoder::Custom(decoder) } else { Decoder::Own };
-    let plus: Vec<u16> = if custom { "%20".encode_utf16().collect() } else { vec![u16::from(SPACE)] };
+    let decoder = if custom {
+        Decoder::Custom(decoder)
+    } else {
+        Decoder::Own
+    };
+    let plus: Vec<u16> = if custom {
+        "%20".encode_utf16().collect()
+    } else {
+        vec![u16::from(SPACE)]
+    };
     let module = codecs.module;
     let (mut last, mut separator_index, mut equals_index) = (0, 0, 0);
     let (mut key, mut value): (Vec<u16>, Vec<u16>) = (Vec::new(), Vec::new());
@@ -427,7 +540,16 @@ pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
                 } else if last < end {
                     value.extend_from_slice(&units[last..end]);
                 }
-                add_pair(c, result, module, &key, &value, key_encoded, value_encoded, decoder)?;
+                add_pair(
+                    c,
+                    result,
+                    module,
+                    &key,
+                    &value,
+                    key_encoded,
+                    value_encoded,
+                    decoder,
+                )?;
                 pairs -= 1.0;
                 if pairs == 0.0 {
                     return Ok(result);
@@ -518,6 +640,15 @@ pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
     } else if equals_index == 0 && key.is_empty() {
         return Ok(result);
     }
-    add_pair(c, result, module, &key, &value, key_encoded, value_encoded, decoder)?;
+    add_pair(
+        c,
+        result,
+        module,
+        &key,
+        &value,
+        key_encoded,
+        value_encoded,
+        decoder,
+    )?;
     Ok(result)
 }

@@ -12,7 +12,8 @@ impl Vm {
         let prototype_atom = self.prototype_atom();
         let prototype = self.constructor_prototype_value(p, new_target)?;
         let prototype = if prototype.is_null() || self.object_data(prototype).is_none() {
-            let Some(intrinsic) = TypedArrayKind::of_constructor(native).map(TypedArrayKind::name)
+            let Some(intrinsic) = TypedArrayKind::of_constructor(native)
+                .map(TypedArrayKind::name)
                 .or_else(|| match native {
                     Native::Object => Some("Object"),
                     Native::Function => Some("Function"),
@@ -200,7 +201,9 @@ impl Vm {
             | Native::TemporalPlainMonthDay
             | Native::TemporalPlainYearMonth
             | Native::TemporalZonedDateTime
-            | Native::TemporalInstant => super::super::layer_hooks::intl_temporal_construct(self, p, native, args, new_target),
+            | Native::TemporalInstant => super::super::layer_hooks::intl_temporal_construct(
+                self, p, native, args, new_target,
+            ),
             Native::AggregateError => self.construct_aggregate_error(p, args, new_target),
             Native::Symbol => Err(self.type_error(p, "Symbol is not a constructor".into())),
             Native::Error

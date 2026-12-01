@@ -6,25 +6,65 @@ use quench_runtime::{Engine, ResidualProgram};
 
 /// Each function's declared facts, in function order: its parameters' language sets, and its
 /// declared return (`DECLARED_ANY`'s bits where none), with every annotated local named in `locals`.
-fn facts(program: &ResidualProgram, locals: &[&str]) -> Vec<(String, Vec<u16>, Option<u16>, Vec<Option<u16>>)> {
+fn facts(
+    program: &ResidualProgram,
+    locals: &[&str],
+) -> Vec<(String, Vec<u16>, Option<u16>, Vec<Option<u16>>)> {
     let declared = program.declared_types.as_deref();
-    (0..program.functions.len()).map(|index| {
-        let function = program.function(index);
-        let name = function.name.map(|atom| program.atoms.get(atom as usize).unwrap_or_default().to_string()).unwrap_or_default();
-        let start = function.source_span.map(|span| span.start);
-        let returns = declared.zip(start).and_then(|(declared, start)| declared.declared_signature(start)).map(|signature| signature.returns);
-        let locals = locals.iter().map(|local| declared.and_then(|declared| declared.declared_local(start.unwrap_or(u32::MAX), local))).collect();
-        (name, function.declared_parameters().to_vec(), returns, locals)
-    }).collect()
+    (0..program.functions.len())
+        .map(|index| {
+            let function = program.function(index);
+            let name = function
+                .name
+                .map(|atom| {
+                    program
+                        .atoms
+                        .get(atom as usize)
+                        .unwrap_or_default()
+                        .to_string()
+                })
+                .unwrap_or_default();
+            let start = function.source_span.map(|span| span.start);
+            let returns = declared
+                .zip(start)
+                .and_then(|(declared, start)| declared.declared_signature(start))
+                .map(|signature| signature.returns);
+            let locals = locals
+                .iter()
+                .map(|local| {
+                    declared.and_then(|declared| {
+                        declared.declared_local(start.unwrap_or(u32::MAX), local)
+                    })
+                })
+                .collect();
+            (
+                name,
+                function.declared_parameters().to_vec(),
+                returns,
+                locals,
+            )
+        })
+        .collect()
 }
 
 fn same_facts(javascript: &str, typescript: &str, locals: &[&str]) {
-    let js = Engine::specialize(javascript, "jsdoc.js").unwrap_or_else(|errors| panic!("{errors:?}"));
-    let ts = Engine::specialize_typescript(typescript, "jsdoc.ts").unwrap_or_else(|errors| panic!("{errors:?}"));
+    let js =
+        Engine::specialize(javascript, "jsdoc.js").unwrap_or_else(|errors| panic!("{errors:?}"));
+    let ts = Engine::specialize_typescript(typescript, "jsdoc.ts")
+        .unwrap_or_else(|errors| panic!("{errors:?}"));
     let (js_facts, ts_facts) = (facts(&js, locals), facts(&ts, locals));
-    assert!(ts_facts.iter().any(|(_, parameters, returns, locals)| !parameters.is_empty() || returns.is_some() || locals.iter().any(Option::is_some)),
-        "the TypeScript twin declares something: {ts_facts:?}");
-    assert_eq!(js_facts, ts_facts, "JSDoc and TypeScript give the same facts");
+    assert!(
+        ts_facts
+            .iter()
+            .any(|(_, parameters, returns, locals)| !parameters.is_empty()
+                || returns.is_some()
+                || locals.iter().any(Option::is_some)),
+        "the TypeScript twin declares something: {ts_facts:?}"
+    );
+    assert_eq!(
+        js_facts, ts_facts,
+        "JSDoc and TypeScript give the same facts"
+    );
 }
 
 #[test]

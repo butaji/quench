@@ -9,7 +9,11 @@ impl Vm {
     /// the chain object by object: an ordinary object's names come from its shape through the
     /// same per-object step (`for_in_ordinary_names`), an exotic one (Proxy, array, typed array,
     /// String wrapper, module namespace) through its own key and [[GetOwnProperty]] reads.
-    pub(in crate::vm) fn object_for_in_keys(&mut self, p: &ResidualProgram, object: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn object_for_in_keys(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+    ) -> Result<Value, JsError> {
         if let Some(keys) = self.shape_for_in_keys(object) {
             return Ok(keys);
         }
@@ -64,7 +68,8 @@ impl Vm {
             } else {
                 self.collect_own_for_in_keys(p, current_root, visited_names, keys, own_keys)?;
             }
-            current = self.object_get_prototype_of(p, self.heap.root_value(current_root).unwrap())?;
+            current =
+                self.object_get_prototype_of(p, self.heap.root_value(current_root).unwrap())?;
         }
         Ok(())
     }
@@ -145,7 +150,12 @@ impl Vm {
 
     /// The enumerability of `object`'s own key `atom` at `slot`, read from the slot's attributes.
     /// A slot without attributes of its own is a side descriptor, or enumerable by default.
-    pub(in crate::vm) fn own_slot_enumerable(&self, object: Value, atom: Atom, slot: usize) -> bool {
+    pub(in crate::vm) fn own_slot_enumerable(
+        &self,
+        object: Value,
+        atom: Atom,
+        slot: usize,
+    ) -> bool {
         let Some(data) = self.object_data(object) else {
             return true;
         };

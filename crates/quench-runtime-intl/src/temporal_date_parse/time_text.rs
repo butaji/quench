@@ -118,7 +118,9 @@ fn invalid_compact_time(value: &str) -> bool {
     if !valid_length || !clock.bytes().all(|byte| byte.is_ascii_digit()) {
         return true;
     }
-    let hour = clock[..TIME_FIELD_DIGITS].parse::<u32>().unwrap_or(u32::MAX);
+    let hour = clock[..TIME_FIELD_DIGITS]
+        .parse::<u32>()
+        .unwrap_or(u32::MAX);
     let minute = clock
         .get(TIME_FIELD_DIGITS..COMPACT_TIME_MINUTE_END)
         .and_then(|field| field.parse::<u32>().ok())

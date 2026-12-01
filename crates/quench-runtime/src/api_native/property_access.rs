@@ -78,7 +78,10 @@ impl<'a> NativeContext<'a> {
     ) -> Result<bool, RootedError> {
         let result = fields
             .try_map_values(|root| self.vm.embedding_value(root))
-            .and_then(|fields| self.vm.embedding_define_property_fields(object, key, fields));
+            .and_then(|fields| {
+                self.vm
+                    .embedding_define_property_fields(object, key, fields)
+            });
         result.map_err(|error| self.error(error))
     }
 
@@ -119,7 +122,11 @@ impl<'a> NativeContext<'a> {
 
     /// `startup_data_property_rooted` for a holder's member that may still be a lazy data
     /// property: the member's group materializes first, so the captured value is the built one.
-    pub fn materialized_startup_data_property_rooted(&mut self, holder: RootId, name: &str) -> Result<Option<RootId>, RootedError> {
+    pub fn materialized_startup_data_property_rooted(
+        &mut self,
+        holder: RootId,
+        name: &str,
+    ) -> Result<Option<RootId>, RootedError> {
         let value = self
             .vm
             .materialized_startup_data_property_rooted(holder, name)
@@ -160,10 +167,18 @@ impl<'a> NativeContext<'a> {
     /// `Object.keys(object)` with each key's text and value, where reading them runs no guest
     /// code (`Vm::plain_enumerable_entries`); `None` when the caller must read them as guest
     /// code would.
-    pub fn plain_enumerable_entries_rooted(&mut self, object: RootId) -> Option<Vec<(String, RootId)>> {
+    pub fn plain_enumerable_entries_rooted(
+        &mut self,
+        object: RootId,
+    ) -> Option<Vec<(String, RootId)>> {
         let object = self.vm.root_value(object)?;
         let entries = self.vm.plain_enumerable_entries(object)?;
-        Some(entries.into_iter().map(|(key, value)| (key, self.scoped_value(value))).collect())
+        Some(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key, self.scoped_value(value)))
+                .collect(),
+        )
     }
 
     /// Capture an object template (`Vm::capture_object_template`) of `template`'s graph,
@@ -182,15 +197,26 @@ impl<'a> NativeContext<'a> {
             .iter()
             .map(|&(holder, key)| Some((self.vm.root_value(holder)?, self.vm.root_value(key)?)))
             .collect::<Option<Vec<_>>>()?;
-        let parameters = parameters.iter().map(|&key| self.vm.root_value(key)).collect::<Option<Vec<_>>>()?;
-        self.vm.capture_object_template(template, witness, &probes, &parameters)
+        let parameters = parameters
+            .iter()
+            .map(|&key| self.vm.root_value(key))
+            .collect::<Option<Vec<_>>>()?;
+        self.vm
+            .capture_object_template(template, witness, &probes, &parameters)
     }
 
     /// A copy of object template `id` with `arguments` in its parameters
     /// (`Vm::instantiate_object_template`), or `None` when its construction's reads no longer
     /// hold and the caller must construct.
-    pub fn instantiate_object_template_rooted(&mut self, id: u32, arguments: &[RootId]) -> Option<RootId> {
-        let arguments = arguments.iter().map(|&argument| self.vm.root_value(argument)).collect::<Option<smallvec::SmallVec<[_; 16]>>>()?;
+    pub fn instantiate_object_template_rooted(
+        &mut self,
+        id: u32,
+        arguments: &[RootId],
+    ) -> Option<RootId> {
+        let arguments = arguments
+            .iter()
+            .map(|&argument| self.vm.root_value(argument))
+            .collect::<Option<smallvec::SmallVec<[_; 16]>>>()?;
         let copy = self.vm.instantiate_object_template(id, &arguments)?;
         Some(self.scoped_value(copy))
     }
@@ -231,13 +257,25 @@ impl<'a> NativeContext<'a> {
     }
 
     /// Perform strict guest deletion, including proxy traps and primitive boxing.
-    pub fn delete_property_strict_rooted(&mut self, object: RootId, key: RootId) -> Result<(), RootedError> {
-        self.vm.delete_property_strict_rooted(object, key).map_err(|error| self.error(error))
+    pub fn delete_property_strict_rooted(
+        &mut self,
+        object: RootId,
+        key: RootId,
+    ) -> Result<(), RootedError> {
+        self.vm
+            .delete_property_strict_rooted(object, key)
+            .map_err(|error| self.error(error))
     }
 
     /// Guest deletion without strict-mode rejection of a non-configurable property.
-    pub fn delete_property_rooted(&mut self, object: RootId, key: RootId) -> Result<bool, RootedError> {
-        self.vm.delete_property_rooted(object, key).map_err(|error| self.error(error))
+    pub fn delete_property_rooted(
+        &mut self,
+        object: RootId,
+        key: RootId,
+    ) -> Result<bool, RootedError> {
+        self.vm
+            .delete_property_rooted(object, key)
+            .map_err(|error| self.error(error))
     }
 
     pub fn set_property_rooted(

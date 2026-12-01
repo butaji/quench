@@ -5,9 +5,9 @@
 //! made where and as the general loop makes it, so a derived construction runs in the lane from
 //! its `new` to its return, its parents' frames included. Beside frameless activations, whose
 //! `new.target` and `this` binding no frame holds, each takes the general path, as before.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 script_handler! {
     /// `super(...)` in the frame the lane runs (a derived constructor's, or an arrow's inside
@@ -33,7 +33,11 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
     // SAFETY: the running lane's context.
     let (calls, constructs) = unsafe { ((*cx).script_calls, (*cx).script_constructs) };
     if vm.lane_stack.has_frames()
-        || !quench_runtime::staged::call_construct::concrete_admits_construct(calls, constructs, vm.construct_target.is_some())
+        || !quench_runtime::staged::call_construct::concrete_admits_construct(
+            calls,
+            constructs,
+            vm.construct_target.is_some(),
+        )
         || returns && !returning_call_admitted(cx)
     {
         return exit(ip);
@@ -57,7 +61,16 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
         std::ptr::slice_from_raw_parts(unsafe { r.0.add(usize::from(i.c)) }, argc)
     };
     let new_target = (parent, construction.new_target);
-    push_construction_frame(cx, ip, i, frame, construction.target, new_target, (construction.this, construction.completion), arguments)
+    push_construction_frame(
+        cx,
+        ip,
+        i,
+        frame,
+        construction.target,
+        new_target,
+        (construction.this, construction.completion),
+        arguments,
+    )
 }
 
 /// A construction of user constructor `callee` pushed in place from frame `frame`, the one the
@@ -90,25 +103,39 @@ pub(crate) fn push_construction_frame(
     let call_pc = unsafe { record_pc(cx, ip) } as usize;
     vm.frames[frame].pc = call_pc + 1;
     vm.frames[frame].pc_is_resume = true;
-    vm.set_construct_target(Some(quench_runtime::vm::activation::ConstructionTarget { callee, new_target }));
-    let caller_program = (program != unsafe { (*cx).program }).then(|| enter_callee_program(cx, program));
+    vm.set_construct_target(Some(quench_runtime::vm::activation::ConstructionTarget {
+        callee,
+        new_target,
+    }));
+    let caller_program =
+        (program != unsafe { (*cx).program }).then(|| enter_callee_program(cx, program));
     // SAFETY: the context's program is now the callee's, which outlives the lane run; the
     // arguments are registers of the caller frame or a list the caller holds, which the push
     // neither moves nor frees before it copies them.
     let (code, arguments) = unsafe { (&*(*cx).code, &*arguments) };
-    let pushed = vm.push_general_user_frame(code, id, env, this, arguments, CallContext::user_function(id, callee));
+    let pushed = vm.push_general_user_frame(
+        code,
+        id,
+        env,
+        this,
+        arguments,
+        CallContext::user_function(id, callee),
+    );
     vm.set_construct_target(None);
     match pushed {
-        Ok(call_guard) => enter_pushed_constructor(cx, PendingGeneralCall {
-            caller: frame,
-            caller_cursor: None,
-            call_pc: call_pc as u32,
-            destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
-            completion,
-            returns: i.a & quench_runtime::bytecode::RETURN_REGISTER != 0,
-            call_guard: Some(call_guard),
-            caller_program,
-        }),
+        Ok(call_guard) => enter_pushed_constructor(
+            cx,
+            PendingGeneralCall {
+                caller: frame,
+                caller_cursor: None,
+                call_pc: call_pc as u32,
+                destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
+                completion,
+                returns: i.a & quench_runtime::bytecode::RETURN_REGISTER != 0,
+                call_guard: Some(call_guard),
+                caller_program,
+            },
+        ),
         Err(error) => {
             if let Some(saved) = caller_program {
                 leave_callee_program(cx, saved);
@@ -138,7 +165,10 @@ fn enter_pushed_constructor(cx: *mut LaneContext, call: PendingGeneralCall) -> I
 
 /// Make `program` the lane's and the general loop's executing one for a constructor of it the
 /// lane pushes, as `lane_push_frame_call` does for a call: the caller's, set aside, for its return.
-fn enter_callee_program(cx: *mut LaneContext, program: ProgramId) -> quench_runtime::vm::dispatch_frame::SavedProgram {
+fn enter_callee_program(
+    cx: *mut LaneContext,
+    program: ProgramId,
+) -> quench_runtime::vm::dispatch_frame::SavedProgram {
     let vm = unsafe { vm(cx) };
     // SAFETY: the general loop's executing program outlives the lane run.
     let executing = unsafe { &mut *(*cx).executing };
@@ -152,7 +182,10 @@ fn enter_callee_program(cx: *mut LaneContext, program: ProgramId) -> quench_runt
 }
 
 /// The caller's program `saved` executing again, a push `enter_callee_program` made having failed.
-fn leave_callee_program(cx: *mut LaneContext, saved: quench_runtime::vm::dispatch_frame::SavedProgram) {
+fn leave_callee_program(
+    cx: *mut LaneContext,
+    saved: quench_runtime::vm::dispatch_frame::SavedProgram,
+) {
     // SAFETY: as `enter_callee_program`.
     let executing = unsafe { &mut *(*cx).executing };
     executing.id = saved.id;

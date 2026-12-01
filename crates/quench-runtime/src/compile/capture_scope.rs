@@ -42,14 +42,19 @@ impl CaptureBase {
             return Some(slot);
         }
         let bindings = self.bindings.0.borrow();
-        bindings.get(&atom).filter(|(from, _)| *from < self.visible).map(|(_, slot)| *slot)
+        bindings
+            .get(&atom)
+            .filter(|(from, _)| *from < self.visible)
+            .map(|(_, slot)| *slot)
     }
 
     fn entries(&self) -> Vec<(Atom, u16)> {
         let bindings = self.bindings.0.borrow();
         bindings
             .iter()
-            .filter(|(atom, (from, _))| *from < self.visible && self.arguments.is_none_or(|(name, _)| name != **atom))
+            .filter(|(atom, (from, _))| {
+                *from < self.visible && self.arguments.is_none_or(|(name, _)| name != **atom)
+            })
             .map(|(atom, (_, slot))| (*atom, *slot))
             .chain(self.arguments)
             .collect()
@@ -78,7 +83,11 @@ pub(super) type CaptureFolds = Rc<[(Atom, crate::bytecode::Constant)]>;
 
 impl CaptureScope {
     pub(super) fn new(base: CaptureBase) -> Self {
-        Self { base, layers: Vec::new(), folds: Rc::new([]) }
+        Self {
+            base,
+            layers: Vec::new(),
+            folds: Rc::new([]),
+        }
     }
 
     /// The constant a closure created here reads for `atom`: a fold of the base binding it
@@ -88,7 +97,10 @@ impl CaptureScope {
             return None;
         }
         self.base.get(atom)?;
-        self.folds.iter().find(|(name, _)| *name == atom).map(|(_, constant)| constant.clone())
+        self.folds
+            .iter()
+            .find(|(name, _)| *name == atom)
+            .map(|(_, constant)| constant.clone())
     }
 
     pub(super) fn get(&self, atom: &Atom) -> Option<u16> {
@@ -117,9 +129,12 @@ impl CaptureScope {
             .filter(|(atom, _)| seen.insert(**atom))
             .filter_map(|(atom, slot)| slot.map(|slot| (*atom, slot)))
             .collect();
-        layered
-            .into_iter()
-            .chain(self.base.entries().into_iter().filter(move |(atom, _)| !seen.contains(atom)))
+        layered.into_iter().chain(
+            self.base
+                .entries()
+                .into_iter()
+                .filter(move |(atom, _)| !seen.contains(atom)),
+        )
     }
 
     pub(super) fn keys(&self) -> impl Iterator<Item = Atom> + '_ {
@@ -133,7 +148,11 @@ impl FromIterator<(Atom, u16)> for CaptureScope {
         for (atom, slot) in bindings {
             base.0.borrow_mut().insert(atom, (0, slot));
         }
-        Self::new(CaptureBase { bindings: Rc::new(base), visible: 1, arguments: None })
+        Self::new(CaptureBase {
+            bindings: Rc::new(base),
+            visible: 1,
+            arguments: None,
+        })
     }
 }
 
@@ -157,12 +176,19 @@ pub(super) enum ScopeChain {
     },
     /// The bindings a load-time compilation found, by atom, and the folds it read. A name it
     /// looked up and found in no scope has no entry, so a replay finds it in none.
-    Memo(Rc<[(Atom, u32, u16)]>, Rc<[(Atom, crate::bytecode::Constant)]>),
+    Memo(
+        Rc<[(Atom, u32, u16)]>,
+        Rc<[(Atom, crate::bytecode::Constant)]>,
+    ),
 }
 
 impl ScopeChain {
     pub(super) fn new(levels: Vec<Rc<CaptureScope>>) -> Self {
-        Self::Scopes { levels, memo: None, folds: None }
+        Self::Scopes {
+            levels,
+            memo: None,
+            folds: None,
+        }
     }
 
     /// The same chain, recording the names its compilation looks up.
@@ -181,14 +207,18 @@ impl ScopeChain {
     pub(super) fn into_memo(self) -> Self {
         match self {
             Self::Scopes {
-                memo: Some(memo), folds, ..
+                memo: Some(memo),
+                folds,
+                ..
             } => {
                 let mut found: Vec<(Atom, u32, u16)> = std::mem::take(&mut *memo.borrow_mut())
                     .into_iter()
                     .map(|(atom, (depth, slot))| (atom, depth, slot))
                     .collect();
                 found.sort_unstable();
-                let mut read = folds.map(|folds| std::mem::take(&mut *folds.borrow_mut())).unwrap_or_default();
+                let mut read = folds
+                    .map(|folds| std::mem::take(&mut *folds.borrow_mut()))
+                    .unwrap_or_default();
                 read.sort_unstable_by_key(|(atom, _)| *atom);
                 Self::Memo(found.into(), read.into())
             }
@@ -241,7 +271,9 @@ impl ScopeChain {
     #[cfg(feature = "verify-replay")]
     pub(super) fn recorded_atoms(&self) -> Vec<Atom> {
         match self {
-            Self::Scopes { memo: Some(memo), .. } => memo.borrow().keys().copied().collect(),
+            Self::Scopes {
+                memo: Some(memo), ..
+            } => memo.borrow().keys().copied().collect(),
             Self::Scopes { memo: None, .. } => Vec::new(),
             Self::Memo(found, _) => found.iter().map(|(atom, _, _)| *atom).collect(),
         }

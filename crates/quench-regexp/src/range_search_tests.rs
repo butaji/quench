@@ -3,7 +3,12 @@ use std::ops::Range;
 
 /// A pattern, its flags, a subject and the ranges a global match of it finds, as Node's
 /// `matchAll` reports them.
-type Case = (&'static str, &'static str, &'static str, &'static [(usize, usize)]);
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(usize, usize)],
+);
 
 fn subject(text: &str) -> Subject {
     Subject::new(text.encode_utf16().collect::<Vec<_>>().into())
@@ -16,12 +21,20 @@ fn global_ranges(pattern: &str, flags: &str, text: &str) -> Vec<Range<usize>> {
     let subject = subject(text);
     let searcher = regex.range_searcher(&subject);
     for start in 0..=subject.len() {
-        assert_eq!(searcher.find(start), regex.find_range_in_subject(&subject, start, false), "/{pattern}/{flags} on {text:?} from {start}");
+        assert_eq!(
+            searcher.find(start),
+            regex.find_range_in_subject(&subject, start, false),
+            "/{pattern}/{flags} on {text:?} from {start}"
+        );
     }
     let mut ranges = Vec::new();
     let mut start = 0;
     while let Some(range) = searcher.find(start) {
-        start = if range.is_empty() { range.end + 1 } else { range.end };
+        start = if range.is_empty() {
+            range.end + 1
+        } else {
+            range.end
+        };
         ranges.push(range);
     }
     ranges
@@ -30,14 +43,23 @@ fn global_ranges(pattern: &str, flags: &str, text: &str) -> Vec<Range<usize>> {
 fn assert_cases(cases: &[Case]) {
     for &(pattern, flags, text, expected) in cases {
         let expected: Vec<_> = expected.iter().map(|&(start, end)| start..end).collect();
-        assert_eq!(global_ranges(pattern, flags, text), expected, "/{pattern}/{flags} on {text:?}");
+        assert_eq!(
+            global_ranges(pattern, flags, text),
+            expected,
+            "/{pattern}/{flags} on {text:?}"
+        );
     }
 }
 
 #[test]
 fn literal_run_searches_find_the_general_ranges() {
     assert_cases(&[
-        ("\\n", "", "a\nbb\n\nccc\n", &[(1, 2), (4, 5), (5, 6), (9, 10)]),
+        (
+            "\\n",
+            "",
+            "a\nbb\n\nccc\n",
+            &[(1, 2), (4, 5), (5, 6), (9, 10)],
+        ),
         ("aa", "", "aaaa", &[(0, 2), (2, 4)]),
         ("bb\\n", "", "a\nbb\n\nccc\n", &[(2, 5)]),
         ("q", "", "a\nbb", &[]),
@@ -68,7 +90,10 @@ fn literal_matches_answer_only_case_sensitive_ascii_runs() {
     let matches = |pattern: &str, flags: &str, text: &str| {
         let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
         let subject = subject(text);
-        regex.range_searcher(&subject).literal_matches().map(|found| (found.length, found.count, found.last))
+        regex
+            .range_searcher(&subject)
+            .literal_matches()
+            .map(|found| (found.length, found.count, found.last))
     };
     assert_eq!(matches("aa", "", "aaaa"), Some((2, 2, Some(2))));
     assert_eq!(matches("aa", "", "aaaaa"), Some((2, 2, Some(2))));

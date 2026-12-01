@@ -39,7 +39,13 @@ impl Heap {
         for_each_space_mut!(self, |space, handle| {
             space.rc_ensure();
             if let Some(bits) = olds.next() {
-                space.rc_full_changes(bits, |id, survived| if survived { survivors.push(handle(id)) } else { dead.push(handle(id)) });
+                space.rc_full_changes(bits, |id, survived| {
+                    if survived {
+                        survivors.push(handle(id))
+                    } else {
+                        dead.push(handle(id))
+                    }
+                });
             }
         });
         let mut children = Vec::new();
@@ -63,6 +69,10 @@ impl Heap {
 
     /// The candidates the minor mark left unmarked: what the sweep would free.
     pub(in crate::heap) fn rc_unmarked_candidates(&self) -> Vec<Value> {
-        self.rc_candidates.iter().copied().filter(|&value| !self.rc_is_old(value)).collect()
+        self.rc_candidates
+            .iter()
+            .copied()
+            .filter(|&value| !self.rc_is_old(value))
+            .collect()
     }
 }

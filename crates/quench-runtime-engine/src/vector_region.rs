@@ -16,9 +16,9 @@
 //! `VectorConstant`, `Load`, `Store`). Every other record of the run keeps its own handler, so
 //! control arriving inside the run runs it as before.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged;
@@ -43,12 +43,14 @@ use quench_runtime::vm::engine_types::Step;
 
 pub(crate) use quench_runtime::vm::engine_types::VectorRegion;
 
-
 type Bank = [std::mem::MaybeUninit<u128>; BANK_REGISTERS];
 
 /// The vector at `address` of `memory`, when all its bytes lie within the memory.
 #[inline(always)]
-fn vector_bytes(memory: MemoryView, address: u64) -> Option<*mut [u8; quench_runtime::wasm::V128_BYTES]> {
+fn vector_bytes(
+    memory: MemoryView,
+    address: u64,
+) -> Option<*mut [u8; quench_runtime::wasm::V128_BYTES]> {
     // The view's reach is the length less the widest direct access (`MemoryView::new`).
     // SAFETY: a Wasm view's reach is set.
     let last = unsafe { memory.reach.get() } as i64 + WIDEST_DIRECT_ACCESS as i64
@@ -114,7 +116,12 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
         (Value::boolean(condition).to_bits(), ())
     }
 
-    fn wasm_read(&mut self, _stage: &mut staged::Concrete, register: Register, rep: staged::WasmRep) -> Option<u64> {
+    fn wasm_read(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        register: Register,
+        rep: staged::WasmRep,
+    ) -> Option<u64> {
         let value = self.registers.get(register);
         Some(match rep {
             staged::WasmRep::Int32 => u64::from(value.as_int()? as u32),
@@ -123,7 +130,13 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
         })
     }
 
-    fn wasm_write(&mut self, _stage: &mut staged::Concrete, register: Register, word: u64, rep: staged::WasmRep) -> Option<u64> {
+    fn wasm_write(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        register: Register,
+        word: u64,
+        rep: staged::WasmRep,
+    ) -> Option<u64> {
         let value = match rep {
             staged::WasmRep::Int32 => self.integers.encode(word as u32 as i32),
             staged::WasmRep::Bits64 => Value::from_bits64(word)?,
@@ -135,33 +148,53 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
 
     /// The 16 bytes of the vector `register` holds in the bank, which the builder entered before
     /// the row reads it.
-    fn vector(&mut self, _stage: &mut staged::Concrete, register: Register) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
+    fn vector(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        register: Register,
+    ) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         // SAFETY: the builder enters every register a row reads as a vector before the row runs.
         Some(unsafe { self.bank[usize::from(register)].assume_init() }.to_le_bytes())
     }
 
     /// The 16 bytes of the v128 constant `constant` names.
-    fn vector_constant(&mut self, _stage: &mut staged::Concrete, constant: staged::Constant) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
+    fn vector_constant(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        constant: staged::Constant,
+    ) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         self.reads.v128(constant.value)
     }
 
     /// Define `register` with the vector `bytes` in the bank. No tagged word is made: the run
     /// reads the vector from the bank, so the word the row answers is a placeholder.
-    fn set_vector(&mut self, _stage: &mut staged::Concrete, register: Register, bytes: [u8; quench_runtime::wasm::V128_BYTES]) -> Option<u64> {
+    fn set_vector(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        register: Register,
+        bytes: [u8; quench_runtime::wasm::V128_BYTES],
+    ) -> Option<u64> {
         self.bank[usize::from(register)].write(u128::from_le_bytes(bytes));
         Some(0)
     }
 
     /// The memory an admitted effective address names: the run's view, memory32 as admitted
     /// (`admit`). Its bytes are the view's bytes; the register names the same memory.
-    fn wasm_memory(&mut self, _stage: &mut staged::Concrete, _register: Register) -> Option<(&mut [u8], bool)> {
+    fn wasm_memory(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        _register: Register,
+    ) -> Option<(&mut [u8], bool)> {
         // SAFETY: the view was resolved in this lane run, and this frame holds no other borrow of it.
         let (bytes, length) = unsafe { self.memory.extent() };
         if length == 0 {
             return Some((Default::default(), false));
         }
         // SAFETY: as above; the view's bytes are `length` long.
-        Some((unsafe { std::slice::from_raw_parts_mut(bytes, length) }, false))
+        Some((
+            unsafe { std::slice::from_raw_parts_mut(bytes, length) },
+            false,
+        ))
     }
 }
 
@@ -182,13 +215,28 @@ impl staged::ElementFrame<staged::Concrete> for RegionFrame<'_> {}
 /// The numeric operands of a run: its rows read none, since a run's numeric work is its Wasm
 /// rows and its moves, which read the register file through `Frame`.
 impl staged::NumericFrame<staged::Concrete> for RegionFrame<'_> {
-    fn int_operand(&mut self, _stage: &mut staged::Concrete, _operand: Operand, _miss: ()) -> Option<staged::Int32<u64>> {
+    fn int_operand(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        _operand: Operand,
+        _miss: (),
+    ) -> Option<staged::Int32<u64>> {
         None
     }
-    fn number_operand(&mut self, _stage: &mut staged::Concrete, _operand: Operand, _miss: ()) -> Option<staged::Float64<u64>> {
+    fn number_operand(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        _operand: Operand,
+        _miss: (),
+    ) -> Option<staged::Float64<u64>> {
         None
     }
-    fn prove_number(&mut self, _stage: &mut staged::Concrete, _register: Register, _miss: ()) -> Option<()> {
+    fn prove_number(
+        &mut self,
+        _stage: &mut staged::Concrete,
+        _register: Register,
+        _miss: (),
+    ) -> Option<()> {
         None
     }
     fn miss(&self) {}
@@ -200,7 +248,11 @@ impl staged::NumericFrame<staged::Concrete> for RegionFrame<'_> {
 /// their own entries, every other row out of line (`staged::step_out_of_line`), so the region
 /// loop does not inline the interpreter's whole row dispatch.
 #[inline(always)]
-fn run_row(stage: &mut staged::Concrete, frame: &mut RegionFrame<'_>, operation: Row) -> staged::Step<u64, Infallible> {
+fn run_row(
+    stage: &mut staged::Concrete,
+    frame: &mut RegionFrame<'_>,
+    operation: Row,
+) -> staged::Step<u64, Infallible> {
     match operation {
         Row::WasmVector(_) => staged::step_wasm_vector(stage, frame, operation),
         Row::WasmInt(_) => staged::step_wasm_int(stage, frame, operation),
@@ -265,7 +317,9 @@ impl VectorRegion {
         }
         let place = |bank: &Bank, place: Place| match place {
             // SAFETY: as for `get!`.
-            Place::Bank(register) => unsafe { bank.get_unchecked(usize::from(register)).assume_init() },
+            Place::Bank(register) => unsafe {
+                bank.get_unchecked(usize::from(register)).assume_init()
+            },
             Place::I32(register) => u128::from(r.i32(register) as u32),
         };
         let mut stage = staged::Concrete::new(std::ptr::null());
@@ -275,13 +329,23 @@ impl VectorRegion {
                     // A repeated iteration's bank already holds every register the run unboxes,
                     // newest (`vector_regions` admits only such loops).
                     Step::Unbox { .. } if repeated => {}
-                    Step::Unbox { register, at, leave } => match vm.heap_reads().v128(r.get(register)) {
+                    Step::Unbox {
+                        register,
+                        at,
+                        leave,
+                    } => match vm.heap_reads().v128(r.get(register)) {
                         Some(bytes) => put!(register, u128::from_le_bytes(bytes)),
                         None => leave!(leave, at),
                     },
                     Step::Row { op, at, leave } => {
                         let outcome = {
-                            let mut frame = RegionFrame { bank: &mut bank, registers: r, reads: vm.heap_reads(), memory, integers };
+                            let mut frame = RegionFrame {
+                                bank: &mut bank,
+                                registers: r,
+                                reads: vm.heap_reads(),
+                                memory,
+                                integers,
+                            };
                             run_row(&mut stage, &mut frame, self.rows[op as usize])
                         };
                         match outcome {
@@ -290,23 +354,50 @@ impl VectorRegion {
                             staged::Step::Control(never) => match never {},
                         }
                     }
-                    Step::Lanes { kernel, lane, a, b, c } => {
+                    Step::Lanes {
+                        kernel,
+                        lane,
+                        a,
+                        b,
+                        c,
+                    } => {
                         let left = place(&bank, b);
                         let right = c.map_or(0, |c| place(&bank, c));
-                        r.set(a, integers.encode(kernel.apply_bits(left, right, lane) as u32 as i32));
+                        r.set(
+                            a,
+                            integers.encode(kernel.apply_bits(left, right, lane) as u32 as i32),
+                        );
                     }
                     Step::VectorMove { a, b } => put!(a, get!(b)),
                     Step::Constant { a, value } => r.set(a, value),
                     Step::VectorConstant { a, bits } => put!(a, bits),
-                    Step::Load { a, address, at, leave } => {
-                        match r.get(address).bits64().and_then(|address| vector_bytes(memory, address)) {
+                    Step::Load {
+                        a,
+                        address,
+                        at,
+                        leave,
+                    } => {
+                        match r
+                            .get(address)
+                            .bits64()
+                            .and_then(|address| vector_bytes(memory, address))
+                        {
                             // SAFETY: `vector_bytes` keeps the vector's bytes in the memory.
                             Some(bytes) => put!(a, u128::from_le_bytes(unsafe { bytes.read() })),
                             None => leave!(leave, at),
                         }
                     }
-                    Step::Store { value, address, at, leave } => {
-                        match r.get(address).bits64().and_then(|address| vector_bytes(memory, address)) {
+                    Step::Store {
+                        value,
+                        address,
+                        at,
+                        leave,
+                    } => {
+                        match r
+                            .get(address)
+                            .bits64()
+                            .and_then(|address| vector_bytes(memory, address))
+                        {
                             Some(bytes) => {
                                 let bits = get!(value);
                                 // SAFETY: as for `Step::Load`.
@@ -319,7 +410,9 @@ impl VectorRegion {
             }
             // The run's own back edge, unless a safepoint is due there: then, as when the loop
             // exits, the closing jump's record runs after the run.
-            let Some(looping) = self.looping.filter(|_| may_loop) else { break };
+            let Some(looping) = self.looping.filter(|_| may_loop) else {
+                break;
+            };
             let right = match looping.right {
                 I32Right::Register(register) => r.i32(register),
                 I32Right::Immediate(value) => value,

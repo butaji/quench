@@ -5,8 +5,10 @@ use super::report::{Directive, Kind, Reporter, Style, TestReport};
 #[path = "reporters_failure.rs"]
 mod failure_text;
 use crate::host::shared_vm::commonjs::{cached_native_binding, stream_module};
-use crate::modules::host_members::{captured, constructor, current, function, leading, members, methods};
-use crate::modules::js::{get, is_undefined, put, Context, Outcome};
+use crate::modules::host_members::{
+    captured, constructor, current, function, leading, members, methods,
+};
+use crate::modules::js::{Context, Outcome, get, is_undefined, put};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 use std::cell::{Cell, RefCell};
@@ -29,27 +31,31 @@ thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(FIRST_REPORTER_ID) };
 }
 
-members!(Member, "nodeTestReporters", [
-    /// `tap(source)`, `dot(source)` and `junit(source)`: the reporter's async generator.
-    Tap,
-    Dot,
-    Junit,
-    /// `new spec()` and `new lcov()`: the Transform classes.
-    SpecConstruct,
-    LcovConstruct,
-    /// `spec`'s `_transform(event, encoding, callback)` and `_flush(callback)`.
-    SpecTransform,
-    SpecFlush,
-    /// `lcov`'s `_transform`: it reacts only to coverage events, which Quench does not produce.
-    LcovTransform,
-    /// The async iterator's `next`, `return`, `throw` and `[Symbol.asyncIterator]`.
-    Next,
-    Return,
-    Throw,
-    Iterator,
-    /// The settlement of the source's `next()` promise, captured with the iterator's state.
-    Settled,
-]);
+members!(
+    Member,
+    "nodeTestReporters",
+    [
+        /// `tap(source)`, `dot(source)` and `junit(source)`: the reporter's async generator.
+        Tap,
+        Dot,
+        Junit,
+        /// `new spec()` and `new lcov()`: the Transform classes.
+        SpecConstruct,
+        LcovConstruct,
+        /// `spec`'s `_transform(event, encoding, callback)` and `_flush(callback)`.
+        SpecTransform,
+        SpecFlush,
+        /// `lcov`'s `_transform`: it reacts only to coverage events, which Quench does not produce.
+        LcovTransform,
+        /// The async iterator's `next`, `return`, `throw` and `[Symbol.asyncIterator]`.
+        Next,
+        Return,
+        Throw,
+        Iterator,
+        /// The settlement of the source's `next()` promise, captured with the iterator's state.
+        Settled,
+    ]
+);
 
 /// One test event, as the reporter consumes it.
 enum Event {
@@ -66,19 +72,34 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     cached_native_binding(c, "\0node:test/reporters", |c| {
         let stream = stream_module(c)?;
         let transform = get(c, stream, "Transform")?;
-        let spec = transform_class(c, Member::SpecConstruct, "SpecReporter", transform, &[
-            ("_transform", Member::SpecTransform),
-            ("_flush", Member::SpecFlush),
-        ])?;
-        let lcov = transform_class(c, Member::LcovConstruct, "LcovReporter", transform, &[(
-            "_transform",
-            Member::LcovTransform,
-        )])?;
+        let spec = transform_class(
+            c,
+            Member::SpecConstruct,
+            "SpecReporter",
+            transform,
+            &[
+                ("_transform", Member::SpecTransform),
+                ("_flush", Member::SpecFlush),
+            ],
+        )?;
+        let lcov = transform_class(
+            c,
+            Member::LcovConstruct,
+            "LcovReporter",
+            transform,
+            &[("_transform", Member::LcovTransform)],
+        )?;
         let instance = c.construct_rooted(lcov, lcov, &[])?;
         let dot = function(c, Member::Dot, "dot", &[])?;
         let junit = function(c, Member::Junit, "junit", &[])?;
         let tap = function(c, Member::Tap, "tap", &[])?;
-        let members = [("dot", dot), ("junit", junit), ("lcov", instance), ("spec", spec), ("tap", tap)];
+        let members = [
+            ("dot", dot),
+            ("junit", junit),
+            ("lcov", instance),
+            ("spec", spec),
+            ("tap", tap),
+        ];
         let default = c.object_rooted()?;
         for (name, value) in members {
             put(c, default, name, value)?;
@@ -159,7 +180,10 @@ fn spec_flush(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
 }
 
 /// The iterator state a host function captured.
-fn with_state(c: &mut Context<'_>, act: impl FnOnce(&mut Context<'_>, RootId) -> Outcome) -> Outcome {
+fn with_state(
+    c: &mut Context<'_>,
+    act: impl FnOnce(&mut Context<'_>, RootId) -> Outcome,
+) -> Outcome {
     let [state] = captured::<1>(c)?;
     act(c, state)
 }
@@ -184,7 +208,11 @@ fn export(c: &mut Context<'_>, style: Style, args: &[RootId]) -> Outcome {
     let header_value = c.string_rooted(&header);
     put(c, state, HEADER, header_value)?;
     let object = c.object_rooted()?;
-    for (name, member) in [("next", Member::Next), ("return", Member::Return), ("throw", Member::Throw)] {
+    for (name, member) in [
+        ("next", Member::Next),
+        ("return", Member::Return),
+        ("throw", Member::Throw),
+    ] {
         let method = function(c, member, name, &[state])?;
         put(c, object, name, method)?;
     }
@@ -315,7 +343,11 @@ fn close(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 fn finish_chunk(c: &mut Context<'_>, callback: RootId, text: String) -> Outcome {
     let null = c.null();
     let undefined = c.undefined();
-    let chunk = if text.is_empty() { undefined } else { c.string_rooted(&text) };
+    let chunk = if text.is_empty() {
+        undefined
+    } else {
+        c.string_rooted(&text)
+    };
     c.call_rooted(callback, undefined, &[null, chunk])
 }
 
@@ -365,22 +397,50 @@ fn parse(c: &mut Context<'_>, event: RootId) -> Result<Event, RootedError> {
     Ok(match kind.as_str() {
         "test:pass" => Event::Report(report(c, data, true, nesting)?),
         "test:fail" => Event::Report(report(c, data, false, nesting)?),
-        "test:start" => Event::Subtest { nesting, name: text_of(c, data, "name")?.unwrap_or_default() },
-        "test:plan" => Event::Plan { nesting, count: number_of(c, data, "count")?.unwrap_or(0.0) },
-        "test:diagnostic" => Event::Diagnostic { nesting, message: text_of(c, data, "message")?.unwrap_or_default() },
-        "test:stdout" | "test:stderr" => Event::Output(text_of(c, data, "message")?.unwrap_or_default()),
+        "test:start" => Event::Subtest {
+            nesting,
+            name: text_of(c, data, "name")?.unwrap_or_default(),
+        },
+        "test:plan" => Event::Plan {
+            nesting,
+            count: number_of(c, data, "count")?.unwrap_or(0.0),
+        },
+        "test:diagnostic" => Event::Diagnostic {
+            nesting,
+            message: text_of(c, data, "message")?.unwrap_or_default(),
+        },
+        "test:stdout" | "test:stderr" => {
+            Event::Output(text_of(c, data, "message")?.unwrap_or_default())
+        }
         _ => Event::Ignored,
     })
 }
 
 /// A `test:pass` or `test:fail` event's data as a completed report.
-fn report(c: &mut Context<'_>, data: RootId, passed: bool, nesting: usize) -> Result<TestReport, RootedError> {
+fn report(
+    c: &mut Context<'_>,
+    data: RootId,
+    passed: bool,
+    nesting: usize,
+) -> Result<TestReport, RootedError> {
     let details = get(c, data, "details")?;
     let has_details = c.is_object_rooted(details)?;
-    let duration_ms = if has_details { number_of(c, details, "duration_ms")?.unwrap_or(0.0) } else { 0.0 };
+    let duration_ms = if has_details {
+        number_of(c, details, "duration_ms")?.unwrap_or(0.0)
+    } else {
+        0.0
+    };
     let suite = has_details && text_of(c, details, "type")?.as_deref() == Some("suite");
-    let error = if has_details { get(c, details, "error")? } else { c.undefined() };
-    let failure = if !passed && c.is_object_rooted(error)? { Some(failure_text::failure(c, error)?) } else { None };
+    let error = if has_details {
+        get(c, details, "error")?
+    } else {
+        c.undefined()
+    };
+    let failure = if !passed && c.is_object_rooted(error)? {
+        Some(failure_text::failure(c, error)?)
+    } else {
+        None
+    };
     Ok(TestReport {
         name: text_of(c, data, "name")?.unwrap_or_default(),
         nesting,
@@ -405,7 +465,11 @@ fn directive(c: &mut Context<'_>, data: RootId) -> Result<Option<Directive>, Roo
             continue;
         }
         let message = c.string_text(value)?.unwrap_or_default();
-        return Ok(Some(if name == "skip" { Directive::Skip(message) } else { Directive::Todo(message) }));
+        return Ok(Some(if name == "skip" {
+            Directive::Skip(message)
+        } else {
+            Directive::Todo(message)
+        }));
     }
     Ok(None)
 }
@@ -448,12 +512,16 @@ fn finish_and_release(id: u64) -> String {
 
 fn reporter_id(c: &mut Context<'_>, object: RootId) -> Result<Option<u64>, RootedError> {
     let value = get(c, object, REPORTER_ID)?;
-    Ok(c.rooted_value(value).and_then(|value| value.as_number()).map(|id| id as u64))
+    Ok(c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .map(|id| id as u64))
 }
 
 fn state_id(c: &mut Context<'_>, state: RootId) -> Result<u64, RootedError> {
     let value = get(c, state, REPORTER_ID)?;
-    Ok(c.rooted_value(value).and_then(|value| value.as_number()).unwrap_or(0.0) as u64)
+    Ok(c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0) as u64)
 }
 
 fn flag(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {

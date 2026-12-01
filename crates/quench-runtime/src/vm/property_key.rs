@@ -32,13 +32,16 @@ impl std::hash::Hash for PropertyKey {
         state.write_u64(match *self {
             Self::String(atom) => u64::from(atom),
             Self::Symbol(value) => value.to_bits().rotate_left(SYMBOL_HASH_ROTATE) ^ 1,
-            Self::Private(home, atom) => home.to_bits() ^ (u64::from(atom) << ATOM_HASH_SHIFT) ^ PRIVATE_HASH_TAG,
+            Self::Private(home, atom) => {
+                home.to_bits() ^ (u64::from(atom) << ATOM_HASH_SHIFT) ^ PRIVATE_HASH_TAG
+            }
         });
     }
 }
 
 impl PropertyKey {
-    #[inline(always)] pub fn string(atom: Atom) -> Self {
+    #[inline(always)]
+    pub fn string(atom: Atom) -> Self {
         Self::String(atom)
     }
 
@@ -60,7 +63,10 @@ impl PropertyKey {
         const SYMBOL_CLASS: u32 = 1 << 30;
         match self {
             Self::String(atom) => (atom < SYMBOL_CLASS).then_some(atom),
-            Self::Symbol(value) => value.direct_symbol_index().filter(|index| *index < SYMBOL_CLASS).map(|index| index | SYMBOL_CLASS),
+            Self::Symbol(value) => value
+                .direct_symbol_index()
+                .filter(|index| *index < SYMBOL_CLASS)
+                .map(|index| index | SYMBOL_CLASS),
             Self::Private(..) => None,
         }
     }
@@ -91,7 +97,10 @@ mod tests {
     #[test]
     fn namespaces_do_not_alias() {
         let atom = Atom::from(7_u8);
-        assert_ne!(PropertyKey::string(atom), PropertyKey::private(Value::NULL, atom));
+        assert_ne!(
+            PropertyKey::string(atom),
+            PropertyKey::private(Value::NULL, atom)
+        );
         assert_ne!(
             PropertyKey::symbol(Value::number(7.0)),
             PropertyKey::string(atom)

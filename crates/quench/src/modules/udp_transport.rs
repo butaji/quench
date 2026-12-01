@@ -1,4 +1,5 @@
 //! Actual nonblocking UDP descriptors and atomic datagram request ownership.
+pub(crate) use crate::modules::tcp_owned::IPV6_ONLY;
 use std::{
     cell::{Ref, RefCell},
     collections::VecDeque,
@@ -6,7 +7,6 @@ use std::{
     net::{SocketAddr, UdpSocket},
     rc::Rc,
 };
-pub(crate) use crate::modules::tcp_owned::IPV6_ONLY;
 pub(crate) const REUSE_ADDR: u32 = super::util_system_error_shared_vm::UV_UDP_REUSEADDR as u32;
 pub(crate) const REUSE_PORT: u32 = 64; // libuv UV_UDP_REUSEPORT, deps/uv/include/uv.h.
 pub(crate) const DATAGRAM_CAPACITY: usize = u16::MAX as usize;
@@ -217,8 +217,7 @@ impl<T> Endpoint<T> {
         if mode == SendMode::Try && self.pending.is_empty() {
             match self.send_bytes(&bytes, destination) {
                 Ok(sent) => return Ok(Submission::Synchronous { token, sent }),
-                Err(error)
-                    if crate::io_transient::is_transient(error.kind()) => {}
+                Err(error) if crate::io_transient::is_transient(error.kind()) => {}
                 Err(error) => return Err((token, error)),
             }
         }
@@ -232,8 +231,7 @@ impl<T> Endpoint<T> {
     pub(crate) fn poll_send(&mut self) -> Option<(T, usize, io::Result<usize>)> {
         let pending = self.pending.front()?;
         let result = self.send_bytes(&pending.bytes, pending.destination);
-        if matches!(&result,Err(error)if crate::io_transient::is_transient(error.kind()))
-        {
+        if matches!(&result,Err(error)if crate::io_transient::is_transient(error.kind())) {
             return None;
         }
         let pending = self
@@ -253,11 +251,7 @@ impl<T> Endpoint<T> {
                 bytes.truncate(length);
                 Ok(Some((bytes, address)))
             }
-            Err(error)
-                if crate::io_transient::is_transient(error.kind()) =>
-            {
-                Ok(None)
-            }
+            Err(error) if crate::io_transient::is_transient(error.kind()) => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -347,11 +341,28 @@ impl<T> Endpoint<T> {
         {
             use std::os::fd::AsRawFd;
             #[cfg(target_os = "macos")]
-            let address=libc::sockaddr{sa_len:std::mem::size_of::<libc::sockaddr>() as u8,sa_family:libc::AF_UNSPEC as libc::sa_family_t,sa_data:[0;14]};
+            let address = libc::sockaddr {
+                sa_len: std::mem::size_of::<libc::sockaddr>() as u8,
+                sa_family: libc::AF_UNSPEC as libc::sa_family_t,
+                sa_data: [0; 14],
+            };
             #[cfg(not(target_os = "macos"))]
-            let address=libc::sockaddr{sa_family:libc::AF_UNSPEC as libc::sa_family_t,sa_data:[0;14]};
-            let result=unsafe{libc::connect(socket.as_raw_fd(),&address,std::mem::size_of_val(&address) as libc::socklen_t)};
-            if result==0 {Ok(())} else {Err(io::Error::last_os_error())}
+            let address = libc::sockaddr {
+                sa_family: libc::AF_UNSPEC as libc::sa_family_t,
+                sa_data: [0; 14],
+            };
+            let result = unsafe {
+                libc::connect(
+                    socket.as_raw_fd(),
+                    &address,
+                    std::mem::size_of_val(&address) as libc::socklen_t,
+                )
+            };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
         }
         #[cfg(not(unix))]
         {

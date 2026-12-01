@@ -10,9 +10,7 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<(Value, Value), JsError> {
-        let realm_iterator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let realm_iterator_proto = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_iterator_constructor(global, realm_iterator_proto, Some(global))?;
         self.install_iterator_prototype(realm_iterator_proto, Some(global))?;
         let realm_iterator_helper_proto = self
@@ -29,7 +27,8 @@ impl Vm {
         let realm_generator_proto = self
             .heap
             .alloc_object(Self::empty_object(realm_iterator_proto));
-        let realm_async_generator_proto = self.install_async_generator_protos(global, object_prototype)?;
+        let realm_async_generator_proto =
+            self.install_async_generator_protos(global, object_prototype)?;
         self.realm.intrinsics.iterator_prototypes.insert(
             global,
             IteratorRealmPrototypes {
@@ -44,10 +43,13 @@ impl Vm {
 
     /// Installs the async iterator prototype and the async generator prototype that inherits from
     /// it, returning the latter.
-    fn install_async_generator_protos(&mut self, global: Value, object_prototype: Value) -> Result<Value, JsError> {
-        let realm_async_iterator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+    fn install_async_generator_protos(
+        &mut self,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<Value, JsError> {
+        let realm_async_iterator_proto =
+            self.heap.alloc_object(Self::empty_object(object_prototype));
         self.install_async_iterator_prototype(
             realm_async_iterator_proto,
             object_prototype,
@@ -57,11 +59,7 @@ impl Vm {
             .heap
             .alloc_object(Self::empty_object(realm_async_iterator_proto));
         let native_iterator_next = self.native_value(Native::IteratorNext);
-        self.set_builtin_value_named(
-            realm_async_generator_proto,
-            "next",
-            native_iterator_next,
-        )?;
+        self.set_builtin_value_named(realm_async_generator_proto, "next", native_iterator_next)?;
         Ok(realm_async_generator_proto)
     }
 }

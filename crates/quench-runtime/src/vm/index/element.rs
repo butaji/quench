@@ -10,7 +10,11 @@ impl Vm {
     /// a data property. `None` leaves the read to the general path.
     #[inline(always)]
     pub(in crate::vm) fn dense_element(&self, object: Value, index: usize) -> Option<Value> {
-        self.heap.array(object)?.elements().get(index).filter(|value| !value.is_deleted())
+        self.heap
+            .array(object)?
+            .elements()
+            .get(index)
+            .filter(|value| !value.is_deleted())
     }
 
     /// `object[key]` where the key is an integer and the element is a present dense element or a non-BigInt
@@ -28,7 +32,8 @@ impl Vm {
         if let Some(value) = self.dense_element(object, index) {
             return Some((value, OperandKinds::DENSE));
         }
-        self.typed_array_number_element(object, index).map(|value| (value, OperandKinds::TYPED))
+        self.typed_array_number_element(object, index)
+            .map(|value| (value, OperandKinds::TYPED))
     }
 
     /// `get_index` of `object` at the array index `index` (the key `key`): the value or error
@@ -64,7 +69,12 @@ impl Vm {
 
     /// `get_index` of an array at an index held as an accessor descriptor or a sparse element;
     /// `None` for any other read.
-    fn indexed_array_entry_get(&mut self, p: &ResidualProgram, object: Value, index: usize) -> Option<Result<Value, JsError>> {
+    fn indexed_array_entry_get(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        index: usize,
+    ) -> Option<Result<Value, JsError>> {
         if let Some((atom, attributes)) = self.array_descriptor_entry(object, index)
             && attributes.accessor
         {
@@ -84,8 +94,16 @@ impl Vm {
     }
 
     /// `get_index` of a Proxy: its trap called with the key as a string; `None` for any other base.
-    fn proxy_index_get(&mut self, p: &ResidualProgram, object: Value, key: Value) -> Option<Result<Value, JsError>> {
+    fn proxy_index_get(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+    ) -> Option<Result<Value, JsError>> {
         let (target, handler) = self.proxy_parts(object)?;
-        Some(self.to_property_key(p, key).and_then(|key| self.proxy_get_key_value(p, target, handler, object, key)))
+        Some(
+            self.to_property_key(p, key)
+                .and_then(|key| self.proxy_get_key_value(p, target, handler, object, key)),
+        )
     }
 }

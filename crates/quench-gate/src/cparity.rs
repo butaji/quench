@@ -23,7 +23,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-
 use crate::{
     build::NODE,
     config::Config,
@@ -52,7 +51,10 @@ pub fn kernels(directory: &Path) -> io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == JAVASCRIPT) {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == JAVASCRIPT)
+        {
             found.push(path);
         }
     }
@@ -62,7 +64,10 @@ pub fn kernels(directory: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// A fresh, empty directory for the dumps of one run.
 fn fresh_directory(config: &Config, name: &str) -> io::Result<PathBuf> {
-    let directory = DUMPS.iter().fold(config.target.clone(), |path, part| path.join(part)).join(name);
+    let directory = DUMPS
+        .iter()
+        .fold(config.target.clone(), |path, part| path.join(part))
+        .join(name);
     match fs::remove_dir_all(&directory) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
         _ => {}
@@ -71,15 +76,35 @@ fn fresh_directory(config: &Config, name: &str) -> io::Result<PathBuf> {
     Ok(directory)
 }
 
-fn node(config: &Config, host: &Path, kernel: &Path, flag: Option<&str>, dumps: Option<&Path>) -> Result<Finished, String> {
+fn node(
+    config: &Config,
+    host: &Path,
+    kernel: &Path,
+    flag: Option<&str>,
+    dumps: Option<&Path>,
+) -> Result<Finished, String> {
     let mut command = config.command(host);
     command.args(flag).arg(kernel);
     if let Some(directory) = dumps {
-        command.env(TRACE_VARIABLE, format!("{TRACE_CHANNELS}{}", directory.display())).env(DEV_VARIABLE, SYNCHRONOUS_COMPILE);
+        command
+            .env(
+                TRACE_VARIABLE,
+                format!("{TRACE_CHANNELS}{}", directory.display()),
+            )
+            .env(DEV_VARIABLE, SYNCHRONOUS_COMPILE);
     }
     // A kernel runs in seconds; one past the deadline is hung (a sync compile that never returns) and fails the step.
     let run = process::run_within(&command, RUN_SECONDS)?;
-    if run.success { Ok(run) } else { Err(format!("{} {} failed:\n{}", kernel.display(), flag.unwrap_or("(default)"), run.excerpt())) }
+    if run.success {
+        Ok(run)
+    } else {
+        Err(format!(
+            "{} {} failed:\n{}",
+            kernel.display(),
+            flag.unwrap_or("(default)"),
+            run.excerpt()
+        ))
+    }
 }
 
 /// The disassembled code of `dump`.
@@ -88,7 +113,11 @@ fn code(directory: &Path, dump: &Dump) -> Result<Vec<Instruction>, String> {
 }
 
 /// The hottest loop of the last dump compiled for `site`, if it has one.
-fn loop_of(directory: &Path, dumps: &[Dump], site: impl Fn(Site) -> bool) -> Result<Option<Fields>, String> {
+fn loop_of(
+    directory: &Path,
+    dumps: &[Dump],
+    site: impl Fn(Site) -> bool,
+) -> Result<Option<Fields>, String> {
     let Some(dump) = dumps.iter().rfind(|dump| site(dump.site)) else {
         return Ok(None);
     };
@@ -98,7 +127,10 @@ fn loop_of(directory: &Path, dumps: &[Dump], site: impl Fn(Site) -> bool) -> Res
 /// The per-call path of the last body dumped with a scalar entry.
 fn scalar_call(directory: &Path, dumps: &[Dump]) -> Result<Option<Fields>, String> {
     let Some((dump, entry)) = dumps.iter().rev().find_map(|dump| match dump.site {
-        Site::Body { scalar: Some(entry), .. } => Some((dump, entry)),
+        Site::Body {
+            scalar: Some(entry),
+            ..
+        } => Some((dump, entry)),
         _ => None,
     }) else {
         return Ok(None);
@@ -111,10 +143,16 @@ fn scalar_call(directory: &Path, dumps: &[Dump]) -> Result<Option<Fields>, Strin
 fn hottest(directory: &Path, stderr: &str, hot: Option<Hot>) -> Result<Measured, String> {
     let dumps = stats::dumps(stderr);
     if let Some(hot) = hot {
-        if let Some(fields) = loop_of(directory, &dumps, |site| site == Site::Loop { header: hot.header })? {
+        if let Some(fields) = loop_of(directory, &dumps, |site| {
+            site == Site::Loop { header: hot.header }
+        })? {
             return Ok(Measured::Code(fields));
         }
-        if let Some(fields) = loop_of(directory, &dumps, |site| matches!(site, Site::Body { function, .. } if function == hot.function))? {
+        if let Some(fields) = loop_of(
+            directory,
+            &dumps,
+            |site| matches!(site, Site::Body { function, .. } if function == hot.function),
+        )? {
             return Ok(Measured::Code(fields));
         }
         if stats::kernel_runs(stderr, hot.header) {
@@ -131,15 +169,31 @@ fn hottest(directory: &Path, stderr: &str, hot: Option<Hot>) -> Result<Measured,
 /// Runs one kernel in each compiling mode Quench ships (b-jit only, and the default with every
 /// tier on; user, 2026-11-22) and settles each measurement against the ratchet. A forced `--u-jit`
 /// is not a shipped mode, so it does not decide the gate (TOD-2068 flaw 9).
-fn measure(config: &Config, host: &Path, kernel: &Path, table: &mut Table, tally: &mut Tally) -> Result<(), String> {
-    let name = kernel.file_stem().and_then(|stem| stem.to_str()).ok_or("a kernel has no name")?;
+fn measure(
+    config: &Config,
+    host: &Path,
+    kernel: &Path,
+    table: &mut Table,
+    tally: &mut Tally,
+) -> Result<(), String> {
+    let name = kernel
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .ok_or("a kernel has no name")?;
     let expected = node(config, host, kernel, Some(INTERPRETER), None)?.stdout;
     let mut hot = None;
-    for (mode, flag) in TRUNK_MODES.into_iter().filter(|(_, flag)| *flag != Some(INTERPRETER)) {
-        let directory = fresh_directory(config, &format!("{name}-{mode}")).map_err(|error| error.to_string())?;
+    for (mode, flag) in TRUNK_MODES
+        .into_iter()
+        .filter(|(_, flag)| *flag != Some(INTERPRETER))
+    {
+        let directory = fresh_directory(config, &format!("{name}-{mode}"))
+            .map_err(|error| error.to_string())?;
         let run = node(config, host, kernel, flag, Some(&directory))?;
         if run.stdout != expected {
-            tally.failures.push(format!("{name} {mode}: printed {:?}, the interpreter {expected:?}", run.stdout));
+            tally.failures.push(format!(
+                "{name} {mode}: printed {:?}, the interpreter {expected:?}",
+                run.stdout
+            ));
             continue;
         }
         hot = stats::hot_loop(&run.stderr).or(hot);
@@ -152,9 +206,11 @@ fn measure(config: &Config, host: &Path, kernel: &Path, table: &mut Table, tally
 pub fn run(config: &Config) -> Verdict {
     let host = config.binary(NODE)?;
     let ratchet = config.root.join(RATCHET);
-    let before = fs::read_to_string(&ratchet).map_err(|error| format!("{}: {error}", ratchet.display()))?;
+    let before =
+        fs::read_to_string(&ratchet).map_err(|error| format!("{}: {error}", ratchet.display()))?;
     let mut table = Table::parse(&before)?;
-    let sources = kernels(&config.root.join(KERNELS)).map_err(|error| format!("{KERNELS}: {error}"))?;
+    let sources =
+        kernels(&config.root.join(KERNELS)).map_err(|error| format!("{KERNELS}: {error}"))?;
     let mut tally = Tally::default();
     for kernel in &sources {
         if let Err(error) = measure(config, &host, kernel, &mut table, &mut tally) {

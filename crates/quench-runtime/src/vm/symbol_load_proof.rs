@@ -9,8 +9,8 @@
 //! a proof never names a changed chain or a reused record or shape, and a use compares no
 //! epoch. A key the shape holds keeps its symbol alive.
 
-use super::{Value, Vm};
 use super::property_key::PropertyKey;
+use super::{Value, Vm};
 
 /// Direct-mapped entries: a power of two. Node's streams and Fastify's request and reply
 /// objects read a few dozen symbol keys per request, and host natives read named keys on
@@ -106,8 +106,9 @@ impl FactEntry {
             SymbolLoadAnswer::Absent => (KIND_ABSENT, 0, 0),
             SymbolLoadAnswer::Getter { hops, slot } => (KIND_GETTER, hops, slot),
         };
-        (slot < SLOT_LIMIT && hops < HOPS_LIMIT)
-            .then(|| u64::from(slot) | u64::from(hops) << ANSWER_HOPS_SHIFT | kind << ANSWER_KIND_SHIFT)
+        (slot < SLOT_LIMIT && hops < HOPS_LIMIT).then(|| {
+            u64::from(slot) | u64::from(hops) << ANSWER_HOPS_SHIFT | kind << ANSWER_KIND_SHIFT
+        })
     }
 
     /// The answer this entry's word holds.
@@ -119,7 +120,9 @@ impl FactEntry {
             KIND_OWN => Some(SymbolLoadAnswer::Own(slot)),
             KIND_INHERITED => Some(SymbolLoadAnswer::Inherited { hops, slot }),
             KIND_ABSENT => Some(SymbolLoadAnswer::Absent),
-            KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR => Some(SymbolLoadAnswer::Getter { hops, slot }),
+            KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR => {
+                Some(SymbolLoadAnswer::Getter { hops, slot })
+            }
             _ => None,
         }
     }
@@ -142,21 +145,34 @@ impl FactEntries {
     fn slot(&self, index: usize) -> Option<&std::cell::Cell<FactEntry>> {
         // SAFETY: the mapping holds `SYMBOL_LOAD_PROOF_ENTRIES` entries, zero bits empty ones,
         // and `index` is masked to that range by `SymbolLoadProofs::index`.
-        self.base.get().map(|base| unsafe { &*base.as_ptr().add(index) })
+        self.base
+            .get()
+            .map(|base| unsafe { &*base.as_ptr().add(index) })
     }
 
     /// The holder word of entry `index`, beside the entries in the same mapping.
     #[inline(always)]
     fn holder(&self, index: usize) -> Option<&std::cell::Cell<u32>> {
         // SAFETY: the holder words follow the `SYMBOL_LOAD_PROOF_ENTRIES` entries in the mapping.
-        self.base.get().map(|base| unsafe { &*base.as_ptr().add(SYMBOL_LOAD_PROOF_ENTRIES).cast::<std::cell::Cell<u32>>().add(index) })
+        self.base.get().map(|base| unsafe {
+            &*base
+                .as_ptr()
+                .add(SYMBOL_LOAD_PROOF_ENTRIES)
+                .cast::<std::cell::Cell<u32>>()
+                .add(index)
+        })
     }
 
     #[cold]
     #[inline(never)]
     fn allocate(&self) -> std::ptr::NonNull<std::cell::Cell<FactEntry>> {
         const { assert!(align_of::<FactEntry>() <= super::site_table::MAPPING_GRANULE_BYTES) };
-        *self.base.get_or_init(|| super::site_table::storage::map_zeroed(FACT_BYTES.next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES)).cast())
+        *self.base.get_or_init(|| {
+            super::site_table::storage::map_zeroed(
+                FACT_BYTES.next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES),
+            )
+            .cast()
+        })
     }
 }
 
@@ -164,7 +180,12 @@ impl Drop for FactEntries {
     fn drop(&mut self) {
         if let Some(base) = self.base.get() {
             // SAFETY: the mapping is this table's, and nothing reads it after the drop.
-            unsafe { super::site_table::storage::unmap(base.cast(), FACT_BYTES.next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES)) };
+            unsafe {
+                super::site_table::storage::unmap(
+                    base.cast(),
+                    FACT_BYTES.next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES),
+                )
+            };
         }
     }
 }
@@ -196,7 +217,8 @@ struct SiteOwnRead {
 impl SymbolLoadProofs {
     #[inline(always)]
     fn index(layout: u32, key32: u32) -> usize {
-        ((layout ^ key32.rotate_left(INDEX_TAG_ROTATE)).wrapping_mul(INDEX_HASH_MULTIPLIER) >> INDEX_HASH_SHIFT) as usize
+        ((layout ^ key32.rotate_left(INDEX_TAG_ROTATE)).wrapping_mul(INDEX_HASH_MULTIPLIER)
+            >> INDEX_HASH_SHIFT) as usize
     }
 
     /// The answer a proof for `key` on a receiver of `layout` holds.
@@ -222,13 +244,21 @@ impl SymbolLoadProofs {
     /// (checked by the caller) is an inherited one or a getter.
     #[inline(always)]
     pub(super) fn holder(&self, layout: u32, key32: u32) -> Option<u32> {
-        self.entries.holder(Self::index(layout, key32)).map(std::cell::Cell::get)
+        self.entries
+            .holder(Self::index(layout, key32))
+            .map(std::cell::Cell::get)
     }
 
     /// Records `answer` for `key` on receivers of `layout`, with its holder's record id plus
     /// one (0 for none), and the entry it took: a caller whose answer read prototypes holds
     /// the entry under their subjects (`heap::Dependencies::prove_fact`).
-    pub(super) fn record_with_holder(&self, layout: u32, key: PropertyKey, answer: SymbolLoadAnswer, holder: u32) -> Option<u32> {
+    pub(super) fn record_with_holder(
+        &self,
+        layout: u32,
+        key: PropertyKey,
+        answer: SymbolLoadAnswer,
+        holder: u32,
+    ) -> Option<u32> {
         let (key32, word) = (key.key32()?, FactEntry::encode(answer)?);
         Some(self.store(layout, key32, word, holder))
     }
@@ -236,8 +266,23 @@ impl SymbolLoadProofs {
     /// Records an accessor `hops` links up at `slot`, of the accessor kind `kind`
     /// (`KIND_GETTER`, `KIND_GETTER_SLOT` or `KIND_GETTER_PAIR`), with its holder's record id
     /// plus one (0 for none), and the entry it took.
-    pub(super) fn record_accessor(&self, layout: u32, key32: u32, hops: u8, slot: u32, kind: u64, holder: u32) -> Option<u32> {
-        (slot < SLOT_LIMIT && hops < HOPS_LIMIT).then(|| self.store(layout, key32, u64::from(slot) | u64::from(hops) << ANSWER_HOPS_SHIFT | kind << ANSWER_KIND_SHIFT, holder))
+    pub(super) fn record_accessor(
+        &self,
+        layout: u32,
+        key32: u32,
+        hops: u8,
+        slot: u32,
+        kind: u64,
+        holder: u32,
+    ) -> Option<u32> {
+        (slot < SLOT_LIMIT && hops < HOPS_LIMIT).then(|| {
+            self.store(
+                layout,
+                key32,
+                u64::from(slot) | u64::from(hops) << ANSWER_HOPS_SHIFT | kind << ANSWER_KIND_SHIFT,
+                holder,
+            )
+        })
     }
 
     fn store(&self, layout: u32, key32: u32, word: u64, holder: u32) -> u32 {
@@ -247,7 +292,10 @@ impl SymbolLoadProofs {
         };
         let index = Self::index(layout, key32);
         // SAFETY: `index` is below the mapping's entry count.
-        unsafe { &*base.as_ptr().add(index) }.set(FactEntry { tag: FactEntry::tag(layout, key32), answer: word });
+        unsafe { &*base.as_ptr().add(index) }.set(FactEntry {
+            tag: FactEntry::tag(layout, key32),
+            answer: word,
+        });
         if let Some(cell) = self.entries.holder(index) {
             cell.set(holder);
         }
@@ -257,7 +305,10 @@ impl SymbolLoadProofs {
     /// The entries as the heap's dependency table clears them, once a record mapped them.
     pub(super) fn store_handle(&self) -> Option<crate::heap::FactStore> {
         const { assert!(size_of::<FactEntry>() == size_of::<[std::cell::Cell<u64>; 2]>()) };
-        self.entries.base.get().map(|base| crate::heap::FactStore::new(base.cast(), SYMBOL_LOAD_PROOF_ENTRIES as u32))
+        self.entries
+            .base
+            .get()
+            .map(|base| crate::heap::FactStore::new(base.cast(), SYMBOL_LOAD_PROOF_ENTRIES as u32))
     }
 
     /// Records that a receiver of `layout` lacks `key32` among its own names, where no entry
@@ -272,7 +323,10 @@ impl SymbolLoadProofs {
         // SAFETY: `index` is below the mapping's entry count.
         let entry = unsafe { &*base.as_ptr().add(index) };
         if entry.get().tag != tag {
-            entry.set(FactEntry { tag, answer: KIND_ABSENT_OWN << ANSWER_KIND_SHIFT });
+            entry.set(FactEntry {
+                tag,
+                answer: KIND_ABSENT_OWN << ANSWER_KIND_SHIFT,
+            });
         }
     }
 
@@ -287,9 +341,23 @@ impl SymbolLoadProofs {
 
     /// Records at `site` the own slot a proof gives `property` on a receiver of `layout`, if it
     /// gives one, for reads whose key value is `key`.
-    pub(super) fn record_site_own_slot(&self, site: usize, layout: u32, key: Value, property: PropertyKey) {
+    pub(super) fn record_site_own_slot(
+        &self,
+        site: usize,
+        layout: u32,
+        key: Value,
+        property: PropertyKey,
+    ) {
         if let Some(SymbolLoadAnswer::Own(slot)) = self.answer(layout, property) {
-            self.sites.set(site_index(site), SiteOwnRead { site, layout, key, slot });
+            self.sites.set(
+                site_index(site),
+                SiteOwnRead {
+                    site,
+                    layout,
+                    key,
+                    slot,
+                },
+            );
         }
     }
 
@@ -337,7 +405,11 @@ impl Vm {
     /// which may be any object whose shape answers the key (`Vm::prove_load`), an array's
     /// among them.
     #[inline(always)]
-    pub(super) fn proof_holder<'a>(&'a self, data: &'a crate::heap::Object, hops: u8) -> Option<&'a crate::heap::Object> {
+    pub(super) fn proof_holder<'a>(
+        &'a self,
+        data: &'a crate::heap::Object,
+        hops: u8,
+    ) -> Option<&'a crate::heap::Object> {
         let mut link = data;
         for _ in 0..hops {
             link = self.heap.object(link.proto())?;

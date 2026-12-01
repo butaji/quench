@@ -142,7 +142,10 @@ fn lane_loose_nullish_tests_follow_the_host_html_dda_capability() {
     })();"#;
     let program = Engine::specialize(source, "lane-nullish.js").unwrap();
     for host in [TestHost::default(), TestHost::default().with_test262()] {
-        for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+        for mode in [
+            crate::ExecutionMode::Interpreted,
+            crate::ExecutionMode::Compiled,
+        ] {
             let mut vm = Vm::new(host.clone());
             vm.programs.enable_js_lane_methods();
             vm.set_execution_mode(mode);

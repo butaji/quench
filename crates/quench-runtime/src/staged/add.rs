@@ -13,13 +13,13 @@
 //! planner (`add_plan`) decides which form can take the add and the row never grows storage. Any
 //! other add is the VM's, which allocates and grows.
 
-use super::region::Region;
 use super::entry::direct_record;
 use super::object::{Form, plain_payload, proto_link};
-use crate::typed_ir::Representation;
+use super::region::Region;
 use super::slot_store::store_slot;
-use super::{StagedRecordSpace, Stage};
+use super::{Stage, StagedRecordSpace};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+use crate::typed_ir::Representation;
 
 /// One resolved transition as the words a stage computes on: the layout id the object must hold,
 /// the layout id it moves to, and the slot the value takes, which is the storage length of the
@@ -37,24 +37,50 @@ pub struct Edge<W> {
 /// shape reader or method cache can name it) and an open store gate (no slot representation
 /// observes the write, no barrier log is due). Answers the payload word the storage reads from.
 #[inline(always)]
-pub(super) fn admitted<S: Stage>(stage: &mut S, space: StagedRecordSpace, record: S::Word, record_id: S::Word, before: S::Word,
-    value: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(super) fn admitted<S: Stage>(
+    stage: &mut S,
+    space: StagedRecordSpace,
+    record: S::Word,
+    record_id: S::Word,
+    before: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     admitted_gated::<S, false>(stage, space, record, record_id, before, value, miss)
 }
 
 /// `admitted`, gated by the barrier's log alone where `HELD` (`Stage::held_store_gate`): the
 /// slot's observed type already holds the value, so slot observation would see nothing of it.
 #[inline(always)]
-fn admitted_gated<S: Stage, const HELD: bool>(stage: &mut S, space: StagedRecordSpace, record: S::Word, record_id: S::Word, before: S::Word,
-    value: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let layout = stage.load_u32(Region::ShapeWord.mutable(), record, OBJECT.layout_offset as i32);
+fn admitted_gated<S: Stage, const HELD: bool>(
+    stage: &mut S,
+    space: StagedRecordSpace,
+    record: S::Word,
+    record_id: S::Word,
+    before: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let layout = stage.load_u32(
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.layout_offset as i32,
+    );
     let moved = stage.sub(layout, before);
     let same = stage.eq_imm(moved, 0u32);
     stage.guard(same, miss)?;
-    let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
     let plain = plain_payload(stage, payload);
     stage.guard(plain, miss)?;
-    let gate = if HELD { stage.held_store_gate(space, record_id, value) } else { stage.store_gate(space, record_id, value) };
+    let gate = if HELD {
+        stage.held_store_gate(space, record_id, value)
+    } else {
+        stage.store_gate(space, record_id, value)
+    };
     stage.guard(gate, miss)?;
     Some(payload)
 }
@@ -66,22 +92,78 @@ fn admitted_gated<S: Stage, const HELD: bool>(stage: &mut S, space: StagedRecord
 /// slot; the transition retires no shape reader because only an object with extras, which a
 /// prototype or holder has, is read through one.
 #[inline(always)]
-pub(crate) fn add_property<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, edge: Edge<S::Word>,
-    form: Form, value: S::Word, miss: S::Miss) -> Option<()> {
-    let payload = admitted(stage, StagedRecordSpace::Object, record, record_id, edge.before, value, miss)?;
-    store_slot(stage, record, payload, edge.slot, form, (value, Representation::Tagged), miss)?;
-    stage.store_u32(Region::ShapeWord.mutable(), record, OBJECT.layout_offset as i32, edge.after);
+pub(crate) fn add_property<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    edge: Edge<S::Word>,
+    form: Form,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let payload = admitted(
+        stage,
+        StagedRecordSpace::Object,
+        record,
+        record_id,
+        edge.before,
+        value,
+        miss,
+    )?;
+    store_slot(
+        stage,
+        record,
+        payload,
+        edge.slot,
+        form,
+        (value, Representation::Tagged),
+        miss,
+    )?;
+    stage.store_u32(
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.layout_offset as i32,
+        edge.after,
+    );
     Some(())
 }
 
 /// `add_property` of a value the after-shape's slot observation already holds
 /// (`Heap::add_observation_holds`): the barrier's log alone gates the write (`admitted_gated`).
 #[inline(always)]
-pub(crate) fn add_property_held<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, edge: Edge<S::Word>,
-    form: Form, value: S::Word, miss: S::Miss) -> Option<()> {
-    let payload = admitted_gated::<S, true>(stage, StagedRecordSpace::Object, record, record_id, edge.before, value, miss)?;
-    store_slot(stage, record, payload, edge.slot, form, (value, Representation::Tagged), miss)?;
-    stage.store_u32(Region::ShapeWord.mutable(), record, OBJECT.layout_offset as i32, edge.after);
+pub(crate) fn add_property_held<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    edge: Edge<S::Word>,
+    form: Form,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let payload = admitted_gated::<S, true>(
+        stage,
+        StagedRecordSpace::Object,
+        record,
+        record_id,
+        edge.before,
+        value,
+        miss,
+    )?;
+    store_slot(
+        stage,
+        record,
+        payload,
+        edge.slot,
+        form,
+        (value, Representation::Tagged),
+        miss,
+    )?;
+    stage.store_u32(
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.layout_offset as i32,
+        edge.after,
+    );
     Some(())
 }
 
@@ -92,8 +174,15 @@ pub(crate) fn add_property_held<S: Stage>(stage: &mut S, record: S::Word, record
 /// shapes are not read: a change to the layout of a prototype on it retires the code
 /// (`Heap::subscribe_prototype_chain`), so only what varies per receiver, its link, is tested.
 #[inline(always)]
-pub(crate) fn site_add<S: Stage>(stage: &mut S, records: S::Word, object: S::Word, (edge, link): (Edge<S::Word>, Option<S::Word>),
-    form: Form, value: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn site_add<S: Stage>(
+    stage: &mut S,
+    records: S::Word,
+    object: S::Word,
+    (edge, link): (Edge<S::Word>, Option<S::Word>),
+    form: Form,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let present = stage.ne_imm(records, 0u32);
     stage.guard(present, miss)?;
     let (id, record) = direct_record(stage, records, object, miss)?;

@@ -3,8 +3,10 @@
 
 use super::errors::{self, StreamError};
 use super::readable::is_buffer;
-use super::{await_then, intrinsic, next_tick, put_bool, Class, Slot};
-use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome};
+use super::{Class, Slot, await_then, intrinsic, next_tick, put_bool};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// `{ objectMode: true, ...defaults, ...opts }` with the members `extra` adds.
@@ -31,7 +33,12 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (iterable, opts) = (arg(c, args, 0), arg(c, args, 1));
     if is_string(c, iterable) || is_buffer(c, iterable)? {
         let options = options(c, false, opts)?;
-        let read = closure(c, crate::host::shared_vm::operation!("streamFromWholeRead"), "read", &[iterable])?;
+        let read = closure(
+            c,
+            crate::host::shared_vm::operation!("streamFromWholeRead"),
+            "read",
+            &[iterable],
+        )?;
         put(c, options, "read", read)?;
         return new_readable(c, options);
     }
@@ -48,7 +55,8 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
         }
     };
     let Some(method) = method else {
-        let error = errors::invalid_argument_type(c, iterable, "iterable", "an instance of Iterable")?;
+        let error =
+            errors::invalid_argument_type(c, iterable, "iterable", "an instance of Iterable")?;
         return Err(c.throw(error));
     };
     let iterator = c.call_rooted(method, iterable, &[])?;
@@ -60,9 +68,19 @@ pub(crate) fn from(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     put_bool(c, record, "reading", false)?;
     put_bool(c, record, "isAsync", asynchronous)?;
     put_bool(c, record, "isAsyncValues", false)?;
-    let read = closure(c, crate::host::shared_vm::operation!("streamFromRead"), "", &[record])?;
+    let read = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromRead"),
+        "",
+        &[record],
+    )?;
     put(c, readable, "_read", read)?;
-    let destroy = closure(c, crate::host::shared_vm::operation!("streamFromDestroy"), "", &[record])?;
+    let destroy = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromDestroy"),
+        "",
+        &[record],
+    )?;
     put(c, readable, "_destroy", destroy)?;
     Ok(readable)
 }
@@ -114,7 +132,11 @@ enum Pushed {
 }
 
 /// `if (readable.push(value)) continue; reading = false;`.
-fn push_value(c: &mut Context<'_>, record: RootId, value: RootId) -> Result<Result<Pushed, RootId>, RootedError> {
+fn push_value(
+    c: &mut Context<'_>,
+    record: RootId,
+    value: RootId,
+) -> Result<Result<Pushed, RootId>, RootedError> {
     if is_null(c, value) {
         null_value(c, record)?;
         return Ok(Ok(Pushed::Stop));
@@ -176,33 +198,64 @@ fn next_sync(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
 }
 
 /// A step's completion, its thrown value destroying the stream.
-fn attempted(c: &mut Context<'_>, record: RootId, result: Result<(), RootedError>) -> Result<(), RootedError> {
+fn attempted(
+    c: &mut Context<'_>,
+    record: RootId,
+    result: Result<(), RootedError>,
+) -> Result<(), RootedError> {
     match result {
         Ok(()) => Ok(()),
-        Err(RootedError { exception: Some(thrown), .. }) => destroy_with(c, record, thrown),
+        Err(RootedError {
+            exception: Some(thrown),
+            ..
+        }) => destroy_with(c, record, thrown),
         Err(error) => Err(error),
     }
 }
 
-fn continuation(c: &mut Context<'_>, record: RootId, operation: quench_runtime::HostFunctionId) -> Outcome {
+fn continuation(
+    c: &mut Context<'_>,
+    record: RootId,
+    operation: quench_runtime::HostFunctionId,
+) -> Outcome {
     closure(c, operation, "", &[record])
 }
 
 /// `changeToAsyncValues(value)`.
-fn change_to_async_values(c: &mut Context<'_>, record: RootId, value: RootId) -> Result<(), RootedError> {
+fn change_to_async_values(
+    c: &mut Context<'_>,
+    record: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
     put_bool(c, record, "isAsyncValues", true)?;
     await_async_value(c, record, value)
 }
 
 /// Awaits a thenable value, pushing it when it fulfills.
-fn await_async_value(c: &mut Context<'_>, record: RootId, value: RootId) -> Result<(), RootedError> {
-    let fulfilled = continuation(c, record, crate::host::shared_vm::operation!("streamFromAsyncValue"))?;
-    let rejected = continuation(c, record, crate::host::shared_vm::operation!("streamFromRejected"))?;
+fn await_async_value(
+    c: &mut Context<'_>,
+    record: RootId,
+    value: RootId,
+) -> Result<(), RootedError> {
+    let fulfilled = continuation(
+        c,
+        record,
+        crate::host::shared_vm::operation!("streamFromAsyncValue"),
+    )?;
+    let rejected = continuation(
+        c,
+        record,
+        crate::host::shared_vm::operation!("streamFromRejected"),
+    )?;
     await_then(c, value, fulfilled, rejected)
 }
 
 /// Pushes one value and answers whether the stream wants another; a throw destroys it.
-fn push_and_continue(c: &mut Context<'_>, record: RootId, value: RootId) -> Result<bool, RootedError> {
+fn push_and_continue(
+    c: &mut Context<'_>,
+    record: RootId,
+    value: RootId,
+) -> Result<bool, RootedError> {
     match push_value(c, record, value)? {
         Ok(Pushed::More) => Ok(true),
         Ok(Pushed::Stop) => Ok(false),
@@ -255,8 +308,16 @@ fn next_async(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
         Ok(result) => result,
         Err(thrown) => return destroy_with(c, record, thrown),
     };
-    let fulfilled = continuation(c, record, crate::host::shared_vm::operation!("streamFromAsyncResult"))?;
-    let rejected = continuation(c, record, crate::host::shared_vm::operation!("streamFromRejected"))?;
+    let fulfilled = continuation(
+        c,
+        record,
+        crate::host::shared_vm::operation!("streamFromAsyncResult"),
+    )?;
+    let rejected = continuation(
+        c,
+        record,
+        crate::host::shared_vm::operation!("streamFromRejected"),
+    )?;
     await_then(c, result, fulfilled, rejected)
 }
 
@@ -297,8 +358,18 @@ pub(crate) fn destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
     put(c, settle, "promise", promise)?;
     put(c, settle, "error", error)?;
     close(c, settle)?;
-    let fulfilled = closure(c, crate::host::shared_vm::operation!("streamFromClosed"), "", &[callback, error])?;
-    let rejected = closure(c, crate::host::shared_vm::operation!("streamFromCloseFailed"), "", &[callback, error])?;
+    let fulfilled = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromClosed"),
+        "",
+        &[callback, error],
+    )?;
+    let rejected = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromCloseFailed"),
+        "",
+        &[callback, error],
+    )?;
     await_then(c, promise, fulfilled, rejected)?;
     Ok(c.undefined())
 }
@@ -312,7 +383,11 @@ pub(crate) fn closed(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
 pub(crate) fn close_failed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let [callback, error] = captures(c)?;
     let failure = arg(c, args, 0);
-    let delivered = if c.truthy_rooted(failure)? { failure } else { error };
+    let delivered = if c.truthy_rooted(failure)? {
+        failure
+    } else {
+        error
+    };
     next_tick(c, callback, &[delivered])?;
     Ok(c.undefined())
 }
@@ -328,8 +403,18 @@ fn close(c: &mut Context<'_>, settle: RootId) -> Result<(), RootedError> {
     if !is_nullish(c, error) && c.is_callable_rooted(throw)? {
         match super::attempt(c.call_rooted(throw, iterator, &[error]))? {
             Ok(result) => {
-                let fulfilled = closure(c, crate::host::shared_vm::operation!("streamFromThrown"), "", &[settle])?;
-                let rejected = closure(c, crate::host::shared_vm::operation!("streamFromCloseRejected"), "", &[settle])?;
+                let fulfilled = closure(
+                    c,
+                    crate::host::shared_vm::operation!("streamFromThrown"),
+                    "",
+                    &[settle],
+                )?;
+                let rejected = closure(
+                    c,
+                    crate::host::shared_vm::operation!("streamFromCloseRejected"),
+                    "",
+                    &[settle],
+                )?;
                 await_then(c, result, fulfilled, rejected)?;
             }
             Err(thrown) => c.reject_promise_rooted(promise, thrown)?,
@@ -350,8 +435,18 @@ fn close_return(c: &mut Context<'_>, settle: RootId) -> Result<(), RootedError> 
     }
     match super::attempt(c.call_rooted(method, iterator, &[]))? {
         Ok(result) => {
-            let fulfilled = closure(c, crate::host::shared_vm::operation!("streamFromReturned"), "", &[settle])?;
-            let rejected = closure(c, crate::host::shared_vm::operation!("streamFromCloseRejected"), "", &[settle])?;
+            let fulfilled = closure(
+                c,
+                crate::host::shared_vm::operation!("streamFromReturned"),
+                "",
+                &[settle],
+            )?;
+            let rejected = closure(
+                c,
+                crate::host::shared_vm::operation!("streamFromCloseRejected"),
+                "",
+                &[settle],
+            )?;
             await_then(c, result, fulfilled, rejected)
         }
         Err(thrown) => c.reject_promise_rooted(promise, thrown),
@@ -378,8 +473,18 @@ pub(crate) fn thrown(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             return Ok(c.undefined());
         }
     };
-    let fulfilled = closure(c, crate::host::shared_vm::operation!("streamFromThrownValue"), "", &[settle, done])?;
-    let rejected = closure(c, crate::host::shared_vm::operation!("streamFromCloseRejected"), "", &[settle])?;
+    let fulfilled = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromThrownValue"),
+        "",
+        &[settle, done],
+    )?;
+    let rejected = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromCloseRejected"),
+        "",
+        &[settle],
+    )?;
     await_then(c, value, fulfilled, rejected)?;
     Ok(c.undefined())
 }
@@ -408,8 +513,18 @@ pub(crate) fn returned(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
             return Ok(c.undefined());
         }
     };
-    let fulfilled = closure(c, crate::host::shared_vm::operation!("streamFromSettle"), "", &[promise])?;
-    let rejected = closure(c, crate::host::shared_vm::operation!("streamFromCloseRejected"), "", &[settle])?;
+    let fulfilled = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromSettle"),
+        "",
+        &[promise],
+    )?;
+    let rejected = closure(
+        c,
+        crate::host::shared_vm::operation!("streamFromCloseRejected"),
+        "",
+        &[settle],
+    )?;
     await_then(c, value, fulfilled, rejected)?;
     Ok(c.undefined())
 }

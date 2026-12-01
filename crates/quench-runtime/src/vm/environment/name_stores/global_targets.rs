@@ -6,9 +6,20 @@ use super::*;
 impl Vm {
     /// A store to a name a dynamic scope record (`eval`'s var scope) holds: its binding, or a new one
     /// in sloppy code. `None` when `object` is no such record.
-    pub(super) fn store_dynamic_scope_name(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value, strict: bool) -> Option<Result<(), JsError>> {
+    pub(super) fn store_dynamic_scope_name(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Option<Result<(), JsError>> {
         let dynamic_bindings = self.heap.environment_bindings_mut(object)?;
-        if let Some((_, binding)) = dynamic_bindings.iter_mut().rev().find(|(candidate, _)| *candidate == atom) {
+        if let Some((_, binding)) = dynamic_bindings
+            .iter_mut()
+            .rev()
+            .find(|(candidate, _)| *candidate == atom)
+        {
             *binding = value;
             return Some(Ok(()));
         }
@@ -22,7 +33,15 @@ impl Vm {
 
     /// A store to a property of the non-global object environment `object` (a `with` object or a
     /// module namespace-like record), which `ResolveName` selected before the RHS ran.
-    pub(super) fn store_object_environment_name(&mut self, p: &ResidualProgram, object: Value, key: Value, atom: Atom, value: Value, strict: bool) -> Result<(), JsError> {
+    pub(super) fn store_object_environment_name(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
         let still_exists = self.has_property(p, object, key)?;
         if strict && !still_exists {
             return Err(self.name_not_defined(p, atom));
@@ -38,7 +57,15 @@ impl Vm {
 
     /// A store to a name resolved against the global object: a `with` object that holds it, a global
     /// lexical declaration, a local of the running frame, an outer scope, or else the global object.
-    pub(super) fn store_global_name(&mut self, p: &ResidualProgram, object: Value, key: Value, atom: Atom, value: Value, strict: bool) -> Result<(), JsError> {
+    pub(super) fn store_global_name(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
         let with_base = self
             .frames
             .last()
@@ -66,17 +93,31 @@ impl Vm {
             return Ok(());
         }
         if let Some(frame_index) = self.frames.len().checked_sub(1)
-            && let Some((env, slot)) =
-                self.outer_environment_binding(self.captured_parent_environment(self.frame_caller(frame_index)), atom)
+            && let Some((env, slot)) = self.outer_environment_binding(
+                self.captured_parent_environment(self.frame_caller(frame_index)),
+                atom,
+            )
         {
-            return self.store_environment_binding(p, VarOwner::Frame(frame_index), env, slot as u16, value);
+            return self.store_environment_binding(
+                p,
+                VarOwner::Frame(frame_index),
+                env,
+                slot as u16,
+                value,
+            );
         }
         self.store_resolved_global(p, atom, value, strict)
     }
 
     /// The frame-local arm of `store_global_name`: a name the running frame's function declares,
     /// stored in the frame's slot. `Ok(false)` when the frame does not declare it.
-    fn store_frame_declared_name(&mut self, p: &ResidualProgram, atom: Atom, value: Value, strict: bool) -> Result<bool, JsError> {
+    fn store_frame_declared_name(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<bool, JsError> {
         let Some(frame_index) = self.frames.len().checked_sub(1) else {
             return Ok(false);
         };
@@ -102,7 +143,15 @@ impl Vm {
 
     /// Stores `value` into `slot` of frame `frame_index`, which declares `atom`: a mirrored global var
     /// is written through the global object first. Returns `Ok(true)` when the store is done.
-    fn store_frame_slot(&mut self, p: &ResidualProgram, frame_index: usize, slot: usize, atom: Atom, value: Value, strict: bool) -> Result<bool, JsError> {
+    fn store_frame_slot(
+        &mut self,
+        p: &ResidualProgram,
+        frame_index: usize,
+        slot: usize,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<bool, JsError> {
         let mirrors_global_var = self
             .root_global_var_atom(
                 p,

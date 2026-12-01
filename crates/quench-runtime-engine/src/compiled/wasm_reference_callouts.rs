@@ -124,7 +124,8 @@ unsafe fn reference_callout_fallback<const DIAGNOSTICS: bool>(
 ) -> Result<(), JsError> {
     let mut values: smallvec::SmallVec<[Value; 8]> = smallvec::SmallVec::new();
     for (offset, ty) in params.iter().enumerate() {
-        Kind::of(*ty).ok_or_else(|| JsError::validation("unsupported Wasm call parameter".into()))?;
+        Kind::of(*ty)
+            .ok_or_else(|| JsError::validation("unsupported Wasm call parameter".into()))?;
         // SAFETY: the generated call frame stores one word per parameter.
         let bits = unsafe { *args.add(offset) };
         values.push(wasm_word_value(vm, *ty, bits));
@@ -247,7 +248,13 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
                     Some((&params, result_type)),
                 )
             });
-            (callee, params, result_type, same_program_function, direct_entry)
+            (
+                callee,
+                params,
+                result_type,
+                same_program_function,
+                direct_entry,
+            )
         };
         if DIAGNOSTICS {
             reference_target_function = direct_entry.as_ref().map(|entry| entry.1).or_else(|| {
@@ -256,14 +263,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
                     .map(|(_, function, _)| *function as usize)
             });
         }
-        if let Some((
-            compiled,
-            function,
-            entry,
-            (base, length),
-            record,
-        )) = direct_entry
-        {
+        if let Some((compiled, function, entry, (base, length), record)) = direct_entry {
             // A re-entrant import can mutate the table and collect while this
             // body is running. Keep its function cell alive until the call
             // returns.
@@ -287,16 +287,7 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
             let native_entry_sample_started =
                 native_entry_should_sample.then(std::time::Instant::now);
             // SAFETY: as the direct path's call; the nested context outlives the call.
-            let status = unsafe {
-                enter_wasm(
-                    &mut nested,
-                    base,
-                    length,
-                    args,
-                    out,
-                    entry,
-                )
-            };
+            let status = unsafe { enter_wasm(&mut nested, base, length, args, out, entry) };
             if let Some(started) = native_entry_sample_started {
                 compiled.finish_native_entry_sample(function, started);
             }
@@ -305,7 +296,9 @@ unsafe fn reference_callout_inner<const DIAGNOSTICS: bool>(
                     Some(Raised::Error(error)) => return Err(error),
                     Some(Raised::Panic(panic)) => std::panic::resume_unwind(panic),
                     None => {
-                        return Err(wasm_callout_error("compiled indirect callee raised without an error"));
+                        return Err(wasm_callout_error(
+                            "compiled indirect callee raised without an error",
+                        ));
                     }
                 }
             }

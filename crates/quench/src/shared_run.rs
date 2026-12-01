@@ -3,7 +3,10 @@
 use crate::host::NodeHost;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
-use std::{path::{Path, PathBuf}, process::ExitCode};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 mod bench;
 use bench::validate_bench_cli_args;
@@ -42,7 +45,10 @@ const INLINE_SOURCE_ASSIGNMENTS: &[&str] = &["--eval=", "--print="];
 pub(crate) fn names_only_inline_source(exec_argv: &[String]) -> bool {
     let mut entries = exec_argv.iter().peekable();
     while let Some(entry) = entries.next() {
-        if INLINE_SOURCE_ASSIGNMENTS.iter().any(|form| entry.starts_with(form)) {
+        if INLINE_SOURCE_ASSIGNMENTS
+            .iter()
+            .any(|form| entry.starts_with(form))
+        {
             continue;
         }
         if !INLINE_SOURCE_OPTIONS.contains(&entry.as_str()) {
@@ -63,7 +69,10 @@ pub(crate) fn names_only_inline_source(exec_argv: &[String]) -> bool {
 static PROCESS_MEMORY_POLICY: std::sync::OnceLock<MemoryPolicy> = std::sync::OnceLock::new();
 
 /// The policy this process selected, once `select_memory_policy` has run.
-#[cfg_attr(not(all(target_os = "linux", target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64")),
+    allow(dead_code)
+)]
 pub(crate) fn process_memory_policy() -> Option<MemoryPolicy> {
     PROCESS_MEMORY_POLICY.get().copied()
 }
@@ -205,7 +214,10 @@ pub(crate) struct EntryRuntime {
 
 impl EntryRuntime {
     pub(crate) fn new(runtime: Runtime<NodeHost>, teardown: Teardown) -> Self {
-        Self { runtime: std::mem::ManuallyDrop::new(runtime), teardown }
+        Self {
+            runtime: std::mem::ManuallyDrop::new(runtime),
+            teardown,
+        }
     }
 }
 
@@ -228,7 +240,9 @@ impl Drop for EntryRuntime {
             // SAFETY: `runtime` is dropped once, here, and never used again.
             Teardown::Free => unsafe { std::mem::ManuallyDrop::drop(&mut self.runtime) },
             // SAFETY: `runtime` is ended once, here, and never used again.
-            Teardown::ProcessExit => unsafe { quench_runtime::Runtime::end_for_process_exit(&mut self.runtime) },
+            Teardown::ProcessExit => unsafe {
+                quench_runtime::Runtime::end_for_process_exit(&mut self.runtime)
+            },
         }
     }
 }
@@ -239,14 +253,38 @@ fn execute_shared_with_teardown(
     mode: quench_runtime::ExecutionMode,
     teardown: Teardown,
 ) -> Result<SharedCompletion, String> {
-    run_node_worker(move || execute_shared_on_worker(input, argv, None, mode, teardown, None, crate::host::HostCapabilities::all()))
+    run_node_worker(move || {
+        execute_shared_on_worker(
+            input,
+            argv,
+            None,
+            mode,
+            teardown,
+            None,
+            crate::host::HostCapabilities::all(),
+        )
+    })
 }
 
 /// Resumes `input`'s entry from `rest`, the runtime a build-time evaluation saved at its first
 /// wait for input (`aot::prefix::reach_wait`): the entry does not run again, and the event loop
 /// waits for that input as the evaluated run would have.
-pub(crate) fn resume_shared(input: SharedInput, argv: Vec<String>, rest: Vec<u8>) -> Result<SharedCompletion, String> {
-    run_node_worker(move || execute_shared_on_worker(input, argv, None, DEFAULT_MODE, Teardown::ProcessExit, Some(rest), crate::host::HostCapabilities::all()))
+pub(crate) fn resume_shared(
+    input: SharedInput,
+    argv: Vec<String>,
+    rest: Vec<u8>,
+) -> Result<SharedCompletion, String> {
+    run_node_worker(move || {
+        execute_shared_on_worker(
+            input,
+            argv,
+            None,
+            DEFAULT_MODE,
+            Teardown::ProcessExit,
+            Some(rest),
+            crate::host::HostCapabilities::all(),
+        )
+    })
 }
 
 /// Node entry worker lifecycle, including the platform signal-mask transition.
@@ -293,12 +331,22 @@ fn on_fixed_stack<T: Send + 'static>(
         let outcome = work();
         *slot.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(outcome);
     });
-    match quench_alloc::run_on_fixed_stack(c"quench-shared-exec", quench_runtime::WORKER_STACK_SIZE, body) {
-        Ok(_) => Ok(result.lock().unwrap_or_else(|poison| poison.into_inner()).take()
+    match quench_alloc::run_on_fixed_stack(
+        c"quench-shared-exec",
+        quench_runtime::WORKER_STACK_SIZE,
+        body,
+    ) {
+        Ok(_) => Ok(result
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take()
             .unwrap_or_else(|| Err("runtime worker panicked".into()))),
         Err(body) => Err(move || {
             body();
-            result.lock().unwrap_or_else(|poison| poison.into_inner()).take()
+            result
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .take()
                 .unwrap_or_else(|| Err("runtime worker panicked".into()))
         }),
     }
@@ -337,7 +385,10 @@ struct EntryPoint {
 
 /// The entry `input` runs, with the source the host evaluates itself to log its completion
 /// value (`print`), if any.
-fn entry_point(input: SharedInput, inline_source: crate::host::node_host::InlineSource) -> Result<(EntryPoint, Option<String>), String> {
+fn entry_point(
+    input: SharedInput,
+    inline_source: crate::host::node_host::InlineSource,
+) -> Result<(EntryPoint, Option<String>), String> {
     match input {
         SharedInput::Eval {
             source,
@@ -365,7 +416,12 @@ fn entry_point(input: SharedInput, inline_source: crate::host::node_host::Inline
 }
 
 /// The entry of an evaluated or piped source, named for the goal's compilation.
-fn eval_entry(source: String, goal: EntryGoal, exec_argv: Vec<String>, inline_source: crate::host::node_host::InlineSource) -> EntryPoint {
+fn eval_entry(
+    source: String,
+    goal: EntryGoal,
+    exec_argv: Vec<String>,
+    inline_source: crate::host::node_host::InlineSource,
+) -> EntryPoint {
     let name = if goal == EntryGoal::Module {
         std::env::current_dir()
             .map(|cwd| cwd.join("[eval1]").to_string_lossy().into_owned())
@@ -377,12 +433,23 @@ fn eval_entry(source: String, goal: EntryGoal, exec_argv: Vec<String>, inline_so
         EntryGoal::Module => SourceKind::Module,
         EntryGoal::Node | EntryGoal::CommonJs => SourceKind::Script,
     };
-    EntryPoint { source, name, kind, commonjs_entry: None, exec_argv, goal, file: None }
+    EntryPoint {
+        source,
+        name,
+        kind,
+        commonjs_entry: None,
+        exec_argv,
+        goal,
+        file: None,
+    }
 }
 
 /// The entry of a `--print` evaluation: the host evaluates the source itself, so the entry is
 /// empty.
-fn print_entry(exec_argv: Vec<String>, inline_source: crate::host::node_host::InlineSource) -> EntryPoint {
+fn print_entry(
+    exec_argv: Vec<String>,
+    inline_source: crate::host::node_host::InlineSource,
+) -> EntryPoint {
     EntryPoint {
         source: String::new(),
         name: inline_source.compilation_name().to_owned(),
@@ -395,7 +462,11 @@ fn print_entry(exec_argv: Vec<String>, inline_source: crate::host::node_host::In
 }
 
 /// The entry of a file: its path resolved, its kind and source read.
-fn file_entry(path: PathBuf, exec_argv: Vec<String>, goal: EntryGoal) -> Result<EntryPoint, String> {
+fn file_entry(
+    path: PathBuf,
+    exec_argv: Vec<String>,
+    goal: EntryGoal,
+) -> Result<EntryPoint, String> {
     let addons_enabled = !exec_argv.iter().any(|argument| argument == "--no-addons");
     let path = crate::host::shared_vm::commonjs::entry_path(&path, addons_enabled)?;
     // Detection-first for an undeclared `.js` entry: the goal picks the program that
@@ -409,22 +480,40 @@ fn file_entry(path: PathBuf, exec_argv: Vec<String>, goal: EntryGoal) -> Result<
         EntryGoal::Module => SourceKind::Module,
     };
     let is_module = kind == SourceKind::Module;
-    let typed_module = is_module && TypeScriptFile::of(&path).is_some_and(TypeScriptFile::loads_as_module);
+    let typed_module =
+        is_module && TypeScriptFile::of(&path).is_some_and(TypeScriptFile::loads_as_module);
     let source = file_entry_source(&path, is_module, typed_module)?;
-    let name = if typed_module { TYPESCRIPT_MODULE_ENTRY_NAME.into() } else { path.to_string_lossy().into_owned() };
+    let name = if typed_module {
+        TYPESCRIPT_MODULE_ENTRY_NAME.into()
+    } else {
+        path.to_string_lossy().into_owned()
+    };
     let commonjs_entry = if is_module { None } else { Some(path.clone()) };
-    Ok(EntryPoint { source, name, kind, commonjs_entry, exec_argv, goal, file: Some(path) })
+    Ok(EntryPoint {
+        source,
+        name,
+        kind,
+        commonjs_entry,
+        exec_argv,
+        goal,
+        file: Some(path),
+    })
 }
 
 /// The source a file entry evaluates: a facade for a WebAssembly module, an import of a
 /// TypeScript module's file URL, the text of another module, and nothing for a script.
 fn file_entry_source(path: &Path, is_module: bool, typed_module: bool) -> Result<String, String> {
-    let wasm = path.extension().is_some_and(|extension| extension == "wasm");
+    let wasm = path
+        .extension()
+        .is_some_and(|extension| extension == "wasm");
     if is_module && wasm {
         Ok(crate::host::shared_vm::esm_wasm::entry_facade(path)?)
     } else if typed_module {
         let url = url::Url::from_file_path(path).map_err(|_| "invalid module file URL")?;
-        Ok(format!("import {};", serde_json::to_string(url.as_str()).map_err(|error| error.to_string())?))
+        Ok(format!(
+            "import {};",
+            serde_json::to_string(url.as_str()).map_err(|error| error.to_string())?
+        ))
     } else if is_module {
         std::fs::read_to_string(path).map_err(|error| error.to_string())
     } else {
@@ -457,7 +546,15 @@ fn execute_shared_on_worker(
         _ => crate::host::node_host::InlineSource::Eval,
     };
     let (entry, eval_print) = entry_point(input, inline_source)?;
-    let EntryPoint { source, name, kind, commonjs_entry, exec_argv, goal: entry_goal, file: entry_file } = entry;
+    let EntryPoint {
+        source,
+        name,
+        kind,
+        commonjs_entry,
+        exec_argv,
+        goal: entry_goal,
+        file: entry_file,
+    } = entry;
     let _guest_call_limit =
         guest_call_limit(&exec_argv).map(quench_stack::GuestCallLimitGuard::enter);
 
@@ -500,22 +597,31 @@ fn execute_shared_on_worker(
         drop(state);
         Ok(host)
     };
-    let request = ExecutionRequest { source: &source, name: &name, kind };
+    let request = ExecutionRequest {
+        source: &source,
+        name: &name,
+        kind,
+    };
     let in_worker = worker.is_some();
     let host = new_host(worker)?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_host_ready");
     let snapshot_entry = match &entry_file {
         Some(path) => Some(crate::host::startup_snapshot::SnapshotEntry::File(path)),
-        None if eval_builtin_globals => Some(crate::host::startup_snapshot::SnapshotEntry::Inline(&source)),
+        None if eval_builtin_globals => Some(crate::host::startup_snapshot::SnapshotEntry::Inline(
+            &source,
+        )),
         None => None,
     };
     let resuming = rest.is_some();
-    let (snapshot_path, image_path) = crate::host::startup_snapshot::startup_paths(&host, snapshot_entry, in_worker);
+    let (snapshot_path, image_path) =
+        crate::host::startup_snapshot::startup_paths(&host, snapshot_entry, in_worker);
     let snapshot_path = snapshot_path.filter(|_| !resuming);
     let snapshot = match rest {
         Some(rest) => Some(std::rc::Rc::new(rest) as quench_runtime::KeptBytes),
-        None => snapshot_path.as_deref().and_then(crate::host::startup_snapshot::load_or_schedule),
+        None => snapshot_path
+            .as_deref()
+            .and_then(crate::host::startup_snapshot::load_or_schedule),
     };
     // A file entry no snapshot serves maps the runtime its startup image holds, if any.
     let image = image_path
@@ -533,11 +639,14 @@ fn execute_shared_on_worker(
         None => Box::new(EntryRuntime::new(Runtime::new(host), teardown)),
     };
     runtime.set_execution_mode(mode);
-    runtime.set_memory_policy(memory_policy); crate::qimg::install(&mut runtime);
+    runtime.set_memory_policy(memory_policy);
+    crate::qimg::install(&mut runtime);
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_vm_allocated");
     crate::host::resident_pages::release_read_only_pages();
-    let mut program = runtime.compile_entry(request).map_err(|error| format!("{error:?}"))?;
+    let mut program = runtime
+        .compile_entry(request)
+        .map_err(|error| format!("{error:?}"))?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_entry_compiled");
     // A mapped runtime's entry compiled from source leaves the parser's and compiler's pages, as
@@ -552,20 +661,27 @@ fn execute_shared_on_worker(
         restored = true;
     }
     if let Some(snapshot) = snapshot {
-        match runtime.restore_snapshot(snapshot, &program, |host, reader| host.read_snapshot(reader)) {
+        match runtime.restore_snapshot(snapshot, &program, |host, reader| {
+            host.read_snapshot(reader)
+        }) {
             Ok(entry) => {
                 crate::host::startup_snapshot::report(snapshot_path.as_deref(), Ok(()));
                 program = entry;
                 restored = true;
             }
-            Err(error) if resuming => return Err(format!("resuming the saved wait for input: {error}")),
+            Err(error) if resuming => {
+                return Err(format!("resuming the saved wait for input: {error}"));
+            }
             Err(error) => {
                 crate::host::startup_snapshot::report(snapshot_path.as_deref(), Err(&error));
                 // The restore may have left the runtime half replaced: boot a fresh one.
                 **runtime = Runtime::new(new_host(None)?);
                 runtime.set_execution_mode(mode);
-                runtime.set_memory_policy(memory_policy); crate::qimg::install(&mut runtime);
-                program = runtime.compile_entry(request).map_err(|error| format!("{error:?}"))?;
+                runtime.set_memory_policy(memory_policy);
+                crate::qimg::install(&mut runtime);
+                program = runtime
+                    .compile_entry(request)
+                    .map_err(|error| format!("{error:?}"))?;
             }
         }
     }
@@ -585,7 +701,8 @@ fn execute_shared_on_worker(
 
 /// Shared Node job/exit/error lifecycle for source and native entry publication.
 pub(crate) fn finish_shared_execution(
-    runtime: &mut Runtime<NodeHost>, program: &quench_runtime::ResidualProgram,
+    runtime: &mut Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
     execution: Result<(), quench_runtime::JsError>,
 ) -> Result<SharedCompletion, String> {
     // Completion may run jobs and revive guest work; those paths refault as
@@ -673,7 +790,12 @@ pub fn current_executable() -> std::io::Result<PathBuf> {
     EXECUTABLE
         .get_or_init(|| std::env::current_exe().ok())
         .clone()
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the executable's path is unknown"))
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "the executable's path is unknown",
+            )
+        })
 }
 
 /// Resolve the Node executable used by embeddings and guest child launches.
@@ -729,7 +851,10 @@ fn check_startup_environment(args: &[String]) -> Result<Option<ExitCode>, String
 
 /// The executable's name as diagnostics print it.
 fn executable_text() -> Result<String, String> {
-    Ok(current_executable().map_err(|error| error.to_string())?.to_string_lossy().into_owned())
+    Ok(current_executable()
+        .map_err(|error| error.to_string())?
+        .to_string_lossy()
+        .into_owned())
 }
 
 /// The status of a `NODE_OPTIONS` that names a disallowed option, when it does.
@@ -737,7 +862,9 @@ fn check_node_options() -> Result<Option<ExitCode>, String> {
     let Some(node_options) = std::env::var_os("NODE_OPTIONS") else {
         return Ok(None);
     };
-    let Some(option) = crate::modules::cli_options::disallowed_node_option(&node_options.to_string_lossy()) else {
+    let Some(option) =
+        crate::modules::cli_options::disallowed_node_option(&node_options.to_string_lossy())
+    else {
         return Ok(None);
     };
     // Diagnostics name the executable that was actually invoked.
@@ -758,7 +885,10 @@ fn check_watch_kill_signal(args: &[String]) -> Option<ExitCode> {
     {
         return None;
     }
-    eprintln!("TypeError [{}]: Unknown signal: {signal}", crate::modules::codes::UNKNOWN_SIGNAL);
+    eprintln!(
+        "TypeError [{}]: Unknown signal: {signal}",
+        crate::modules::codes::UNKNOWN_SIGNAL
+    );
     Some(ExitCode::FAILURE)
 }
 
@@ -770,10 +900,12 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     // A process started to build a startup snapshot builds it instead (`startup_snapshot`);
     // its bootstrap cannot read the environment, so the variable stays out of the snapshot.
     if let Some(path) = std::env::var_os(crate::host::startup_snapshot::BUILD_ENV) {
-        return crate::host::startup_snapshot::build(std::path::Path::new(&path)).map(|()| ExitCode::SUCCESS);
+        return crate::host::startup_snapshot::build(std::path::Path::new(&path))
+            .map(|()| ExitCode::SUCCESS);
     }
     if let Some(path) = std::env::var_os(crate::host::startup_image::BUILD_ENV) {
-        return crate::host::startup_image::build(std::path::Path::new(&path)).map(|()| ExitCode::SUCCESS);
+        return crate::host::startup_image::build(std::path::Path::new(&path))
+            .map(|()| ExitCode::SUCCESS);
     }
     if crate::host::startup_image::dumping() {
         return crate::host::startup_image::dump();
@@ -819,7 +951,10 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
         Some("--help") | Some("-h") => {
             print_cli_help();
             // Quench's own options follow Node's.
-            println!("quench [--no-jit|--b-jit|--u-jit] [{}] [-e CODE|SCRIPT]", crate::host::hmr::FLAG);
+            println!(
+                "quench [--no-jit|--b-jit|--u-jit] [{}] [-e CODE|SCRIPT]",
+                crate::host::hmr::FLAG
+            );
             return Ok(ExitCode::SUCCESS);
         }
         _ => {}
@@ -845,7 +980,11 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
-            flag if quench_runtime::JitMode::is_flag(flag) => if let Err(message) = quench_runtime::JitMode::select(&mut jit_mode, flag) { return Ok(cli_usage_error(&message)); },
+            flag if quench_runtime::JitMode::is_flag(flag) => {
+                if let Err(message) = quench_runtime::JitMode::select(&mut jit_mode, flag) {
+                    return Ok(cli_usage_error(&message));
+                }
+            }
             "--env-file" | "--env-file-if-exists" => {
                 let Some(path) = args.get(index + 1) else {
                     return Ok(cli_usage_error(&format!(
@@ -951,7 +1090,9 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
                 }
                 // --print is also a switch when followed by --eval.
                 if PRINT_SWITCHES.contains(&option.as_str())
-                    && args.get(index + 1).is_some_and(|next| next.starts_with('-'))
+                    && args
+                        .get(index + 1)
+                        .is_some_and(|next| next.starts_with('-'))
                 {
                     index += 1;
                     continue;
@@ -976,7 +1117,11 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
                 exec_argv.push(source.clone());
                 eval_source = Some(unescape_eval_option_source(source));
             }
-            option if INLINE_SOURCE_ASSIGNMENTS.iter().any(|form| option.starts_with(form)) => {
+            option
+                if INLINE_SOURCE_ASSIGNMENTS
+                    .iter()
+                    .any(|form| option.starts_with(form)) =>
+            {
                 let (name, source) = option.split_once('=').expect("matched equals option");
                 print |= name == "--print";
                 exec_argv.push(option.to_owned());
@@ -1084,7 +1229,8 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
         eprintln!("--print cannot be used with ESM input");
         return Ok(ExitCode::FAILURE);
     }
-    if matches!(&input, SharedInput::Eval { exec_argv, .. } | SharedInput::Stdin { exec_argv, .. } if crate::host::hmr::requested(exec_argv)) {
+    if matches!(&input, SharedInput::Eval { exec_argv, .. } | SharedInput::Stdin { exec_argv, .. } if crate::host::hmr::requested(exec_argv))
+    {
         eprintln!("{} requires a script file", crate::host::hmr::FLAG);
         return Ok(ExitCode::FAILURE);
     }
@@ -1095,15 +1241,31 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     // (the Cranelift specializer over the whole closed program), in this process and before any
     // engine starts (`aot::run_residual`).
     #[cfg(feature = "native-execution")]
-    if let (None | Some(quench_runtime::JitMode::UltraOnly), false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) = (jit_mode, interactive, &input) {
-        if let (true, Some(status)) = (exec_argv.is_empty(), crate::aot::run_residual(path, argv.get(2..).unwrap_or_default())) {
+    if let (
+        None | Some(quench_runtime::JitMode::UltraOnly),
+        false,
+        SharedInput::File {
+            path,
+            exec_argv,
+            goal: EntryGoal::Node,
+        },
+    ) = (jit_mode, interactive, &input)
+    {
+        if let (true, Some(status)) = (
+            exec_argv.is_empty(),
+            crate::aot::run_residual(path, argv.get(2..).unwrap_or_default()),
+        ) {
             return Ok(ExitCode::from(status as u8));
         }
     }
     execute_shared_with_teardown(
         input,
         argv,
-        { let mode = jit_mode.unwrap_or_default(); mode.set_process_mode(); mode.execution_mode() },
+        {
+            let mode = jit_mode.unwrap_or_default();
+            mode.set_process_mode();
+            mode.execution_mode()
+        },
         Teardown::ProcessExit,
     )
     .map(SharedCompletion::exit_code)
@@ -1164,7 +1326,9 @@ fn run_shared_test_cli(args: &[String]) -> Result<ExitCode, String> {
     }
 
     let reporter = cli_option_value(&exec_argv, "--test-reporter");
-    Ok(crate::modules::test_runner::cli::run(&patterns, &exec_argv, reporter))
+    Ok(crate::modules::test_runner::cli::run(
+        &patterns, &exec_argv, reporter,
+    ))
 }
 
 fn takes_cli_value(argument: &str) -> bool {
@@ -1247,7 +1411,10 @@ fn validate_permission_cli_args(args: &[String]) -> Option<ExitCode> {
         .take_while(|arg| arg.as_str() != "--")
         .any(|arg| arg == "--permission" || arg == "--permission-audit");
     (requires_permission && !has_permission).then(|| {
-        eprintln!("TypeError [{}]: --permission is required", crate::modules::codes::MISSING_OPTION);
+        eprintln!(
+            "TypeError [{}]: --permission is required",
+            crate::modules::codes::MISSING_OPTION
+        );
         ExitCode::FAILURE
     })
 }
@@ -1338,11 +1505,7 @@ fn print_cli_help() {
     };
 
     let mut output = String::new();
-    writeln!(
-        output,
-        "Usage: quench [options] [ script.js ] [arguments]"
-    )
-    .unwrap();
+    writeln!(output, "Usage: quench [options] [ script.js ] [arguments]").unwrap();
     writeln!(output).unwrap();
     writeln!(output, "{}", header("Options:")).unwrap();
     let mut options = vec![
@@ -1439,4 +1602,3 @@ fn read_cli_stdin() -> Result<String, String> {
         .map_err(|error| format!("read stdin: {error}"))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
-

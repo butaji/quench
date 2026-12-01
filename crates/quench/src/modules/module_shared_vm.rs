@@ -1,7 +1,6 @@
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
-
 
 /// Node's `module.builtinModules`: the one list of public builtins. A bare name is also
 /// reachable as `node:` plus the name; an entry written with `node:` exists only in that form.
@@ -130,7 +129,16 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         prototype,
         native_parent_set,
     )?;
-    for (name, operation) in [("require", crate::host::shared_vm::operation!("moduleRequire")), ("_compile", crate::host::shared_vm::operation!("moduleCompile"))] {
+    for (name, operation) in [
+        (
+            "require",
+            crate::host::shared_vm::operation!("moduleRequire"),
+        ),
+        (
+            "_compile",
+            crate::host::shared_vm::operation!("moduleCompile"),
+        ),
+    ] {
         let method = context.host_constructor(operation)?;
         name_function(context, method, name)?;
         set(context, prototype, name, method)?;
@@ -151,9 +159,12 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     set(context, module, "builtinModules", names)?;
     let is_builtin = context.host_function(crate::host::shared_vm::operation!("isBuiltin"))?;
     set(context, module, "isBuiltin", is_builtin)?;
-    let create_require =
-        context.host_function_named(crate::host::shared_vm::operation!("createRequire"), "createRequire")?;
-    let paths = context.host_function_named(crate::host::shared_vm::operation!("moduleNodePaths"), "")?;
+    let create_require = context.host_function_named(
+        crate::host::shared_vm::operation!("createRequire"),
+        "createRequire",
+    )?;
+    let paths =
+        context.host_function_named(crate::host::shared_vm::operation!("moduleNodePaths"), "")?;
     let stat = context.host_function(crate::host::shared_vm::operation!(
         "fsBindingInternalModuleStat",
     ))?;
@@ -172,16 +183,31 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     set(context, constants, "compileCacheStatus", status)?;
     set(context, module, "constants", constants)?;
     for (name, operation) in [
-        ("enableCompileCache", crate::host::shared_vm::operation!("moduleEnableCompileCache")),
-        ("flushCompileCache", crate::host::shared_vm::operation!("moduleFlushCompileCache")),
-        ("getCompileCacheDir", crate::host::shared_vm::operation!("moduleGetCompileCacheDir")),
+        (
+            "enableCompileCache",
+            crate::host::shared_vm::operation!("moduleEnableCompileCache"),
+        ),
+        (
+            "flushCompileCache",
+            crate::host::shared_vm::operation!("moduleFlushCompileCache"),
+        ),
+        (
+            "getCompileCacheDir",
+            crate::host::shared_vm::operation!("moduleGetCompileCacheDir"),
+        ),
     ] {
         let function = context.host_function_named(operation, name)?;
         set(context, module, name, function)?;
     }
     for (name, operation) in [
-        ("_initPaths", crate::host::shared_vm::operation!("moduleInitPaths")),
-        ("_resolveLookupPaths", crate::host::shared_vm::operation!("moduleResolveLookupPaths")),
+        (
+            "_initPaths",
+            crate::host::shared_vm::operation!("moduleInitPaths"),
+        ),
+        (
+            "_resolveLookupPaths",
+            crate::host::shared_vm::operation!("moduleResolveLookupPaths"),
+        ),
         ("_load", crate::host::shared_vm::operation!("moduleLoad")),
     ] {
         let function = context.host_function_named_with_data(operation, name, module)?;
@@ -211,7 +237,10 @@ fn cached(context: &mut NativeContext<'_>, key: &str) -> Option<RootId> {
 
 fn cache(context: &mut NativeContext<'_>, key: String, value: RootId) -> Result<(), RootedError> {
     let value = context.retain(value)?;
-    node_state(context).borrow_mut().builtin_cache.insert(key, value);
+    node_state(context)
+        .borrow_mut()
+        .builtin_cache
+        .insert(key, value);
     Ok(())
 }
 
@@ -223,7 +252,10 @@ pub(crate) fn extensions(context: &mut NativeContext<'_>) -> Result<RootId, Root
     }
     let extensions = context.null_object_rooted()?;
     for extension in DEFAULT_EXTENSIONS {
-        let handler = context.host_function_named(crate::host::shared_vm::operation!("moduleExtensionDefault"), "")?;
+        let handler = context.host_function_named(
+            crate::host::shared_vm::operation!("moduleExtensionDefault"),
+            "",
+        )?;
         set(context, extensions, extension, handler)?;
         cache(context, format!("{EXTENSIONS_KEY}{extension}"), handler)?;
     }
@@ -233,8 +265,15 @@ pub(crate) fn extensions(context: &mut NativeContext<'_>) -> Result<RootId, Root
 
 /// `findLongestRegisteredExtension(filename)`: the longest registered suffix of the base
 /// name starting at a dot other than its first character, else `.js`.
-fn registered_extension(context: &mut NativeContext<'_>, extensions: RootId, filename: &Path) -> Result<String, RootedError> {
-    let name = filename.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+fn registered_extension(
+    context: &mut NativeContext<'_>,
+    extensions: RootId,
+    filename: &Path,
+) -> Result<String, RootedError> {
+    let name = filename
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     for (index, _) in name.match_indices('.').filter(|&(index, _)| index > 0) {
         let handler = get(context, extensions, &name[index..])?;
         if context.truthy_rooted(handler)? {
@@ -261,7 +300,11 @@ pub(crate) fn replaced_extension_handler(
 }
 
 /// Node's own `Module._extensions[ext](module, filename)`, called by script.
-pub(crate) fn extension_default(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn extension_default(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let module = args.first().copied().unwrap_or(undefined);
     let filename = args.get(1).copied().unwrap_or(undefined);
@@ -627,16 +670,28 @@ fn coded_module_error(
     code: &str,
     message: &str,
 ) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, if type_error { Plain::TypeError } else { Plain::Error }, code, message))
+    Ok(throw_plain_coded(
+        context,
+        if type_error {
+            Plain::TypeError
+        } else {
+            Plain::Error
+        },
+        code,
+        message,
+    ))
 }
 
 fn invalid_url(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    coded_module_error(context, true, crate::modules::codes::INVALID_URL, "Invalid URL")
+    coded_module_error(
+        context,
+        true,
+        crate::modules::codes::INVALID_URL,
+        "Invalid URL",
+    )
 }
 
-fn invalid_url_scheme(
-    context: &mut NativeContext<'_>,
-) -> Result<RootedError, RootedError> {
+fn invalid_url_scheme(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
     coded_module_error(
         context,
         true,
@@ -764,21 +819,29 @@ pub(crate) fn node_search_paths(directory: &Path) -> impl Iterator<Item = PathBu
 /// the requester's `node_modules` chain; `Module.globalPaths` is a copy.
 pub(crate) fn global_paths() -> Vec<PathBuf> {
     let node_path = std::env::var_os("NODE_PATH").unwrap_or_default();
-    let mut paths: Vec<PathBuf> =
-        std::env::split_paths(&node_path).filter(|path| !path.as_os_str().is_empty()).collect();
+    let mut paths: Vec<PathBuf> = std::env::split_paths(&node_path)
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect();
     if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
         let home = std::path::absolute(home).unwrap_or_default();
         paths.extend([home.join(".node_modules"), home.join(".node_libraries")]);
     }
     let executable = crate::shared_run::executable_path().unwrap_or_default();
-    let prefix = executable.ancestors().nth(EXECUTABLE_PREFIX_DEPTH).unwrap_or_else(|| Path::new("/"));
+    let prefix = executable
+        .ancestors()
+        .nth(EXECUTABLE_PREFIX_DEPTH)
+        .unwrap_or_else(|| Path::new("/"));
     paths.push(prefix.join("lib").join("node"));
     paths
 }
 
 /// Bind the module facade to this process before guest code can observe it.
-pub(crate) fn install_global_paths(context: &mut NativeContext<'_>, module: RootId) -> Result<(), RootedError> {
-    let paths = global_paths().iter()
+pub(crate) fn install_global_paths(
+    context: &mut NativeContext<'_>,
+    module: RootId,
+) -> Result<(), RootedError> {
+    let paths = global_paths()
+        .iter()
         .map(|path| context.string_rooted(&path.to_string_lossy()))
         .collect::<Vec<_>>();
     let paths = context.array_rooted(&paths)?;
@@ -814,7 +877,9 @@ pub(crate) fn is_builtin(
         .and_then(|argument| context.string_text(*argument).ok().flatten())
         .is_some_and(|specifier| {
             BUILTIN_MODULES.contains(&specifier.as_str())
-                || specifier.strip_prefix("node:").is_some_and(|name| BUILTIN_MODULES.contains(&name))
+                || specifier
+                    .strip_prefix("node:")
+                    .is_some_and(|name| BUILTIN_MODULES.contains(&name))
         });
     Ok(context.boolean(result))
 }
@@ -836,7 +901,12 @@ fn set(
 use crate::modules::js::{get, node_state};
 
 /// `module.constants.compileCacheStatus`.
-const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[("FAILED", 0.0), ("ENABLED", 1.0), ("ALREADY_ENABLED", 2.0), ("DISABLED", 3.0)];
+const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[
+    ("FAILED", 0.0),
+    ("ENABLED", 1.0),
+    ("ALREADY_ENABLED", 2.0),
+    ("DISABLED", 3.0),
+];
 const COMPILE_CACHE_FAILED: f64 = 0.0;
 const COMPILE_CACHE_DISABLED: f64 = 3.0;
 
@@ -845,7 +915,10 @@ fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<Str
     let process = get(context, global, "process")?;
     let env = get(context, process, "env")?;
     let value = get(context, env, name)?;
-    if context.rooted_value(value).is_some_and(|value| value.is_undefined()) {
+    if context
+        .rooted_value(value)
+        .is_some_and(|value| value.is_undefined())
+    {
         return Ok(None);
     }
     context.to_string(value).map(Some)
@@ -853,10 +926,18 @@ fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<Str
 
 /// `module.parent`'s deprecated accessors: DEP0144 once, under `--pending-deprecation` or
 /// `NODE_PENDING_DEPRECATION=1`, then the accessor itself.
-pub(crate) fn parent_deprecated(context: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parent_deprecated(
+    context: &mut NativeContext<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let warned = get(context, data, "warned")?;
-    let pending = node_state(context).borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation")
+    let pending = node_state(context)
+        .borrow()
+        .exec_argv
+        .iter()
+        .any(|flag| flag == "--pending-deprecation")
         || process_env(context, "NODE_PENDING_DEPRECATION")?.as_deref() == Some("1");
     if pending && !context.has_own_property_rooted(warned, "done")? {
         let yes = context.boolean(true);
@@ -876,7 +957,11 @@ pub(crate) fn parent_deprecated(context: &mut NativeContext<'_>, this: RootId, a
     context.call_rooted(target, this, args)
 }
 
-fn compile_cache_result(context: &mut NativeContext<'_>, status: f64, message: Option<&str>) -> Result<RootId, RootedError> {
+fn compile_cache_result(
+    context: &mut NativeContext<'_>,
+    status: f64,
+    message: Option<&str>,
+) -> Result<RootId, RootedError> {
     let result = context.object_rooted()?;
     let status = context.number(status);
     set(context, result, "status", status)?;
@@ -889,57 +974,109 @@ fn compile_cache_result(context: &mut NativeContext<'_>, status: f64, message: O
 
 /// `module.enableCompileCache([directory | options])`: quench has no compile cache, so a
 /// valid request reports `FAILED`, or `DISABLED` under `NODE_DISABLE_COMPILE_CACHE`.
-pub(crate) fn enable_compile_cache(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn enable_compile_cache(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let options = match args.first() {
         Some(options) => *options,
         None => context.undefined(),
     };
     let invalid = |context: &mut NativeContext<'_>| -> Result<RootedError, RootedError> {
-        Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "The \"directory\" argument must be of type string."))
+        Ok(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            "The \"directory\" argument must be of type string.",
+        ))
     };
-    let undefined = context.rooted_value(options).is_some_and(|value| value.is_undefined());
-    let null = context.rooted_value(options).is_some_and(|value| value.is_null());
+    let undefined = context
+        .rooted_value(options)
+        .is_some_and(|value| value.is_undefined());
+    let null = context
+        .rooted_value(options)
+        .is_some_and(|value| value.is_null());
     let object = context.is_object_rooted(options)?;
     if null || (!undefined && !object && context.string_text(options)?.is_none()) {
         return Err(invalid(context)?);
     }
-    let directory = if object { get(context, options, "directory")? } else { options };
-    if !context.rooted_value(directory).is_some_and(|value| value.is_undefined()) && context.string_text(directory)?.is_none() {
+    let directory = if object {
+        get(context, options, "directory")?
+    } else {
+        options
+    };
+    if !context
+        .rooted_value(directory)
+        .is_some_and(|value| value.is_undefined())
+        && context.string_text(directory)?.is_none()
+    {
         return Err(invalid(context)?);
     }
     if process_env(context, "NODE_DISABLE_COMPILE_CACHE")?.is_some_and(|value| !value.is_empty()) {
-        if process_env(context, "NODE_DEBUG_NATIVE")?.unwrap_or_default().contains("COMPILE_CACHE") {
+        if process_env(context, "NODE_DEBUG_NATIVE")?
+            .unwrap_or_default()
+            .contains("COMPILE_CACHE")
+        {
             eprintln!("Disabled by NODE_DISABLE_COMPILE_CACHE");
         }
         return compile_cache_result(context, COMPILE_CACHE_DISABLED, None);
     }
-    compile_cache_result(context, COMPILE_CACHE_FAILED, Some("Compile cache is not supported by this runtime."))
+    compile_cache_result(
+        context,
+        COMPILE_CACHE_FAILED,
+        Some("Compile cache is not supported by this runtime."),
+    )
 }
 
 /// `module.flushCompileCache()`: nothing to flush.
-pub(crate) fn flush_compile_cache(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn flush_compile_cache(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(context.undefined())
 }
 
 /// `module.getCompileCacheDir()`: no cache directory is ever active.
-pub(crate) fn get_compile_cache_dir(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_compile_cache_dir(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(context.undefined())
 }
 
-fn path_call(context: &mut NativeContext<'_>, name: &str, args: &[RootId]) -> Result<RootId, RootedError> {
+fn path_call(
+    context: &mut NativeContext<'_>,
+    name: &str,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let path = crate::modules::path_shared_vm::module(context)?;
     let function = get(context, path, name)?;
     context.call_rooted(function, path, args)
 }
 
 /// `Module._initPaths()`: `globalPaths` from `HOME`, `NODE_PATH` and the executable's prefix.
-pub(crate) fn init_paths(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn init_paths(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let module = context.host_function_data()?;
     let global = context.global_root()?;
     let process = get(context, global, "process")?;
     let exec_path = get(context, process, "execPath")?;
-    let (up, lib, node) = (context.string_rooted(".."), context.string_rooted("lib"), context.string_rooted("node"));
-    let mut paths = vec![path_call(context, "resolve", &[exec_path, up, up, lib, node])?];
+    let (up, lib, node) = (
+        context.string_rooted(".."),
+        context.string_rooted("lib"),
+        context.string_rooted("node"),
+    );
+    let mut paths = vec![path_call(
+        context,
+        "resolve",
+        &[exec_path, up, up, lib, node],
+    )?];
     if let Some(home) = process_env(context, "HOME")?.filter(|home| !home.is_empty()) {
         let home = context.string_rooted(&home);
         let modules = context.string_rooted(".node_modules");
@@ -950,7 +1087,11 @@ pub(crate) fn init_paths(context: &mut NativeContext<'_>, _: RootId, _: &[RootId
     }
     if let Some(node_path) = process_env(context, "NODE_PATH")?.filter(|path| !path.is_empty()) {
         let delimiter = if cfg!(windows) { ';' } else { ':' };
-        let prefix: Vec<RootId> = node_path.split(delimiter).filter(|part| !part.is_empty()).map(|part| context.string_rooted(part)).collect();
+        let prefix: Vec<RootId> = node_path
+            .split(delimiter)
+            .filter(|part| !part.is_empty())
+            .map(|part| context.string_rooted(part))
+            .collect();
         paths.splice(0..0, prefix);
     }
     let paths = context.array_rooted(&paths)?;
@@ -958,7 +1099,11 @@ pub(crate) fn init_paths(context: &mut NativeContext<'_>, _: RootId, _: &[RootId
     Ok(context.undefined())
 }
 
-fn builtin_named(context: &mut NativeContext<'_>, module: RootId, request: &str) -> Result<bool, RootedError> {
+fn builtin_named(
+    context: &mut NativeContext<'_>,
+    module: RootId,
+    request: &str,
+) -> Result<bool, RootedError> {
     let names = get(context, module, "builtinModules")?;
     let names = context.array_like_values_rooted(names)?;
     let bare = request.strip_prefix("node:").unwrap_or(request);
@@ -972,7 +1117,11 @@ fn builtin_named(context: &mut NativeContext<'_>, module: RootId, request: &str)
 }
 
 /// `Module._resolveLookupPaths(request, parent)`.
-pub(crate) fn resolve_lookup_paths(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resolve_lookup_paths(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let module = context.host_function_data()?;
     let undefined = context.undefined();
     let request = args.first().copied().unwrap_or(undefined);
@@ -981,7 +1130,8 @@ pub(crate) fn resolve_lookup_paths(context: &mut NativeContext<'_>, _: RootId, a
     // `.`, `..`, `./…` and `../…` (and `.\…` on Windows) are relative requests.
     let mut characters = request.chars();
     let relative = characters.next() == Some('.')
-        && (matches!(characters.next(), None | Some('.') | Some('/')) || (cfg!(windows) && request.starts_with(".\\")));
+        && (matches!(characters.next(), None | Some('.') | Some('/'))
+            || (cfg!(windows) && request.starts_with(".\\")));
     if !relative && builtin_named(context, module, &request)? {
         return Ok(context.null());
     }
@@ -1000,10 +1150,17 @@ pub(crate) fn resolve_lookup_paths(context: &mut NativeContext<'_>, _: RootId, a
         } else {
             paths.extend(context.array_like_values_rooted(global_paths)?);
         }
-        return if paths.is_empty() { Ok(context.null()) } else { context.array_rooted(&paths) };
+        return if paths.is_empty() {
+            Ok(context.null())
+        } else {
+            context.array_rooted(&paths)
+        };
     }
     let (id, filename) = if parent_object {
-        (get(context, parent, "id")?, get(context, parent, "filename")?)
+        (
+            get(context, parent, "id")?,
+            get(context, parent, "filename")?,
+        )
     } else {
         (undefined, undefined)
     };
@@ -1017,7 +1174,11 @@ pub(crate) fn resolve_lookup_paths(context: &mut NativeContext<'_>, _: RootId, a
 
 /// `Module._load(request, parent)`: through the parent's `require`, else a built-in or a
 /// require made for the working directory.
-pub(crate) fn load(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn load(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let module = context.host_function_data()?;
     let undefined = context.undefined();
     let request = args.first().copied().unwrap_or(undefined);
@@ -1034,7 +1195,8 @@ pub(crate) fn load(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) 
     let process = get(context, global, "process")?;
     if builtin_named(context, module, &request_text)? {
         let get_builtin = get(context, process, "getBuiltinModule")?;
-        let bare = context.string_rooted(request_text.strip_prefix("node:").unwrap_or(&request_text));
+        let bare =
+            context.string_rooted(request_text.strip_prefix("node:").unwrap_or(&request_text));
         return context.call_rooted(get_builtin, process, &[bare]);
     }
     let cwd = get(context, process, "cwd")?;

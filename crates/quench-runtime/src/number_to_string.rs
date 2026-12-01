@@ -25,19 +25,23 @@ pub(crate) trait Output {
 }
 
 impl Output for Vec<u8> {
-    #[inline(always)] fn push(&mut self, byte: u8) {
+    #[inline(always)]
+    fn push(&mut self, byte: u8) {
         Vec::push(self, byte);
     }
-    #[inline(always)] fn extend_from_slice(&mut self, bytes: &[u8]) {
+    #[inline(always)]
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
         self.append_bytes(bytes);
     }
 }
 
 impl<const N: usize> Output for smallvec::SmallVec<[u8; N]> {
-    #[inline(always)] fn push(&mut self, byte: u8) {
+    #[inline(always)]
+    fn push(&mut self, byte: u8) {
         smallvec::SmallVec::push(self, byte);
     }
-    #[inline(always)] fn extend_from_slice(&mut self, bytes: &[u8]) {
+    #[inline(always)]
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
         self.append_bytes(bytes);
     }
 }
@@ -45,7 +49,8 @@ impl<const N: usize> Output for smallvec::SmallVec<[u8; N]> {
 impl<const N: usize> AppendBytes for smallvec::SmallVec<[u8; N]> {
     /// One reservation and a short copy: SmallVec's own `extend_from_slice` inserts as at any
     /// index.
-    #[inline(always)] fn append_bytes(&mut self, bytes: &[u8]) {
+    #[inline(always)]
+    fn append_bytes(&mut self, bytes: &[u8]) {
         self.reserve(bytes.len());
         // SAFETY: the reservation holds `bytes.len()` bytes past the length, which `bytes`
         // does not alias.
@@ -64,7 +69,8 @@ pub(crate) trait AppendBytes {
 }
 
 impl AppendBytes for Vec<u8> {
-    #[inline(always)] fn append_bytes(&mut self, bytes: &[u8]) {
+    #[inline(always)]
+    fn append_bytes(&mut self, bytes: &[u8]) {
         if self.capacity() - self.len() < bytes.len() {
             self.reserve(bytes.len());
         }
@@ -96,14 +102,22 @@ pub(crate) unsafe fn copy_short(bytes: &[u8], to: *mut u8) {
     unsafe {
         match len {
             WIDE_WORD..=SHORT_RUN => {
-                let (head, tail) = (from.cast::<u64>().read_unaligned(), from.add(len - WIDE_WORD).cast::<u64>().read_unaligned());
+                let (head, tail) = (
+                    from.cast::<u64>().read_unaligned(),
+                    from.add(len - WIDE_WORD).cast::<u64>().read_unaligned(),
+                );
                 to.cast::<u64>().write_unaligned(head);
                 to.add(len - WIDE_WORD).cast::<u64>().write_unaligned(tail);
             }
             NARROW_WORD..WIDE_WORD => {
-                let (head, tail) = (from.cast::<u32>().read_unaligned(), from.add(len - NARROW_WORD).cast::<u32>().read_unaligned());
+                let (head, tail) = (
+                    from.cast::<u32>().read_unaligned(),
+                    from.add(len - NARROW_WORD).cast::<u32>().read_unaligned(),
+                );
                 to.cast::<u32>().write_unaligned(head);
-                to.add(len - NARROW_WORD).cast::<u32>().write_unaligned(tail);
+                to.add(len - NARROW_WORD)
+                    .cast::<u32>()
+                    .write_unaligned(tail);
             }
             0..NARROW_WORD => {
                 for index in 0..len {
@@ -128,11 +142,17 @@ pub(crate) struct Short {
 
 impl Short {
     pub(crate) const fn new() -> Self {
-        Self { bytes: [0; SHORT_TEXT_CAPACITY], len: 0 }
+        Self {
+            bytes: [0; SHORT_TEXT_CAPACITY],
+            len: 0,
+        }
     }
     /// Appends `bytes` when they fit; `None` leaves the text as it was.
     pub(crate) fn try_extend(&mut self, bytes: &[u8]) -> Option<()> {
-        let end = self.len.checked_add(bytes.len()).filter(|end| *end <= SHORT_TEXT_CAPACITY)?;
+        let end = self
+            .len
+            .checked_add(bytes.len())
+            .filter(|end| *end <= SHORT_TEXT_CAPACITY)?;
         self.bytes[self.len..end].copy_from_slice(bytes);
         self.len = end;
         Some(())
@@ -155,7 +175,8 @@ impl Output for Short {
         self.len += 1;
     }
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        self.try_extend(bytes).expect("a Number's text fits `SHORT_TEXT_CAPACITY`");
+        self.try_extend(bytes)
+            .expect("a Number's text fits `SHORT_TEXT_CAPACITY`");
     }
 }
 
@@ -206,7 +227,8 @@ const POSITIONAL_RYU_MAX: f64 = 1e15;
 
 /// Powers of ten a double holds exactly, for scaling to a few fraction digits.
 const EXACT_POWERS_OF_TEN: [f64; 18] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17,
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17,
 ];
 /// Below this, `round(x * 10^j)` recovers any integer `m` with `m / 10^j` rounding to `x`:
 /// the two roundings move the product by under two of its ulps, which stay below one half.
@@ -225,7 +247,12 @@ fn short_decimal(magnitude: f64) -> Option<(u64, i32)> {
     }
     // Each count tried costs a multiply, a round and a divide, so only the few counts whose
     // decimals are common are tried; Ryu writes longer ones for less than trying them all.
-    for (fraction_digits, &scale) in EXACT_POWERS_OF_TEN.iter().enumerate().take(SHORT_FRACTION_DIGITS + 1).skip(1) {
+    for (fraction_digits, &scale) in EXACT_POWERS_OF_TEN
+        .iter()
+        .enumerate()
+        .take(SHORT_FRACTION_DIGITS + 1)
+        .skip(1)
+    {
         let scaled = (magnitude * scale).round();
         if scaled >= RECOVERABLE_DIGITS_MAGNITUDE {
             return None;
@@ -286,7 +313,11 @@ fn lay_out(digits: &[u8], point: i32, out: &mut impl Output) {
         let exponent = point - 1;
         out.push(b'e');
         out.push(if exponent < 0 { b'-' } else { b'+' });
-        out.extend_from_slice(itoa::Buffer::new().format(exponent.unsigned_abs()).as_bytes());
+        out.extend_from_slice(
+            itoa::Buffer::new()
+                .format(exponent.unsigned_abs())
+                .as_bytes(),
+        );
     }
 }
 
@@ -351,8 +382,16 @@ mod tests {
     /// The significant digits of a Number::toString text, without sign, point or exponent.
     fn significant_digits(text: &str) -> usize {
         let mantissa = text.split('e').next().unwrap();
-        mantissa.bytes().filter(u8::is_ascii_digit).skip_while(|&digit| digit == b'0').count()
-            - mantissa.bytes().rev().take_while(|&byte| byte == b'0').count()
+        mantissa
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .skip_while(|&digit| digit == b'0')
+            .count()
+            - mantissa
+                .bytes()
+                .rev()
+                .take_while(|&byte| byte == b'0')
+                .count()
     }
 
     #[test]
@@ -362,9 +401,12 @@ mod tests {
         // is 667082108456853.25: it wrote ...853.3, Number::toString and V8 write ...853.2), so
         // the texts are compared by round trip and digit count rather than byte for byte.
         let mut bits: u64 = 0x9E37_79B9_7F4A_7C15;
-        let powers = (-330..=310).map(|exponent: i32| format!("1e{exponent}").parse::<f64>().unwrap());
+        let powers =
+            (-330..=310).map(|exponent: i32| format!("1e{exponent}").parse::<f64>().unwrap());
         let walk = std::iter::repeat_with(|| {
-            bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            bits = bits
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             f64::from_bits(bits)
         });
         for value in walk.take(200_000).chain(powers) {
@@ -377,7 +419,10 @@ mod tests {
                 "{value:e}: {text} vs {previous}"
             );
         }
-        assert_eq!(format(f64::from_bits(0x4302_f5a9_40e2_7caa)), "667082108456853.2");
+        assert_eq!(
+            format(f64::from_bits(0x4302_f5a9_40e2_7caa)),
+            "667082108456853.2"
+        );
     }
 
     #[test]
@@ -386,18 +431,28 @@ mod tests {
         // neighbouring doubles, which need the longest digits.
         let mut bits: u64 = 0x2545_F491_4F6C_DD1D;
         for _ in 0..300_000 {
-            bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            bits = bits
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             let digits = (bits >> 11) % 10u64.pow((bits % 17) as u32 + 1);
             let scale = 10f64.powi(((bits >> 5) % 24) as i32 - 8);
             let value = digits as f64 / scale;
-            for value in [value, f64::from_bits(value.to_bits() + 1), f64::from_bits(value.to_bits().saturating_sub(1))] {
+            for value in [
+                value,
+                f64::from_bits(value.to_bits() + 1),
+                f64::from_bits(value.to_bits().saturating_sub(1)),
+            ] {
                 if !(1e-6..1e21).contains(&value) || value.fract() == 0.0 {
                     continue;
                 }
                 let mut buffer = ryu::Buffer::new();
                 let shortest = buffer.format_finite(value);
                 if !shortest.contains('e') {
-                    assert_eq!(format(value), shortest.strip_suffix(".0").unwrap_or(shortest), "{value:e}");
+                    assert_eq!(
+                        format(value),
+                        shortest.strip_suffix(".0").unwrap_or(shortest),
+                        "{value:e}"
+                    );
                 }
             }
         }

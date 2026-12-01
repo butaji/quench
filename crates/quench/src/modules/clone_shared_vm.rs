@@ -1,4 +1,4 @@
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn structured_clone(
@@ -61,7 +61,10 @@ pub(crate) fn structured_clone(
     if transfers.is_empty() && context.is_object_rooted(value)? {
         let keys = crate::host::shared_vm::static_operation("cryptoStructuredClone");
         if let Some(cloned) = crate::host::shared_vm::call_linked(context, keys, &[value])? {
-            if !context.rooted_value(cloned).is_some_and(|cloned| cloned.is_undefined()) {
+            if !context
+                .rooted_value(cloned)
+                .is_some_and(|cloned| cloned.is_undefined())
+            {
                 return Ok(cloned);
             }
         }
@@ -88,19 +91,37 @@ const NOT_OBJECT: &str = "Value is not an object";
 
 /// `webidl.converters.StructuredSerializeOptions(options).transfer`: the transfer list as
 /// a `sequence<object>`.
-fn serialize_options_transfer(context: &mut NativeContext<'_>, options: RootId) -> Result<Vec<RootId>, RootedError> {
+fn serialize_options_transfer(
+    context: &mut NativeContext<'_>,
+    options: RootId,
+) -> Result<Vec<RootId>, RootedError> {
     let conversion_error = |context: &mut NativeContext<'_>, message: &str| -> RootedError {
-        let message = if message == NOT_OBJECT { message.to_owned() } else { format!("{OPTIONS_PREFIX}: {message}") };
-        throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &message)
+        let message = if message == NOT_OBJECT {
+            message.to_owned()
+        } else {
+            format!("{OPTIONS_PREFIX}: {message}")
+        };
+        throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_TYPE,
+            &message,
+        )
     };
-    if context.rooted_value(options).is_some_and(|value| value.is_null()) {
+    if context
+        .rooted_value(options)
+        .is_some_and(|value| value.is_null())
+    {
         return Ok(Vec::new());
     }
     if !context.is_object_rooted(options)? && !context.is_callable_rooted(options)? {
         return Err(conversion_error(context, NOT_DICTIONARY));
     }
     let transfer = context.get_named_property_rooted(options, "transfer")?;
-    if context.rooted_value(transfer).is_some_and(|value| value.is_undefined()) {
+    if context
+        .rooted_value(transfer)
+        .is_some_and(|value| value.is_undefined())
+    {
         return Ok(Vec::new());
     }
     if !context.is_object_rooted(transfer)? {
@@ -108,7 +129,9 @@ fn serialize_options_transfer(context: &mut NativeContext<'_>, options: RootId) 
     }
     let iterator = match context.iterator_rooted(transfer) {
         Ok(iterator) => iterator,
-        Err(RootedError { exception: Some(_), .. }) => return Err(conversion_error(context, NOT_SEQUENCE)),
+        Err(RootedError {
+            exception: Some(_), ..
+        }) => return Err(conversion_error(context, NOT_SEQUENCE)),
         Err(error) => return Err(error),
     };
     let mut transfers = Vec::new();

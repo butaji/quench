@@ -68,7 +68,11 @@ const ITERATION_SOURCE: &str = r#"
 "#;
 
 fn run_source(mode: crate::ExecutionMode, source: &str) -> (Vec<String>, Vm) {
-    let program = Engine::specialize(&format!("(function(){{{source}}})();"), "lane-native-callbacks.js").unwrap();
+    let program = Engine::specialize(
+        &format!("(function(){{{source}}})();"),
+        "lane-native-callbacks.js",
+    )
+    .unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(mode);
@@ -98,12 +102,25 @@ fn assert_body_stays(source: &str) {
     let (interpreted, _) = run_source(crate::ExecutionMode::Interpreted, source);
     let (compiled, vm) = run_source(crate::ExecutionMode::Compiled, source);
     assert_eq!(interpreted, compiled);
-    let views = vm.programs.views_in_lane(super::program_store::ProgramId::MAIN).unwrap();
-    let reports: Vec<String> = views.iter()
+    let views = vm
+        .programs
+        .views_in_lane(super::program_store::ProgramId::MAIN)
+        .unwrap();
+    let reports: Vec<String> = views
+        .iter()
         .filter_map(super::program_store::derived_lane_view)
-        .filter_map(|view| view.tier().body_stats.report(0, view.body_state_in_lane(), &|_, _| None))
+        .filter_map(|view| {
+            view.tier()
+                .body_stats
+                .report(0, view.body_state_in_lane(), &|_, _| None)
+        })
         .collect();
-    let run = reports.iter().find(|report| report.contains("\"completed\":") && !report.contains("\"completed\":0,"));
+    let run = reports
+        .iter()
+        .find(|report| report.contains("\"completed\":") && !report.contains("\"completed\":0,"));
     let run = run.unwrap_or_else(|| panic!("a body completes: {reports:?}"));
-    assert!(run.contains("\"left_at\":0,"), "no native call leaves the body: {run}");
+    assert!(
+        run.contains("\"left_at\":0,"),
+        "no native call leaves the body: {run}"
+    );
 }

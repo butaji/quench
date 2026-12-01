@@ -6,18 +6,19 @@
 //! share their semantics. The planner admits a row only where its site's feedback makes a decline rare
 //! (`function::feedback_admits`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
+use super::operand_feedback::{OperandClass, OperandKinds};
 use super::*;
 use crate::compiled::LANE_CALL_COMPLETED;
-use quench_runtime::vm::field_cache::FieldCacheProbe;
-use super::operand_feedback::{OperandClass, OperandKinds};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldBase, FieldLookup, Operand};
 use quench_runtime::staged::{DecodeContext, Operation};
+use quench_runtime::vm::field_cache::FieldCacheProbe;
 
 /// The staged operation the packed helper runs directly, decoded from `instruction`, where it has a direct arm.
 pub(crate) fn direct_operation(instruction: WideInstruction) -> Option<Operation<(), ()>> {
-    Operation::decode(instruction, DecodeContext::EMPTY).filter(|operation| operation.direct_helper())
+    Operation::decode(instruction, DecodeContext::EMPTY)
+        .filter(|operation| operation.direct_helper())
 }
 
 /// Whether the packed helper runs `instruction` directly, so the planner packs its step (`steps::packed_words`).
@@ -29,8 +30,14 @@ pub(crate) fn covers(instruction: WideInstruction) -> bool {
 /// carry them): a binary operator whose operands are not of an unseen kind, an element access that met a dense
 /// or typed element, a field access whose cache site is filled (`fields`, `Known::fields`; with none, as an image's body
 /// lowered before any run, the arm's cache probe decides), and the pure unary queries. Other rows decline the direct run.
-pub(crate) fn admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option<&dyn Fn(u16) -> bool>) -> bool {
-    let Ok(imm) = u32::try_from(words[1]) else { return false };
+pub(crate) fn admits(
+    words: [u64; 2],
+    site: Option<OperandKinds>,
+    fields: Option<&dyn Fn(u16) -> bool>,
+) -> bool {
+    let Ok(imm) = u32::try_from(words[1]) else {
+        return false;
+    };
     let Some(instruction) = WideInstruction::from_words(words[0], imm) else {
         return false;
     };
@@ -39,9 +46,16 @@ pub(crate) fn admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option
     };
     match operation {
         Operation::Binary { .. } => site.is_some_and(|site| site.class() != OperandClass::Any),
-        Operation::ElementRead { .. } | Operation::ElementWrite { .. } => site.is_some_and(OperandKinds::element_admitted),
-        Operation::GetField { lookup: FieldLookup::Atom { cache_site, .. }, .. } => fields.is_none_or(|filled| filled(cache_site)),
-        Operation::SetField { .. } => fields.is_none_or(|filled| filled(instruction.cache_site_index())),
+        Operation::ElementRead { .. } | Operation::ElementWrite { .. } => {
+            site.is_some_and(OperandKinds::element_admitted)
+        }
+        Operation::GetField {
+            lookup: FieldLookup::Atom { cache_site, .. },
+            ..
+        } => fields.is_none_or(|filled| filled(cache_site)),
+        Operation::SetField { .. } => {
+            fields.is_none_or(|filled| filled(instruction.cache_site_index()))
+        }
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } => true,
         _ => false,
     }
@@ -56,12 +70,16 @@ pub(crate) fn admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option
 /// `cx` is the running lane's context.
 pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Option<u64> {
     let raw = WideInstruction::from_words(first, u32::try_from(imm).ok()?)?;
-    if raw.returns_from_frame() { return None; }
+    if raw.returns_from_frame() {
+        return None;
+    }
     let instruction = raw.without_return();
     let operation = direct_operation(instruction)?;
     // SAFETY: the running lane's context; the VM, frame and program are the ones `lane_in_place` dispatches.
     let (vm, frame, program) = unsafe { (&mut *(*cx).vm, (*cx).frame(), &*(*cx).code) };
-    if let Operation::SetField { value, base, .. } = operation { return unsafe { set_field(cx, program, instruction, value, base) }; }
+    if let Operation::SetField { value, base, .. } = operation {
+        return unsafe { set_field(cx, program, instruction, value, base) };
+    }
     if !vm.lane_stack.activations().is_empty() || !unsafe { (*cx).leaf.call }.is_null() {
         return None;
     }
@@ -69,13 +87,33 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
         return None;
     }
     let done = match operation {
-        Operation::Binary { left, right, operator, .. } => binary(vm, frame, instruction, left, right, operator),
+        Operation::Binary {
+            left,
+            right,
+            operator,
+            ..
+        } => binary(vm, frame, instruction, left, right, operator),
         Operation::ElementRead { base, key, .. } => element_read(vm, frame, instruction, base, key),
-        Operation::ElementWrite { value, base, key, .. } => element_write(vm, frame, value, base, key),
-        Operation::GetField { lookup: FieldLookup::Atom { atom, base, cache_site }, .. } =>
-            get_field(vm, program, frame, instruction, (atom, base, cache_site)),
-        Operation::LogicalNot { destination, source } => query(vm, frame, (destination, source), Vm::logical_not),
-        Operation::TypeofIndex { destination, source } => query(vm, frame, (destination, source), Vm::typeof_index_value),
+        Operation::ElementWrite {
+            value, base, key, ..
+        } => element_write(vm, frame, value, base, key),
+        Operation::GetField {
+            lookup:
+                FieldLookup::Atom {
+                    atom,
+                    base,
+                    cache_site,
+                },
+            ..
+        } => get_field(vm, program, frame, instruction, (atom, base, cache_site)),
+        Operation::LogicalNot {
+            destination,
+            source,
+        } => query(vm, frame, (destination, source), Vm::logical_not),
+        Operation::TypeofIndex {
+            destination,
+            source,
+        } => query(vm, frame, (destination, source), Vm::typeof_index_value),
         _ => false,
     };
     done.then_some(LANE_CALL_COMPLETED)
@@ -83,7 +121,14 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
 
 /// A binary operator on two operands `Vm::number_binary` answers (Numbers, no user code), written by
 /// to its numeric local target or result register.
-fn binary(vm: &mut Vm, frame: usize, instruction: WideInstruction, left: Operand, right: Operand, operator: u32) -> bool {
+fn binary(
+    vm: &mut Vm,
+    frame: usize,
+    instruction: WideInstruction,
+    left: Operand,
+    right: Operand,
+    operator: u32,
+) -> bool {
     let (Some(left), Some(right)) = (left.register_index(), right.register_index()) else {
         return false;
     };
@@ -101,7 +146,13 @@ fn binary(vm: &mut Vm, frame: usize, instruction: WideInstruction, left: Operand
 
 /// An element read of a present dense element or a typed array's number (`element_read_kind`), written to the
 /// result register as the interpreter's `step_index_get` writes it. A key that is not a register declines.
-fn element_read(vm: &mut Vm, frame: usize, instruction: WideInstruction, base: Register, key: Operand) -> bool {
+fn element_read(
+    vm: &mut Vm,
+    frame: usize,
+    instruction: WideInstruction,
+    base: Register,
+    key: Operand,
+) -> bool {
     let Some(key) = key.register_index() else {
         return false;
     };
@@ -115,8 +166,18 @@ fn element_read(vm: &mut Vm, frame: usize, instruction: WideInstruction, base: R
 
 /// A store to a present dense element of a plain array (`store_present_element`), the interpreter's first
 /// `step_index_set` arm; any other store declines to the general path.
-fn element_write(vm: &mut Vm, frame: usize, value: Register, base: Register, key: Register) -> bool {
-    let (object, key, value) = (vm.read(frame, base), vm.read(frame, key), vm.read(frame, value));
+fn element_write(
+    vm: &mut Vm,
+    frame: usize,
+    value: Register,
+    base: Register,
+    key: Register,
+) -> bool {
+    let (object, key, value) = (
+        vm.read(frame, base),
+        vm.read(frame, key),
+        vm.read(frame, value),
+    );
     let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
         return false;
     };
@@ -126,8 +187,13 @@ fn element_write(vm: &mut Vm, frame: usize, value: Register, base: Register, key
 /// A named read of an object's own or prototype-held data field the cache site holds (`cached_field_hit`), the
 /// interpreter's `GetField` Atom arm without its getter, private-name and frame cases, which decline. A miss
 /// declines before the general read, which then probes the site again.
-fn get_field(vm: &mut Vm, p: &ResidualProgram, frame: usize, instruction: WideInstruction,
-    (atom, base, cache_site): (Atom, FieldBase, u16)) -> bool {
+fn get_field(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    frame: usize,
+    instruction: WideInstruction,
+    (atom, base, cache_site): (Atom, FieldBase, u16),
+) -> bool {
     if base.local_index().is_some() || vm.is_private_name(atom) {
         return false;
     }
@@ -135,7 +201,10 @@ fn get_field(vm: &mut Vm, p: &ResidualProgram, frame: usize, instruction: WideIn
         return false;
     };
     let object = vm.read(frame, register);
-    if vm.cached_field_getter(object, atom, vm.field_cache_index(cache_site)).is_some() {
+    if vm
+        .cached_field_getter(object, atom, vm.field_cache_index(cache_site))
+        .is_some()
+    {
         return false;
     }
     vm.prepare_named_function_info_lookup(object, atom);
@@ -147,17 +216,44 @@ fn get_field(vm: &mut Vm, p: &ResidualProgram, frame: usize, instruction: WideIn
 }
 
 /// A store to an own data field the site's entry holds (`cached_field_store_hit`, the interpreter's first `set_field_cached` arm) of a register's object or the fixed `this` (`fixed_this_in_lane`), in the innermost window, as the general step (`native_frames::in_innermost_frame`).
-unsafe fn set_field(cx: *mut LaneContext, p: &ResidualProgram, instruction: WideInstruction, value: Register, base: Option<Register>) -> Option<u64> {
+unsafe fn set_field(
+    cx: *mut LaneContext,
+    p: &ResidualProgram,
+    instruction: WideInstruction,
+    value: Register,
+    base: Option<Register>,
+) -> Option<u64> {
     Some(super::native_frames::in_innermost_frame(cx, || {
         // SAFETY: the running lane's context, its innermost body's state installed.
         let (vm, r) = unsafe { (&mut *(*cx).vm, (*cx).registers) };
-        let object = match base { Some(base) => Some(r.get(base)), None => unsafe { super::fixed_this_in_lane(cx, r) } };
-        if object.is_some_and(|object| vm.cached_field_store_hit(p, object, instruction.atom_index(), r.get(value), instruction.cache_site_index())) { LANE_CALL_COMPLETED } else { crate::compiled::LANE_CALL_MISSED }
-    })).filter(|status| *status == LANE_CALL_COMPLETED)
+        let object = match base {
+            Some(base) => Some(r.get(base)),
+            None => unsafe { super::fixed_this_in_lane(cx, r) },
+        };
+        if object.is_some_and(|object| {
+            vm.cached_field_store_hit(
+                p,
+                object,
+                instruction.atom_index(),
+                r.get(value),
+                instruction.cache_site_index(),
+            )
+        }) {
+            LANE_CALL_COMPLETED
+        } else {
+            crate::compiled::LANE_CALL_MISSED
+        }
+    }))
+    .filter(|status| *status == LANE_CALL_COMPLETED)
 }
 
 /// A pure unary query of a register (`logical_not`, `typeof_index_value`), written to its destination.
-fn query(vm: &mut Vm, frame: usize, (destination, source): (Register, Register), answer: fn(&Vm, Value) -> Value) -> bool {
+fn query(
+    vm: &mut Vm,
+    frame: usize,
+    (destination, source): (Register, Register),
+    answer: fn(&Vm, Value) -> Value,
+) -> bool {
     let value = answer(vm, vm.read(frame, source));
     vm.write(frame, destination, value);
     true

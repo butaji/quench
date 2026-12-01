@@ -54,7 +54,12 @@ impl JsonParseState {
     /// Readies this cache for a parse in `epoch` of the realm of `object_prototype`, whose
     /// empty object takes `empty_shape()`: emptied of other epochs' layouts and strings.
     #[inline(always)]
-    pub(super) fn prepare(&mut self, epoch: u64, object_prototype: Value, empty_shape: impl FnOnce() -> u32) {
+    pub(super) fn prepare(
+        &mut self,
+        epoch: u64,
+        object_prototype: Value,
+        empty_shape: impl FnOnce() -> u32,
+    ) {
         if self.owner != Some((epoch, object_prototype)) {
             self.renew(epoch, object_prototype, empty_shape());
         }
@@ -65,7 +70,10 @@ impl JsonParseState {
     pub(super) fn renew(&mut self, epoch: u64, object_prototype: Value, empty_shape: u32) {
         self.owner = Some((epoch, object_prototype));
         self.layouts.clear();
-        self.layouts.push(JsonLayout { shape: empty_shape, expected: JSON_UNPLANNED });
+        self.layouts.push(JsonLayout {
+            shape: empty_shape,
+            expected: JSON_UNPLANNED,
+        });
         self.edges.clear();
         self.first_keys.clear();
         self.first_keys.push(JSON_UNPLANNED);

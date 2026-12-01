@@ -34,8 +34,8 @@ use super::wasm_call_stage::{CallStage, Leave, NULL_SIGNATURE, TableStage, leave
 use super::wasm_frame::{high, low, trap};
 
 use crate::wasm_layout::{
-    CONTEXT_CALL_REFERENCE_AT, CONTEXT_INSTANCE_AT, CONTEXT_MEMORY_LENGTH_AT, CONTEXT_TABLE_WORDS_AT, TARGET_BODY_AT,
-    TARGET_INSTANCE_AT,
+    CONTEXT_CALL_REFERENCE_AT, CONTEXT_INSTANCE_AT, CONTEXT_MEMORY_LENGTH_AT,
+    CONTEXT_TABLE_WORDS_AT, TARGET_BODY_AT, TARGET_INSTANCE_AT,
 };
 
 // The offsets and sizes the row reads are defined once, in `wasm_layout.rs`; the runtime asserts
@@ -55,7 +55,12 @@ struct Words {
 #[inline(always)]
 pub(crate) unsafe fn call_indirect(mut s: S) -> Out {
     unsafe {
-        let (h0, h1, h2, h3) = (hole64::<0>(), hole64::<HOLE_A>(), hole64::<HOLE_B>(), hole64::<HOLE_FOURTH>());
+        let (h0, h1, h2, h3) = (
+            hole64::<0>(),
+            hole64::<HOLE_A>(),
+            hole64::<HOLE_B>(),
+            hole64::<HOLE_FOURTH>(),
+        );
         let frame = s.frame;
         let destination = frame + low(h0) as usize;
         let window = frame + high(h0) as usize;
@@ -67,24 +72,49 @@ pub(crate) unsafe fn call_indirect(mut s: S) -> Out {
         // `table_words` is the array of the words per binding; the table's words are its `table`th.
         let array = *((s.ctx + CONTEXT_TABLE_WORDS_AT) as *const *const *const Words);
         let words = *array.add(table);
-        let mut stage = TableStage { base: (*words).base, length: (*words).length };
-        let row = match indirect_target_word(&mut stage, index, expected, u64::from(NULL_SIGNATURE)) {
+        let mut stage = TableStage {
+            base: (*words).base,
+            length: (*words).length,
+        };
+        let row = match indirect_target_word(&mut stage, index, expected, u64::from(NULL_SIGNATURE))
+        {
             Ok((_, row)) => row as usize,
             Err(Leave::Trap(error)) => return trap(s, error),
             // A related or uninitialized element, or a target the rule defers: the VM's callout.
-            Err(_) => return slow(s, (table, index), (high(h2), low(h3)), (window, destination)),
+            Err(_) => {
+                return slow(
+                    s,
+                    (table, index),
+                    (high(h2), low(h3)),
+                    (window, destination),
+                );
+            }
         };
         // The fast path, one compare and branch each: a compiled body (0 also for an element with
         // no entry), and this instance.
         let body = *((row + TARGET_BODY_AT) as *const usize);
-        if body != 0 && *((row + TARGET_INSTANCE_AT) as *const usize) == *((s.ctx + CONTEXT_INSTANCE_AT) as *const usize) {
+        if body != 0
+            && *((row + TARGET_INSTANCE_AT) as *const usize)
+                == *((s.ctx + CONTEXT_INSTANCE_AT) as *const usize)
+        {
             let result = {
                 let mut stage = CallStage { s: &mut s };
-                call_entry::<_, true>(&mut stage, body, window, destination, CONTEXT_MEMORY_LENGTH_AT)
+                call_entry::<_, true>(
+                    &mut stage,
+                    body,
+                    window,
+                    destination,
+                    CONTEXT_MEMORY_LENGTH_AT,
+                )
             };
             return leave_with(s, result);
         }
-        slow(s, (table, index), (high(h2), low(h3)), (window, destination))
+        slow(
+            s,
+            (table, index),
+            (high(h2), low(h3)),
+            (window, destination),
+        )
     }
 }
 
@@ -93,13 +123,25 @@ pub(crate) unsafe fn call_indirect(mut s: S) -> Out {
 /// (`call_reference`). The cold path of the row: inlined, since a stencil may name no symbol but
 /// its holes, and laid out after the hot part by the build's layout pass.
 #[inline(always)]
-unsafe fn slow(mut s: S, (table, index): (usize, u64), (signature, site): (u32, u32), (window, destination): (usize, usize)) -> Out {
+unsafe fn slow(
+    mut s: S,
+    (table, index): (usize, u64),
+    (signature, site): (u32, u32),
+    (window, destination): (usize, usize),
+) -> Out {
     unsafe {
         let callout = *((s.ctx + CONTEXT_CALL_REFERENCE_AT) as *const usize);
         let reference = (table as u64, index, u64::from(signature), u64::from(site));
         let result = {
             let mut stage = CallStage { s: &mut s };
-            call_reference(&mut stage, callout, reference, window, destination, CONTEXT_MEMORY_LENGTH_AT)
+            call_reference(
+                &mut stage,
+                callout,
+                reference,
+                window,
+                destination,
+                CONTEXT_MEMORY_LENGTH_AT,
+            )
         };
         leave_with(s, result)
     }

@@ -183,7 +183,10 @@ pub(crate) fn hex_decode(input: &[u8]) -> Vec<u8> {
         if pair.len() < 2 {
             break;
         }
-        let (Some(hi), Some(lo)) = (char::from(pair[0]).to_digit(16), char::from(pair[1]).to_digit(16)) else {
+        let (Some(hi), Some(lo)) = (
+            char::from(pair[0]).to_digit(16),
+            char::from(pair[1]).to_digit(16),
+        ) else {
             break;
         };
         out.push(((hi << 4) | lo) as u8);

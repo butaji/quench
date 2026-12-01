@@ -8,9 +8,26 @@ use super::*;
 /// and its base tier falls back as a `--b-jit` without one does.
 pub(super) fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
     let base = base_rows(listed, arch);
-    let wasm = wasm_library::wasm_library().into_iter().map(|c| (format!("wasm_row!({}, {}, {}, {}, {});\n", wasm_library::wasm_name(c), c.0, c.1, c.2, c.3), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Wasm));
+    let wasm = wasm_library::wasm_library().into_iter().map(|c| {
+        (
+            format!(
+                "wasm_row!({}, {}, {}, {}, {});\n",
+                wasm_library::wasm_name(c),
+                c.0,
+                c.1,
+                c.2,
+                c.3
+            ),
+            (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER),
+            Family::Wasm,
+        )
+    });
     let regexp = regexp_rows(arch);
-    base.into_iter().map(|(row, weight)| (row, weight, Family::Js)).chain(wasm).chain(regexp).collect()
+    base.into_iter()
+        .map(|(row, weight)| (row, weight, Family::Js))
+        .chain(wasm)
+        .chain(regexp)
+        .collect()
 }
 
 /// The compile weight of a numeric row of kind `kind`.
@@ -25,7 +42,10 @@ pub(super) fn number_weight(kind: u8) -> usize {
 /// The compile weight of a heap row of kind `kind`.
 pub(super) fn heap_weight(kind: u8) -> usize {
     match kind {
-        library::FIELD_ROW | library::HELD_ROW | library::IC_GET_ROW | library::IC_GET_HOLDER_ROW => shards::FIELD_READ_WEIGHT,
+        library::FIELD_ROW
+        | library::HELD_ROW
+        | library::IC_GET_ROW
+        | library::IC_GET_HOLDER_ROW => shards::FIELD_READ_WEIGHT,
         library::IC_SET_ROW | library::IC_SET_INT_ROW => shards::IC_SET_WEIGHT,
         library::SITE_STORE_ROW | library::THIS_STORE_ROW => shards::SITE_STORE_WEIGHT,
         library::INDEX_ROW | library::STORE_ROW => shards::INDEX_WEIGHT,
@@ -51,16 +71,52 @@ pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String,
     if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
         return Vec::new();
     }
-    let numbers = library::library().into_iter().map(|c| (format!("number_row!({}, {}, {}, {}, {}, {});\n", library::name(c), c.0, c.1, c.2, c.3, c.4), (number_weight(c.0), shards::UNIT_NUMBER)));
-    let heaps = library::heap_library().into_iter().map(|c| (format!("heap_row!({}, {}, {}, {}, {}, {});\n", library::heap_name(c), c.0, c.1, c.2, c.3, c.4), (heap_weight(c.0), heap_unit(c.0))));
+    let numbers = library::library().into_iter().map(|c| {
+        (
+            format!(
+                "number_row!({}, {}, {}, {}, {}, {});\n",
+                library::name(c),
+                c.0,
+                c.1,
+                c.2,
+                c.3,
+                c.4
+            ),
+            (number_weight(c.0), shards::UNIT_NUMBER),
+        )
+    });
+    let heaps = library::heap_library().into_iter().map(|c| {
+        (
+            format!(
+                "heap_row!({}, {}, {}, {}, {}, {});\n",
+                library::heap_name(c),
+                c.0,
+                c.1,
+                c.2,
+                c.3,
+                c.4
+            ),
+            (heap_weight(c.0), heap_unit(c.0)),
+        )
+    });
     // A supernode inlines each of its rows, so it weighs what they weigh together.
     let node_weight = |node: &supernode_rules::Node| match node {
         supernode_rules::Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
         supernode_rules::Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
     };
     let supers = supernodes::instances(listed).into_iter().map(|nodes| {
-        let weights = nodes.iter().map(node_weight).fold((0, 0), |(weight, unit), (w, u)| (weight + w, unit + u));
-        (format!("supernode_row!({}, {});\n", supernode_rules::name(&nodes), supernode_rules::macro_args(&nodes)), weights)
+        let weights = nodes
+            .iter()
+            .map(node_weight)
+            .fold((0, 0), |(weight, unit), (w, u)| (weight + w, unit + u));
+        (
+            format!(
+                "supernode_row!({}, {});\n",
+                supernode_rules::name(&nodes),
+                supernode_rules::macro_args(&nodes)
+            ),
+            weights,
+        )
     });
     numbers.chain(heaps).chain(supers).collect()
 }
@@ -71,12 +127,33 @@ pub(super) fn regexp_rows(arch: Arch) -> Vec<Instance> {
     if arch != Arch::X86_64 {
         return Vec::new();
     }
-    regexp_layout::regexp_library().into_iter().map(|c| (format!("regexp_row!({}, {}, {}, {});\n", regexp_layout::regexp_name(c), c.0, c.1, c.2), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Regexp)).collect()
+    regexp_layout::regexp_library()
+        .into_iter()
+        .map(|c| {
+            (
+                format!(
+                    "regexp_row!({}, {}, {}, {});\n",
+                    regexp_layout::regexp_name(c),
+                    c.0,
+                    c.1,
+                    c.2
+                ),
+                (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER),
+                Family::Regexp,
+            )
+        })
+        .collect()
 }
 
 /// Every row's instance: the generated families and the call rows (`call_rows`).
 pub(super) fn all_instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
     let mut instances = instances(listed, arch);
-    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
+    instances.extend(call_rows::invocations().lines().map(|row| {
+        (
+            format!("{row}\n"),
+            (shards::call_weight(row), shards::call_unit_weight(row)),
+            Family::Call,
+        )
+    }));
     instances
 }

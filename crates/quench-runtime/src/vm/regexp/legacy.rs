@@ -11,14 +11,19 @@ pub(super) struct LegacyStatics {
 }
 
 impl LegacyStatics {
-    pub(super) const EMPTY: Self = Self { last: LegacyRegExpMatch::Empty, input_override: None };
+    pub(super) const EMPTY: Self = Self {
+        last: LegacyRegExpMatch::Empty,
+        input_override: None,
+    };
 
     /// What `RegExp.input` reads, or `None` after a match of a subclass or other non-builtin
     /// that poisoned the statics and no script has set it since.
     pub(super) fn input(&self) -> Option<JsString> {
         self.input_override.clone().or_else(|| match &self.last {
             LegacyRegExpMatch::Empty => Some(JsString::from_units(&[])),
-            LegacyRegExpMatch::Matched { input, .. } | LegacyRegExpMatch::Pending { input, .. } => Some(input.clone()),
+            LegacyRegExpMatch::Matched { input, .. } | LegacyRegExpMatch::Pending { input, .. } => {
+                Some(input.clone())
+            }
             LegacyRegExpMatch::Invalid => None,
         })
     }
@@ -153,10 +158,16 @@ impl Vm {
     /// `callee` with `receiver`, which runs no guest code: its text, where the receiver is the
     /// realm's constructor and the match state is available; `None` leaves any throw to the
     /// native.
-    pub fn regexp_legacy_getter_in_place(&mut self, callee: Value, receiver: Value) -> Option<Value> {
+    pub fn regexp_legacy_getter_in_place(
+        &mut self,
+        callee: Value,
+        receiver: Value,
+    ) -> Option<Value> {
         let record = self.heap.function(callee)?;
         let env = record.env;
-        if self.record_realm(record) != self.realm.globals || !self.same_value(receiver, self.regexp_intrinsic_constructor()) {
+        if self.record_realm(record) != self.realm.globals
+            || !self.same_value(receiver, self.regexp_intrinsic_constructor())
+        {
             return None;
         }
         let selector = env.as_number()? as Atom;
@@ -226,7 +237,12 @@ impl Vm {
     /// Finds a pending legacy match (`LegacyRegExpMatch::Pending`) again, so the statics
     /// read its captures.
     pub(in crate::vm) fn resolve_regexp_legacy_match(&mut self) {
-        let Some(LegacyRegExpMatch::Pending { input, matcher, start, .. }) = self
+        let Some(LegacyRegExpMatch::Pending {
+            input,
+            matcher,
+            start,
+            ..
+        }) = self
             .realm
             .intrinsics
             .regexp_intrinsics
@@ -240,14 +256,22 @@ impl Vm {
             .find_in_subject(&subject, start)
             .next()
             .expect("a pending legacy match begins at its start");
-        if let Some(state) = self.realm.intrinsics.regexp_intrinsics.get_mut(&self.realm.globals) {
+        if let Some(state) = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get_mut(&self.realm.globals)
+        {
             state.legacy.last = LegacyRegExpMatch::Matched { input, matched };
         }
     }
 
     /// The legacy statics' owner of the RegExp `this`, read from its cell: a caller that
     /// records a match of `this` but holds no owner reads it once, here.
-    pub(in crate::vm) fn regexp_legacy_owner(&self, this: Value) -> Result<crate::heap::RegExpLegacyOwner, JsError> {
+    pub(in crate::vm) fn regexp_legacy_owner(
+        &self,
+        this: Value,
+    ) -> Result<crate::heap::RegExpLegacyOwner, JsError> {
         match self.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => Ok(meta.legacy_constructor),
             _ => Err(JsError("RegExp instance unavailable after match".into())),
@@ -262,7 +286,10 @@ impl Vm {
         input: JsString,
         matched: quench_regexp::Match,
     ) {
-        self.record_regexp_legacy(owner, input, |input| LegacyRegExpMatch::Matched { input, matched });
+        self.record_regexp_legacy(owner, input, |input| LegacyRegExpMatch::Matched {
+            input,
+            matched,
+        });
     }
 
     /// `record_regexp_legacy_match` for the match `matcher` finds from `start`, found again
@@ -275,7 +302,12 @@ impl Vm {
         start: usize,
     ) {
         let storage = pending_storage(&input);
-        self.record_regexp_legacy(owner, input, |input| LegacyRegExpMatch::Pending { input, matcher, start, storage });
+        self.record_regexp_legacy(owner, input, |input| LegacyRegExpMatch::Pending {
+            input,
+            matcher,
+            start,
+            storage,
+        });
     }
 
     /// Records `matched` over `input` as the legacy statics' state, when the RegExp's owner
@@ -296,13 +328,22 @@ impl Vm {
         if owner.constructor() == state.constructor {
             match owner {
                 crate::heap::RegExpLegacyOwner::Enabled(_) => {
-                    let previous = std::mem::replace(&mut state.legacy, LegacyStatics { last: matched(input), input_override: None });
+                    let previous = std::mem::replace(
+                        &mut state.legacy,
+                        LegacyStatics {
+                            last: matched(input),
+                            input_override: None,
+                        },
+                    );
                     if let LegacyRegExpMatch::Matched { matched, .. } = previous.last {
                         matched.recycle();
                     }
                 }
                 crate::heap::RegExpLegacyOwner::Disabled(_) => {
-                    state.legacy = LegacyStatics { last: LegacyRegExpMatch::Invalid, input_override: None };
+                    state.legacy = LegacyStatics {
+                        last: LegacyRegExpMatch::Invalid,
+                        input_override: None,
+                    };
                 }
             }
         }
@@ -316,18 +357,36 @@ impl RegExpIntrinsics {
     /// testing one regexp on one string records. Read from the record a steady call already
     /// looked up (`Vm::steady_ascii_plan`), with no second lookup of the realm's.
     #[inline(always)]
-    pub(super) fn legacy_pending_holds(&self, meta: &crate::heap::RegExpMeta, bytes: &[u8], matcher: &Rc<quench_regexp::Regex>, start: usize) -> bool {
-        let LegacyRegExpMatch::Pending { input: held, matcher: held_matcher, start: held_start, storage } = &self.legacy.last else {
+    pub(super) fn legacy_pending_holds(
+        &self,
+        meta: &crate::heap::RegExpMeta,
+        bytes: &[u8],
+        matcher: &Rc<quench_regexp::Regex>,
+        start: usize,
+    ) -> bool {
+        let LegacyRegExpMatch::Pending {
+            input: held,
+            matcher: held_matcher,
+            start: held_start,
+            storage,
+        } = &self.legacy.last
+        else {
             return false;
         };
         let enabled = matches!(meta.legacy_constructor, crate::heap::RegExpLegacyOwner::Enabled(owner) if owner == self.constructor);
-        if !enabled || self.legacy.input_override.is_some() || *held_start != start || !Rc::ptr_eq(held_matcher, matcher) {
+        if !enabled
+            || self.legacy.input_override.is_some()
+            || *held_start != start
+            || !Rc::ptr_eq(held_matcher, matcher)
+        {
             return false;
         }
         match storage {
             Some(storage) => *storage == (bytes.as_ptr() as usize, bytes.len()),
             // Other text, short text above all, is the same input where its units are the same.
-            None => matches!(held.existing_units(), Some(super::wtf16::Units::Ascii(held)) if held == bytes),
+            None => {
+                matches!(held.existing_units(), Some(super::wtf16::Units::Ascii(held)) if held == bytes)
+            }
         }
     }
 }

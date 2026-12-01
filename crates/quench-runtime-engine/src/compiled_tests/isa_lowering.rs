@@ -19,8 +19,14 @@ fn native_narrow_store_encoding_matches_shared_values() {
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
     let value = builder.block_params(entry)[0];
-    let mut stage = object_slots::Emit { builder: &mut builder, property_values: None, gate: None, payload: None };
-    let encoded = quench_runtime::staged::narrow::narrow_form(&mut stage, value, typed_ir::Type::ANY);
+    let mut stage = object_slots::Emit {
+        builder: &mut builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    let encoded =
+        quench_runtime::staged::narrow::narrow_form(&mut stage, value, typed_ir::Type::ANY);
     builder.ins().return_(&[encoded]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
@@ -28,10 +34,34 @@ fn native_narrow_store_encoding_matches_shared_values() {
     // SAFETY: the generated function accepts and returns a single u64.
     let encode: unsafe extern "C" fn(u64) -> u64 = unsafe { std::mem::transmute(memory.pointer()) };
     let limit = 1_i32 << (N::INTEGER_BITS - 1);
-    let mut values = vec![Value::NULL, Value::UNDEFINED, Value::TRUE, Value::DELETED,
-        Value::heap(0), Value::direct_string(0), Value::number(-0.0), Value::number(1.5), Value::number(f64::NAN)];
-    values.extend([i32::MIN, -limit - 1, -limit, -1, 0, 1, limit - 1, limit, i32::MAX].map(Value::integer));
-    values.extend([0, 1, (1 << N::INDEX_BITS) - 1, 1 << N::INDEX_BITS, u32::MAX].map(Value::direct_object));
+    let mut values = vec![
+        Value::NULL,
+        Value::UNDEFINED,
+        Value::TRUE,
+        Value::DELETED,
+        Value::heap(0),
+        Value::direct_string(0),
+        Value::number(-0.0),
+        Value::number(1.5),
+        Value::number(f64::NAN),
+    ];
+    values.extend(
+        [
+            i32::MIN,
+            -limit - 1,
+            -limit,
+            -1,
+            0,
+            1,
+            limit - 1,
+            limit,
+            i32::MAX,
+        ]
+        .map(Value::integer),
+    );
+    values.extend(
+        [0, 1, (1 << N::INDEX_BITS) - 1, 1 << N::INDEX_BITS, u32::MAX].map(Value::direct_object),
+    );
     for value in values {
         let expected = value.to_narrow().map_or(u64::MAX, u64::from);
         assert_eq!(unsafe { encode(value.to_bits()) }, expected, "{value:?}");
@@ -67,13 +97,29 @@ fn native_narrow_decoder_matches_value_bits() {
     for code in 0..=N::CODE_MASK {
         for index in indices {
             let narrow = (index << N::INDEX_SHIFT) | (code << N::CODE_SHIFT);
-            assert_eq!(unsafe { decode(narrow) }, Value::from_narrow(narrow).to_bits());
+            assert_eq!(
+                unsafe { decode(narrow) },
+                Value::from_narrow(narrow).to_bits()
+            );
         }
     }
     let half = 1_i32 << (N::INTEGER_BITS - 1);
-    for integer in [i32::MIN, -half, -half + 1, -1, 0, 1, half - 1, half, i32::MAX] {
+    for integer in [
+        i32::MIN,
+        -half,
+        -half + 1,
+        -1,
+        0,
+        1,
+        half - 1,
+        half,
+        i32::MAX,
+    ] {
         let narrow = ((integer as u32) << N::CODE_SHIFT) | N::INTEGER_FLAG;
-        assert_eq!(unsafe { decode(narrow) }, Value::from_narrow(narrow).to_bits());
+        assert_eq!(
+            unsafe { decode(narrow) },
+            Value::from_narrow(narrow).to_bits()
+        );
     }
 }
 

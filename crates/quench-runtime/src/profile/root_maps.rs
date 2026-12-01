@@ -19,7 +19,14 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
     let distinct: FxHashSet<_> = maps.iter().flat_map(|masks| masks.iter()).collect();
     let runs = maps
         .iter()
-        .map(|masks| masks.iter().zip(masks.iter().skip(1)).filter(|(before, after)| before != after).count() + 1)
+        .map(|masks| {
+            masks
+                .iter()
+                .zip(masks.iter().skip(1))
+                .filter(|(before, after)| before != after)
+                .count()
+                + 1
+        })
         .sum::<usize>();
     let observed_masks: FxHashSet<_> = profile
         .gc_frame_pcs
@@ -57,6 +64,10 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
     );
 }
 
-fn root_mask(program: &ResidualProgram, function: u32, pc: u32) -> Option<crate::compile::liveness::RegisterSet> {
+fn root_mask(
+    program: &ResidualProgram,
+    function: u32,
+    pc: u32,
+) -> Option<crate::compile::liveness::RegisterSet> {
     program.register_root_mask(function, pc as usize)
 }

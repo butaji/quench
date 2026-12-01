@@ -226,16 +226,24 @@ pub const LANE_LEAVE_SITES: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneExit {
     At(usize),
-    Inlined { frame: usize, pc: u32 },
+    Inlined {
+        frame: usize,
+        pc: u32,
+    },
     Terminated,
     /// A native call made its callee's activation and the lane continues in it
     /// (`dispatch_fast::body_call_helper`).
     Callee,
     /// The activation completes with `value`, by the `Return` or the returning call at `pc`.
-    Returned { pc: usize, value: Value },
+    Returned {
+        pc: usize,
+        value: Value,
+    },
     /// The activation ends by the exception in `Vm::lane_raised`, raised at the record `pc`,
     /// which no native handler of its function took: the lane unwinds from there.
-    Threw { pc: usize },
+    Threw {
+        pc: usize,
+    },
     /// The entry's proof of its inputs failed before any instruction ran: the activation
     /// resumes at its first record, and a plan again proves no input contract.
     Entry,
@@ -374,7 +382,6 @@ pub enum LaneRoot {
 pub struct Slot<T: Copy>(pub std::mem::MaybeUninit<T>);
 
 impl Miss {
-
     /// How many reasons there are.
     pub const COUNT: usize = MISS_NAMES.len();
 }
@@ -383,25 +390,35 @@ impl Miss {
 impl Deref for JsStepDispatch {
     type Target = JsStepHead<Value>;
     #[inline(always)]
-    fn deref(&self) -> &JsStepHead<Value> { &self.head }
+    fn deref(&self) -> &JsStepHead<Value> {
+        &self.head
+    }
 }
 
 impl DerefMut for JsStepDispatch {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut JsStepHead<Value> { &mut self.head }
+    fn deref_mut(&mut self) -> &mut JsStepHead<Value> {
+        &mut self.head
+    }
 }
 
 impl Completion {
-
     /// Whether an activation completing so carries a payload in its side record (`SidePayload`).
     #[inline]
     pub fn carries_payload(self) -> bool {
-        matches!(self, Self::Forwarder | Self::SettlesPromise | Self::AsyncRequest | Self::ToWasm | Self::ReadsTrapped | Self::AssignsTrapped)
+        matches!(
+            self,
+            Self::Forwarder
+                | Self::SettlesPromise
+                | Self::AsyncRequest
+                | Self::ToWasm
+                | Self::ReadsTrapped
+                | Self::AssignsTrapped
+        )
     }
 }
 
 impl ExitKind {
-
     #[inline]
 
     pub const fn word(self, place: u64) -> u64 {
@@ -410,13 +427,11 @@ impl ExitKind {
 }
 
 impl ExitKind {
-
     pub const KINDS: [Self; 4] = [Self::At, Self::Inlined, Self::Callee, Self::Entry];
     pub const SHIFT: u32 = u64::BITS - Self::KINDS.len().trailing_zeros();
 }
 
 impl<T: Copy> Slot<T> {
-
     #[inline(always)]
     pub const fn of(value: T) -> Self {
         Self(std::mem::MaybeUninit::new(value))

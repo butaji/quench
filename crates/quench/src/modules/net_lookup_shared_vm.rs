@@ -3,7 +3,6 @@ use super::net_shared_vm;
 use crate::modules::js::{define, get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-
 const IPV4_FAMILY: f64 = super::net_config::IPV4_FAMILY as f64;
 const IPV6_FAMILY: f64 = super::net_config::IPV6_FAMILY as f64;
 
@@ -107,11 +106,7 @@ pub(super) fn start(
     Ok(socket)
 }
 
-fn active(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-    id: u64,
-) -> Result<bool, RootedError> {
+fn active(context: &mut NativeContext<'_>, socket: RootId, id: u64) -> Result<bool, RootedError> {
     let state = node_state(context);
     if !net_shared_vm::is_looking_up(&state.borrow().tcp, id) {
         return Ok(false);
@@ -152,10 +147,7 @@ fn detail(context: &mut NativeContext<'_>, value: RootId) -> Result<String, Root
         context.to_string(value)
     }
 }
-fn invalid_ip(
-    context: &mut NativeContext<'_>,
-    ip: RootId,
-) -> Result<RootId, RootedError> {
+fn invalid_ip(context: &mut NativeContext<'_>, ip: RootId) -> Result<RootId, RootedError> {
     let ip = if context.is_object_rooted(ip)? && !context.is_callable_rooted(ip)? {
         let inspect = super::util_shared_vm::internal_inspect(context)?;
         let options = context.object_rooted()?;
@@ -168,7 +160,11 @@ fn invalid_ip(
         detail(context, ip)?
     };
     let error = context.type_error_rooted(&format!("Invalid IP address: {ip}"))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_IP_ADDRESS)?;
+    super::node_errors_shared_vm::decorate_type_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_IP_ADDRESS,
+    )?;
     Ok(error)
 }
 fn invalid_family(
@@ -364,9 +360,7 @@ pub(crate) fn get_default(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let enabled = node_state(context)
-        .borrow()
-        .net_auto_select_family;
+    let enabled = node_state(context).borrow().net_auto_select_family;
     Ok(context.boolean(enabled))
 }
 pub(crate) fn set_default(
@@ -386,8 +380,6 @@ pub(crate) fn set_default(
             crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
-    node_state(context)
-        .borrow_mut()
-        .net_auto_select_family = enabled;
+    node_state(context).borrow_mut().net_auto_select_family = enabled;
     Ok(context.undefined())
 }

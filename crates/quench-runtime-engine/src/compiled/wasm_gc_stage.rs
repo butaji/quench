@@ -12,29 +12,42 @@
 // change (TOD-1202). Nothing here is a new allow: the lint did not exist when they landed.
 #![allow(dangerous_implicit_autorefs)]
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_instance_stage::value_kind;
 use super::wasm_stage::infallible;
-use super::{Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout};
-use quench_runtime::bytecode::{Function, Op, WideInstruction};
-use quench_runtime::tier_surface::WasmGcRecord;
-use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
-use quench_runtime::staged::machine::{Extend, Lane, MachineAccess, MachineFlow, MachineScalar, MachineStage, Relation};
-use quench_runtime::staged::value_encoding::{DIRECT_WASM_GC_HANDLE_BITS, HEAP_FAMILY_MASK, TAG_HEAP};
+use super::{
+    Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
+};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir;
 use cranelift_codegen::ir::MemFlagsData;
+use quench_runtime::WasmTypes;
+use quench_runtime::bytecode::{Function, Op, WideInstruction};
+use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
+use quench_runtime::staged::machine::{
+    Extend, Lane, MachineAccess, MachineFlow, MachineScalar, MachineStage, Relation,
+};
+use quench_runtime::staged::value_encoding::{
+    DIRECT_WASM_GC_HANDLE_BITS, HEAP_FAMILY_MASK, TAG_HEAP,
+};
 use quench_runtime::staged::wasm::Width;
-use quench_runtime::staged::wasm_gc::{Aggregate, GcOp, GcStep, WasmGc, array_length, field_read, field_write, non_null, reference_cast};
+use quench_runtime::staged::wasm_gc::{
+    Aggregate, GcOp, GcStep, WasmGc, array_length, field_read, field_write, non_null,
+    reference_cast,
+};
+use quench_runtime::tier_surface::WasmGcRecord;
 use quench_runtime::vm::wasm_gc::stage::HeapStage;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue, static_offset};
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
-use quench_runtime::WasmTypes;
-use cranelift_codegen::ir;
 use std::convert::Infallible;
 mod callouts;
-pub(super) use callouts::{gc_is_object, gc_field_slot, gc_field_slot_for_write, gc_field_count, field_lane, gc_array_mutable, gc_storage_admits, gc_fields_exceed, gc_fill_fields, gc_copy_fields, gc_admits, gc_reject};
+pub(super) use callouts::{
+    field_lane, gc_admits, gc_array_mutable, gc_copy_fields, gc_field_count, gc_field_slot,
+    gc_field_slot_for_write, gc_fields_exceed, gc_fill_fields, gc_is_object, gc_reject,
+    gc_storage_admits,
+};
 /// The bytes of a 16-bit field.
 const I16_SIZE: usize = 2;
 /// The bytes of a 32-bit field.
@@ -47,7 +60,6 @@ const RECORD_ID_MASK: u64 = u32::MAX as u64;
 /// The bytes of an array's length word, which its elements follow.
 const ARRAY_LENGTH_BYTES: usize = std::mem::size_of::<u64>();
 
-
 impl WasmGc for Emitter<'_, '_> {
     const PROVEN_STRUCT_READS: bool = true;
 
@@ -58,24 +70,44 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn is_object(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcIsObject, &[context, reference])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcIsObject,
+            &[context, reference],
+        )
     }
 
     fn field_slot(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot, &[context, reference, index])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot,
+            &[context, reference, index],
+        )
     }
 
     /// An array element's read address, inline (`array_element_address`), where the reference is a
     /// Wasm GC record and the record range is made; otherwise the `field_slot` callout answers it.
-    fn element_slot(&mut self, reference: ir::Value, index: ir::Value, field: GcField) -> ir::Value {
-        self.record_slot(reference, index, |emitter, payload| emitter.array_element_address(payload, index, field))
+    fn element_slot(
+        &mut self,
+        reference: ir::Value,
+        index: ir::Value,
+        field: GcField,
+    ) -> ir::Value {
+        self.record_slot(reference, index, |emitter, payload| {
+            emitter.array_element_address(payload, index, field)
+        })
     }
 
     /// A struct field's read address, inline at the record's payload plus the field's static `offset`
     /// (`record_slot`). Without an offset, or where the record is not inline, the `field_slot` callout answers.
-    fn struct_slot(&mut self, reference: ir::Value, index: ir::Value, offset: Option<u32>) -> ir::Value {
-        let Some(offset) = offset else { return self.field_slot(reference, index) };
+    fn struct_slot(
+        &mut self,
+        reference: ir::Value,
+        index: ir::Value,
+        offset: Option<u32>,
+    ) -> ir::Value {
+        let Some(offset) = offset else {
+            return self.field_slot(reference, index);
+        };
         self.record_slot(reference, index, |emitter, payload| {
             let offset = emitter.constant(Width::I64, i64::from(offset));
             emitter.operate(Binary::Add, Width::I64, payload, offset)
@@ -84,12 +116,18 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_slot_for_write(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcFieldSlotForWrite, &[context, reference, index])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcFieldSlotForWrite,
+            &[context, reference, index],
+        )
     }
 
     fn field_count(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcFieldCount, &[context, reference])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcFieldCount,
+            &[context, reference],
+        )
     }
 
     /// One load of the field's storage, zero-extended to the word: the field's static type says
@@ -97,33 +135,69 @@ impl WasmGc for Emitter<'_, '_> {
     fn read_slot(&mut self, slot: ir::Value, field: GcField) -> ir::Value {
         match field_lane(field) {
             Lane::I64 => self.raw_load(Lane::I64, MemFlagsData::trusted(), slot, 0),
-            cell => self.raw_load_extended(cell, Extend::Zero, Lane::I64, MemFlagsData::trusted(), slot, 0),
+            cell => self.raw_load_extended(
+                cell,
+                Extend::Zero,
+                Lane::I64,
+                MemFlagsData::trusted(),
+                slot,
+                0,
+            ),
         }
     }
 
     /// One store of the word's low bits to the field's storage.
     fn write_slot(&mut self, slot: ir::Value, field: GcField, value: ir::Value) {
-        self.raw_store(field_lane(field), MemFlagsData::trusted(), (value, false), slot, 0);
+        self.raw_store(
+            field_lane(field),
+            MemFlagsData::trusted(),
+            (value, false),
+            slot,
+            0,
+        );
     }
 
     fn array_mutable(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcArrayMutable, &[context, reference])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcArrayMutable,
+            &[context, reference],
+        )
     }
 
     fn storage_admits(&mut self, source: ir::Value, destination: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcStorageAdmits, &[context, source, destination])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcStorageAdmits,
+            &[context, source, destination],
+        )
     }
 
-    fn fields_exceed(&mut self, reference: ir::Value, index: ir::Value, extent: ir::Value) -> ir::Value {
+    fn fields_exceed(
+        &mut self,
+        reference: ir::Value,
+        index: ir::Value,
+        extent: ir::Value,
+    ) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcFieldsExceed, &[context, reference, index, extent])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcFieldsExceed,
+            &[context, reference, index, extent],
+        )
     }
 
-    fn fill_fields(&mut self, reference: ir::Value, index: ir::Value, extent: ir::Value, value: ir::Value) {
+    fn fill_fields(
+        &mut self,
+        reference: ir::Value,
+        index: ir::Value,
+        extent: ir::Value,
+        value: ir::Value,
+    ) {
         let context = self.body.core.context;
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcFillFields, &[context, reference, index, extent, value]);
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcFillFields,
+            &[context, reference, index, extent, value],
+        );
     }
 
     fn copy_fields(
@@ -136,28 +210,45 @@ impl WasmGc for Emitter<'_, '_> {
     ) {
         let context = self.body.core.context;
         let arguments = [context, destination, output, source, input, extent];
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcCopyFields, &arguments);
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcCopyFields,
+            &arguments,
+        );
     }
 
     /// The cast's declarations are the running program's, which the callout reads itself; the
     /// emitted operation names the same program.
-    fn admits(&mut self, reference: ir::Value, target: ReferenceTarget, _declarations: &WasmTypes) -> ir::Value {
+    fn admits(
+        &mut self,
+        reference: ir::Value,
+        target: ReferenceTarget,
+        _declarations: &WasmTypes,
+    ) -> ir::Value {
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(target.tag()));
-        self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcAdmits, &[context, reference, tag])
+        self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcAdmits,
+            &[context, reference, tag],
+        )
     }
 
     /// Continues where `flag` is 0; where it is 1, the emitted code raises `reason` as the
     /// callout's validation error and propagates it, as a failing callout does.
     fn reject_when(&mut self, flag: ir::Value, reason: &'static str) -> Result<(), Infallible> {
         let context = self.body.core.context;
-        let (reject, next) = (self.body.core.builder.create_block(), self.body.core.builder.create_block());
+        let (reject, next) = (
+            self.body.core.builder.create_block(),
+            self.body.core.builder.create_block(),
+        );
         self.body.core.builder.set_cold_block(reject);
         self.branch_if(flag, (reject, &[]), (next, &[]));
         self.enter(reject);
         let message = self.constant(Width::I64, reason.as_ptr() as usize as i64);
         let length = self.constant(Width::I64, reason.len() as i64);
-        let status = self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcReject, &[context, message, length]);
+        let status = self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcReject,
+            &[context, message, length],
+        );
         self.propagate(status);
         self.goto(next, &[]);
         self.enter(next);
@@ -176,8 +267,18 @@ impl Emitter<'_, '_> {
         address: impl FnOnce(&mut Self, ir::Value) -> ir::Value,
     ) -> ir::Value {
         let context = self.body.core.context;
-        let base = self.raw_load(Lane::I64, MemFlagsData::trusted(), context, CONTEXT_WASM_GC_RECORDS);
-        let (checked, inline, callout, join) = (self.new_block(), self.new_block(), self.new_block(), self.new_block());
+        let base = self.raw_load(
+            Lane::I64,
+            MemFlagsData::trusted(),
+            context,
+            CONTEXT_WASM_GC_RECORDS,
+        );
+        let (checked, inline, callout, join) = (
+            self.new_block(),
+            self.new_block(),
+            self.new_block(),
+            self.new_block(),
+        );
         let slot = self.block_parameter(join, Lane::I64);
         let is_record = self.is_wasm_gc_record(reference);
         self.body.core.builder.set_cold_block(callout);
@@ -190,7 +291,10 @@ impl Emitter<'_, '_> {
         let address = address(self, payload);
         self.goto(join, &[address]);
         self.enter(callout);
-        let address = self.call_leaf(crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot, &[context, reference, index]);
+        let address = self.call_leaf(
+            crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot,
+            &[context, reference, index],
+        );
         self.goto(join, &[address]);
         self.enter(join);
         slot
@@ -220,7 +324,12 @@ impl Emitter<'_, '_> {
     /// The address of element `index` of the array whose payload is `payload`: the length word leads
     /// the payload, and the element sits at its storage's size past it. Past the length the address is
     /// 0, as `WasmGcFields::address` answers. The element's storage size is the field's (`GcField::size`).
-    fn array_element_address(&mut self, payload: ir::Value, index: ir::Value, field: GcField) -> ir::Value {
+    fn array_element_address(
+        &mut self,
+        payload: ir::Value,
+        index: ir::Value,
+        field: GcField,
+    ) -> ir::Value {
         let length = self.raw_load(Lane::I64, MemFlagsData::trusted(), payload, 0);
         let within = self.raw_compare(Relation::UnsignedLess, index, length);
         let element_size = self.constant(Width::I64, field.size() as i64);
@@ -246,12 +355,19 @@ pub(crate) fn field_kind(field: GcField) -> Option<Kind> {
 /// Whether a field access names a struct's field, whose index its tag holds, rather than an
 /// array element, whose index is a register.
 pub(crate) fn structure_access(op: Op) -> bool {
-    matches!(GcStep::of(op), Some(GcStep::StructGet { .. } | GcStep::StructSet))
+    matches!(
+        GcStep::of(op),
+        Some(GcStep::StructGet { .. } | GcStep::StructSet)
+    )
 }
 
 /// The registers of a field access, as the interpreter reads them: the reference, the array index
 /// (`None` for a struct) and the data register, which a write stores and a read writes.
-pub(crate) fn field_registers(instruction: WideInstruction, write: bool, structure: bool) -> (u16, Option<u16>, u16) {
+pub(crate) fn field_registers(
+    instruction: WideInstruction,
+    write: bool,
+    structure: bool,
+) -> (u16, Option<u16>, u16) {
     match (structure, write) {
         (true, true) => (instruction.a(), None, instruction.b()),
         (true, false) => (instruction.b(), None, instruction.a()),
@@ -267,11 +383,16 @@ fn operand(state: &AnalysisState, registers: u16, register: u16, kind: Kind) -> 
 
 /// A field access's operands and result: its reference, its index where it is an array's, and its
 /// data, which a read gives its result register and a write must hold of the field's kind.
-fn transfer_field(registers: u16, instruction: WideInstruction, state: &mut AnalysisState) -> Option<()> {
+fn transfer_field(
+    registers: u16,
+    instruction: WideInstruction,
+    state: &mut AnalysisState,
+) -> Option<()> {
     let field = GcField::from_tag(instruction.imm())?;
     let scalar = field_kind(field)?;
     let write = GcStep::of(instruction.op())?.field()?.1 == GcFieldAccess::Write;
-    let (reference, index, data) = field_registers(instruction, write, structure_access(instruction.op()));
+    let (reference, index, data) =
+        field_registers(instruction, write, structure_access(instruction.op()));
     operand(state, registers, reference, Kind::Reference)?;
     if let Some(index) = index {
         operand(state, registers, index, Kind::I32)?;
@@ -297,7 +418,9 @@ impl Analysis<'_> {
     ) -> Option<()> {
         self.callouts.then_some(())?;
         let registers = function.registers;
-        let reference = |state: &AnalysisState, register: u16| operand(state, registers, register, Kind::Reference);
+        let reference = |state: &AnalysisState, register: u16| {
+            operand(state, registers, register, Kind::Reference)
+        };
         match op {
             GcOp::Field => transfer_field(registers, instruction, state),
             GcOp::ArrayLength => {
@@ -313,7 +436,15 @@ impl Analysis<'_> {
             GcOp::Test => {
                 self.vm.programs.wasm_signatures(self.program)?;
                 reference(state, instruction.b())?;
-                let result = if GcStep::of(instruction.op()) == Some(GcStep::Test { cast: false, descriptor: false }) { Kind::I32 } else { Kind::Reference };
+                let result = if GcStep::of(instruction.op())
+                    == Some(GcStep::Test {
+                        cast: false,
+                        descriptor: false,
+                    }) {
+                    Kind::I32
+                } else {
+                    Kind::Reference
+                };
                 state.set(instruction.a(), registers, Slot::Value(result))
             }
             GcOp::Allocating => self.transfer_allocating(function, instruction, state),
@@ -322,12 +453,20 @@ impl Analysis<'_> {
 }
 
 /// The register state after a null test or cast (`GcOp::Null`): its result, and the reference it reads.
-fn transfer_null(registers: u16, instruction: WideInstruction, state: &mut AnalysisState) -> Option<()> {
+fn transfer_null(
+    registers: u16,
+    instruction: WideInstruction,
+    state: &mut AnalysisState,
+) -> Option<()> {
     operand(state, registers, instruction.b(), Kind::Reference)?;
     if GcStep::of(instruction.op()) == Some(GcStep::AsNonNull) {
         NonNullCheck::from_tag(instruction.imm())?;
     }
-    let result = if GcStep::of(instruction.op()) == Some(GcStep::IsNull) { Kind::I32 } else { Kind::Reference };
+    let result = if GcStep::of(instruction.op()) == Some(GcStep::IsNull) {
+        Kind::I32
+    } else {
+        Kind::Reference
+    };
     state.set(instruction.a(), registers, Slot::Value(result))
 }
 
@@ -358,14 +497,25 @@ impl Emitter<'_, '_> {
     /// A struct or array access, as `field_read` or `field_write` runs it.
     fn gc_field(&mut self, instruction: WideInstruction) {
         let op = instruction.op();
-        let access = GcStep::of(op).and_then(GcStep::field).expect("planned field access").1;
+        let access = GcStep::of(op)
+            .and_then(GcStep::field)
+            .expect("planned field access")
+            .1;
         let field = GcField::from_tag(instruction.imm()).expect("planned field operand");
         let kind = field_kind(field).expect("planned scalar field");
         let write = access == GcFieldAccess::Write;
         let structure = structure_access(op);
-        let offset = if structure && !write { static_offset(instruction.c()) } else { None };
+        let offset = if structure && !write {
+            static_offset(instruction.c())
+        } else {
+            None
+        };
         let (reference, index, data) = field_registers(instruction, write, structure);
-        let aggregate = if structure { Aggregate::Struct } else { Aggregate::Array };
+        let aggregate = if structure {
+            Aggregate::Struct
+        } else {
+            Aggregate::Array
+        };
         let reference = self.read(reference, Kind::Reference);
         let index = match index {
             Some(index) => {
@@ -382,9 +532,13 @@ impl Emitter<'_, '_> {
                 }
                 Kind::I64 | Kind::Reference => self.read(data, kind),
             };
-            infallible(field_write(self, aggregate, reference, index, field, value, offset));
+            infallible(field_write(
+                self, aggregate, reference, index, field, value, offset,
+            ));
         } else {
-            let word = infallible(field_read(self, aggregate, reference, index, field, access, offset));
+            let word = infallible(field_read(
+                self, aggregate, reference, index, field, access, offset,
+            ));
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::WrapI64, word),
                 Kind::I64 | Kind::Reference => word,
@@ -418,7 +572,12 @@ impl Emitter<'_, '_> {
             .expect("the analysis admits a reference test only with declarations");
         let reference = self.read(instruction.b(), Kind::Reference);
         let target = ReferenceTarget::validated(instruction.imm());
-        if GcStep::of(instruction.op()) == Some(GcStep::Test { cast: false, descriptor: false }) {
+        if GcStep::of(instruction.op())
+            == Some(GcStep::Test {
+                cast: false,
+                descriptor: false,
+            })
+        {
             let admitted = self.admits(reference, target, declarations);
             let flag = self.convert(Conversion::WrapI64, admitted);
             self.write(instruction.a(), Kind::I32, flag);

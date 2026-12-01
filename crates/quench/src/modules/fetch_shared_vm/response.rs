@@ -2,44 +2,50 @@
 
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
-use super::{private_slot, type_error, usv_or_byte_string, usv_string, Slot};
+use super::{Slot, private_slot, type_error, usv_or_byte_string, usv_string};
 use crate::modules::host_members::{current, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, put};
-use crate::modules::webstreams_shared_vm::{self as web, custom_inspect, install, record, ClassMember};
+use crate::modules::webstreams_shared_vm::{
+    self as web, ClassMember, custom_inspect, install, record,
+};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "fetchResponse", [
-    Construct,
-    Type,
-    Url,
-    Redirected,
-    Status,
-    Ok,
-    StatusText,
-    Headers,
-    Body,
-    BodyUsed,
-    Clone,
-    Blob,
-    ArrayBuffer,
-    Text,
-    Json,
-    FormData,
-    Bytes,
-    Inspect,
-    Error,
-    StaticJson,
-    StaticRedirect,
-]);
+members!(
+    Member,
+    "fetchResponse",
+    [
+        Construct,
+        Type,
+        Url,
+        Redirected,
+        Status,
+        Ok,
+        StatusText,
+        Headers,
+        Body,
+        BodyUsed,
+        Clone,
+        Blob,
+        ArrayBuffer,
+        Text,
+        Json,
+        FormData,
+        Bytes,
+        Inspect,
+        Error,
+        StaticJson,
+        StaticRedirect,
+    ]
+);
 
 /// A response's fields.
 pub(crate) mod field {
     pub(crate) use crate::modules::keys::TYPE;
     pub(crate) const STATUS: &str = "status";
     pub(crate) const STATUS_TEXT: &str = "statusText";
+    pub(crate) use crate::modules::keys::BODY;
     pub(crate) use crate::modules::keys::HEADERS;
     pub(crate) use crate::modules::keys::HEADERS_STATE;
-    pub(crate) use crate::modules::keys::BODY;
     pub(crate) const URL_LIST: &str = "urlList";
 }
 use field::*;
@@ -82,7 +88,11 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
     let class = super::class(c, Member::Construct, "Response", 0, Member::Inspect)?;
     let prototype = get(c, class, "prototype")?;
     install(c, prototype, &MEMBERS)?;
-    for (name, member, length) in [("error", Member::Error, 0), ("json", Member::StaticJson, 1), ("redirect", Member::StaticRedirect, 1)] {
+    for (name, member, length) in [
+        ("error", Member::Error, 0),
+        ("json", Member::StaticJson, 1),
+        ("redirect", Member::StaticRedirect, 1),
+    ] {
         let function = web::method_function(c, member, name, length)?;
         let key = c.string_rooted(name);
         c.define_data_property_rooted(class, key, function, true, true, true)?;
@@ -113,9 +123,32 @@ pub(crate) fn initialize(
     let kind = c.string_rooted(kind);
     let status = c.number(status);
     let status_text = c.string_rooted(status_text);
-    let urls = urls.iter().map(|url| c.string_rooted(url)).collect::<Vec<_>>();
+    let urls = urls
+        .iter()
+        .map(|url| c.string_rooted(url))
+        .collect::<Vec<_>>();
     let urls = c.array_rooted(&urls)?;
-    let state = record(c, &[TYPE, STATUS, STATUS_TEXT, HEADERS, HEADERS_STATE, BODY, URL_LIST], &[kind, status, status_text, headers_object, headers_state, body, urls])?;
+    let state = record(
+        c,
+        &[
+            TYPE,
+            STATUS,
+            STATUS_TEXT,
+            HEADERS,
+            HEADERS_STATE,
+            BODY,
+            URL_LIST,
+        ],
+        &[
+            kind,
+            status,
+            status_text,
+            headers_object,
+            headers_state,
+            body,
+            urls,
+        ],
+    )?;
     private_slot::write(c, object, Slot::Response, state)?;
     Ok(state)
 }
@@ -136,25 +169,54 @@ pub(crate) fn create(
 }
 
 /// "Initialize a response" with `init` and an extracted body.
-fn apply_init(c: &mut Context<'_>, state: RootId, init: RootId, body: Option<(RootId, Option<String>)>) -> Result<(), RootedError> {
+fn apply_init(
+    c: &mut Context<'_>,
+    state: RootId,
+    init: RootId,
+    body: Option<(RootId, Option<String>)>,
+) -> Result<(), RootedError> {
     if !is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
-        return Err(type_error(c, "Response constructor: Expected init (\"Argument 2\") to be an object."));
+        return Err(type_error(
+            c,
+            "Response constructor: Expected init (\"Argument 2\") to be an object.",
+        ));
     }
-    let member = |c: &mut Context<'_>, name: &str| -> Outcome { if is_nullish(c, init) { Ok(c.undefined()) } else { get(c, init, name) } };
+    let member = |c: &mut Context<'_>, name: &str| -> Outcome {
+        if is_nullish(c, init) {
+            Ok(c.undefined())
+        } else {
+            get(c, init, name)
+        }
+    };
     let status = member(c, STATUS)?;
     let status = if is_undefined(c, status) {
         DEFAULT_STATUS
     } else {
         let number = c.to_number(status)?;
-        if number.is_finite() { number.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS) } else { 0.0 }
+        if number.is_finite() {
+            number.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS)
+        } else {
+            0.0
+        }
     };
     if !STATUS_RANGE.contains(&status) {
-        let error = c.range_error_rooted("init[\"status\"] must be in the range of 200 to 599, inclusive.")?;
+        let error = c.range_error_rooted(
+            "init[\"status\"] must be in the range of 200 to 599, inclusive.",
+        )?;
         return Err(c.throw(error));
     }
     let status_text = member(c, STATUS_TEXT)?;
-    let status_text = if is_undefined(c, status_text) { String::new() } else { usv_or_byte_string(c, status_text)? };
-    let valid_reason = status_text.chars().all(|character| character == '\t' || character == ' ' || ('\u{21}'..='\u{7e}').contains(&character) || ('\u{80}'..='\u{ff}').contains(&character));
+    let status_text = if is_undefined(c, status_text) {
+        String::new()
+    } else {
+        usv_or_byte_string(c, status_text)?
+    };
+    let valid_reason = status_text.chars().all(|character| {
+        character == '\t'
+            || character == ' '
+            || ('\u{21}'..='\u{7e}').contains(&character)
+            || ('\u{80}'..='\u{ff}').contains(&character)
+    });
     if !valid_reason {
         return Err(type_error(c, "Invalid statusText"));
     }
@@ -169,7 +231,10 @@ fn apply_init(c: &mut Context<'_>, state: RootId, init: RootId, body: Option<(Ro
     }
     if let Some((extracted, kind)) = body {
         if NULL_BODY_STATUSES.contains(&(status as u16)) {
-            return Err(type_error(c, &format!("Response constructor: Invalid response status code {status}")));
+            return Err(type_error(
+                c,
+                &format!("Response constructor: Invalid response status code {status}"),
+            ));
         }
         put(c, state, BODY, extracted)?;
         if let Some(kind) = kind {
@@ -196,7 +261,9 @@ fn consume(c: &mut Context<'_>, this: RootId, kind: Consume) -> Outcome {
 fn url(c: &mut Context<'_>, state: RootId) -> Result<String, RootedError> {
     let list = get(c, state, URL_LIST)?;
     let urls = c.array_like_values_rooted(list)?;
-    let Some(&last) = urls.last() else { return Ok(String::new()) };
+    let Some(&last) = urls.last() else {
+        return Ok(String::new());
+    };
     let text = c.to_string(last)?;
     Ok(text.split('#').next().unwrap_or_default().to_owned())
 }
@@ -205,7 +272,10 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
     let state = slots(c, this)?;
     let body = get(c, state, BODY)?;
     if body::unusable(c, body)? {
-        return Err(type_error(c, "Response.clone: Body has already been consumed."));
+        return Err(type_error(
+            c,
+            "Response.clone: Body has already been consumed.",
+        ));
     }
     let object = super::bare_instance(c, super::table::RESPONSE)?;
     let copy = record(c, &[], &[])?;
@@ -222,7 +292,11 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
     headers::set_guard(c, headers_state, guard)?;
     put(c, copy, HEADERS, headers_object)?;
     put(c, copy, HEADERS_STATE, headers_state)?;
-    let body = if is_nullish(c, body) { c.null() } else { body::clone(c, body)? };
+    let body = if is_nullish(c, body) {
+        c.null()
+    } else {
+        body::clone(c, body)?
+    };
     put(c, copy, BODY, body)?;
     private_slot::write(c, object, Slot::Response, copy)?;
     Ok(object)
@@ -273,12 +347,33 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             web::require_new(c, "Response")?;
             let (body_init, init) = (arg(c, args, 0), arg(c, args, 1));
             let null = c.null();
-            let state = initialize(c, this, DEFAULT, DEFAULT_STATUS, "", Guard::Response, null, &[])?;
-            let body = if is_nullish(c, body_init) { None } else { Some(body::extract(c, body_init)?) };
+            let state = initialize(
+                c,
+                this,
+                DEFAULT,
+                DEFAULT_STATUS,
+                "",
+                Guard::Response,
+                null,
+                &[],
+            )?;
+            let body = if is_nullish(c, body_init) {
+                None
+            } else {
+                Some(body::extract(c, body_init)?)
+            };
             apply_init(c, state, init, body)?;
             Ok(c.undefined())
         }
-        Member::Type | Member::Url | Member::Redirected | Member::Status | Member::Ok | Member::StatusText | Member::Headers | Member::Body | Member::BodyUsed => {
+        Member::Type
+        | Member::Url
+        | Member::Redirected
+        | Member::Status
+        | Member::Ok
+        | Member::StatusText
+        | Member::Headers
+        | Member::Body
+        | Member::BodyUsed => {
             let state = slots(c, this)?;
             getter(c, state, member)
         }
@@ -323,8 +418,14 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let text = c.to_string(text)?;
             let extracted = body::from_bytes(c, text.into_bytes())?;
             let null = c.null();
-            let (object, state) = create(c, DEFAULT, DEFAULT_STATUS, "", Guard::Response, null, &[])?;
-            apply_init(c, state, init, Some((extracted, Some(JSON_TYPE.to_owned()))))?;
+            let (object, state) =
+                create(c, DEFAULT, DEFAULT_STATUS, "", Guard::Response, null, &[])?;
+            apply_init(
+                c,
+                state,
+                init,
+                Some((extracted, Some(JSON_TYPE.to_owned()))),
+            )?;
             Ok(object)
         }
         Member::StaticRedirect => {
@@ -334,7 +435,13 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let Ok(parsed) = url::Url::parse(&text) else {
                 return Err(type_error(c, &format!("Failed to parse URL from {text}")));
             };
-            let status = if is_undefined(c, status) { DEFAULT_REDIRECT_STATUS } else { c.to_number(status)?.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS) };
+            let status = if is_undefined(c, status) {
+                DEFAULT_REDIRECT_STATUS
+            } else {
+                c.to_number(status)?
+                    .trunc()
+                    .rem_euclid(UNSIGNED_SHORT_MODULUS)
+            };
             if !REDIRECT_STATUSES.contains(&(status as u16)) {
                 let error = c.range_error_rooted(&format!("Invalid status code {status}"))?;
                 return Err(c.throw(error));

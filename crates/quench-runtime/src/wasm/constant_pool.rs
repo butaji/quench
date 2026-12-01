@@ -48,7 +48,11 @@ fn hash_of(key: ScalarConstant) -> u64 {
 
 impl ConstantPool {
     pub(super) fn with(initial: impl IntoIterator<Item = Constant>) -> Self {
-        let mut pool = Self { constants: Vec::new(), index: Default::default(), settled: 0 };
+        let mut pool = Self {
+            constants: Vec::new(),
+            index: Default::default(),
+            settled: 0,
+        };
         for constant in initial {
             pool.intern(&[], constant);
         }
@@ -58,17 +62,31 @@ impl ConstantPool {
     /// The index of `constant`, appended unless an equal scalar is held; `None` once the
     /// table outgrows a constant index. `settled` is the table `settle` handed out.
     pub(super) fn intern(&mut self, settled: &[Constant], constant: Constant) -> Option<u32> {
-        let Self { constants, index, settled: settled_count } = self;
+        let Self {
+            constants,
+            index,
+            settled: settled_count,
+        } = self;
         let settled_count = *settled_count;
         debug_assert_eq!(settled.len(), settled_count);
-        fn at<'c>(settled: &'c [Constant], constants: &'c [Constant], position: u32) -> &'c Constant {
+        fn at<'c>(
+            settled: &'c [Constant],
+            constants: &'c [Constant],
+            position: u32,
+        ) -> &'c Constant {
             let position = position as usize;
-            if position < settled.len() { &settled[position] } else { &constants[position - settled.len()] }
+            if position < settled.len() {
+                &settled[position]
+            } else {
+                &constants[position - settled.len()]
+            }
         }
         let key = ScalarConstant::of(&constant);
         if let Some(key) = key {
             let hash = hash_of(key);
-            if let Some(found) = index.find(hash, |&held| ScalarConstant::of(at(settled, constants, held)) == Some(key)) {
+            if let Some(found) = index.find(hash, |&held| {
+                ScalarConstant::of(at(settled, constants, held)) == Some(key)
+            }) {
                 return Some(*found);
             }
         }
@@ -92,8 +110,12 @@ impl ConstantPool {
     pub(super) fn settle(mut self) -> (Vec<Constant>, Self) {
         // Nothing settled before: the pool's own table holds every indexed constant.
         debug_assert_eq!(self.settled, 0);
-        let Self { constants, index, .. } = &mut self;
-        index.shrink_to_fit(|&held| ScalarConstant::of(&constants[held as usize]).map_or(0, hash_of));
+        let Self {
+            constants, index, ..
+        } = &mut self;
+        index.shrink_to_fit(|&held| {
+            ScalarConstant::of(&constants[held as usize]).map_or(0, hash_of)
+        });
         let mut constants = std::mem::take(&mut self.constants);
         constants.shrink_to_fit();
         self.settled += constants.len();
@@ -102,7 +124,11 @@ impl ConstantPool {
 
     /// The constant at `index`, `settled` being the table `settle` handed out.
     pub(super) fn get<'c>(&'c self, settled: &'c [Constant], index: usize) -> Option<&'c Constant> {
-        if index < settled.len() { settled.get(index) } else { self.constants.get(index - settled.len()) }
+        if index < settled.len() {
+            settled.get(index)
+        } else {
+            self.constants.get(index - settled.len())
+        }
     }
 
     pub(super) fn len(&self) -> usize {

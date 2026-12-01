@@ -52,18 +52,30 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
         .unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["0", "1200", "1200"]);
+    assert_eq!(
+        interpreted_output.borrow().as_slice(),
+        ["0", "1200", "1200"]
+    );
 
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
 
     let diagnostics = main_osr(&vm, function_id);
-    assert!(diagnostics.compile_successes > 0, "strict inequality loop did not compile: {diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "strict inequality loop did not run natively: {diagnostics:?}");
+    assert!(
+        diagnostics.compile_successes > 0,
+        "strict inequality loop did not compile: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "strict inequality loop did not run natively: {diagnostics:?}"
+    );
 }
 
 #[test]
@@ -128,11 +140,20 @@ fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
 
     let diagnostics = main_osr(&vm, function_id);
-    assert_eq!(diagnostics.currently_compiled_sites, 1, "OSR diagnostics: {diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "OSR diagnostics: {diagnostics:?}");
+    assert_eq!(
+        diagnostics.currently_compiled_sites, 1,
+        "OSR diagnostics: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "OSR diagnostics: {diagnostics:?}"
+    );
     assert_eq!(
         diagnostics.exits, 16,
         "only the two eight-iteration heap cases should leave at typeof: {diagnostics:?}",
@@ -171,12 +192,24 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
         "osr-tagged-number-equality.js",
     ))
     .unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "classify")
-    }).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "classify")
+        })
+        .unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone())).execute(&program).unwrap();
-    assert_eq!(interpreted.borrow().as_slice(), ["8", "8", "16", "16", "16", "16", "16", "816", "16", "16"]);
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
+    assert_eq!(
+        interpreted.borrow().as_slice(),
+        ["8", "8", "16", "16", "16", "16", "16", "816", "16", "16"]
+    );
 
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -188,7 +221,10 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(diagnostics.currently_compiled_sites, 1, "{diagnostics:?}");
     assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
-    assert_eq!(diagnostics.exits, 0, "strict comparisons must not coerce or exit: {diagnostics:?}");
+    assert_eq!(
+        diagnostics.exits, 0,
+        "strict comparisons must not coerce or exit: {diagnostics:?}"
+    );
 }
 
 #[test]
@@ -246,8 +282,7 @@ fn shared_osr_compiles_loose_nullish_equality_without_coercion() {
 
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(
-        diagnostics.currently_compiled_sites,
-        1,
+        diagnostics.currently_compiled_sites, 1,
         "OSR diagnostics: {diagnostics:?}"
     );
     assert!(

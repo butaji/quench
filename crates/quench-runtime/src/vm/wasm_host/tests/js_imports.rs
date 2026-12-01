@@ -101,9 +101,7 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
     assert!(vm.release_root(function_root));
     vm.collect_now(module.residual());
     assert!(vm.heap.is_live(descriptor));
-    let payload = vm
-        .heap
-        .alloc_object(Vm::empty_object(Value::NULL));
+    let payload = vm.heap.alloc_object(Vm::empty_object(Value::NULL));
     let payload_root = vm.root(payload);
     let args = [
         WasmValue::ExternRef(payload),
@@ -145,7 +143,10 @@ fn typed_host_imports_lease_roots_restore_native_guards_and_release_signature_ow
         assert_eq!(vm.heap.root_count_for_test(), count);
         let expired = vm.host_ref::<EchoHost>().expired.unwrap();
         assert!(vm.root_value(expired).is_none());
-        assert!(vm.root_value(vm.host_ref::<EchoHost>().expired_gc.unwrap()).is_none());
+        assert!(
+            vm.root_value(vm.host_ref::<EchoHost>().expired_gc.unwrap())
+                .is_none()
+        );
         assert_eq!(vm.heap.root_count_for_test(), count);
         for reply in [
             Reply::StaleReference,
@@ -260,8 +261,7 @@ fn compiled_js_import_keeps_opaque_caller_boundary() {
         params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
         results: vec![WasmType::I32],
     };
-    let module =
-        compiled_js_import_module("compiled-js-import-opaque-caller", signature.clone());
+    let module = compiled_js_import_module("compiled-js-import-opaque-caller", signature.clone());
     let mut vm = Vm::new(crate::SystemHost);
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     let owner = Engine::specialize("void 0", "compiled-js-import-caller-owner.js").unwrap();
@@ -301,8 +301,7 @@ fn compiled_js_import_preserves_strict_undefined_receiver() {
         params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
         results: vec![WasmType::I32],
     };
-    let module =
-        compiled_js_import_module("compiled-js-import-strict-receiver", signature.clone());
+    let module = compiled_js_import_module("compiled-js-import-strict-receiver", signature.clone());
     let mut vm = Vm::new(crate::SystemHost);
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     let owner = Engine::specialize("void 0", "compiled-js-import-strict-owner.js").unwrap();

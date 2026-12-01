@@ -1,10 +1,10 @@
 //! The WHATWG `URL` and `URLSearchParams` classes (lib/internal/url.js) in Rust over the
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use super::private_slots as slots;
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
-use super::private_slots as slots;
 use url::Url;
 
 /// The private slots (`private_slots`) and the cached classes.
@@ -82,7 +82,10 @@ fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
 
 fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<RootId, RootedError> {
     let value = c.retain(value)?;
-    node_state(c).borrow_mut().builtin_cache.insert(key.to_owned(), value);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(key.to_owned(), value);
     Ok(value)
 }
 
@@ -94,16 +97,28 @@ pub(crate) fn usv_string(c: &mut Context<'_>, value: RootId) -> Result<String, R
     Ok(String::from_utf16_lossy(&units))
 }
 
-pub(crate) fn coded_type_error(c: &mut Context<'_>, message: &str, code: &'static str) -> Result<RootedError, RootedError> {
+pub(crate) fn coded_type_error(
+    c: &mut Context<'_>,
+    message: &str,
+    code: &'static str,
+) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted(message)?;
     super::node_errors_shared_vm::decorate_type_error(c, error, code)?;
     Ok(c.throw(error))
 }
 
 /// `ERR_INVALID_URL` with the input and, when given, the base.
-pub(crate) fn invalid_url(c: &mut Context<'_>, input: &str, base: Option<&str>) -> Result<RootedError, RootedError> {
+pub(crate) fn invalid_url(
+    c: &mut Context<'_>,
+    input: &str,
+    base: Option<&str>,
+) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("Invalid URL")?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_URL)?;
+    super::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::INVALID_URL,
+    )?;
     let input = c.string_rooted(input);
     c.assign_named_property_rooted(error, "input", input)?;
     if let Some(base) = base {
@@ -114,13 +129,20 @@ pub(crate) fn invalid_url(c: &mut Context<'_>, input: &str, base: Option<&str>) 
 }
 
 fn missing_args(c: &mut Context<'_>, names: &[&str]) -> Result<RootedError, RootedError> {
-    let quoted = names.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>();
+    let quoted = names
+        .iter()
+        .map(|name| format!("\"{name}\""))
+        .collect::<Vec<_>>();
     let (list, verb) = match quoted.as_slice() {
         [one] => (one.clone(), "argument"),
         [first, second] => (format!("{first} and {second}"), "arguments"),
         _ => (quoted.join(", "), "arguments"),
     };
-    coded_type_error(c, &format!("The {list} {verb} must be specified"), crate::modules::codes::MISSING_ARGS)
+    coded_type_error(
+        c,
+        &format!("The {list} {verb} must be specified"),
+        crate::modules::codes::MISSING_ARGS,
+    )
 }
 
 /// The URL `input` names against `base`; `None` when either does not parse.
@@ -129,7 +151,10 @@ fn parse(input: &str, base: Option<&str>) -> Result<Url, bool> {
         Some(base) => Some(Url::parse(base).map_err(|_| true)?),
         None => None,
     };
-    Url::options().base_url(base.as_ref()).parse(input).map_err(|_| false)
+    Url::options()
+        .base_url(base.as_ref())
+        .parse(input)
+        .map_err(|_| false)
 }
 
 /// The classes, made once: `(URL, URLSearchParams)`.
@@ -140,7 +165,13 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
     c.with_startup_intrinsics(build_classes)
 }
 
-fn accessor(c: &mut Context<'_>, target: RootId, name: &str, getter: RootId, setter: Option<RootId>) -> Result<(), RootedError> {
+fn accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    getter: RootId,
+    setter: Option<RootId>,
+) -> Result<(), RootedError> {
     let descriptor = c.null_object_rooted()?;
     c.assign_named_property_rooted(descriptor, "get", getter)?;
     if let Some(setter) = setter {
@@ -154,7 +185,15 @@ fn accessor(c: &mut Context<'_>, target: RootId, name: &str, getter: RootId, set
     Ok(())
 }
 
-fn method(c: &mut Context<'_>, target: RootId, key: RootId, name: &str, operation_name: HostFunctionId, length: usize, enumerable: bool) -> Result<RootId, RootedError> {
+fn method(
+    c: &mut Context<'_>,
+    target: RootId,
+    key: RootId,
+    name: &str,
+    operation_name: HostFunctionId,
+    length: usize,
+    enumerable: bool,
+) -> Result<RootId, RootedError> {
     let function = c.host_function_named(operation_name, name)?;
     let length_key = c.string_rooted("length");
     let length = c.number(length as f64);
@@ -163,7 +202,13 @@ fn method(c: &mut Context<'_>, target: RootId, key: RootId, name: &str, operatio
     Ok(function)
 }
 
-fn named_method(c: &mut Context<'_>, target: RootId, name: &str, operation_name: HostFunctionId, length: usize) -> Result<RootId, RootedError> {
+fn named_method(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation_name: HostFunctionId,
+    length: usize,
+) -> Result<RootId, RootedError> {
     let key = c.string_rooted(name);
     method(c, target, key, name, operation_name, length, true)
 }
@@ -177,7 +222,11 @@ fn tag(c: &mut Context<'_>, target: RootId, value: &str) -> Result<(), RootedErr
     Ok(())
 }
 
-fn custom_inspect(c: &mut Context<'_>, target: RootId, operation_name: HostFunctionId) -> Result<(), RootedError> {
+fn custom_inspect(
+    c: &mut Context<'_>,
+    target: RootId,
+    operation_name: HostFunctionId,
+) -> Result<(), RootedError> {
     let primordials = super::util_shared_vm::primordials(c)?;
     let key = get(c, primordials, "custom")?;
     let function = c.host_function_named(operation_name, "[nodejs.util.inspect.custom]")?;
@@ -186,26 +235,54 @@ fn custom_inspect(c: &mut Context<'_>, target: RootId, operation_name: HostFunct
 }
 
 fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let url = c.host_constructor_named(crate::host::shared_vm::operation!("urlConstruct"), "URL")?;
+    let url =
+        c.host_constructor_named(crate::host::shared_vm::operation!("urlConstruct"), "URL")?;
     let key = c.string_rooted("length");
     let one = c.number(1.0);
     c.define_data_property_rooted(url, key, one, false, false, true)?;
     let prototype = get(c, url, "prototype")?;
-    named_method(c, prototype, "toString", crate::host::shared_vm::operation!("urlToString"), 0)?;
+    named_method(
+        c,
+        prototype,
+        "toString",
+        crate::host::shared_vm::operation!("urlToString"),
+        0,
+    )?;
     for (index, &(name, _, settable)) in COMPONENTS.iter().enumerate() {
         let data = c.number(index as f64);
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("urlGet"), &format!("get {name}"), data)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("urlGet"),
+            &format!("get {name}"),
+            data,
+        )?;
         let setter = if settable {
-            Some(c.host_function_named_with_data(crate::host::shared_vm::operation!("urlSet"), &format!("set {name}"), data)?)
+            Some(c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("urlSet"),
+                &format!("set {name}"),
+                data,
+            )?)
         } else {
             None
         };
         accessor(c, prototype, name, getter, setter)?;
     }
-    named_method(c, prototype, "toJSON", crate::host::shared_vm::operation!("urlToString"), 0)?;
+    named_method(
+        c,
+        prototype,
+        "toJSON",
+        crate::host::shared_vm::operation!("urlToString"),
+        0,
+    )?;
     tag(c, prototype, "URL")?;
-    custom_inspect(c, prototype, crate::host::shared_vm::operation!("urlInspect"))?;
-    for (name, operation_name) in [("parse", marked_operation!("urlParseStatic")), ("canParse", marked_operation!("urlCanParse"))] {
+    custom_inspect(
+        c,
+        prototype,
+        crate::host::shared_vm::operation!("urlInspect"),
+    )?;
+    for (name, operation_name) in [
+        ("parse", marked_operation!("urlParseStatic")),
+        ("canParse", marked_operation!("urlCanParse")),
+    ] {
         let function = c.host_function_named(operation_name.id(), name)?;
         let key = c.string_rooted("length");
         let one = c.number(1.0);
@@ -214,12 +291,18 @@ fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
         c.define_data_property_rooted(url, key, function, true, true, true)?;
     }
     super::blob_shared_vm::install_url_statics(c, url)?;
-    let params = c.host_constructor_named(crate::host::shared_vm::operation!("urlParamsConstruct"), "URLSearchParams")?;
+    let params = c.host_constructor_named(
+        crate::host::shared_vm::operation!("urlParamsConstruct"),
+        "URLSearchParams",
+    )?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
     c.define_data_property_rooted(params, key, zero, false, false, true)?;
     let params_prototype = get(c, params, "prototype")?;
-    let size = c.host_function_named(crate::host::shared_vm::operation!("urlParamsSize"), "get size")?;
+    let size = c.host_function_named(
+        crate::host::shared_vm::operation!("urlParamsSize"),
+        "get size",
+    )?;
     accessor(c, params_prototype, "size", size, None)?;
     let mut entries = None;
     for &(name, operation_name, length) in PARAMS_METHODS {
@@ -235,7 +318,11 @@ fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
         c.define_data_property_rooted(params_prototype, iterator, entries, true, false, true)?;
     }
     tag(c, params_prototype, "URLSearchParams")?;
-    custom_inspect(c, params_prototype, crate::host::shared_vm::operation!("urlParamsInspect"))?;
+    custom_inspect(
+        c,
+        params_prototype,
+        crate::host::shared_vm::operation!("urlParamsInspect"),
+    )?;
     let iterator_prototype = c.object_rooted()?;
     let array = c.array_rooted(&[])?;
     let values = get(c, array, "values")?;
@@ -243,9 +330,19 @@ fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let array_iterator_prototype = c.prototype_rooted(array_iterator)?;
     let base = c.prototype_rooted(array_iterator_prototype)?;
     c.set_prototype_rooted(iterator_prototype, base)?;
-    named_method(c, iterator_prototype, "next", crate::host::shared_vm::operation!("urlParamsIteratorNext"), 0)?;
+    named_method(
+        c,
+        iterator_prototype,
+        "next",
+        crate::host::shared_vm::operation!("urlParamsIteratorNext"),
+        0,
+    )?;
     tag(c, iterator_prototype, "URLSearchParams Iterator")?;
-    custom_inspect(c, iterator_prototype, crate::host::shared_vm::operation!("urlParamsIteratorInspect"))?;
+    custom_inspect(
+        c,
+        iterator_prototype,
+        crate::host::shared_vm::operation!("urlParamsIteratorInspect"),
+    )?;
     cache(c, ITERATOR_PROTOTYPE, iterator_prototype)?;
     let url = cache(c, URL_CLASS, url)?;
     let params = cache(c, PARAMS_CLASS, params)?;
@@ -264,7 +361,11 @@ pub(crate) fn url_object(c: &mut Context<'_>, url: &Url) -> Result<RootId, Roote
 }
 
 /// `new URL(input, base)`.
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
         let error = c.type_error_rooted("Class constructor URL cannot be invoked without 'new'")?;
         return Err(c.throw(error));
@@ -273,7 +374,11 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         return Err(missing_args(c, &["url"])?);
     }
     let input = usv_string(c, args[0])?;
-    let base = match args.get(1).copied().filter(|base| type_of(c, *base) != ValueType::Undefined) {
+    let base = match args
+        .get(1)
+        .copied()
+        .filter(|base| type_of(c, *base) != ValueType::Undefined)
+    {
         Some(base) => Some(usv_string(c, base)?),
         None => None,
     };
@@ -287,12 +392,20 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
 }
 
 /// `URL.parse(input, base)`: the URL, or null.
-pub(crate) fn parse_static(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parse_static(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if args.is_empty() {
         return Err(missing_args(c, &["url"])?);
     }
     let input = usv_string(c, args[0])?;
-    let base = match args.get(1).copied().filter(|base| type_of(c, *base) != ValueType::Undefined) {
+    let base = match args
+        .get(1)
+        .copied()
+        .filter(|base| type_of(c, *base) != ValueType::Undefined)
+    {
         Some(base) => Some(usv_string(c, base)?),
         None => None,
     };
@@ -303,12 +416,20 @@ pub(crate) fn parse_static(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
 }
 
 /// `URL.canParse(input, base)`.
-pub(crate) fn can_parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn can_parse(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if args.is_empty() {
         return Err(missing_args(c, &["url"])?);
     }
     let input = usv_string(c, args[0])?;
-    let base = match args.get(1).copied().filter(|base| type_of(c, *base) != ValueType::Undefined) {
+    let base = match args
+        .get(1)
+        .copied()
+        .filter(|base| type_of(c, *base) != ValueType::Undefined)
+    {
         Some(base) => Some(usv_string(c, base)?),
         None => None,
     };
@@ -337,7 +458,11 @@ fn update(c: &mut Context<'_>, this: RootId, url: &Url) -> Result<(), RootedErro
     Ok(())
 }
 
-pub(crate) fn to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_string(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let url = this_url(c, this)?;
     Ok(c.string_rooted(url.as_str()))
 }
@@ -345,7 +470,10 @@ pub(crate) fn to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Resu
 fn component_of(c: &mut Context<'_>) -> Result<Component, RootedError> {
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
-    COMPONENTS.get(index).map(|entry| entry.1).ok_or_else(|| RootedError::host("URL component index out of range"))
+    COMPONENTS
+        .get(index)
+        .map(|entry| entry.1)
+        .ok_or_else(|| RootedError::host("URL component index out of range"))
 }
 
 fn component_text(url: &Url, component: Component) -> String {
@@ -367,7 +495,11 @@ fn component_text(url: &Url, component: Component) -> String {
 }
 
 /// A URL accessor's getter.
-pub(crate) fn get_component(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_component(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let component = component_of(c)?;
     let url = this_url(c, this)?;
     if component == Component::SearchParams {
@@ -393,7 +525,11 @@ fn search_params(c: &mut Context<'_>, this: RootId, url: &Url) -> Result<RootId,
 }
 
 /// A URL accessor's setter: the WHATWG setter, ignoring a rejected value; `href` throws.
-pub(crate) fn set_component(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_component(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     use url::quirks;
     let component = component_of(c)?;
     let mut url = this_url(c, this)?;
@@ -434,9 +570,16 @@ pub(crate) fn set_component(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 }
 
 /// `url[util.inspect.custom](depth, opts)`.
-pub(crate) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let depth = arg(c, args, 0);
-    if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
+    if c.rooted_value(depth)
+        .and_then(|value| value.as_number())
+        .is_some_and(|depth| depth < 0.0)
+    {
         return Ok(this);
     }
     let options = arg(c, args, 1);
@@ -458,7 +601,11 @@ pub(crate) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Res
     Ok(c.string_rooted(&format!("{name} {text}")))
 }
 
-fn constructor_name(c: &mut Context<'_>, this: RootId, fallback: &str) -> Result<String, RootedError> {
+fn constructor_name(
+    c: &mut Context<'_>,
+    this: RootId,
+    fallback: &str,
+) -> Result<String, RootedError> {
     let constructor = get(c, this, "constructor")?;
     if !c.is_callable_rooted(constructor)? {
         return Ok(fallback.to_owned());
@@ -469,11 +616,15 @@ fn constructor_name(c: &mut Context<'_>, this: RootId, fallback: &str) -> Result
 
 /// `application/x-www-form-urlencoded` parsing.
 fn parse_pairs(query: &str) -> Pairs {
-    url::form_urlencoded::parse(query.as_bytes()).map(|(name, value)| (name.into_owned(), value.into_owned())).collect()
+    url::form_urlencoded::parse(query.as_bytes())
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect()
 }
 
 fn serialize_pairs(pairs: &Pairs) -> String {
-    url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs.iter()).finish()
+    url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs.iter())
+        .finish()
 }
 
 fn store_pairs(c: &mut Context<'_>, params: RootId, pairs: &Pairs) -> Result<(), RootedError> {
@@ -499,7 +650,11 @@ fn load_pairs(c: &mut Context<'_>, list: RootId) -> Result<Pairs, RootedError> {
 fn this_pairs(c: &mut Context<'_>, this: RootId) -> Result<Pairs, RootedError> {
     match slots::read(c, this, LIST_SLOT)? {
         Some(list) => load_pairs(c, list),
-        None => Err(coded_type_error(c, "Value of \"this\" must be of type URLSearchParams", crate::modules::codes::INVALID_THIS)?),
+        None => Err(coded_type_error(
+            c,
+            "Value of \"this\" must be of type URLSearchParams",
+            crate::modules::codes::INVALID_THIS,
+        )?),
     }
 }
 
@@ -517,7 +672,11 @@ fn commit(c: &mut Context<'_>, this: RootId, pairs: &Pairs) -> Result<(), Rooted
 }
 
 fn invalid_tuple(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
-    coded_type_error(c, "Each query pair must be an iterable [name, value] tuple", crate::modules::codes::INVALID_TUPLE)
+    coded_type_error(
+        c,
+        "Each query pair must be an iterable [name, value] tuple",
+        crate::modules::codes::INVALID_TUPLE,
+    )
 }
 
 /// Whether `value` is a URLSearchParams.
@@ -526,9 +685,15 @@ pub(crate) fn is_search_params(c: &mut Context<'_>, value: RootId) -> Result<boo
 }
 
 /// `new URLSearchParams(init)`.
-pub(crate) fn construct_params(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct_params(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted("Class constructor URLSearchParams cannot be invoked without 'new'")?;
+        let error = c.type_error_rooted(
+            "Class constructor URLSearchParams cannot be invoked without 'new'",
+        )?;
         return Err(c.throw(error));
     }
     let init = arg(c, args, 0);
@@ -555,7 +720,11 @@ fn pairs_from_object(c: &mut Context<'_>, init: RootId) -> Result<Pairs, RootedE
     let mut pairs = Pairs::new();
     if !type_of(c, method).is_nullish() {
         if !c.is_callable_rooted(method)? {
-            return Err(coded_type_error(c, "Query pairs must be iterable", crate::modules::codes::ARG_NOT_ITERABLE)?);
+            return Err(coded_type_error(
+                c,
+                "Query pairs must be iterable",
+                crate::modules::codes::ARG_NOT_ITERABLE,
+            )?);
         }
         let iterator = c.iterator_rooted(init)?;
         while let Some(pair) = c.iterator_step_rooted(&iterator)? {
@@ -576,7 +745,9 @@ fn pairs_from_object(c: &mut Context<'_>, init: RootId) -> Result<Pairs, RootedE
     }
     let mut positions: Vec<(String, usize)> = Vec::new();
     for key in c.own_keys_rooted(init)? {
-        let Some(fields) = c.own_property_fields_rooted(init, key)? else { continue };
+        let Some(fields) = c.own_property_fields_rooted(init, key)? else {
+            continue;
+        };
         if fields.enumerable != Some(true) {
             continue;
         }
@@ -595,7 +766,11 @@ fn pairs_from_object(c: &mut Context<'_>, init: RootId) -> Result<Pairs, RootedE
 }
 
 /// One query pair's strings: an array's elements or an iterable's values.
-fn pair_elements(c: &mut Context<'_>, pair: RootId, iterator_key: RootId) -> Result<Vec<String>, RootedError> {
+fn pair_elements(
+    c: &mut Context<'_>,
+    pair: RootId,
+    iterator_key: RootId,
+) -> Result<Vec<String>, RootedError> {
     if type_of(c, pair).is_nullish() {
         return Err(invalid_tuple(c)?);
     }
@@ -624,7 +799,12 @@ fn pair_elements(c: &mut Context<'_>, pair: RootId, iterator_key: RootId) -> Res
 }
 
 /// The arguments a params method requires, as strings; `ERR_MISSING_ARGS` when absent.
-fn required(c: &mut Context<'_>, this: RootId, args: &[RootId], count: usize) -> Result<(Pairs, Vec<String>), RootedError> {
+fn required(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    count: usize,
+) -> Result<(Pairs, Vec<String>), RootedError> {
     let pairs = this_pairs(c, this)?;
     if args.len() < count {
         let names = ["name", "value"];
@@ -639,28 +819,46 @@ fn required(c: &mut Context<'_>, this: RootId, args: &[RootId], count: usize) ->
 
 /// The optional `value` of `delete` and `has`.
 fn optional_value(c: &mut Context<'_>, args: &[RootId]) -> Result<Option<String>, RootedError> {
-    match args.get(1).copied().filter(|value| type_of(c, *value) != ValueType::Undefined) {
+    match args
+        .get(1)
+        .copied()
+        .filter(|value| type_of(c, *value) != ValueType::Undefined)
+    {
         Some(value) => Ok(Some(usv_string(c, value)?)),
         None => Ok(None),
     }
 }
 
-pub(crate) fn append(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn append(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (mut pairs, strings) = required(c, this, args, 2)?;
     pairs.push((strings[0].clone(), strings[1].clone()));
     commit(c, this, &pairs)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn delete(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn delete(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (mut pairs, strings) = required(c, this, args, 1)?;
     let value = optional_value(c, args)?;
-    pairs.retain(|(name, current)| !(*name == strings[0] && value.as_ref().is_none_or(|value| value == current)));
+    pairs.retain(|(name, current)| {
+        !(*name == strings[0] && value.as_ref().is_none_or(|value| value == current))
+    });
     commit(c, this, &pairs)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn get_value(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_value(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (pairs, strings) = required(c, this, args, 1)?;
     match pairs.iter().find(|(name, _)| *name == strings[0]) {
         Some((_, value)) => Ok(c.string_rooted(value)),
@@ -668,20 +866,38 @@ pub(crate) fn get_value(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     }
 }
 
-pub(crate) fn get_all(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_all(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (pairs, strings) = required(c, this, args, 1)?;
-    let values = pairs.iter().filter(|(name, _)| *name == strings[0]).map(|(_, value)| c.string_rooted(value)).collect::<Vec<_>>();
+    let values = pairs
+        .iter()
+        .filter(|(name, _)| *name == strings[0])
+        .map(|(_, value)| c.string_rooted(value))
+        .collect::<Vec<_>>();
     c.array_rooted(&values)
 }
 
-pub(crate) fn has(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn has(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (pairs, strings) = required(c, this, args, 1)?;
     let value = optional_value(c, args)?;
-    let found = pairs.iter().any(|(name, current)| *name == strings[0] && value.as_ref().is_none_or(|value| value == current));
+    let found = pairs.iter().any(|(name, current)| {
+        *name == strings[0] && value.as_ref().is_none_or(|value| value == current)
+    });
     Ok(c.boolean(found))
 }
 
-pub(crate) fn set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (mut pairs, strings) = required(c, this, args, 2)?;
     let (name, value) = (&strings[0], &strings[1]);
     match pairs.iter().position(|(current, _)| current == name) {
@@ -707,7 +923,11 @@ pub(crate) fn sort(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
     Ok(c.undefined())
 }
 
-pub(crate) fn params_to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_to_string(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let pairs = this_pairs(c, this)?;
     Ok(c.string_rooted(&serialize_pairs(&pairs)))
 }
@@ -718,17 +938,25 @@ pub(crate) fn size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
 }
 
 /// `params.forEach(callback, thisArg)`, reading the live list after each call.
-pub(crate) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn for_each(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     this_pairs(c, this)?;
     let callback = arg(c, args, 0);
     if !c.is_callable_rooted(callback)? {
-        return Err(super::util_shared_vm::argument_type_error(c, callback, "callback", "function")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, callback, "callback", "function",
+        )?);
     }
     let receiver = arg(c, args, 1);
     let mut index = 0;
     loop {
         let pairs = this_pairs(c, this)?;
-        let Some((name, value)) = pairs.get(index) else { break };
+        let Some((name, value)) = pairs.get(index) else {
+            break;
+        };
         let name = c.string_rooted(name);
         let value = c.string_rooted(value);
         c.call_rooted(callback, receiver, &[value, name, this])?;
@@ -740,7 +968,8 @@ pub(crate) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Re
 fn iterator(c: &mut Context<'_>, this: RootId, kind: Kind) -> Result<RootId, RootedError> {
     this_pairs(c, this)?;
     classes(c)?;
-    let prototype = cached(c, ITERATOR_PROTOTYPE).ok_or_else(|| RootedError::host("URLSearchParams Iterator prototype missing"))?;
+    let prototype = cached(c, ITERATOR_PROTOTYPE)
+        .ok_or_else(|| RootedError::host("URLSearchParams Iterator prototype missing"))?;
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let kind = c.number(kind as u8 as f64);
@@ -750,7 +979,11 @@ fn iterator(c: &mut Context<'_>, this: RootId, kind: Kind) -> Result<RootId, Roo
     Ok(object)
 }
 
-pub(crate) fn entries(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn entries(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     iterator(c, this, Kind::Entries)
 }
 
@@ -758,14 +991,25 @@ pub(crate) fn keys(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
     iterator(c, this, Kind::Keys)
 }
 
-pub(crate) fn values(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn values(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     iterator(c, this, Kind::Values)
 }
 
 /// An iterator's (params, kind, position), the receiver check of its `next`.
-fn iterator_state(c: &mut Context<'_>, this: RootId) -> Result<(RootId, Kind, usize, RootId), RootedError> {
+fn iterator_state(
+    c: &mut Context<'_>,
+    this: RootId,
+) -> Result<(RootId, Kind, usize, RootId), RootedError> {
     let Some(state) = slots::read(c, this, ITERATOR_SLOT)? else {
-        return Err(coded_type_error(c, "Value of \"this\" must be of type URLSearchParamsIterator", crate::modules::codes::INVALID_THIS)?);
+        return Err(coded_type_error(
+            c,
+            "Value of \"this\" must be of type URLSearchParamsIterator",
+            crate::modules::codes::INVALID_THIS,
+        )?);
     };
     let params = get(c, state, "0")?;
     let kind = get(c, state, "1")?;
@@ -779,7 +1023,12 @@ fn iterator_state(c: &mut Context<'_>, this: RootId) -> Result<(RootId, Kind, us
     Ok((params, kind, index, state))
 }
 
-fn yielded(c: &mut Context<'_>, kind: Kind, name: &str, value: &str) -> Result<RootId, RootedError> {
+fn yielded(
+    c: &mut Context<'_>,
+    kind: Kind,
+    name: &str,
+    value: &str,
+) -> Result<RootId, RootedError> {
     match kind {
         Kind::Keys => Ok(c.string_rooted(name)),
         Kind::Values => Ok(c.string_rooted(value)),
@@ -791,7 +1040,11 @@ fn yielded(c: &mut Context<'_>, kind: Kind, name: &str, value: &str) -> Result<R
     }
 }
 
-pub(crate) fn iterator_next(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn iterator_next(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let (params, kind, index, state) = iterator_state(c, this)?;
     let pairs = this_pairs(c, params)?;
     let result = c.object_rooted()?;
@@ -815,7 +1068,11 @@ pub(crate) fn iterator_next(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
 }
 
 /// The inner options a params inspector passes on: `{ ...ctx, depth: depth - 1 }`.
-fn inner_options(c: &mut Context<'_>, depth: RootId, options: RootId) -> Result<RootId, RootedError> {
+fn inner_options(
+    c: &mut Context<'_>,
+    depth: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
     let inner = c.object_rooted()?;
     if c.is_object_rooted(options)? {
         for key in c.enumerable_own_keys_rooted(options, true, true)? {
@@ -831,7 +1088,11 @@ fn inner_options(c: &mut Context<'_>, depth: RootId, options: RootId) -> Result<
     Ok(inner)
 }
 
-fn inspect_with(c: &mut Context<'_>, value: RootId, options: RootId) -> Result<String, RootedError> {
+fn inspect_with(
+    c: &mut Context<'_>,
+    value: RootId,
+    options: RootId,
+) -> Result<String, RootedError> {
     let inspect = super::util_shared_vm::internal_inspect(c)?;
     let undefined = c.undefined();
     let text = c.call_rooted(inspect, undefined, &[value, options])?;
@@ -839,11 +1100,18 @@ fn inspect_with(c: &mut Context<'_>, value: RootId, options: RootId) -> Result<S
 }
 
 /// `params[util.inspect.custom](depth, ctx)`.
-pub(crate) fn params_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     const SEPARATOR: &str = ", ";
     let depth = arg(c, args, 0);
     let options = arg(c, args, 1);
-    if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
+    if c.rooted_value(depth)
+        .and_then(|value| value.as_number())
+        .is_some_and(|depth| depth < 0.0)
+    {
         let stylize = get(c, options, "stylize")?;
         let text = c.string_rooted("[Object]");
         let style = c.string_rooted("special");
@@ -855,11 +1123,19 @@ pub(crate) fn params_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId])
     for (name, value) in &pairs {
         let name = c.string_rooted(name);
         let value = c.string_rooted(value);
-        output.push(format!("{} => {}", inspect_with(c, name, inner)?, inspect_with(c, value, inner)?));
+        output.push(format!(
+            "{} => {}",
+            inspect_with(c, name, inner)?,
+            inspect_with(c, value, inner)?
+        ));
     }
     let length = output
         .iter()
-        .map(|entry| super::util_inspect_shared_vm::js_length(&super::util_strip::strip_vt_control_characters(entry)) + SEPARATOR.len())
+        .map(|entry| {
+            super::util_inspect_shared_vm::js_length(
+                &super::util_strip::strip_vt_control_characters(entry),
+            ) + SEPARATOR.len()
+        })
         .sum::<usize>() as f64
         - SEPARATOR.len() as f64;
     let break_length = get(c, options, "breakLength")?;
@@ -876,7 +1152,11 @@ pub(crate) fn params_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId])
 }
 
 /// `iterator[util.inspect.custom](depth, ctx)`: the entries still ahead.
-pub(crate) fn iterator_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn iterator_inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let depth = arg(c, args, 0);
     let options = arg(c, args, 1);
     let (params, kind, index, _) = iterator_state(c, this)?;
@@ -892,6 +1172,10 @@ pub(crate) fn iterator_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId
     for item in items {
         parts.push(inspect_with(c, item, inner)?);
     }
-    let body = if multiline { format!("\n  {}", parts.join(",\n  ")) } else { format!(" {}", parts.join(", ")) };
+    let body = if multiline {
+        format!("\n  {}", parts.join(",\n  "))
+    } else {
+        format!(" {}", parts.join(", "))
+    };
     Ok(c.string_rooted(&format!("URLSearchParams Iterator {{{body} }}")))
 }

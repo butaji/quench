@@ -15,12 +15,15 @@ mod entry_graph;
 pub(crate) const BOOTSTRAP_SCHEMA_VERSION: u64 = 7;
 
 mod host_snap;
-pub(crate) use host_snap::{host_snap_struct, HostSnap};
-
+pub(crate) use host_snap::{HostSnap, host_snap_struct};
 
 /// Refuses a snapshot unless `quiescent`: the named state must be empty at the snapshot point.
 pub(crate) fn require_quiescent(quiescent: bool, what: &str) -> Result<(), String> {
-    if quiescent { Ok(()) } else { Err(format!("startup snapshot taken with {what} in use")) }
+    if quiescent {
+        Ok(())
+    } else {
+        Err(format!("startup snapshot taken with {what} in use"))
+    }
 }
 
 /// Snapshot methods for a state each of whose fields must be empty at the snapshot point:
@@ -74,18 +77,29 @@ const KEYED_VARIABLES: &[&str] = &[
 /// The compiler's canonical bootstrap has no process-specific configuration. The same
 /// dependency lists select that input; restoration permits inputs rebound on resume.
 pub(crate) fn native_bootstrap_environment_is_neutral() -> bool {
-    REBOUND_VARIABLES.iter().all(|name| std::env::var_os(name).is_none())
+    REBOUND_VARIABLES
+        .iter()
+        .all(|name| std::env::var_os(name).is_none())
         && native_bootstrap_environment_is_compatible()
 }
 
 #[cfg(feature = "native-execution")]
 /// Configuration still captured by the image must match at the restoration edge.
 pub(crate) fn native_bootstrap_environment_is_compatible() -> bool {
-    KEYED_VARIABLES.iter().chain(REFUSED_VARIABLES).all(|name| std::env::var_os(name).is_none())
+    KEYED_VARIABLES
+        .iter()
+        .chain(REFUSED_VARIABLES)
+        .all(|name| std::env::var_os(name).is_none())
 }
 
 pub(crate) fn neutralize_native_bootstrap_environment(command: &mut std::process::Command) {
-    for name in KEYED_VARIABLES.iter().chain(REFUSED_VARIABLES).chain(REBOUND_VARIABLES) { command.env_remove(name); }
+    for name in KEYED_VARIABLES
+        .iter()
+        .chain(REFUSED_VARIABLES)
+        .chain(REBOUND_VARIABLES)
+    {
+        command.env_remove(name);
+    }
 }
 /// On macOS ARM64 the bootstrap-only image avoids more initialization code than
 /// restoring it faults in. Matched M4 startup probes (TOD-123, 2026-11-03) reduce
@@ -111,7 +125,9 @@ fn restores(
     loading: entry_graph::EntryLoading,
     policy: Option<quench_runtime::MemoryPolicy>,
 ) -> bool {
-    (BOOTSTRAP_SMALL_ENTRIES || matches!(entry, SnapshotEntry::Inline(_)) || loading == entry_graph::EntryLoading::Modules)
+    (BOOTSTRAP_SMALL_ENTRIES
+        || matches!(entry, SnapshotEntry::Inline(_))
+        || loading == entry_graph::EntryLoading::Modules)
         && !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections)
 }
 /// Set in the environment of the process that builds a snapshot, to the file it writes.
@@ -133,8 +149,21 @@ const STALE_BUILD: std::time::Duration = std::time::Duration::from_secs(60);
 /// runs, x86_64 VM, 2026-10-23) and saves each package that loads it more: npm scenarios
 /// node-fetch 50.0 -> 44.1 ms, axios 108.2 -> 96.9, minizlib 34.0 -> 30.4.
 const PRELOADED_BUILTINS: &[&str] = &[
-    "events", "buffer", "util", "path", "fs", "url", "timers", "querystring", "async_hooks",
-    "diagnostics_channel", "stream", "module", "child_process", "http", "zlib",
+    "events",
+    "buffer",
+    "util",
+    "path",
+    "fs",
+    "url",
+    "timers",
+    "querystring",
+    "async_hooks",
+    "diagnostics_channel",
+    "stream",
+    "module",
+    "child_process",
+    "http",
+    "zlib",
 ];
 
 /// What a snapshot holds beyond the bootstrap. A restore decodes everything a snapshot holds
@@ -202,7 +231,9 @@ pub(crate) fn refuse_process_state(
     what: &str,
 ) -> Result<(), quench_runtime::RootedError> {
     if node_host(context).building_snapshot.is_some() {
-        return Err(quench_runtime::RootedError::host(format!("a startup snapshot cannot keep {what}")));
+        return Err(quench_runtime::RootedError::host(format!(
+            "a startup snapshot cannot keep {what}"
+        )));
     }
     Ok(())
 }
@@ -233,7 +264,9 @@ pub(crate) fn preload_named(
     for name in builtins {
         context.scoped(|context| {
             let specifier = context.string_rooted(name);
-            context.call_rooted(require, undefined, &[specifier]).map(drop)
+            context
+                .call_rooted(require, undefined, &[specifier])
+                .map(drop)
         })?;
     }
     Ok(())
@@ -263,15 +296,24 @@ pub(crate) fn startup_paths(
     entry: Option<SnapshotEntry<'_>>,
     worker: bool,
 ) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
-    let Some((entry, (loading, stem))) = entry.and_then(|entry| Some((entry, eligible_stem(host, &entry, worker)?))) else {
+    let Some((entry, (loading, stem))) =
+        entry.and_then(|entry| Some((entry, eligible_stem(host, &entry, worker)?)))
+    else {
         return (None, None);
     };
     let policy = crate::shared_run::process_memory_policy();
     if restores(&entry, loading, policy) {
-        return (Some(stem.with_extension(format!("{}.{SNAPSHOT_EXTENSION}", loading.snapshot_kind().name()))), None);
+        return (
+            Some(stem.with_extension(format!(
+                "{}.{SNAPSHOT_EXTENSION}",
+                loading.snapshot_kind().name()
+            ))),
+            None,
+        );
     }
     let file = matches!(entry, SnapshotEntry::File(_));
-    let keeps_pages = !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
+    let keeps_pages =
+        !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
     let image = (file && keeps_pages && loading != entry_graph::EntryLoading::Modules)
         .then(|| image_stem(host, stem).with_extension(crate::host::startup_image::EXTENSION));
     (None, image)
@@ -285,10 +327,16 @@ fn eligible_stem(
     worker: bool,
 ) -> Option<(entry_graph::EntryLoading, std::path::PathBuf)> {
     // A build-time evaluation boots fresh, so that the process identity it installs stays lazy.
-    if worker || crate::aot::prefix::active() || !crate::shared_run::names_only_inline_source(&host.shared_state.borrow().exec_argv) {
+    if worker
+        || crate::aot::prefix::active()
+        || !crate::shared_run::names_only_inline_source(&host.shared_state.borrow().exec_argv)
+    {
         return None;
     }
-    if REFUSED_VARIABLES.iter().any(|name| std::env::var_os(name).is_some()) {
+    if REFUSED_VARIABLES
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
         return None;
     }
     let loading = match entry {
@@ -296,7 +344,11 @@ fn eligible_stem(
         SnapshotEntry::Inline(source) => entry_graph::inline_entry_loading(source),
     };
     // Each build's snapshots share a directory, which a builder of another build removes.
-    let directory = host.compile_cache.directory()?.parent()?.join(SNAPSHOT_SUBDIRECTORY);
+    let directory = host
+        .compile_cache
+        .directory()?
+        .parent()?
+        .join(SNAPSHOT_SUBDIRECTORY);
     Some((loading, keyed(&directory, host)))
 }
 
@@ -306,22 +358,32 @@ fn keyed(directory: &std::path::Path, host: &crate::host::NodeHost) -> std::path
     for name in KEYED_VARIABLES {
         std::hash::Hash::hash(&std::env::var_os(name), &mut hasher);
     }
-    directory.join(super::compile_cache::hex16(host.compile_cache.build())).join(super::compile_cache::hex16(std::hash::Hasher::finish(&hasher)))
+    directory
+        .join(super::compile_cache::hex16(host.compile_cache.build()))
+        .join(super::compile_cache::hex16(std::hash::Hasher::finish(
+            &hasher,
+        )))
 }
 
 /// Where the startup images live: beside the executable where it may write there, as the part
 /// of its build every run of it maps (Node and Bun carry their snapshots in the executable),
 /// else beside the snapshots.
-fn image_stem(host: &crate::host::NodeHost, snapshot_stem: std::path::PathBuf) -> std::path::PathBuf {
+fn image_stem(
+    host: &crate::host::NodeHost,
+    snapshot_stem: std::path::PathBuf,
+) -> std::path::PathBuf {
     #[cfg(not(unix))]
     let beside: Option<std::path::PathBuf> = None;
     #[cfg(unix)]
-    let beside = crate::shared_run::current_executable().ok().and_then(|executable| {
-        let directory = executable.parent()?.to_owned();
-        let name = std::ffi::CString::new(directory.as_os_str().as_encoded_bytes()).ok()?;
-        // SAFETY: `access` reads the NUL-terminated path only.
-        (unsafe { libc::access(name.as_ptr(), libc::W_OK) } == 0).then(|| directory.join(IMAGE_SUBDIRECTORY))
-    });
+    let beside = crate::shared_run::current_executable()
+        .ok()
+        .and_then(|executable| {
+            let directory = executable.parent()?.to_owned();
+            let name = std::ffi::CString::new(directory.as_os_str().as_encoded_bytes()).ok()?;
+            // SAFETY: `access` reads the NUL-terminated path only.
+            (unsafe { libc::access(name.as_ptr(), libc::W_OK) } == 0)
+                .then(|| directory.join(IMAGE_SUBDIRECTORY))
+        });
     beside.map_or(snapshot_stem, |directory| keyed(&directory, host))
 }
 
@@ -347,21 +409,27 @@ pub(crate) fn schedule(path: &std::path::Path, variable: &str) -> Option<()> {
         let _ = std::fs::remove_file(&lock);
     }
     std::fs::create_dir_all(path.parent()?).ok()?;
-    std::fs::OpenOptions::new().write(true).create_new(true).open(&lock).ok()?;
-    let started = crate::shared_run::current_executable().ok().and_then(|executable| {
-        let mut builder = std::process::Command::new(executable);
-        builder
-            .env(variable, path)
-            .current_dir("/")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        // Its own process group, so a signal to this process's group (a terminal's interrupt,
-        // a supervisor ending the run) does not end the build it outlives.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut builder, 0);
-        builder.spawn().ok()
-    });
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock)
+        .ok()?;
+    let started = crate::shared_run::current_executable()
+        .ok()
+        .and_then(|executable| {
+            let mut builder = std::process::Command::new(executable);
+            builder
+                .env(variable, path)
+                .current_dir("/")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            // Its own process group, so a signal to this process's group (a terminal's interrupt,
+            // a supervisor ending the run) does not end the build it outlives.
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut builder, 0);
+            builder.spawn().ok()
+        });
     if started.is_none() {
         let _ = std::fs::remove_file(&lock);
     }
@@ -371,7 +439,9 @@ pub(crate) fn schedule(path: &std::path::Path, variable: &str) -> Option<()> {
 /// Reports whether a snapshot was restored, and why not (`QUENCH_TRACE=startup-snapshot`).
 pub(crate) fn report(path: Option<&std::path::Path>, outcome: Result<(), &str>) {
     if quench_runtime::trace::Channel::StartupSnapshot.on() {
-        let kind = path.and_then(SnapshotKind::of_path).map_or("", SnapshotKind::name);
+        let kind = path
+            .and_then(SnapshotKind::of_path)
+            .map_or("", SnapshotKind::name);
         match outcome {
             Ok(()) => eprintln!("quench: startup snapshot restored ({kind})"),
             Err(error) => eprintln!("quench: startup snapshot ({kind}) not restored: {error}"),
@@ -383,14 +453,18 @@ pub(crate) fn report(path: Option<&std::path::Path>, outcome: Result<(), &str>) 
 /// bootstrap to the snapshot point with an empty entry and writes the VM and host state.
 pub(crate) fn build(path: &std::path::Path) -> Result<(), String> {
     publish(path, |temporary| {
-        let kind = SnapshotKind::of_path(path).ok_or_else(|| format!("{} names no snapshot kind", path.display()))?;
+        let kind = SnapshotKind::of_path(path)
+            .ok_or_else(|| format!("{} names no snapshot kind", path.display()))?;
         std::fs::write(temporary, bootstrap_bytes(kind, None)?).map_err(|error| error.to_string())
     })
 }
 
 /// The snapshot of kind `kind`: the bootstrap run to the snapshot point with an empty entry,
 /// in `mode` where given.
-pub(crate) fn bootstrap_bytes(kind: SnapshotKind, mode: Option<quench_runtime::ExecutionMode>) -> Result<Vec<u8>, String> {
+pub(crate) fn bootstrap_bytes(
+    kind: SnapshotKind,
+    mode: Option<quench_runtime::ExecutionMode>,
+) -> Result<Vec<u8>, String> {
     let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
     let mut host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
     host.building_snapshot = Some(kind);
@@ -403,18 +477,28 @@ pub(crate) fn bootstrap_bytes(kind: SnapshotKind, mode: Option<quench_runtime::E
 }
 
 /// The empty entry a snapshot is built and restored with.
-pub(crate) fn empty_entry(runtime: &mut quench_runtime::Runtime<crate::host::NodeHost>) -> Result<quench_runtime::ResidualProgram, String> {
+pub(crate) fn empty_entry(
+    runtime: &mut quench_runtime::Runtime<crate::host::NodeHost>,
+) -> Result<quench_runtime::ResidualProgram, String> {
     runtime
-        .compile_entry(quench_runtime::ExecutionRequest { source: "", name: "[startup snapshot]", kind: quench_runtime::SourceKind::Script })
+        .compile_entry(quench_runtime::ExecutionRequest {
+            source: "",
+            name: "[startup snapshot]",
+            kind: quench_runtime::SourceKind::Script,
+        })
         .map_err(|error| format!("{error:?}"))
 }
 
 /// Builds `path` as a scheduled builder (`schedule`): `write` fills an unfinished file that
 /// then replaces `path` whole, so no process maps a partial one.
-pub(crate) fn publish(path: &std::path::Path, write: impl FnOnce(&std::path::Path) -> Result<(), String>) -> Result<(), String> {
+pub(crate) fn publish(
+    path: &std::path::Path,
+    write: impl FnOnce(&std::path::Path) -> Result<(), String>,
+) -> Result<(), String> {
     let result = (|| {
         let temporary = unfinished_write(path, std::process::id());
-        let written = write(&temporary).and_then(|()| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
+        let written = write(&temporary)
+            .and_then(|()| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
         if let Err(error) = written {
             let _ = std::fs::remove_file(&temporary);
             return Err(error);
@@ -440,10 +524,13 @@ fn unfinished_write(path: &std::path::Path, pid: u32) -> std::path::PathBuf {
 
 /// Removes the unfinished writes of `path`'s builders, which only a builder that died leaves.
 fn remove_unfinished_writes(path: &std::path::Path) {
-    let (Some(directory), Some(prefix)) = (path.parent(), unfinished_write(path, 0).file_name().map(|name| {
-        let name = name.to_string_lossy();
-        name[..name.len() - 1].to_owned()
-    })) else {
+    let (Some(directory), Some(prefix)) = (
+        path.parent(),
+        unfinished_write(path, 0).file_name().map(|name| {
+            let name = name.to_string_lossy();
+            name[..name.len() - 1].to_owned()
+        }),
+    ) else {
         return;
     };
     let Ok(entries) = std::fs::read_dir(directory) else {
@@ -452,12 +539,14 @@ fn remove_unfinished_writes(path: &std::path::Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.strip_prefix(&prefix).is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())) {
+        if name
+            .strip_prefix(&prefix)
+            .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        {
             let _ = std::fs::remove_file(entry.path());
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests;

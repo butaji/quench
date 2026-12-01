@@ -30,10 +30,13 @@ fn ascii_case(bytes: &[u8], upper: bool) -> Option<JsString> {
     if !string_text::ascii_case_changes(bytes, upper) {
         return None;
     }
-    Some(JsString::from_flat(FlatUnits::ascii_with(bytes.len(), |output| {
-        // The case map writes every byte of the output (`Stage::case_span`).
-        string_text::ascii_case_raw(bytes, upper, output.as_mut_ptr().cast());
-    })))
+    Some(JsString::from_flat(FlatUnits::ascii_with(
+        bytes.len(),
+        |output| {
+            // The case map writes every byte of the output (`Stage::case_span`).
+            string_text::ascii_case_raw(bytes, upper, output.as_mut_ptr().cast());
+        },
+    )))
 }
 
 /// Latin-1 text maps unit for unit into Latin-1 storage, written straight into the result. A
@@ -46,14 +49,23 @@ fn latin1_case(bytes: &[u8], upper: bool) -> Option<Option<JsString>> {
     if bytes.is_ascii() {
         return Some(ascii_case(bytes, upper));
     }
-    let Some(first) = bytes.iter().position(|byte| latin1_case_byte(*byte, upper) != Some(*byte)) else {
+    let Some(first) = bytes
+        .iter()
+        .position(|byte| latin1_case_byte(*byte, upper) != Some(*byte))
+    else {
         return Some(None);
     };
     let mut output = Vec::with_capacity(bytes.len());
     output.extend_from_slice(&bytes[..first]);
     for byte in &bytes[first..] {
         let Some(mapped) = latin1_case_byte(*byte, upper) else {
-            return wide_case(&bytes.iter().map(|unit| u16::from(*unit)).collect::<Vec<u16>>(), upper);
+            return wide_case(
+                &bytes
+                    .iter()
+                    .map(|unit| u16::from(*unit))
+                    .collect::<Vec<u16>>(),
+                upper,
+            );
         };
         output.push(mapped);
     }
@@ -100,7 +112,9 @@ fn wide_case(units: &[u16], upper: bool) -> Option<Option<JsString>> {
             output.push(u16::from(string_text::ascii_case_byte(byte, upper)));
             continue;
         }
-        let pair = units.get(index).and_then(|low| crate::unicode::decode_surrogate_pair(unit, *low));
+        let pair = units
+            .get(index)
+            .and_then(|low| crate::unicode::decode_surrogate_pair(unit, *low));
         index += usize::from(pair.is_some());
         match char::from_u32(pair.unwrap_or_else(|| u32::from(unit))) {
             Some(CAPITAL_SIGMA) if !upper => return None,
@@ -120,8 +134,14 @@ fn maps_to_itself(unit: u16, upper: bool) -> bool {
     if let Some(byte) = ascii_unit(unit) {
         return string_text::ascii_case_byte(byte, upper) == byte;
     }
-    let Some(character) = char::from_u32(u32::from(unit)) else { return false };
-    if upper { is_only(character, character.to_uppercase()) } else { is_only(character, character.to_lowercase()) }
+    let Some(character) = char::from_u32(u32::from(unit)) else {
+        return false;
+    };
+    if upper {
+        is_only(character, character.to_uppercase())
+    } else {
+        is_only(character, character.to_lowercase())
+    }
 }
 
 fn is_only(character: char, mut mapped: impl ExactSizeIterator<Item = char>) -> bool {
@@ -135,7 +155,11 @@ const CHARACTER_MAX_UNITS: usize = 2;
 fn push_case(output: &mut Vec<u16>, character: char, upper: bool) {
     let mut buffer = [0; CHARACTER_MAX_UNITS];
     let mut push = |mapped: char| output.extend_from_slice(mapped.encode_utf16(&mut buffer));
-    if upper { character.to_uppercase().for_each(&mut push) } else { character.to_lowercase().for_each(&mut push) }
+    if upper {
+        character.to_uppercase().for_each(&mut push)
+    } else {
+        character.to_lowercase().for_each(&mut push)
+    }
 }
 
 #[cfg(test)]

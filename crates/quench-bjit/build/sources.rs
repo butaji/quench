@@ -32,11 +32,14 @@ pub fn watched(crate_dir: &Path) -> BTreeSet<PathBuf> {
 /// Whether a path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
 /// or `*_tests/` directory below `crate_dir`.
 fn is_test(crate_dir: &Path, path: &Path) -> bool {
-    path.strip_prefix(crate_dir).unwrap_or(path).components().any(|part| {
-        let part = part.as_os_str().to_string_lossy();
-        let stem = part.strip_suffix(".rs").unwrap_or(&part);
-        stem == "tests" || stem.ends_with("_tests")
-    })
+    path.strip_prefix(crate_dir)
+        .unwrap_or(path)
+        .components()
+        .any(|part| {
+            let part = part.as_os_str().to_string_lossy();
+            let stem = part.strip_suffix(".rs").unwrap_or(&part);
+            stem == "tests" || stem.ends_with("_tests")
+        })
 }
 
 /// The directory a module file owns: the one named as the file without its extension.
@@ -48,9 +51,16 @@ fn owned_directory(file: &Path) -> Option<PathBuf> {
 /// What a directory holds, or the files a source file names in `#[path]` attributes.
 fn members(path: &Path) -> Vec<PathBuf> {
     if path.is_dir() {
-        return fs::read_dir(path).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        return fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
     }
-    let Ok(source) = fs::read_to_string(path) else { return Vec::new() };
+    let Ok(source) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
     let base = path.parent().unwrap_or(Path::new("."));
     source
         .lines()
@@ -65,12 +75,15 @@ fn members(path: &Path) -> Vec<PathBuf> {
 
 /// `path` without its `.` and `..` components, so one file has one name.
 fn normalize(path: &Path) -> PathBuf {
-    path.components().fold(PathBuf::new(), |mut normal, component| {
-        match component {
-            std::path::Component::ParentDir if normal.file_name().is_some() => { normal.pop(); }
-            std::path::Component::CurDir => {}
-            other => normal.push(other),
-        }
-        normal
-    })
+    path.components()
+        .fold(PathBuf::new(), |mut normal, component| {
+            match component {
+                std::path::Component::ParentDir if normal.file_name().is_some() => {
+                    normal.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => normal.push(other),
+            }
+            normal
+        })
 }

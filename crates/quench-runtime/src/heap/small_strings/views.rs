@@ -24,7 +24,12 @@ impl SmallViewChunks {
     fn entry(&self, slot: u32) -> *mut (u32, Option<JsString>) {
         let chunk = self.chunks[slot as usize / VIEW_CHUNK];
         // SAFETY: the chunk is live and the index is within it.
-        unsafe { chunk.as_ptr().cast::<(u32, Option<JsString>)>().add(slot as usize % VIEW_CHUNK) }
+        unsafe {
+            chunk
+                .as_ptr()
+                .cast::<(u32, Option<JsString>)>()
+                .add(slot as usize % VIEW_CHUNK)
+        }
     }
 
     /// The view at `slot` when it shows the small string `owner`.
@@ -101,4 +106,3 @@ impl SmallViews {
         unsafe { (*self.0.get()).push(owner, view) }
     }
 }
-

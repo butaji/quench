@@ -56,7 +56,11 @@ impl Vm {
         Ok(integer as u32)
     }
 
-    pub(super) fn wasm_memory_receiver(&mut self, p: &ResidualProgram, this: Value) -> Result<(), JsError> {
+    pub(super) fn wasm_memory_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<(), JsError> {
         match self.heap.get(this) {
             Some(Cell::WasmMemory { .. }) => Ok(()),
             _ => Err(self.type_error(p, "receiver is not a WebAssembly.Memory".into())),
@@ -64,7 +68,11 @@ impl Vm {
     }
 
     /// The length of table receiver `this`.
-    pub(super) fn wasm_table_receiver(&mut self, p: &ResidualProgram, this: Value) -> Result<usize, JsError> {
+    pub(super) fn wasm_table_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<usize, JsError> {
         match self.heap.get(this) {
             Some(Cell::WasmTable { elements, .. }) => Ok(elements.len()),
             _ => Err(self.type_error(p, "receiver is not a WebAssembly.Table".into())),
@@ -102,9 +110,11 @@ impl Vm {
 
     pub(super) fn wasm_table_element_type(&self, table: Value) -> WasmType {
         match self.heap.get(table) {
-            Some(Cell::WasmTable { element_type, declarations, .. }) => {
-                reference_value_type_in(*element_type, declarations)
-            }
+            Some(Cell::WasmTable {
+                element_type,
+                declarations,
+                ..
+            }) => reference_value_type_in(*element_type, declarations),
             _ => unreachable!("checked table receiver"),
         }
     }

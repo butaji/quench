@@ -1,7 +1,7 @@
 //! Node's `internal/options` facade. Captured state preserves the identities and
 //! refresh boundary of the upstream JS module over the same native projections.
 use super::{embedder_options, flags, info, values};
-use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, Outcome, node_state};
 use quench_runtime::{RootId, RootedError};
 

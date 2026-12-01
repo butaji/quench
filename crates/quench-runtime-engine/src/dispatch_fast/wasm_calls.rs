@@ -1,14 +1,17 @@
 //! Wasm calls the lane enters as activations: statically known calls and reference calls. They run
 //! the one call step JavaScript calls run (`staged::wasm_invoke`); this file is the lane's state the
 //! step's Wasm frame runs on (`LaneCall`) and the lane's own steps.
+use super::lane_stack_growth::LaneStackFull;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::staged::machine::{Machine, MachineStage};
-use quench_runtime::staged::wasm_activation::{self as activation, offer_entry, CallTarget, EntryOffer, NativeCall, WasmActivation, WasmNativeEntry};
-use quench_runtime::vm::program_store::HandoffTiers;
-use super::lane_stack_growth::LaneStackFull;
+use quench_runtime::staged::wasm_activation::{
+    self as activation, CallTarget, EntryOffer, NativeCall, WasmActivation, WasmNativeEntry,
+    offer_entry,
+};
 use quench_runtime::vm::JsError;
+use quench_runtime::vm::program_store::HandoffTiers;
 
 /// The known call's handler, for the shared handler table.
 pub(crate) const fn known_call_handler() -> Handler {
@@ -43,7 +46,10 @@ impl LaneCall<'_> {
         // SAFETY: the context outlives the lane run.
         let slot = unsafe { (*self.cx).indirect };
         unsafe { (*self.cx).indirect.next = std::ptr::null() };
-        if slot.next != self.ip || slot.register != self.i.b || slot.reference != self.r.get(self.i.b).to_bits() {
+        if slot.next != self.ip
+            || slot.register != self.i.b
+            || slot.reference != self.r.get(self.i.b).to_bits()
+        {
             return None;
         }
         let running = running_instance_address(self.cx);
@@ -66,7 +72,11 @@ impl MachineStage for LaneCall<'_> {
     quench_runtime::scalar_operators! {}
 
     fn trap_when(&mut self, flag: u64, trap: quench_runtime::WasmTrap) -> Result<(), JsError> {
-        if flag == 0 { Ok(()) } else { Err(JsError::wasm_trap_error(trap)) }
+        if flag == 0 {
+            Ok(())
+        } else {
+            Err(JsError::wasm_trap_error(trap))
+        }
     }
 }
 
@@ -74,14 +84,22 @@ impl WasmNativeEntry for LaneCall<'_> {
     type Resume = Resumed;
     #[inline(always)]
     fn native_mode(&mut self) -> bool {
-        unsafe { vm(self.cx) }.execution_mode == super::ExecutionMode::Compiled && self.i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+        unsafe { vm(self.cx) }.execution_mode == super::ExecutionMode::Compiled
+            && self.i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
     }
 
     /// The lane makes no compile: one an entry makes due leaves for the general loop (`HandoffTiers`).
     #[inline(always)]
     fn offer(&mut self, function: u32) -> EntryOffer<()> {
         let (vm, program) = (unsafe { vm(self.cx) }, unsafe { (*self.cx).program });
-        offer_entry(&mut HandoffTiers { store: &mut vm.programs, program }, function).keep(&mut self.offered)
+        offer_entry(
+            &mut HandoffTiers {
+                store: &mut vm.programs,
+                program,
+            },
+            function,
+        )
+        .keep(&mut self.offered)
     }
 
     #[inline(always)]
@@ -90,9 +108,13 @@ impl WasmNativeEntry for LaneCall<'_> {
         // runs, so before guest code could make the activations frames.
         let args = unsafe { call_window_in_lane(self.r, self.i) };
         let (program, env) = (unsafe { (*self.cx).program }, instance_env_in_lane(self.cx));
-        let offered = self.offered.take().expect("a native entry runs the code its tiers offered");
+        let offered = self
+            .offered
+            .take()
+            .expect("a native entry runs the code its tiers offered");
         let called = in_place_in_lane(self.cx, self.ip, |vm, _| {
-            vm.run_offered_values(offered, program, env, function, args).transpose()
+            vm.run_offered_values(offered, program, env, function, args)
+                .transpose()
         });
         match called {
             None => NativeCall::Left,
@@ -126,7 +148,11 @@ impl WasmNativeEntry for LaneCall<'_> {
             (*self.cx).registers
         };
         r.set(self.i.a, Value::from_bits(word));
-        let view = Carried { memory, integers: quench_runtime::value::IntegerEncoding::TAG, acc: Slot::of(Value::UNDEFINED) };
+        let view = Carried {
+            memory,
+            integers: quench_runtime::value::IntegerEncoding::TAG,
+            acc: Slot::of(Value::UNDEFINED),
+        };
         Resumed::At(r, following(self.ip), view)
     }
 }
@@ -137,7 +163,9 @@ impl WasmActivation for LaneCall<'_> {
     type Guard = quench_runtime::stack::GuestCallGuard;
 
     #[inline(always)]
-    fn caller_registers(&mut self) -> u64 { self.r.0.expose_provenance() as u64 }
+    fn caller_registers(&mut self) -> u64 {
+        self.r.0.expose_provenance() as u64
+    }
 
     #[inline(always)]
     fn reference(&mut self) -> CallTarget {
@@ -145,14 +173,23 @@ impl WasmActivation for LaneCall<'_> {
             return CallTarget::Function(function);
         }
         let vm = unsafe { vm(self.cx) };
-        let running = (unsafe { (*self.cx).program }, Some(instance_env_in_lane(self.cx)));
+        let running = (
+            unsafe { (*self.cx).program },
+            Some(instance_env_in_lane(self.cx)),
+        );
         match vm.function_record(self.r.get(self.i.b)) {
-            Some(FunctionRecord { kind: FunctionKind::User(program, function), env, .. })
-                if (*program, Some(*env)) == running =>
-            {
-                u16::try_from(*function).map_or(CallTarget::Other, |function| CallTarget::Function(u32::from(function)))
-            }
-            Some(FunctionRecord { kind: FunctionKind::Native(Native::WasmHost), .. }) => CallTarget::Import,
+            Some(FunctionRecord {
+                kind: FunctionKind::User(program, function),
+                env,
+                ..
+            }) if (*program, Some(*env)) == running => u16::try_from(*function)
+                .map_or(CallTarget::Other, |function| {
+                    CallTarget::Function(u32::from(function))
+                }),
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(Native::WasmHost),
+                ..
+            }) => CallTarget::Import,
             _ => CallTarget::Other,
         }
     }
@@ -166,7 +203,9 @@ impl WasmActivation for LaneCall<'_> {
     fn shape(&mut self, function: u32) -> Option<(ActivationShape, Ip)> {
         // SAFETY: the context's views outlive the lane run.
         let views = unsafe { &*(*self.cx).views };
-        let lane_view = views.get(function as usize).and_then(super::program_store::derived_lane_view)?;
+        let lane_view = views
+            .get(function as usize)
+            .and_then(super::program_store::derived_lane_view)?;
         Some((lane_view.activation?, lane_view.records()))
     }
 
@@ -184,7 +223,8 @@ impl WasmActivation for LaneCall<'_> {
     #[inline(always)]
     fn frame_room(&mut self) -> bool {
         let vm = unsafe { vm(self.cx) };
-        vm.frames.len() + vm.lane_stack.activation_count() < super::dispatch_frame::WASM_ACTIVATION_LIMIT
+        vm.frames.len() + vm.lane_stack.activation_count()
+            < super::dispatch_frame::WASM_ACTIVATION_LIMIT
     }
 
     #[inline(always)]
@@ -208,7 +248,8 @@ impl WasmActivation for LaneCall<'_> {
         let (shape, base) = shape;
         let vm = unsafe { vm(self.cx) };
         let window = vm.lane_stack.values.len();
-        let frame_storage_bytes = usize::from(shape.registers).saturating_mul(std::mem::size_of::<Value>());
+        let frame_storage_bytes =
+            usize::from(shape.registers).saturating_mul(std::mem::size_of::<Value>());
         // A call of this program's own functions (`lane_call_known`, `lane_call_wasm_reference`).
         let function_program = unsafe { (*self.cx).program };
         let callee = fill_callee_window(vm, self.r, self.i, shape);
@@ -223,7 +264,12 @@ impl WasmActivation for LaneCall<'_> {
                     (*self.cx).base,
                     self.r,
                     (*self.cx).program,
-                    ActivationKind::Wasm { memory: self.memory, frame_storage_bytes, program: function_program, pc: 0 },
+                    ActivationKind::Wasm {
+                        memory: self.memory,
+                        frame_storage_bytes,
+                        program: function_program,
+                        pc: 0,
+                    },
                 ),
                 at,
             );
@@ -272,14 +318,18 @@ impl WasmActivation for LaneCall<'_> {
         unsafe { (*self.cx).frame() }
     }
 
-    fn push_callee_frame(&mut self, caller: usize) -> Option<quench_runtime::stack::GuestCallGuard> {
+    fn push_callee_frame(
+        &mut self,
+        caller: usize,
+    ) -> Option<quench_runtime::stack::GuestCallGuard> {
         let vm = unsafe { vm(self.cx) };
         let code = unsafe { &*(*self.cx).code };
         let window = quench_runtime::bytecode::RegisterWindow {
             base: ImmediateLayout::call_window_base(self.i.imm()),
             count: ImmediateLayout::argument_count(self.i.imm()),
         };
-        vm.push_wasm_frame(code, caller, u32::from(self.i.b), window).ok()
+        vm.push_wasm_frame(code, caller, u32::from(self.i.b), window)
+            .ok()
     }
 
     fn push_pending_call(&mut self, caller: usize, guard: quench_runtime::stack::GuestCallGuard) {
@@ -324,7 +374,9 @@ impl WasmActivation for LaneCall<'_> {
         let vm = unsafe { vm(cx) };
         // A tier that may run the callee enters it natively from the general call, which a
         // lane activation would bypass.
-        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 || vm.tier_may_run(crate::compiled::admission::Tier::ANY) {
+        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+            || vm.tier_may_run(crate::compiled::admission::Tier::ANY)
+        {
             return None;
         }
         let plan = js_import_of(vm, r.get(i.b))?;
@@ -341,7 +393,17 @@ impl WasmActivation for LaneCall<'_> {
         let argc = window.len() as u16;
         let target = import_activation_target(cx, vm, plan.callee, argc)?;
         let this = call_this_in_lane(vm, &target, Value::UNDEFINED)?;
-        Some(push_import_activation(cx, r, ip, &target, &args, argc, this, memory_binding, plan.result))
+        Some(push_import_activation(
+            cx,
+            r,
+            ip,
+            &target,
+            &args,
+            argc,
+            this,
+            memory_binding,
+            plan.result,
+        ))
     }
 
     #[inline(always)]
@@ -352,16 +414,26 @@ impl WasmActivation for LaneCall<'_> {
             return NativeCall::Declined;
         };
         // SAFETY: the window is the caller's registers, copied before guest code runs.
-        let args: smallvec::SmallVec<[Value; 8]> =
-            unsafe { call_window_in_lane(self.r, self.i) }.iter().copied().collect();
+        let args: smallvec::SmallVec<[Value; 8]> = unsafe { call_window_in_lane(self.r, self.i) }
+            .iter()
+            .copied()
+            .collect();
         if args.len() != signature.params.len() {
             return NativeCall::Declined;
         }
         let program = unsafe { (*self.cx).program };
         let called = in_place_in_lane(self.cx, self.ip, |vm, code| {
             vm.call_compiled_js_wasm_import(
-                program, code, callee, target, capture, &signature, Value::UNDEFINED, &args,
-                Value::UNDEFINED, std::ptr::null_mut(),
+                program,
+                code,
+                callee,
+                target,
+                capture,
+                &signature,
+                Value::UNDEFINED,
+                &args,
+                Value::UNDEFINED,
+                std::ptr::null_mut(),
             )
         });
         match called {
@@ -407,7 +479,9 @@ fn running_instance_address(cx: *mut LaneContext) -> usize {
     if bits == env.to_bits() && cached == program {
         return address;
     }
-    let address = unsafe { vm(cx) }.wasm_instance_address(env, program).unwrap_or(0);
+    let address = unsafe { vm(cx) }
+        .wasm_instance_address(env, program)
+        .unwrap_or(0);
     unsafe { (*cx).instance_address = (env.to_bits(), program, address) };
     address
 }
@@ -416,7 +490,12 @@ fn running_instance_address(cx: *mut LaneContext) -> usize {
 /// initial value, its parameters from the call's arguments, and its `this`, environment and
 /// capture from the caller's. Returns the frame's registers.
 #[inline(always)]
-fn fill_callee_window(vm: &mut Vm, r: Registers, i: &LaneInstruction, shape: ActivationShape) -> Registers {
+fn fill_callee_window(
+    vm: &mut Vm,
+    r: Registers,
+    i: &LaneInstruction,
+    shape: ActivationShape,
+) -> Registers {
     let stack = &mut vm.lane_stack;
     let window = stack.values.len();
     let count = usize::from(shape.registers);
@@ -467,7 +546,9 @@ fn import_arguments(
     for ((slot, &value), &kind) in args.iter_mut().zip(window).zip(kinds) {
         let ty = import_kind(kind);
         let word = match ty {
-            quench_runtime::WasmType::I32 | quench_runtime::WasmType::F32 => u64::from(value.as_int()? as u32),
+            quench_runtime::WasmType::I32 | quench_runtime::WasmType::F32 => {
+                u64::from(value.as_int()? as u32)
+            }
             _ => vm.decode_bits64(value)?,
         };
         *slot = Value::number(activation::import_argument(ty, word));
@@ -533,11 +614,24 @@ fn push_import_activation(
     result: Option<quench_runtime::WasmType>,
 ) -> Resumed {
     let instance = unsafe { (*cx).instance };
-    let (registers, start) =
-        push_passed_in_lane::<true, false>(cx, r, ip, target, args.as_ptr(), argc.min(target.params), this, false);
+    let (registers, start) = push_passed_in_lane::<true, false>(
+        cx,
+        r,
+        ip,
+        target,
+        args.as_ptr(),
+        argc.min(target.params),
+        this,
+        false,
+    );
     let vm = unsafe { vm(cx) };
     vm.lane_stack.recomplete_top(Completion::ToWasm);
-    vm.lane_stack.attach_payload(SidePayload::ToWasm(ToWasmCall { instance, memory, result }));
+    vm.lane_stack
+        .attach_payload(SidePayload::ToWasm(ToWasmCall {
+            instance,
+            memory,
+            result,
+        }));
     unsafe {
         (*cx).inline_calls = false;
         (*cx).script_calls = true;
@@ -573,7 +667,11 @@ fn js_import_plan(vm: &Vm, wrapper: Value) -> Option<JsImportPlan> {
     }
     let result = match signature.results.as_slice() {
         [] => None,
-        [ty @ (quench_runtime::WasmType::I32 | quench_runtime::WasmType::F32 | quench_runtime::WasmType::F64)] => Some(*ty),
+        [
+            ty @ (quench_runtime::WasmType::I32
+            | quench_runtime::WasmType::F32
+            | quench_runtime::WasmType::F64),
+        ] => Some(*ty),
         _ => return None,
     };
     if signature.params.len() > JS_IMPORT_ARGUMENTS {
@@ -588,5 +686,12 @@ fn js_import_plan(vm: &Vm, wrapper: Value) -> Option<JsImportPlan> {
             _ => return None,
         };
     }
-    Some(JsImportPlan { wrapper, realm: vm.record_realm(record), callee, argc: signature.params.len() as u8, kinds, result })
+    Some(JsImportPlan {
+        wrapper,
+        realm: vm.record_realm(record),
+        callee,
+        argc: signature.params.len() as u8,
+        kinds,
+        result,
+    })
 }

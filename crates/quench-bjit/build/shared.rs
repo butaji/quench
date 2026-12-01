@@ -8,14 +8,22 @@ use super::*;
 /// a local copy named by the cache entry (which a later build cannot overwrite with other contents): a write to the
 /// cache's network mount can block for tens of seconds, which held the shard's worker and the build's tail.
 pub(super) fn publish(object: &Path, out: &Path, shared: &Path) {
-    let Some(name) = shared.file_name() else { return };
+    let Some(name) = shared.file_name() else {
+        return;
+    };
     let staged = out.join("publish").join(name);
     if fs::create_dir_all(staged.parent().unwrap()).is_err() || fs::copy(object, &staged).is_err() {
         return;
     }
     let script = r#"part="$2.$$.part"; cp "$1" "$part" && mv "$part" "$2"; rm -f "$part" "$1""#;
-    let detached = Command::new("sh").args(["-c", script, "publish"]).arg(&staged).arg(shared)
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    let detached = Command::new("sh")
+        .args(["-c", script, "publish"])
+        .arg(&staged)
+        .arg(shared)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
     if detached.is_err() {
         let _ = fs::remove_file(&staged);
     }
@@ -40,7 +48,12 @@ pub(super) fn shared_cache_dir() -> Option<PathBuf> {
     let dir = match env::var_os(SHARED_CACHE_VAR) {
         Some(dir) if dir.is_empty() => return None,
         Some(dir) => PathBuf::from(dir),
-        None if Path::new(SHARED_CACHE_DEFAULT).parent().is_some_and(Path::is_dir) => PathBuf::from(SHARED_CACHE_DEFAULT),
+        None if Path::new(SHARED_CACHE_DEFAULT)
+            .parent()
+            .is_some_and(Path::is_dir) =>
+        {
+            PathBuf::from(SHARED_CACHE_DEFAULT)
+        }
         None => return None,
     };
     fs::create_dir_all(&dir).ok()?;

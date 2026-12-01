@@ -1,9 +1,11 @@
 use super::CompilerAtoms;
 
-use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, the_op, may_repeat};
+use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, may_repeat, the_op};
 
 mod rewrite;
-use rewrite::{remove_unobservable_clones, rewrite_all_locals_to_environment, rewrite_local_ownership};
+use rewrite::{
+    remove_unobservable_clones, rewrite_all_locals_to_environment, rewrite_local_ownership,
+};
 
 const ENV_LOCAL_LOAD_OP: Op = the_op(Traits::ENV_LOCAL_LOAD);
 const ENV_LOCAL_STORE_OP: Op = the_op(Traits::ENV_LOCAL_STORE);
@@ -101,12 +103,17 @@ fn captured_addresses(function: &Function) -> Vec<(u32, u16)> {
 /// The stores of a function's code to a local slot (depth 0) or a capture, as (depth, slot).
 fn local_and_capture_stores(function: &Function) -> Vec<(u32, u16)> {
     // `code` is the function's instructions (`Function::instructions` widens each); `wide` is an expansion of it.
-    function.code.iter()
+    function
+        .code
+        .iter()
         .filter_map(|instruction| {
             if writes_local(instruction.op()) {
                 Some((0, u16::try_from(instruction.local_slot()).ok()?))
             } else if instruction.op() == Op::StoreCapture {
-                Some((u32::from(instruction.capture_depth()) + 1, instruction.capture_slot()))
+                Some((
+                    u32::from(instruction.capture_depth()) + 1,
+                    instruction.capture_slot(),
+                ))
             } else {
                 None
             }
@@ -122,7 +129,10 @@ fn writes_local(op: Op) -> bool {
 
 /// The slots of `function`'s compiler bindings, which the runtime finds by name in its
 /// environment, so they live there whether or not a closure captures them.
-fn named_environment_slots<'f>(function: &'f Function, atoms: &'f CompilerAtoms<'_>) -> impl Iterator<Item = u16> + 'f {
+fn named_environment_slots<'f>(
+    function: &'f Function,
+    atoms: &'f CompilerAtoms<'_>,
+) -> impl Iterator<Item = u16> + 'f {
     function
         .local_atoms
         .iter()
@@ -137,14 +147,19 @@ fn named_environment_slots<'f>(function: &'f Function, atoms: &'f CompilerAtoms<
 
 /// The slots of `function`'s bindings that the runtime finds by name from outside its
 /// activation (`local_name_read_by_name`).
-fn slots_read_by_name<'f>(function: &'f Function, atoms: &'f CompilerAtoms<'_>) -> impl Iterator<Item = u16> + 'f {
+fn slots_read_by_name<'f>(
+    function: &'f Function,
+    atoms: &'f CompilerAtoms<'_>,
+) -> impl Iterator<Item = u16> + 'f {
     function
         .local_atoms
         .iter()
         .enumerate()
         .filter(|(_, atom)| {
             atoms.get(**atom as usize).is_some_and(|name| {
-                crate::bytecode::local_name_read_by_name(name, || function.environment_atoms.contains(*atom))
+                crate::bytecode::local_name_read_by_name(name, || {
+                    function.environment_atoms.contains(*atom)
+                })
             })
         })
         .filter_map(|(slot, _)| u16::try_from(slot).ok())
@@ -172,7 +187,10 @@ pub(super) fn closure_reads(
         .iter()
         .enumerate()
         .map(|(id, function)| {
-            let initializer = initializers.get(id).copied().unwrap_or(InstanceInitializer::Unknown);
+            let initializer = initializers
+                .get(id)
+                .copied()
+                .unwrap_or(InstanceInitializer::Unknown);
             crate::bytecode::FunctionReadFacts {
                 parent: function.parent,
                 is_arrow: function.is_arrow,
@@ -192,13 +210,15 @@ pub(super) fn closure_reads(
 
 /// The slots of function `owner` that the functions in `descendants` capture, before the
 /// owner's own additions (`apply_function`).
-pub(super) fn captured_by(owner: usize, facts: &[FunctionFacts], descendants: std::ops::Range<usize>) -> Vec<u16> {
+pub(super) fn captured_by(
+    owner: usize,
+    facts: &[FunctionFacts],
+    descendants: std::ops::Range<usize>,
+) -> Vec<u16> {
     let mut captured = Vec::new();
     for id in descendants {
         for &(distance, slot) in facts[id].captures.iter() {
-            if ancestor(facts, id, distance as usize) == Some(owner)
-                && slot < facts[owner].locals
-            {
+            if ancestor(facts, id, distance as usize) == Some(owner) && slot < facts[owner].locals {
                 captured.push(slot);
             }
         }
@@ -227,23 +247,32 @@ pub(super) fn inputs(
         }
     }
     // A capture of the parent's slot (distance 1) that the parent declares and nothing writes is the declaration's identity.
-    let declared_captures = facts.iter().map(|function| -> Vec<u16> { match function.parent {
-        Some(parent) => function.captures.iter()
-            .filter(|(distance, slot)| *distance == 1 && immutable[parent as usize].binary_search(slot).is_ok())
-            .map(|(_, slot)| *slot).collect(),
-        None => Vec::new(),
-    } });
+    let declared_captures = facts.iter().map(|function| -> Vec<u16> {
+        match function.parent {
+            Some(parent) => function
+                .captures
+                .iter()
+                .filter(|(distance, slot)| {
+                    *distance == 1 && immutable[parent as usize].binary_search(slot).is_ok()
+                })
+                .map(|(_, slot)| *slot)
+                .collect(),
+            None => Vec::new(),
+        }
+    });
     captured
         .into_iter()
         .enumerate()
         .zip(dynamic_ancestors)
         .zip(declared_captures)
-        .map(|(((id, captured), dynamic_descendant), declared_captures)| LayoutInputs {
-            captured: complete_captured(captured, arguments(id)),
-            dynamic_descendant,
-            split_root: false,
-            declared_captures,
-        })
+        .map(
+            |(((id, captured), dynamic_descendant), declared_captures)| LayoutInputs {
+                captured: complete_captured(captured, arguments(id)),
+                dynamic_descendant,
+                split_root: false,
+                declared_captures,
+            },
+        )
         .collect()
 }
 
@@ -259,15 +288,32 @@ fn immutable_declarations(facts: &[FunctionFacts], dynamic_ancestors: &[bool]) -
             }
         }
     }
-    facts.iter().enumerate().map(|(id, function)| {
-        let stored = |slot: u16| function.stores.iter().filter(|store| **store == (0, slot)).count();
-        let mut immutable: Vec<u16> = function.declared.iter().copied()
-            .filter(|&slot| !dynamic_ancestors[id] && stored(slot) == 1 && !written_below[id].contains(&slot))
-            .collect();
-        immutable.sort_unstable();
-        immutable.dedup();
-        immutable
-    }).collect()
+    facts
+        .iter()
+        .enumerate()
+        .map(|(id, function)| {
+            let stored = |slot: u16| {
+                function
+                    .stores
+                    .iter()
+                    .filter(|store| **store == (0, slot))
+                    .count()
+            };
+            let mut immutable: Vec<u16> = function
+                .declared
+                .iter()
+                .copied()
+                .filter(|&slot| {
+                    !dynamic_ancestors[id]
+                        && stored(slot) == 1
+                        && !written_below[id].contains(&slot)
+                })
+                .collect();
+            immutable.sort_unstable();
+            immutable.dedup();
+            immutable
+        })
+        .collect()
 }
 
 /// A function's captured slots, completed: a mapped `arguments` object aliases the
@@ -336,9 +382,11 @@ fn split_activation(function: &mut Function, mut captured: Vec<u16>, atoms: &Com
     // unobservable, as `Compiler::compile_function` finds for a closure-free body.
     if let Some(slot) = function.arguments_slot
         && captured.binary_search(&slot).is_err()
-        && !function
-            .instructions()
-            .any(|instruction| instruction.addressed_local_slots().any(|local| local == slot))
+        && !function.instructions().any(|instruction| {
+            instruction
+                .addressed_local_slots()
+                .any(|local| local == slot)
+        })
     {
         (function.arguments_slot, function.rest_alias) = (None, false);
     }
@@ -349,15 +397,27 @@ fn split_activation(function: &mut Function, mut captured: Vec<u16>, atoms: &Com
 
 /// Whether the function's activation may keep its uncaptured locals out of its environment:
 /// a nested function, or a module body, whose environment nothing outside it reads by name.
-fn selective_layout_is_safe(function: &Function, id: usize, inputs: &LayoutInputs, atoms: &CompilerAtoms<'_>) -> bool {
-    !function.is_async && !function.is_generator && clones_are_unobservable(function, id, inputs, atoms)
+fn selective_layout_is_safe(
+    function: &Function,
+    id: usize,
+    inputs: &LayoutInputs,
+    atoms: &CompilerAtoms<'_>,
+) -> bool {
+    !function.is_async
+        && !function.is_generator
+        && clones_are_unobservable(function, id, inputs, atoms)
 }
 
 /// `selective_layout_is_safe` apart from suspension: what a closure-free activation needs for
 /// its per-iteration and block environment copies to be unobservable. A suspension saves the
 /// frame's locals with it and names no environment slot, so an async or generator body's
 /// copies are as unobservable as any other's.
-fn clones_are_unobservable(function: &Function, id: usize, inputs: &LayoutInputs, atoms: &CompilerAtoms<'_>) -> bool {
+fn clones_are_unobservable(
+    function: &Function,
+    id: usize,
+    inputs: &LayoutInputs,
+    atoms: &CompilerAtoms<'_>,
+) -> bool {
     activation_is_private(function, id, inputs)
         // Each argument arrives in a slot of its own, which no closure names: a simple list's
         // or a directly binding rest list's parameter, or the hidden slot of a list binding
@@ -399,7 +459,10 @@ fn ancestor(functions: &[FunctionFacts], mut function: usize, distance: usize) -
 /// name resolution (`dynamic_scope_ancestors`), whose environments such a lookup walks, and
 /// those it encloses, whose by-name loads no longer resolve statically.
 /// `dynamic` is `dynamic_name_resolution` of `functions`.
-pub(in crate::compile) fn dynamic_name_scopes(functions: &[FunctionFacts], dynamic: &[bool]) -> Vec<bool> {
+pub(in crate::compile) fn dynamic_name_scopes(
+    functions: &[FunctionFacts],
+    dynamic: &[bool],
+) -> Vec<bool> {
     let mut reachable = dynamic_scope_ancestors(functions, dynamic);
     for (id, consults_dynamic) in reachable.iter_mut().enumerate() {
         let mut current = Some(id);

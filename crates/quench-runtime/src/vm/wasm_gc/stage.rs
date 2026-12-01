@@ -26,7 +26,11 @@ impl MachineStage for HeapStage<'_> {
     crate::staged::wasm_concrete::scalar_operators! {}
 
     fn trap_when(&mut self, flag: u64, trap: crate::WasmTrap) -> Result<(), JsError> {
-        if flag == 0 { Ok(()) } else { Err(JsError::wasm_trap_error(trap)) }
+        if flag == 0 {
+            Ok(())
+        } else {
+            Err(JsError::wasm_trap_error(trap))
+        }
     }
 }
 
@@ -48,7 +52,10 @@ impl WasmGc for HeapStage<'_> {
             return 0;
         };
         match record.layout() {
-            Some(layout) => record.fields().address(layout, index).map_or(0, |slot| slot as usize as u64),
+            Some(layout) => record
+                .fields()
+                .address(layout, index)
+                .map_or(0, |slot| slot as usize as u64),
             None => 0,
         }
     }
@@ -61,7 +68,9 @@ impl WasmGc for HeapStage<'_> {
             return 0;
         };
         match record.split_mut() {
-            Some((layout, fields)) => fields.slot(layout, index).map_or(0, |slot| slot as usize as u64),
+            Some((layout, fields)) => fields
+                .slot(layout, index)
+                .map_or(0, |slot| slot as usize as u64),
             None => 0,
         }
     }
@@ -69,7 +78,9 @@ impl WasmGc for HeapStage<'_> {
     fn field_count(&mut self, reference: u64) -> u64 {
         match self.vm.heap.wasm_gc(Value::from_bits(reference)) {
             Some(record) => {
-                let layout = record.layout().expect("the rules count the fields of an object they checked");
+                let layout = record
+                    .layout()
+                    .expect("the rules count the fields of an object they checked");
                 record.fields().count(layout) as u64
             }
             _ => unreachable!("the rules count the fields of an object they checked"),
@@ -87,12 +98,16 @@ impl WasmGc for HeapStage<'_> {
     /// Stores the field's Wasm bits `value` in its storage: one store, no unboxing.
     fn write_slot(&mut self, slot: u64, field: GcField, value: u64) {
         // SAFETY: as `read_slot`: a fresh nonzero `field_slot` answer.
-        let bytes = unsafe { std::slice::from_raw_parts_mut(slot as usize as *mut u8, field.size()) };
+        let bytes =
+            unsafe { std::slice::from_raw_parts_mut(slot as usize as *mut u8, field.size()) };
         field.store(bytes, value);
     }
 
     fn array_mutable(&mut self, reference: u64) -> u64 {
-        u64::from(self.array_owner(reference).is_some_and(|(field, _)| field.mutable))
+        u64::from(
+            self.array_owner(reference)
+                .is_some_and(|(field, _)| field.mutable),
+        )
     }
 
     fn storage_admits(&mut self, source: u64, destination: u64) -> u64 {
@@ -115,7 +130,9 @@ impl WasmGc for HeapStage<'_> {
     }
 
     fn fill_fields(&mut self, reference: u64, index: u64, extent: u64, value: u64) {
-        let element = self.array_element(reference).expect("the rules fill an array they checked");
+        let element = self
+            .array_element(reference)
+            .expect("the rules fill an array they checked");
         let field = GcField::new(0, element).expect("index 0 fits");
         let bits = self.vm.wasm_stored_bits(field, Value::from_bits(value));
         self.fill_field_bits(reference, index, extent, bits);
@@ -127,8 +144,12 @@ impl WasmGc for HeapStage<'_> {
             unreachable!("the rules copy into an array they checked")
         };
         let layout = record.layout().expect("a validated array");
-        let output = layout.element_range(output, extent).expect("a checked array range");
-        let input = layout.element_range(input, extent).expect("a checked array range");
+        let output = layout
+            .element_range(output, extent)
+            .expect("a checked array range");
+        let input = layout
+            .element_range(input, extent)
+            .expect("a checked array range");
         if destination == source {
             record.fields_mut().copy_within(input, output.start);
             return;
@@ -154,7 +175,11 @@ impl WasmGc for HeapStage<'_> {
     }
 
     fn reject_when(&mut self, flag: u64, reason: &'static str) -> Result<(), JsError> {
-        if flag == 0 { Ok(()) } else { Err(JsError::validation(reason.into())) }
+        if flag == 0 {
+            Ok(())
+        } else {
+            Err(JsError::validation(reason.into()))
+        }
     }
 }
 
@@ -162,7 +187,9 @@ impl HeapStage<'_> {
     /// Stores the element's Wasm bits `bits` in `extent` elements of the array `reference` from
     /// `index`: the fill a tier makes with a value it already holds as bits, no box between.
     pub fn fill_field_bits(&mut self, reference: u64, index: u64, extent: u64, bits: u64) {
-        let element = self.array_element(reference).expect("the rules fill an array they checked");
+        let element = self
+            .array_element(reference)
+            .expect("the rules fill an array they checked");
         let field = GcField::new(0, element).expect("index 0 fits");
         let Some(record) = self.vm.heap.wasm_gc_mut(Value::from_bits(reference)) else {
             unreachable!("the rules fill an array they checked")
@@ -175,19 +202,28 @@ impl HeapStage<'_> {
 
     /// The element storage of the array `reference`, if it is an array.
     pub(in crate::vm) fn array_element(&self, reference: u64) -> Option<wasmparser::StorageType> {
-        self.array_owner(reference).map(|(field, _)| field.element_type)
+        self.array_owner(reference)
+            .map(|(field, _)| field.element_type)
     }
 
     /// The element declaration of the array `reference`, with the declarations that own it, if it
     /// is an array.
     fn array_owner(&self, reference: u64) -> Option<(wasmparser::FieldType, &WasmTypes)> {
         let record = self.vm.heap.wasm_gc(Value::from_bits(reference))?;
-        Some((record.declarations().array_field(record.ty())?, record.declarations()))
+        Some((
+            record.declarations().array_field(record.ty())?,
+            record.declarations(),
+        ))
     }
 
     /// Whether a cast to `target` admits `reference` when that is null, an i31 or a GC object,
     /// read from the object's supertype display or kind; `None` otherwise.
-    fn gc_object_cast(&self, target: ReferenceTarget, reference: Value, declarations: &WasmTypes) -> Option<bool> {
+    fn gc_object_cast(
+        &self,
+        target: ReferenceTarget,
+        reference: Value,
+        declarations: &WasmTypes,
+    ) -> Option<bool> {
         let heap = target.heap()?;
         if reference.is_null() {
             return Some(target.is_nullable());
@@ -210,11 +246,19 @@ impl HeapStage<'_> {
 
     /// Whether `reference` has the type a cast to `target` names, by the value-type relation of
     /// the module's declarations.
-    fn reference_valid(&self, target: ReferenceTarget, reference: Value, declarations: &WasmTypes) -> bool {
+    fn reference_valid(
+        &self,
+        target: ReferenceTarget,
+        reference: Value,
+        declarations: &WasmTypes,
+    ) -> bool {
         let target = target.reference_type().expect("validated reference target");
         declarations
             .callable_value_type(wasmparser::ValType::Ref(target))
-            .is_some_and(|ty| self.vm.wasm_reference_valid_in(reference, ty, Some(declarations)))
+            .is_some_and(|ty| {
+                self.vm
+                    .wasm_reference_valid_in(reference, ty, Some(declarations))
+            })
     }
 }
 
@@ -240,7 +284,10 @@ impl Vm {
 
 /// Whether an abstract cast target admits a GC object of `object`'s type, or an i31 when `object`
 /// is `None`; `None` for a target outside the internal hierarchy.
-fn abstract_cast(target: wasmparser::AbstractHeapType, object: Option<(&WasmTypes, u32)>) -> Option<bool> {
+fn abstract_cast(
+    target: wasmparser::AbstractHeapType,
+    object: Option<(&WasmTypes, u32)>,
+) -> Option<bool> {
     use wasmparser::AbstractHeapType as Abstract;
     Some(match (target, object) {
         (Abstract::Any | Abstract::Eq, _) => true,

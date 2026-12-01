@@ -18,38 +18,69 @@ const FIRST_FIXED_COMPARISON: u8 = 1;
 const LAST_FIXED_COMPARISON: u8 = 12;
 /// The `inc_dec_test_row` of each fixed comparison code, from `FIRST_FIXED_COMPARISON` (`fixed_comparison`).
 const FIXED_COMPARISON_ROWS: [Handler; LAST_FIXED_COMPARISON as usize] = [
-    inc_dec_test_row::<1>(), inc_dec_test_row::<2>(), inc_dec_test_row::<3>(), inc_dec_test_row::<4>(),
-    inc_dec_test_row::<5>(), inc_dec_test_row::<6>(), inc_dec_test_row::<7>(), inc_dec_test_row::<8>(),
-    inc_dec_test_row::<9>(), inc_dec_test_row::<10>(), inc_dec_test_row::<11>(), inc_dec_test_row::<12>(),
+    inc_dec_test_row::<1>(),
+    inc_dec_test_row::<2>(),
+    inc_dec_test_row::<3>(),
+    inc_dec_test_row::<4>(),
+    inc_dec_test_row::<5>(),
+    inc_dec_test_row::<6>(),
+    inc_dec_test_row::<7>(),
+    inc_dec_test_row::<8>(),
+    inc_dec_test_row::<9>(),
+    inc_dec_test_row::<10>(),
+    inc_dec_test_row::<11>(),
+    inc_dec_test_row::<12>(),
 ];
 
 /// Whether the target run holds: `PREFIX` (when there is one) at the target, `COPY` (when there is one)
 /// after it, then `TEST`. With no prefix, `TEST` is the target record itself.
-pub(super) fn target_run_holds<const PREFIX: u16, const COPY: u16, const TEST: u16>(target: *const (), after: &dyn Fn(usize) -> *const ()) -> bool {
+pub(super) fn target_run_holds<const PREFIX: u16, const COPY: u16, const TEST: u16>(
+    target: *const (),
+    after: &dyn Fn(usize) -> *const (),
+) -> bool {
     if const { PREFIX == quench_runtime::staged::NO_LINK } {
         lane_frame::plain_row::<TEST>(target)
     } else if const { COPY == quench_runtime::staged::NO_LINK } {
         lane_frame::plain_row::<PREFIX>(target) && lane_frame::plain_row::<TEST>(after(1))
     } else {
-        lane_frame::plain_row::<PREFIX>(target) && lane_frame::plain_row::<COPY>(after(1)) && lane_frame::plain_row::<TEST>(after(COPY_RUN_TEST))
+        lane_frame::plain_row::<PREFIX>(target)
+            && lane_frame::plain_row::<COPY>(after(1))
+            && lane_frame::plain_row::<TEST>(after(COPY_RUN_TEST))
     }
 }
 
 /// The `FUSED_TARGET` form of the pair `(A, B)`, a back edge whose target run is `PREFIX` then `TEST`:
 /// the fused record `fused_rows` makes with that run.
-pub(super) fn pair_target_form<const A: u16, const B: u16, const PREFIX: u16, const TEST: u16>() -> TargetForm {
+pub(super) fn pair_target_form<const A: u16, const B: u16, const PREFIX: u16, const TEST: u16>()
+-> TargetForm {
     (
-        target_run_holds::<PREFIX, { quench_runtime::staged::NO_LINK }, TEST> as fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
+        target_run_holds::<PREFIX, { quench_runtime::staged::NO_LINK }, TEST>
+            as fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
         // `B` is a jump whose direction is its distance (`fused_rows` reads `BACKWARD` only for a branch table).
-        fused_rows!(A, B, false, { quench_runtime::staged::FUSED_TARGET }, TEST, PREFIX, 0) as Handler,
+        fused_rows!(
+            A,
+            B,
+            false,
+            { quench_runtime::staged::FUSED_TARGET },
+            TEST,
+            PREFIX,
+            0
+        ) as Handler,
     )
 }
 
 /// The `(IncDec, Jump)` back edge whose target is its loop's test alone, `fused_rows` with the test's
 /// comparison fixed (`CMP`, `lane_frame::target_comparison`).
 pub(super) const fn inc_dec_test_row<const CMP: u8>() -> Handler {
-    fused_rows!({ quench_runtime::staged::INC_DEC_ROW }, { quench_runtime::staged::JUMP_ROW }, false, { quench_runtime::staged::FUSED_TARGET },
-        { quench_runtime::staged::COMPARE_JUMP_ROW }, { quench_runtime::staged::NO_LINK }, CMP) as Handler
+    fused_rows!(
+        { quench_runtime::staged::INC_DEC_ROW },
+        { quench_runtime::staged::JUMP_ROW },
+        false,
+        { quench_runtime::staged::FUSED_TARGET },
+        { quench_runtime::staged::COMPARE_JUMP_ROW },
+        { quench_runtime::staged::NO_LINK },
+        CMP
+    ) as Handler
 }
 
 /// The (checked, proven) handler pairs of the back edge over each fixed comparison (`target_comparison`: odd codes
@@ -61,7 +92,9 @@ pub(super) fn proven_step_forms() -> [(Handler, Handler); 12] {
 
 /// The (checked, proven) pair whose checked form is `handler`.
 pub(super) fn checked_step(handler: *const ()) -> Option<(Handler, Handler)> {
-    proven_step_forms().into_iter().find(|(checked, _)| *checked as *const () == handler)
+    proven_step_forms()
+        .into_iter()
+        .find(|(checked, _)| *checked as *const () == handler)
 }
 
 /// The comparison jumps whose operands the int32 kinds prove (`lane_frame::proven_compare_jump`): each takes its proven
@@ -69,16 +102,32 @@ pub(super) fn checked_step(handler: *const ()) -> Option<(Handler, Handler)> {
 /// `speculating` with its formed instance (`LaneView::retire_int_speculation`), which it takes back once an update
 /// overflows that register. A register pair the kinds do not prove takes its guarded instance (`guarded_compare_jump`),
 /// which tests the tags once per execution. Runs after fusion, so the fused runs and back edges keep the plain rows they were built on.
-pub(super) fn prove_compare_jumps(constants: &[Value], records: &mut [LaneInstruction], kinds: &int_kinds::IntKinds,
-    speculating: &mut Vec<(u32, *const (), *const ())>) {
+pub(super) fn prove_compare_jumps(
+    constants: &[Value],
+    records: &mut [LaneInstruction],
+    kinds: &int_kinds::IntKinds,
+    speculating: &mut Vec<(u32, *const (), *const ())>,
+) {
     use quench_runtime::bytecode::Operand;
     for (pc, record) in records.iter_mut().enumerate() {
-        let proven = |operand: Operand| operand.register_index().is_some_and(|register| kinds.proven(pc, register));
-        let speculative = |operand: Operand| operand.register_index().is_some_and(|register| kinds.of(pc, register) == int_kinds::Kind::Speculative);
+        let proven = |operand: Operand| {
+            operand
+                .register_index()
+                .is_some_and(|register| kinds.proven(pc, register))
+        };
+        let speculative = |operand: Operand| {
+            operand
+                .register_index()
+                .is_some_and(|register| kinds.of(pc, register) == int_kinds::Kind::Speculative)
+        };
         let (left, right) = (Operand(record.b), Operand(record.c));
-        let Some((proven_handler, formed)) = lane_frame::proven_compare_jump(record, constants, proven) else {
-            if let Some(guarded) = lane_frame::guarded_compare_jump(record) { record.handler = guarded as *const (); }
-            continue
+        let Some((proven_handler, formed)) =
+            lane_frame::proven_compare_jump(record, constants, proven)
+        else {
+            if let Some(guarded) = lane_frame::guarded_compare_jump(record) {
+                record.handler = guarded as *const ();
+            }
+            continue;
         };
         if speculative(left) || speculative(right) {
             speculating.push((pc as u32, proven_handler as *const (), formed as *const ()));
@@ -91,9 +140,13 @@ pub(super) fn prove_compare_jumps(constants: &[Value], records: &mut [LaneInstru
 /// `(IncDec, Jump)` pair's run of the test `test` alone and that test is one `target_comparison`
 /// fixes: the loop's step then switches on no operator. Any other handler is itself.
 pub(super) fn fixed_comparison(handler: Handler, test: &LaneInstruction) -> Handler {
-    if handler as *const () != inc_dec_test_row::<0>() as *const () { return handler }
+    if handler as *const () != inc_dec_test_row::<0>() as *const () {
+        return handler;
+    }
     match lane_frame::target_comparison(test) {
-        code @ FIRST_FIXED_COMPARISON..=LAST_FIXED_COMPARISON => FIXED_COMPARISON_ROWS[usize::from(code - FIRST_FIXED_COMPARISON)],
+        code @ FIRST_FIXED_COMPARISON..=LAST_FIXED_COMPARISON => {
+            FIXED_COMPARISON_ROWS[usize::from(code - FIRST_FIXED_COMPARISON)]
+        }
         _ => handler,
     }
 }
@@ -102,8 +155,16 @@ pub(super) fn fixed_comparison(handler: Handler, test: &LaneInstruction) -> Hand
 /// record `row_jump` with that run (`target_run`).
 pub(super) fn lone_target_form<const PREFIX: u16, const TEST: u16>() -> TargetForm {
     (
-        target_run_holds::<PREFIX, { quench_runtime::staged::NO_LINK }, TEST> as fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
-        row_jump!(JUMP, true, FLAG_UNREAD, PREFIX, { quench_runtime::staged::NO_LINK }, TEST) as Handler,
+        target_run_holds::<PREFIX, { quench_runtime::staged::NO_LINK }, TEST>
+            as fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
+        row_jump!(
+            JUMP,
+            true,
+            FLAG_UNREAD,
+            PREFIX,
+            { quench_runtime::staged::NO_LINK },
+            TEST
+        ) as Handler,
     )
 }
 
@@ -111,8 +172,16 @@ pub(super) fn lone_target_form<const PREFIX: u16, const TEST: u16>() -> TargetFo
 /// and `TEST`: the jump's record `row_jump` with that run, its copy slot the copy (`target_run`).
 pub(super) fn lone_copy_target_form<const PREFIX: u16, const TEST: u16>() -> TargetForm {
     (
-        target_run_holds::<PREFIX, { quench_runtime::staged::FUSED_TARGET_COPY_ROWS[0] }, TEST> as fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
-        row_jump!(JUMP, true, FLAG_UNREAD, PREFIX, { quench_runtime::staged::FUSED_TARGET_COPY_ROWS[0] }, TEST) as Handler,
+        target_run_holds::<PREFIX, { quench_runtime::staged::FUSED_TARGET_COPY_ROWS[0] }, TEST>
+            as fn(*const (), &dyn Fn(usize) -> *const ()) -> bool,
+        row_jump!(
+            JUMP,
+            true,
+            FLAG_UNREAD,
+            PREFIX,
+            { quench_runtime::staged::FUSED_TARGET_COPY_ROWS[0] },
+            TEST
+        ) as Handler,
     )
 }
 
@@ -130,27 +199,67 @@ pub(super) fn lone_target_forms() -> [TargetForm; 12] {
 /// the copy, then each `FUSED_TARGET_ROWS` test.
 pub(super) fn lone_copy_target_forms() -> [TargetForm; 9] {
     [
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }, { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }, { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-        lone_copy_target_form::<{ quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] }, { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] }>(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[0] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[1] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[0] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[1] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[0] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[1] },
+        >(),
+        lone_copy_target_form::<
+            { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[LAST_PREFIX_ROW] },
+            { quench_runtime::staged::FUSED_TARGET_ROWS[LAST_TEST_ROW] },
+        >(),
     ]
 }
 
 /// The handler of the first form of `forms` whose target run holds at `target` (`after` as `target_run_holds`).
-pub(super) fn target_run_handler(forms: &[TargetForm], target: *const (), after: &dyn Fn(usize) -> *const ()) -> Option<Handler> {
-    forms.iter().find(|(holds, _)| holds(target, after)).map(|(_, handler)| *handler)
+pub(super) fn target_run_handler(
+    forms: &[TargetForm],
+    target: *const (),
+    after: &dyn Fn(usize) -> *const (),
+) -> Option<Handler> {
+    forms
+        .iter()
+        .find(|(holds, _)| holds(target, after))
+        .map(|(_, handler)| *handler)
 }
 
 /// The handler of a lone back jump's target run at `target`: the first of `lone` that holds, else, where the
 /// record after the target is a copy (`FUSED_TARGET_COPY_ROWS`) whose destination the test after it names
 /// (`a`, `b` or `c`), the first of `lone_copy` that holds. The copy's register write is the copy's own row's.
-pub(super) fn lone_target_handler(lone: &[TargetForm], lone_copy: &[TargetForm], records: &[LaneInstruction], target: usize, after: &dyn Fn(usize) -> *const ()) -> Option<Handler> {
+pub(super) fn lone_target_handler(
+    lone: &[TargetForm],
+    lone_copy: &[TargetForm],
+    records: &[LaneInstruction],
+    target: usize,
+    after: &dyn Fn(usize) -> *const (),
+) -> Option<Handler> {
     let target_handler = records.get(target)?.handler;
     if let Some(handler) = target_run_handler(lone, target_handler, after) {
         return Some(handler);
@@ -216,7 +325,9 @@ fn fuse_back_edge(
         return;
     }
     // The window pair (`fuse_rows`' `window_pairs`) whose first row is a window local's stores before a jump: leave its jump.
-    if lane_frame::is_window_row::<{ quench_runtime::staged::FUSED_ROWS[WINDOW_STORE_PAIR].0 }>(first) {
+    if lane_frame::is_window_row::<{ quench_runtime::staged::FUSED_ROWS[WINDOW_STORE_PAIR].0 }>(
+        first,
+    ) {
         return;
     }
     fuse_lone_back_edge(records, jump, target, lone, lone_copy);
@@ -227,8 +338,12 @@ fn back_edge_pairs() -> [(fn(*const ()) -> bool, [TargetForm; 12]); 3] {
     macro_rules! pair {
         ($pair:literal) => {
             (
-                (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(handler)) as fn(*const ()) -> bool,
-                pair_target_forms::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }>(),
+                (|handler| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(handler))
+                    as fn(*const ()) -> bool,
+                pair_target_forms::<
+                    { quench_runtime::staged::FUSED_ROWS[$pair].0 },
+                    { quench_runtime::staged::FUSED_ROWS[$pair].1 },
+                >(),
             )
         };
     }
@@ -239,13 +354,25 @@ fn back_edge_pairs() -> [(fn(*const ()) -> bool, [TargetForm; 12]); 3] {
 /// from the jump record, as `take_jump` reads it.
 fn back_edge_target(records: &[LaneInstruction], jump: usize) -> Option<usize> {
     let record = std::mem::size_of::<LaneInstruction>() as isize;
-    usize::try_from(jump as isize + records[jump].jump() / record).ok().filter(|&target| target < records.len())
+    usize::try_from(jump as isize + records[jump].jump() / record)
+        .ok()
+        .filter(|&target| target < records.len())
 }
 
 /// Gives the lone back jump `jump`, whose target run holds (`lone_target_handler`), the `FUSED_TARGET` record of that run.
-fn fuse_lone_back_edge(records: &mut [LaneInstruction], jump: usize, target: usize, lone: &[TargetForm], lone_copy: &[TargetForm]) {
+fn fuse_lone_back_edge(
+    records: &mut [LaneInstruction],
+    jump: usize,
+    target: usize,
+    lone: &[TargetForm],
+    lone_copy: &[TargetForm],
+) {
     let handler = {
-        let after = |k: usize| records.get(target + k).map_or(std::ptr::null(), |record_at| record_at.handler);
+        let after = |k: usize| {
+            records
+                .get(target + k)
+                .map_or(std::ptr::null(), |record_at| record_at.handler)
+        };
         lone_target_handler(lone, lone_copy, records, target, &after)
     };
     if let Some(handler) = handler {
@@ -256,14 +383,26 @@ fn fuse_lone_back_edge(records: &mut [LaneInstruction], jump: usize, target: usi
 
 /// Gives the pair before back edge `jump`, at `head`, the `FUSED_TARGET` record of its target run `forms` holds for
 /// (`pair_target_forms`), unless a move at a hot OSR latch keeps its own record, as `fuse_rows` keeps it.
-fn fuse_pair_back_edge(records: &mut [LaneInstruction], head: usize, jump: usize, target: usize, forms: &[TargetForm], osr_loop: bool) {
-    let latch = osr_loop && plain_row::<{ quench_runtime::staged::MOVE_ROW }>(records[head].handler);
+fn fuse_pair_back_edge(
+    records: &mut [LaneInstruction],
+    head: usize,
+    jump: usize,
+    target: usize,
+    forms: &[TargetForm],
+    osr_loop: bool,
+) {
+    let latch =
+        osr_loop && plain_row::<{ quench_runtime::staged::MOVE_ROW }>(records[head].handler);
     if latch {
         return;
     }
     let target_handler = records[target].handler;
     let handler = {
-        let after = |k: usize| records.get(target + k).map_or(std::ptr::null(), |record_at| record_at.handler);
+        let after = |k: usize| {
+            records
+                .get(target + k)
+                .map_or(std::ptr::null(), |record_at| record_at.handler)
+        };
         target_run_handler(forms, target_handler, &after)
     };
     if let Some(handler) = handler {
@@ -276,10 +415,22 @@ fn fuse_pair_back_edge(records: &mut [LaneInstruction], head: usize, jump: usize
 
 /// The target test code of a back edge's record `mode` (`lane_frame::TARGET_TEST_SHIFT`): the code of the run's first record (`run(k)`) past its prefix and copy rows where that is a plain comparison jump.
 pub(super) fn target_test_word<'a>(run: impl Fn(usize) -> Option<&'a LaneInstruction>) -> u64 {
-    use quench_runtime::staged::{COMPARE_JUMP_ROW as TEST, FUSED_TARGET_COPY_ROWS as C, FUSED_TARGET_PREFIX_ROWS as P};
-    let passes = |h| plain_row::<{ P[0] }>(h) || plain_row::<{ P[1] }>(h) || plain_row::<{ P[LAST_PREFIX_ROW] }>(h) || plain_row::<{ C[0] }>(h);
-    let test = (0..TEST_RUN_RECORDS).map_while(&run).find(|record| !passes(record.handler)).filter(|record| plain_row::<TEST>(record.handler));
-    test.map_or(0, |record| u64::from(lane_frame::target_comparison(record)) << lane_frame::TARGET_TEST_SHIFT)
+    use quench_runtime::staged::{
+        COMPARE_JUMP_ROW as TEST, FUSED_TARGET_COPY_ROWS as C, FUSED_TARGET_PREFIX_ROWS as P,
+    };
+    let passes = |h| {
+        plain_row::<{ P[0] }>(h)
+            || plain_row::<{ P[1] }>(h)
+            || plain_row::<{ P[LAST_PREFIX_ROW] }>(h)
+            || plain_row::<{ C[0] }>(h)
+    };
+    let test = (0..TEST_RUN_RECORDS)
+        .map_while(&run)
+        .find(|record| !passes(record.handler))
+        .filter(|record| plain_row::<TEST>(record.handler));
+    test.map_or(0, |record| {
+        u64::from(lane_frame::target_comparison(record)) << lane_frame::TARGET_TEST_SHIFT
+    })
 }
 
 /// The handler of the `IncDec` record `update` that the record `jump` follows, where `jump` is an
@@ -291,7 +442,11 @@ pub(super) fn target_test_word<'a>(run: impl Fn(usize) -> Option<&'a LaneInstruc
 /// what the interpreter's own does. The target record keeps its own row.
 ///
 /// Returns the handler and the record's `mode` word (`target_word`), which the caller writes with it.
-pub(super) fn update_fusion(update: &LaneInstruction, jump: &LaneInstruction, target: Option<Ip>) -> Option<(Handler, u64)> {
+pub(super) fn update_fusion(
+    update: &LaneInstruction,
+    jump: &LaneInstruction,
+    target: Option<Ip>,
+) -> Option<(Handler, u64)> {
     update_direction(update)?;
     let backward = match jump.handler {
         plain if plain == jump_row::<JUMP>(true) as *const () => true,
@@ -299,7 +454,10 @@ pub(super) fn update_fusion(update: &LaneInstruction, jump: &LaneInstruction, ta
         _ => return None,
     };
     if let (true, Some(target)) = (backward, target) {
-        let forms = pair_target_forms::<{ quench_runtime::staged::INC_DEC_ROW }, { quench_runtime::staged::JUMP_ROW }>();
+        let forms = pair_target_forms::<
+            { quench_runtime::staged::INC_DEC_ROW },
+            { quench_runtime::staged::JUMP_ROW },
+        >();
         // SAFETY: a backward jump's target is a validated record of the running view.
         let target_handler = unsafe { (*target).handler };
         // A target run's rows fall through to the records after it, which validation makes records of the view
@@ -309,18 +467,27 @@ pub(super) fn update_fusion(update: &LaneInstruction, jump: &LaneInstruction, ta
             // SAFETY: as the read of `target_handler`.
             let handler = fixed_comparison(handler, unsafe { &*target });
             // SAFETY: as `after`: the run's rows fall through to records of the view.
-            let test = target_test_word(|k| Some(unsafe { &*(0..k).fold(target, |at, _| following(at)) }));
+            let test =
+                target_test_word(|k| Some(unsafe { &*(0..k).fold(target, |at, _| following(at)) }));
             return Some((handler, target_word(jump) | test));
         }
     }
-    let pair = lane_frame::fused_row::<{ quench_runtime::staged::INC_DEC_ROW }, { quench_runtime::staged::JUMP_ROW }, { quench_runtime::staged::FUSED_PLAIN }>(backward);
+    let pair = lane_frame::fused_row::<
+        { quench_runtime::staged::INC_DEC_ROW },
+        { quench_runtime::staged::JUMP_ROW },
+        { quench_runtime::staged::FUSED_PLAIN },
+    >(backward);
     Some((pair, target_word(jump)))
 }
 
 /// The `mode` word of a `FUSED_ROWS` or `FUSED_TARGET` pair record whose second row is the jump `jump`:
 /// its direction (`MODE_BACKWARD` where the jump's distance is not positive, as `fused_rows` reads it).
 pub(super) fn target_word(jump: &LaneInstruction) -> u64 {
-    if jump.jump() <= 0 { quench_runtime::staged::MODE_BACKWARD } else { 0 }
+    if jump.jump() <= 0 {
+        quench_runtime::staged::MODE_BACKWARD
+    } else {
+        0
+    }
 }
 
 /// Whether `record`, an `IncDec` running its row (`generated_row`), decrements (its immediate flag);

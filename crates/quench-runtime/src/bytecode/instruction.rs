@@ -1,6 +1,7 @@
 use super::{
-    Effect, FieldBase, FieldLayout, FieldLookup, ImmediateLayout, ImmediateRole, InstructionField,
-    ConstructArguments, Op, Operand, REGISTER_MASK, RETURN_REGISTER, Register, RegisterWindow, ResultLayout, SET_THIS_REGISTER,
+    ConstructArguments, Effect, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
+    ImmediateRole, InstructionField, Op, Operand, REGISTER_MASK, RETURN_REGISTER, Register,
+    RegisterWindow, ResultLayout, SET_THIS_REGISTER,
 };
 
 const PACKED_PAIR_LOW_BITS: u32 = 8;
@@ -29,8 +30,6 @@ pub struct WideInstruction {
 }
 
 impl WideInstruction {
-
-
     /// The local slot a field lookup reads its base from (`FieldBase::local`). Only
     /// field-lookup instructions carry a `FieldBase` in `b`; elsewhere `b` may be an
     /// operand whose tag bits overlap the local flag.
@@ -44,40 +43,60 @@ impl WideInstruction {
         }
     }
 
-    #[inline(always)] pub const fn new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Self {
+    #[inline(always)]
+    pub const fn new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Self {
         Self { op, a, b, c, imm }
     }
 
     /// Every field of the instruction as two words, equal exactly where the instructions are
     /// (`lane_facts::plan_key`).
-    #[inline] pub const fn words(self) -> (u64, u32) {
-        ((self.op as u16 as u64) | (self.a as u64) << (WORD_FIELD_A * WORD_FIELD_BITS) | (self.b as u64) << (WORD_FIELD_B * WORD_FIELD_BITS) | (self.c as u64) << (WORD_FIELD_C * WORD_FIELD_BITS), self.imm)
+    #[inline]
+    pub const fn words(self) -> (u64, u32) {
+        (
+            (self.op as u16 as u64)
+                | (self.a as u64) << (WORD_FIELD_A * WORD_FIELD_BITS)
+                | (self.b as u64) << (WORD_FIELD_B * WORD_FIELD_BITS)
+                | (self.c as u64) << (WORD_FIELD_C * WORD_FIELD_BITS),
+            self.imm,
+        )
     }
 
     /// The inverse of `words`: the instruction the two words name, `None` where the first holds no opcode.
-    #[inline] pub fn from_words(first: u64, imm: u32) -> Option<Self> {
+    #[inline]
+    pub fn from_words(first: u64, imm: u32) -> Option<Self> {
         let op = Op::from_index((first & WORD_FIELD_MASK) as usize)?;
         let field = |index: u32| (first >> (index * WORD_FIELD_BITS)) as u16;
-        Some(Self::new(op, field(WORD_FIELD_A), field(WORD_FIELD_B), field(WORD_FIELD_C), imm))
+        Some(Self::new(
+            op,
+            field(WORD_FIELD_A),
+            field(WORD_FIELD_B),
+            field(WORD_FIELD_C),
+            imm,
+        ))
     }
 
-    #[inline] pub const fn op(self) -> Op {
+    #[inline]
+    pub const fn op(self) -> Op {
         self.op
     }
 
-    #[inline] pub const fn a(self) -> u16 {
+    #[inline]
+    pub const fn a(self) -> u16 {
         self.a
     }
 
-    #[inline] pub const fn b(self) -> u16 {
+    #[inline]
+    pub const fn b(self) -> u16 {
         self.b
     }
 
-    #[inline] pub const fn c(self) -> u16 {
+    #[inline]
+    pub const fn c(self) -> u16 {
         self.c
     }
 
-    #[inline] pub const fn imm(self) -> u32 {
+    #[inline]
+    pub const fn imm(self) -> u32 {
         self.imm
     }
 
@@ -91,24 +110,28 @@ impl WideInstruction {
         self.a = value;
     }
 
-    #[allow(dead_code)] #[inline]
+    #[allow(dead_code)]
+    #[inline]
     pub(crate) fn set_b(&mut self, value: u16) {
         self.b = value;
     }
 
-    #[allow(dead_code)] #[inline]
+    #[allow(dead_code)]
+    #[inline]
     pub(crate) fn set_c(&mut self, value: u16) {
         self.c = value;
     }
 
     /// Wide fields hold any `u16`, so these always succeed.
-    #[allow(dead_code)] #[inline]
+    #[allow(dead_code)]
+    #[inline]
     pub(crate) fn try_set_b(&mut self, value: u16) -> Option<()> {
         self.b = value;
         Some(())
     }
 
-    #[allow(dead_code)] #[inline]
+    #[allow(dead_code)]
+    #[inline]
     pub(crate) fn try_set_c(&mut self, value: u16) -> Option<()> {
         self.c = value;
         Some(())
@@ -128,7 +151,14 @@ impl WideInstruction {
     /// and whether it had it; any other instruction as it is.
     pub fn split_return(self) -> (Self, bool) {
         let returning = self.result_flags() == RETURN_REGISTER && self.returns_from_frame();
-        (if returning { self.without_return() } else { self }, returning)
+        (
+            if returning {
+                self.without_return()
+            } else {
+                self
+            },
+            returning,
+        )
     }
 
     /// The instruction without its return flag: the same operation, which writes its result register.
@@ -149,7 +179,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[inline(always)] pub fn result_register(self) -> Register {
+            #[inline(always)]
+            pub fn result_register(self) -> Register {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::A),
                     FieldLayout::ResultRegister
@@ -160,30 +191,39 @@ macro_rules! layout_accessors {
             /// The register this instruction writes, for an op whose A field is a result
             /// register; `None` when A holds something else, including a numeric
             /// result stored directly into a local rather than a register.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn defined_register(self) -> Option<Register> {
                 (self.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
                     && !self.writes_numeric_local())
-                    .then(|| self.a() & REGISTER_MASK)
+                .then(|| self.a() & REGISTER_MASK)
             }
 
             /// Register outputs described by the operand layout. Numeric-local
             /// results live in a different index space; optional outputs use
             /// their decoded register, not the biased field encoding.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn written_registers(self) -> impl Iterator<Item = Register> {
-                InstructionField::ALL.iter().copied().filter_map(move |field| {
-                    let layout = self.op().field_layout(field);
-                    match layout {
-                        FieldLayout::ResultRegister => self.defined_register(),
-                        FieldLayout::OptionalRegister => {
-                            debug_assert_eq!(field, InstructionField::B, "optional outputs use field B's biased encoding");
-                            self.optional_register_b()
+                InstructionField::ALL
+                    .iter()
+                    .copied()
+                    .filter_map(move |field| {
+                        let layout = self.op().field_layout(field);
+                        match layout {
+                            FieldLayout::ResultRegister => self.defined_register(),
+                            FieldLayout::OptionalRegister => {
+                                debug_assert_eq!(
+                                    field,
+                                    InstructionField::B,
+                                    "optional outputs use field B's biased encoding"
+                                );
+                                self.optional_register_b()
+                            }
+                            _ if layout.writes_register() => Some(self.field_value(field)),
+                            _ => None,
                         }
-                        _ if layout.writes_register() => Some(self.field_value(field)),
-                        _ => None,
-                    }
-                })
+                    })
             }
 
             #[inline(always)]
@@ -193,12 +233,20 @@ macro_rules! layout_accessors {
 
             /// This record with its result flags cleared: the operation it makes, apart from how
             /// its result completes the frame (`Operation::decode_completed`).
-            #[allow(dead_code)] #[inline(always)]
+            #[allow(dead_code)]
+            #[inline(always)]
             pub(crate) fn without_result_flags(self) -> Self {
-                Self::new(self.op(), self.a() & REGISTER_MASK, self.b(), self.c(), self.imm())
+                Self::new(
+                    self.op(),
+                    self.a() & REGISTER_MASK,
+                    self.b(),
+                    self.c(),
+                    self.imm(),
+                )
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_result_register(&mut self, register: Register) {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::A),
@@ -229,12 +277,14 @@ macro_rules! layout_accessors {
                     && self.op().result_layout().allows_numeric_local()
             }
 
-            #[allow(dead_code)] #[inline(always)]
+            #[allow(dead_code)]
+            #[inline(always)]
             pub fn numeric_local_target(self) -> Option<Register> {
                 self.writes_numeric_local().then(|| self.result_register())
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_result_local_target(&mut self, local: Register) {
                 debug_assert!(self.op().result_layout().allows_numeric_local());
                 debug_assert!(local <= REGISTER_MASK);
@@ -247,14 +297,16 @@ macro_rules! layout_accessors {
                 );
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn result_flags_valid(self) -> bool {
                 let layout: ResultLayout = self.op().result_layout();
                 self.result_flags() & !layout.allowed_flags() == 0
             }
 
             // The packed form decodes this only through its fixed-width form.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn call_window(self) -> RegisterWindow {
                 debug_assert!(matches!(
                     self.op().immediate_layout(),
@@ -269,19 +321,22 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline(always)]
+            #[allow(dead_code)]
+            #[inline(always)]
             pub fn direct_eval(self) -> bool {
                 debug_assert!(self.op().is_call_with_eval_flags());
                 ImmediateLayout::direct_eval(self.imm())
             }
 
-            #[allow(dead_code)] #[inline(always)]
+            #[allow(dead_code)]
+            #[inline(always)]
             pub fn parameter_eval(self) -> bool {
                 debug_assert!(self.op().is_call_with_eval_flags());
                 ImmediateLayout::parameter_eval(self.imm())
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn known_function_index(self) -> u16 {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::B),
@@ -290,7 +345,8 @@ macro_rules! layout_accessors {
                 self.b()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn register_a(self) -> Register {
                 debug_assert!(
                     self.op()
@@ -300,7 +356,8 @@ macro_rules! layout_accessors {
                 self.a()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn register_b(self) -> Register {
                 debug_assert!(
                     self.op()
@@ -310,7 +367,8 @@ macro_rules! layout_accessors {
                 self.b()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn optional_register_b(self) -> Option<Register> {
                 debug_assert!(matches!(
                     self.op().field_layout(InstructionField::B),
@@ -322,7 +380,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_optional_register_b(&mut self, register: Option<Register>) {
                 debug_assert!(matches!(
                     self.op().field_layout(InstructionField::B),
@@ -331,7 +390,8 @@ macro_rules! layout_accessors {
                 self.set_b(super::encode_optional_register(register));
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn numeric_local_store_target(
                 self,
             ) -> Option<super::NumericLocalStoreTarget> {
@@ -351,7 +411,8 @@ macro_rules! layout_accessors {
                 )
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn numeric_local_store_fields_valid(self) -> bool {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::B),
@@ -370,7 +431,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_numeric_local_store_target(
                 &mut self,
                 target: Option<super::NumericLocalStoreTarget>,
@@ -402,7 +464,8 @@ macro_rules! layout_accessors {
                 self.set_c(marker);
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn register_c(self) -> Register {
                 debug_assert!(
                     self.op()
@@ -412,7 +475,8 @@ macro_rules! layout_accessors {
                 self.c()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn cache_site_index(self) -> u16 {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::C),
@@ -421,7 +485,8 @@ macro_rules! layout_accessors {
                 self.c()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn boolean_field(self, field: InstructionField) -> Option<bool> {
                 debug_assert_eq!(self.op().field_layout(field), FieldLayout::BooleanFlag);
                 match self.field_value(field) {
@@ -431,13 +496,15 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn unused_field_is_zero(self, field: InstructionField) -> bool {
                 debug_assert_eq!(self.op().field_layout(field), FieldLayout::Unused);
                 self.field_value(field) == 0
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn unused_fields_are_zero(self) -> bool {
                 InstructionField::ALL.iter().copied().all(|field| {
                     self.op().field_layout(field) != FieldLayout::Unused
@@ -445,13 +512,15 @@ macro_rules! layout_accessors {
                 })
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn unused_operands_are_zero(self) -> bool {
                 self.unused_fields_are_zero()
                     && (self.op().immediate_role() != ImmediateRole::Unused || self.imm() == 0)
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn operand_b(self) -> Operand {
                 debug_assert!(
                     self.op()
@@ -463,7 +532,8 @@ macro_rules! layout_accessors {
 
             /// Sets operand B, or leaves the instruction unchanged and returns `None` when the
             /// operand does not fit the field's packed width.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_operand_b(&mut self, operand: Operand) -> Option<()> {
                 debug_assert!(
                     self.op()
@@ -473,7 +543,8 @@ macro_rules! layout_accessors {
                 self.try_set_b(operand.0)
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn operand_c(self) -> Operand {
                 debug_assert!(
                     self.op()
@@ -485,7 +556,8 @@ macro_rules! layout_accessors {
 
             /// Sets operand C, or leaves the instruction unchanged and returns `None` when the
             /// operand does not fit the field's packed width.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_operand_c(&mut self, operand: Operand) -> Option<()> {
                 debug_assert!(
                     self.op()
@@ -495,7 +567,8 @@ macro_rules! layout_accessors {
                 self.try_set_c(operand.0)
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn binary_operator_field(self) -> u32 {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::A),
@@ -504,7 +577,8 @@ macro_rules! layout_accessors {
                 u32::from(self.a())
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn register_window(self) -> RegisterWindow {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::B),
@@ -520,7 +594,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn element_count(self) -> u16 {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::B),
@@ -529,31 +604,36 @@ macro_rules! layout_accessors {
                 self.b()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn method_site_index(self) -> usize {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::MethodSiteIndex);
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn constant_index(self) -> usize {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::ConstantIndex);
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn array_length(self) -> usize {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::ArrayLength);
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn array_index(self) -> u32 {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::ArrayIndex);
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn binary_operator(self) -> u32 {
                 debug_assert!(matches!(
                     self.op().immediate_role(),
@@ -564,25 +644,29 @@ macro_rules! layout_accessors {
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn unary_operator(self) -> u32 {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::UnaryOperator);
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn template_site_index(self) -> u32 {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::TemplateSiteIndex);
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn atom_index(self) -> u32 {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::AtomIndex);
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn function_name_prefix(self) -> u32 {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -592,7 +676,8 @@ macro_rules! layout_accessors {
             }
 
             #[quench_macros::test_visible]
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn property_definition_mode(self) -> Option<super::PropertyDefinitionMode> {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -601,7 +686,8 @@ macro_rules! layout_accessors {
                 super::PropertyDefinitionMode::from_word(self.imm())
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn boolean_flag(self) -> Option<bool> {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::BooleanFlag);
                 match self.imm() {
@@ -611,7 +697,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn field_lookup(self) -> Option<FieldLookup> {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::FieldLookup);
                 debug_assert_eq!(
@@ -633,7 +720,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn set_field_lookup_site(&mut self, site: usize) {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::FieldLookup);
                 debug_assert_eq!(
@@ -649,7 +737,8 @@ macro_rules! layout_accessors {
                 self.set_imm(site as u32);
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn environment_clone_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -664,20 +753,23 @@ macro_rules! layout_accessors {
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn jump_target(self) -> u32 {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::JumpTarget);
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn set_jump_target(&mut self, target: u32) {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::JumpTarget);
                 self.set_imm(target);
             }
 
             #[quench_macros::test_visible]
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn closure_function_index(self) -> u32 {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -686,13 +778,15 @@ macro_rules! layout_accessors {
                 self.imm()
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn object_site_index(self) -> usize {
                 debug_assert_eq!(self.op().immediate_role(), ImmediateRole::ObjectSiteIndex);
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn regexp_literal_site_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -701,7 +795,8 @@ macro_rules! layout_accessors {
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn literal_template_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -710,7 +805,8 @@ macro_rules! layout_accessors {
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub(crate) fn superinstruction_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),
@@ -719,7 +815,8 @@ macro_rules! layout_accessors {
                 self.imm() as usize
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn capture_depth(self) -> u16 {
                 debug_assert_eq!(
                     self.op().immediate_layout(),
@@ -728,7 +825,8 @@ macro_rules! layout_accessors {
                 ImmediateLayout::capture_depth(self.imm())
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn capture_slot(self) -> u16 {
                 debug_assert_eq!(
                     self.op().immediate_layout(),
@@ -738,14 +836,16 @@ macro_rules! layout_accessors {
             }
 
             // The packed form decodes this only through its fixed-width form.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn register_pair(self) -> (Register, Register) {
                 debug_assert_eq!(self.op().immediate_layout(), ImmediateLayout::RegisterPair);
                 ImmediateLayout::register_pair(self.imm())
             }
 
             // The packed form decodes this only through its fixed-width form.
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn construct_arguments(self) -> ConstructArguments {
                 debug_assert_eq!(
                     self.op().immediate_layout(),
@@ -766,7 +866,8 @@ macro_rules! layout_accessors {
                 }
             }
 
-            #[allow(dead_code)] #[inline]
+            #[allow(dead_code)]
+            #[inline]
             pub fn is_super_construct(self) -> bool {
                 debug_assert_eq!(
                     self.op().immediate_layout(),
@@ -873,7 +974,8 @@ impl Instr {
         Self::wide(usize::try_from(index).ok()?)
     }
 
-    #[inline(always)] pub const fn is_wide(self) -> bool {
+    #[inline(always)]
+    pub const fn is_wide(self) -> bool {
         self.op().is_wide_marker()
     }
 
@@ -885,38 +987,44 @@ impl Instr {
         (self.0 >> Self::OP_BITS) as usize
     }
 
-    #[inline(always)] pub const fn as_wide(self) -> WideInstruction {
+    #[inline(always)]
+    pub const fn as_wide(self) -> WideInstruction {
         WideInstruction::new(self.op(), self.a(), self.b(), self.c(), self.imm())
     }
 
-    #[inline] pub const fn op(self) -> Op {
+    #[inline]
+    pub const fn op(self) -> Op {
         // SAFETY: construction and residual decoding reject IDs outside the
         // contiguous macro-generated opcode range.
         unsafe { std::mem::transmute::<u16, Op>((self.0 & ((1 << Self::OP_BITS) - 1)) as u16) }
     }
 
-    #[inline] pub(crate) const fn a(self) -> u16 {
+    #[inline]
+    pub(crate) const fn a(self) -> u16 {
         if self.is_wide() {
             return ((self.0 >> Self::A_SHIFT) & Self::FIELD_MASK) as u16;
         }
         Self::unpack_field(self.op(), 0, (self.0 >> Self::A_SHIFT) as u16)
     }
 
-    #[inline] pub(crate) const fn b(self) -> u16 {
+    #[inline]
+    pub(crate) const fn b(self) -> u16 {
         if self.is_wide() {
             return ((self.0 >> Self::B_SHIFT) & Self::FIELD_MASK) as u16;
         }
         Self::unpack_field(self.op(), 1, (self.0 >> Self::B_SHIFT) as u16)
     }
 
-    #[inline] pub(crate) const fn c(self) -> u16 {
+    #[inline]
+    pub(crate) const fn c(self) -> u16 {
         if self.is_wide() {
             return ((self.0 >> Self::C_SHIFT) & Self::FIELD_MASK) as u16;
         }
         Self::unpack_field(self.op(), 2, (self.0 >> Self::C_SHIFT) as u16)
     }
 
-    #[inline] pub(crate) const fn imm(self) -> u32 {
+    #[inline]
+    pub(crate) const fn imm(self) -> u32 {
         if self.is_wide() {
             return (self.0 >> Self::IMM_SHIFT) as u32;
         }
@@ -998,7 +1106,8 @@ impl Instr {
         )
     }
 
-    #[inline(always)] const fn unpack_field(op: Op, position: usize, packed: u16) -> u16 {
+    #[inline(always)]
+    const fn unpack_field(op: Op, position: usize, packed: u16) -> u16 {
         let packed = packed & Self::FIELD_MASK as u16;
         if position == 1
             && matches!(op.field_layout(InstructionField::B), FieldLayout::FieldBase)
@@ -1013,7 +1122,8 @@ impl Instr {
         Self::unpack_plain_field(packed)
     }
 
-    #[inline(always)] const fn unpack_plain_field(packed: u16) -> u16 {
+    #[inline(always)]
+    const fn unpack_plain_field(packed: u16) -> u16 {
         let packed = packed & Self::FIELD_MASK as u16;
         (packed & Self::FIELD_PAYLOAD_MASK)
             | ((packed >> Self::FIELD_PACKED_HIGH_SHIFT) << Self::FIELD_SOURCE_HIGH_SHIFT)
@@ -1058,6 +1168,6 @@ impl Instr {
 
 layout_accessors!(Instr);
 
+mod operands;
 #[cfg(test)]
 mod tests;
-mod operands;

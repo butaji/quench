@@ -1,13 +1,19 @@
 use super::array_literal::AccumulatedElement;
 use super::*;
 
-mod typeof_and_delete;
 mod call_arguments;
 mod callee_resolution;
+mod typeof_and_delete;
 
 impl FunctionCompiler<'_, '_> {
-    pub(super) fn with_source_offset<T>(&mut self, offset: u32, emit: impl FnOnce(&mut Self) -> T) -> T {
-        let previous = self.current_source_position.replace(self.owner.source_offset(offset));
+    pub(super) fn with_source_offset<T>(
+        &mut self,
+        offset: u32,
+        emit: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = self
+            .current_source_position
+            .replace(self.owner.source_offset(offset));
         let result = emit(self);
         self.current_source_position = previous;
         result
@@ -15,16 +21,27 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn static_access_source_offset(&self, member: &StaticMemberExpression<'_>) -> u32 {
         if member.optional {
-            self.owner.source_delimiter(member.object.span().end, member.span.end, '?')
-        } else { member.property.span.start }
+            self.owner
+                .source_delimiter(member.object.span().end, member.span.end, '?')
+        } else {
+            member.property.span.start
+        }
     }
 
-    pub(super) fn computed_access_source_offset(&self, member: &ComputedMemberExpression<'_>) -> u32 {
-        self.owner.source_delimiter(member.object.span().end, member.span.end, '[')
+    pub(super) fn computed_access_source_offset(
+        &self,
+        member: &ComputedMemberExpression<'_>,
+    ) -> u32 {
+        self.owner
+            .source_delimiter(member.object.span().end, member.span.end, '[')
     }
 
     pub(super) fn call_source_offset(&self, call: &CallExpression<'_>) -> u32 {
-        crate::compile::source_syntax::call_offset(call, self.owner.text, &self.owner.source_comments)
+        crate::compile::source_syntax::call_offset(
+            call,
+            self.owner.text,
+            &self.owner.source_comments,
+        )
     }
 
     pub(super) fn throw_invalid_call_assignment(&mut self, call: &Expression<'_>) -> Register {
@@ -52,7 +69,11 @@ impl FunctionCompiler<'_, '_> {
         self.function_scope.contains(&atom) || self.active_lexical_binding(atom).is_some()
     }
 
-    pub(super) fn logical(&mut self, value: &LogicalExpression<'_>, debug_name: Option<Atom>) -> Register {
+    pub(super) fn logical(
+        &mut self,
+        value: &LogicalExpression<'_>,
+        debug_name: Option<Atom>,
+    ) -> Register {
         let dst = self.reg();
         self.logical_into(value, debug_name, dst);
         dst
@@ -61,7 +82,12 @@ impl FunctionCompiler<'_, '_> {
     /// A logical expression whose value ends in `dst`, allocated by the caller: the left operand
     /// is computed into `dst` and tested there, and the right operand, when it runs, is computed
     /// into `dst` in place of the left.
-    fn logical_into(&mut self, value: &LogicalExpression<'_>, debug_name: Option<Atom>, dst: Register) {
+    fn logical_into(
+        &mut self,
+        value: &LogicalExpression<'_>,
+        debug_name: Option<Atom>,
+        dst: Register,
+    ) {
         if value.operator.is_coalesce() {
             return self.coalesce_into(value, debug_name, dst);
         }
@@ -73,16 +99,24 @@ impl FunctionCompiler<'_, '_> {
         if value.operator.is_or() {
             let skip = self.emit(Op::Jump, 0, 0, 0, 0);
             self.patch(jump);
-            self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.right, debug_name, dst));
+            self.reuse_temporaries_from(dst, |this| {
+                this.expression_into_named(&value.right, debug_name, dst)
+            });
             self.patch(skip);
         } else {
-            self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.right, debug_name, dst));
+            self.reuse_temporaries_from(dst, |this| {
+                this.expression_into_named(&value.right, debug_name, dst)
+            });
             self.patch(jump);
         }
         self.next_reg = after_result;
     }
 
-    pub(super) fn conditional(&mut self, value: &ConditionalExpression<'_>, debug_name: Option<Atom>) -> Register {
+    pub(super) fn conditional(
+        &mut self,
+        value: &ConditionalExpression<'_>,
+        debug_name: Option<Atom>,
+    ) -> Register {
         let dst = self.reg();
         let after_result = self.next_reg;
         let test = self.expression(&value.test);
@@ -90,10 +124,14 @@ impl FunctionCompiler<'_, '_> {
         // Past the test's jump only `dst` and registers allocated before the expression are
         // live, and the two arms never both run: each reuses the test's temporaries and computes
         // its value straight into `dst`.
-        self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.consequent, debug_name, dst));
+        self.reuse_temporaries_from(dst, |this| {
+            this.expression_into_named(&value.consequent, debug_name, dst)
+        });
         let end = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(other);
-        self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.alternate, debug_name, dst));
+        self.reuse_temporaries_from(dst, |this| {
+            this.expression_into_named(&value.alternate, debug_name, dst)
+        });
         self.patch(end);
         self.next_reg = after_result;
         dst
@@ -225,9 +263,12 @@ impl FunctionCompiler<'_, '_> {
         for scope in self.lexical_scopes.iter().rev() {
             for atom in scope.bindings.keys() {
                 if scope.kinds.get(atom) == Some(&LexicalBindingKind::PrivateName)
-                    && let Some(label) = crate::bytecode::private_identity_label(&self.owner.atoms[*atom as usize])
+                    && let Some(label) =
+                        crate::bytecode::private_identity_label(&self.owner.atoms[*atom as usize])
                     && !private_labels.insert(label)
-                { continue; }
+                {
+                    continue;
+                }
                 if scope.kinds.get(atom) != Some(&LexicalBindingKind::FunctionName)
                     && visible.insert(*atom)
                     && let Some(binding) = self.lexical_binding_projection(scope, *atom)
@@ -267,8 +308,13 @@ impl FunctionCompiler<'_, '_> {
         }
         // Eval may mention private names only in its string. Its class home
         // still needs the same lexical capture that compiled super access uses.
-        if self.dynamic_eval && let Some(atom) = self.super_home_atom {
-            let location = self.local_slots.get(&atom).copied()
+        if self.dynamic_eval
+            && let Some(atom) = self.super_home_atom
+        {
+            let location = self
+                .local_slots
+                .get(&atom)
+                .copied()
                 .map(crate::bytecode::EvalBindingLocation::Local)
                 .or_else(|| {
                     let (depth, slot) = self.scopes.find(atom)?;
@@ -279,7 +325,9 @@ impl FunctionCompiler<'_, '_> {
                 && !direct.iter().any(|binding| binding.atom == atom)
             {
                 direct.push(crate::bytecode::EvalBinding {
-                    atom, location, with_depth: 0,
+                    atom,
+                    location,
+                    with_depth: 0,
                     kind: LexicalBindingKind::Mutable,
                     declaration: crate::bytecode::EvalBindingDeclaration::Variable,
                 });
@@ -345,5 +393,4 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Construct, dst, callee, base, u32::from(count));
         dst
     }
-
 }

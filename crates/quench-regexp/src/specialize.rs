@@ -30,18 +30,22 @@ use crate::in_units;
 // The interpreter's stage: the operations on the machine's own state.
 #[path = "backtrack/concrete.rs"]
 mod concrete;
-pub(super) use concrete::Concrete;
 use super::machine::{self as m, Machine, Resumed};
-pub(super) use super::machine::{start_register, step, Cursor, Step};
+pub(super) use super::machine::{Cursor, Step, start_register, step};
 use super::matcher::{Admission, MatchStage};
-use super::{equal, Frame, Inst, Program, Text, UnitTest, UNSET};
+use super::{Frame, Inst, Program, Text, UNSET, UnitTest, equal};
+pub(super) use concrete::Concrete;
 
 /// Puts back the registers a restore entry saved; any other entry restores nothing.
 #[inline(always)]
 fn undo<T: Text + ?Sized>(stage: &mut Concrete<'_, T>, frame: Frame) {
     match frame {
         Frame::Restore { register, value } => stage.assign(register, value),
-        Frame::RestoreCapture { capture, start, end } => {
+        Frame::RestoreCapture {
+            capture,
+            start,
+            end,
+        } => {
             stage.assign(start_register(capture), start);
             stage.assign(start_register(capture) + 1, end);
         }
@@ -79,10 +83,38 @@ pub(super) fn replay<T: Text + ?Sized>(stage: &mut Concrete<'_, T>) -> Replay {
             undo(stage, frame);
             Replay::Undone
         }
-        Some(Frame::Choice { pc, position }) => resumed(m::resume(stage, Resumed::Choice { pc, position })),
-        Some(Frame::Greedy { pc, floor, position }) => resumed(m::resume(stage, Resumed::Greedy { pc, floor, position })),
-        Some(Frame::Lazy { pc, test, ceiling, position }) => resumed(m::resume(stage, Resumed::Lazy { pc, test, ceiling, position })),
-        Some(frame @ (Frame::GreedyBack { .. } | Frame::LazyBack { .. })) => replay_back(stage, frame),
+        Some(Frame::Choice { pc, position }) => {
+            resumed(m::resume(stage, Resumed::Choice { pc, position }))
+        }
+        Some(Frame::Greedy {
+            pc,
+            floor,
+            position,
+        }) => resumed(m::resume(
+            stage,
+            Resumed::Greedy {
+                pc,
+                floor,
+                position,
+            },
+        )),
+        Some(Frame::Lazy {
+            pc,
+            test,
+            ceiling,
+            position,
+        }) => resumed(m::resume(
+            stage,
+            Resumed::Lazy {
+                pc,
+                test,
+                ceiling,
+                position,
+            },
+        )),
+        Some(frame @ (Frame::GreedyBack { .. } | Frame::LazyBack { .. })) => {
+            replay_back(stage, frame)
+        }
     }
 }
 
@@ -91,8 +123,26 @@ pub(super) fn replay<T: Text + ?Sized>(stage: &mut Concrete<'_, T>) -> Replay {
 #[inline(never)]
 fn replay_back<T: Text + ?Sized>(stage: &mut Concrete<'_, T>, frame: Frame) -> Replay {
     let entry = match frame {
-        Frame::GreedyBack { pc, ceiling, position } => Resumed::GreedyBack { pc, ceiling, position },
-        Frame::LazyBack { pc, test, floor, position } => Resumed::LazyBack { pc, test, floor, position },
+        Frame::GreedyBack {
+            pc,
+            ceiling,
+            position,
+        } => Resumed::GreedyBack {
+            pc,
+            ceiling,
+            position,
+        },
+        Frame::LazyBack {
+            pc,
+            test,
+            floor,
+            position,
+        } => Resumed::LazyBack {
+            pc,
+            test,
+            floor,
+            position,
+        },
         _ => unreachable!("`replay` hands over only backward repeats"),
     };
     resumed(m::resume(stage, entry))

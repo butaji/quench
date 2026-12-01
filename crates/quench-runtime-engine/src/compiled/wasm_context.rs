@@ -52,7 +52,9 @@ impl CallContext {
     }
 
     fn bind_native_adapter(
-        &mut self, payload: *mut (), interrupt: *const std::sync::atomic::AtomicBool,
+        &mut self,
+        payload: *mut (),
+        interrupt: *const std::sync::atomic::AtomicBool,
         poll_page: Option<(usize, usize)>,
     ) {
         self.stack_limit = native_stack_limit();
@@ -171,7 +173,8 @@ impl CallContext {
 
 pub(super) const CONTEXT_INTERRUPT: i32 = std::mem::offset_of!(CallContext, head.interrupt) as i32;
 
-pub(super) const CONTEXT_STACK_LIMIT: i32 = std::mem::offset_of!(CallContext, head.stack_limit) as i32;
+pub(super) const CONTEXT_STACK_LIMIT: i32 =
+    std::mem::offset_of!(CallContext, head.stack_limit) as i32;
 
 pub(super) const CONTEXT_TABLE: i32 = std::mem::offset_of!(CallContext, head.table) as i32;
 
@@ -180,13 +183,16 @@ const CONTEXT_ENTRY_STACK: u8 = std::mem::offset_of!(CallContext, head.entry_sta
 
 pub(super) const CONTEXT_GLOBALS: i32 = std::mem::offset_of!(CallContext, head.globals) as i32;
 
-pub(super) const CONTEXT_TABLE_WORDS: i32 = std::mem::offset_of!(CallContext, head.table_words) as i32;
+pub(super) const CONTEXT_TABLE_WORDS: i32 =
+    std::mem::offset_of!(CallContext, head.table_words) as i32;
 
 pub(super) const CONTEXT_CALLOUT: i32 = std::mem::offset_of!(CallContext, head.callout) as i32;
 
-pub(super) const CONTEXT_CALL_REFERENCE: i32 = std::mem::offset_of!(CallContext, head.call_reference) as i32;
+pub(super) const CONTEXT_CALL_REFERENCE: i32 =
+    std::mem::offset_of!(CallContext, head.call_reference) as i32;
 
-pub(super) const CONTEXT_MEMORY_LENGTH: i32 = std::mem::offset_of!(CallContext, head.memory_length) as i32;
+pub(super) const CONTEXT_MEMORY_LENGTH: i32 =
+    std::mem::offset_of!(CallContext, head.memory_length) as i32;
 
 pub(super) const CONTEXT_MEMORY_GROW: i32 = std::mem::offset_of!(CallContext, memory_grow) as i32;
 
@@ -247,7 +253,11 @@ pub(super) unsafe extern "C" fn compiled_simd_kernel(selector: u64, words: *mut 
 
 /// `memory.copy` within one memory, whose ranges the caller checked: overlapping ranges copy
 /// as if through a temporary buffer.
-pub(super) unsafe extern "C" fn compiled_memory_copy(destination: u64, source: u64, length: u64) -> i64 {
+pub(super) unsafe extern "C" fn compiled_memory_copy(
+    destination: u64,
+    source: u64,
+    length: u64,
+) -> i64 {
     // Wasm32 operands are zero-extended before this call; they fit every supported host's
     // address size.
     unsafe {

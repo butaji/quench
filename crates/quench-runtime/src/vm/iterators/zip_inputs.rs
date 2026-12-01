@@ -52,7 +52,10 @@ impl Vm {
 
     /// The live values of `roots`, in order, that are still rooted.
     pub(super) fn zip_collect_roots(&self, roots: &[RootId]) -> Vec<Value> {
-        roots.iter().filter_map(|root| self.heap.root_value(*root)).collect()
+        roots
+            .iter()
+            .filter_map(|root| self.heap.root_value(*root))
+            .collect()
     }
 
     pub(super) fn zip_release_roots(&mut self, roots: Vec<RootId>) {
@@ -255,7 +258,11 @@ impl Vm {
     }
 
     /// The property name of a keyed input's key, or `None` for a symbol.
-    fn zip_keyed_atom(&mut self, p: &ResidualProgram, property_key: Value) -> Result<Option<Atom>, JsError> {
+    fn zip_keyed_atom(
+        &mut self,
+        p: &ResidualProgram,
+        property_key: Value,
+    ) -> Result<Option<Atom>, JsError> {
         if self.heap.is_symbol(property_key) {
             return Ok(None);
         }
@@ -277,12 +284,13 @@ impl Vm {
                 Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
             )
         {
-            let descriptor =
-                self.object_get_own_property_descriptor(p, &[input, property_key])?;
-            return Ok(!descriptor.is_undefined() && self.descriptor_flag(descriptor, self.runtime_atoms.enumerable));
+            let descriptor = self.object_get_own_property_descriptor(p, &[input, property_key])?;
+            return Ok(!descriptor.is_undefined()
+                && self.descriptor_flag(descriptor, self.runtime_atoms.enumerable));
         }
         let key = atom.map_or_else(|| PropertyKey::symbol(property_key), PropertyKey::string);
-        Ok(self.property_attributes(input, key)
+        Ok(self
+            .property_attributes(input, key)
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES)
             .enumerable)
     }

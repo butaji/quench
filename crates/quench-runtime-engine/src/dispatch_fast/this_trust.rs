@@ -19,7 +19,9 @@ pub(super) fn noted_slot(address: usize, function: u32) -> usize {
 
 /// The script target index a call link names, with or without `PLAIN_LINK`.
 #[inline(always)]
-pub(super) fn link_index(link: u16) -> usize { usize::from(link & !PLAIN_LINK) }
+pub(super) fn link_index(link: u16) -> usize {
+    usize::from(link & !PLAIN_LINK)
+}
 
 /// Conservative lane-stack admission room for `count` registers: whole blocks, at
 /// least one. Only the logical range is initialized and made live.
@@ -54,7 +56,10 @@ pub(super) unsafe fn fill_admitted_window(registers: *mut Value, fill: usize, co
 /// The registers of an activation of `function` that start initialized: those below its entry
 /// liveness bound. A body whose frames a collection scans whole (`RegisterMasks::too_large_to_keep`)
 /// keeps every register initialized, as its masks are not kept.
-pub(crate) fn entry_fill(code: &quench_runtime::bytecode::ResidualProgram, function: &Function) -> u16 {
+pub(crate) fn entry_fill(
+    code: &quench_runtime::bytecode::ResidualProgram,
+    function: &Function,
+) -> u16 {
     if quench_runtime::compile::liveness::RegisterMasks::too_large_to_keep(function) {
         function.registers
     } else {
@@ -66,7 +71,11 @@ pub(crate) fn entry_fill(code: &quench_runtime::bytecode::ResidualProgram, funct
 /// register (a fill that covers all is always sound).
 pub(super) fn entry_fill_known(function: &Function) -> u16 {
     match function.register_roots.entry_live_known() {
-        Some(live) if !quench_runtime::compile::liveness::RegisterMasks::too_large_to_keep(function) => live.min(function.registers),
+        Some(live)
+            if !quench_runtime::compile::liveness::RegisterMasks::too_large_to_keep(function) =>
+        {
+            live.min(function.registers)
+        }
         _ => function.registers,
     }
 }
@@ -92,7 +101,9 @@ pub(super) fn requicken(ip: Ip, handler: Handler) {
             return;
         }
         // A record whose result carries flags keeps its edge's general step (`derive_lane_view`).
-        if (*ip).handler == general_step_in_lane as Handler as *const () && (*ip).a & !quench_runtime::bytecode::REGISTER_MASK != 0 {
+        if (*ip).handler == general_step_in_lane as Handler as *const ()
+            && (*ip).a & !quench_runtime::bytecode::REGISTER_MASK != 0
+        {
             return;
         }
         // A numeric local target's row (`FLAG_LOCAL_RESULT`) is the only row that reads such an `a`: any other
@@ -125,7 +136,9 @@ pub(crate) unsafe fn record_pc(cx: *const LaneContext, ip: Ip) -> usize {
 #[inline(always)]
 pub(crate) unsafe fn pc_in_view(base: Ip, ip: Ip) -> usize {
     // A record of an inlined view (N7) is at its origin's PC, whichever records `base` starts.
-    if inlined_views::may_be_inlined(ip) && let Some(pc) = inlined_views::original_pc(ip) {
+    if inlined_views::may_be_inlined(ip)
+        && let Some(pc) = inlined_views::original_pc(ip)
+    {
         return pc;
     }
     // SAFETY: the function's contract.
@@ -136,12 +149,23 @@ pub(crate) unsafe fn pc_in_view(base: Ip, ip: Ip) -> usize {
 /// activation's `this` is one a tier bound and checked once (`note_lane_this`, `CallFrame::call_this_bound`).
 #[inline]
 pub(super) fn trusted_this_handler(handler: Handler) -> Handler {
-    let Some(&(_, trusted)) = TRUSTED_THIS_ROWS.iter().find(|(plain, _)| *plain as *const () == handler as *const ()) else { return handler };
+    let Some(&(_, trusted)) = TRUSTED_THIS_ROWS
+        .iter()
+        .find(|(plain, _)| *plain as *const () == handler as *const ())
+    else {
+        return handler;
+    };
     let cx = context_in_lane();
-    if cx.is_null() { return handler; }
+    if cx.is_null() {
+        return handler;
+    }
     // SAFETY: the running lane's context.
     let vm = unsafe { vm(cx) };
-    if vm.this_trust.get() == THIS_TRUSTED { trusted } else { handler }
+    if vm.this_trust.get() == THIS_TRUSTED {
+        trusted
+    } else {
+        handler
+    }
 }
 
 /// The check once per activation of the `this` the lane binds for it (N4): a `this` that is no direct
@@ -161,7 +185,9 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
     note_lane_this(vm, this, || {
         let function = vm.frames[frame].function;
         // SAFETY: the context's table lives as long as its program entry.
-        unsafe { (*cx).views.as_ref() }.and_then(|views| views.get(function as usize)).and_then(quench_runtime::vm::program_store::derived_lane_view)
+        unsafe { (*cx).views.as_ref() }
+            .and_then(|views| views.get(function as usize))
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)
             .is_none_or(|view| view.this_rows)
     });
 }
@@ -175,7 +201,10 @@ pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
     vm.programs.rewrite_lane_handlers(&|handler| {
-        TRUSTED_THIS_ROWS.iter().find(|(_, trusted)| *trusted as *const () == handler).map(|(plain, _)| *plain as *const ())
+        TRUSTED_THIS_ROWS
+            .iter()
+            .find(|(_, trusted)| *trusted as *const () == handler)
+            .map(|(plain, _)| *plain as *const ())
     });
 }
 

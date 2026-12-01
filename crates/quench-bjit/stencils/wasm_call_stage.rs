@@ -85,7 +85,8 @@ impl TableStage {
     /// The address of element `index`'s row, which the rule has checked is inside the table.
     #[inline(always)]
     fn row(&self, index: u64) -> usize {
-        self.base.wrapping_add((index as usize).wrapping_mul(TARGET_BYTES))
+        self.base
+            .wrapping_add((index as usize).wrapping_mul(TARGET_BYTES))
     }
 }
 
@@ -128,7 +129,11 @@ impl WasmTable for TableStage {
         expected: u64,
         _otherwise: impl FnOnce(&mut Self) -> Result<u64, Leave>,
     ) -> Result<u64, Leave> {
-        if signature == expected { Ok(1) } else { Err(Leave::Deferred) }
+        if signature == expected {
+            Ok(1)
+        } else {
+            Err(Leave::Deferred)
+        }
     }
 }
 
@@ -168,19 +173,40 @@ impl WasmRoots for RootsStage {
 impl WasmCall for CallStage<'_> {
     #[inline(always)]
     fn enter(&mut self, entry: usize, window: usize, destination: usize) -> u64 {
-        let (context, base, length) = (self.s.ctx, self.s.p[1] as u64, self.s.p[MEMORY_LENGTH_SLOT] as u64);
+        let (context, base, length) = (
+            self.s.ctx,
+            self.s.p[1] as u64,
+            self.s.p[MEMORY_LENGTH_SLOT] as u64,
+        );
         unsafe {
             let entry: Entry = core::mem::transmute(entry);
-            u64::from(entry(context, base, length, window as *const u64, destination as *mut u64))
+            u64::from(entry(
+                context,
+                base,
+                length,
+                window as *const u64,
+                destination as *mut u64,
+            ))
         }
     }
 
     #[inline(always)]
-    fn call_defined(&mut self, callout: usize, index: u64, window: usize, destination: usize) -> u64 {
+    fn call_defined(
+        &mut self,
+        callout: usize,
+        index: u64,
+        window: usize,
+        destination: usize,
+    ) -> u64 {
         let context = self.s.ctx;
         unsafe {
             let callout: Defined = core::mem::transmute(callout);
-            callout(context, index, window as *const u64, destination as *mut u64) as u64
+            callout(
+                context,
+                index,
+                window as *const u64,
+                destination as *mut u64,
+            ) as u64
         }
     }
 
@@ -195,12 +221,26 @@ impl WasmCall for CallStage<'_> {
         let context = self.s.ctx;
         unsafe {
             let callout: Reference = core::mem::transmute(callout);
-            callout(context, table, index, signature, site, window as *const u64, destination as *mut u64) as u64
+            callout(
+                context,
+                table,
+                index,
+                signature,
+                site,
+                window as *const u64,
+                destination as *mut u64,
+            ) as u64
         }
     }
 
     #[inline(always)]
-    fn table_callout(&mut self, callout: usize, request: u64, operands: [u64; 4], out: usize) -> u64 {
+    fn table_callout(
+        &mut self,
+        callout: usize,
+        request: u64,
+        operands: [u64; 4],
+        out: usize,
+    ) -> u64 {
         let context = self.s.ctx;
         let [a, b, c, value] = operands;
         unsafe {
@@ -210,7 +250,15 @@ impl WasmCall for CallStage<'_> {
     }
 
     #[inline(always)]
-    fn allocate(&mut self, callout: usize, packed: u64, meta: u64, frame: usize, descriptor: usize, out: usize) -> u64 {
+    fn allocate(
+        &mut self,
+        callout: usize,
+        packed: u64,
+        meta: u64,
+        frame: usize,
+        descriptor: usize,
+        out: usize,
+    ) -> u64 {
         let context = self.s.ctx;
         unsafe {
             let callout: Allocate = core::mem::transmute(callout);
@@ -230,7 +278,11 @@ impl WasmCall for CallStage<'_> {
 
     #[inline(always)]
     fn status_leaves(&mut self, status: u64) -> Result<(), Leave> {
-        if status == 0 { Ok(()) } else { Err(Leave::Status(status)) }
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(Leave::Status(status))
+        }
     }
 
     #[inline(always)]

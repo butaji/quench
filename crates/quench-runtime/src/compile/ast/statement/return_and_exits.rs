@@ -64,7 +64,11 @@ impl FunctionCompiler<'_, '_> {
         self.record_iterator_close_exclusion(start);
     }
 
-    pub(in crate::compile::ast) fn close_iterators_leaving(&mut self, control_index: usize, iterator_depth: usize) {
+    pub(in crate::compile::ast) fn close_iterators_leaving(
+        &mut self,
+        control_index: usize,
+        iterator_depth: usize,
+    ) {
         let closures = self
             .iterator_closures
             .iter()

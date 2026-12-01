@@ -71,11 +71,25 @@ impl Vm {
             }
         };
         let env = self.async_from_sync_env(done, iterator, close_on_rejection);
-        let natives = [Native::AsyncFromSyncValue, Native::AsyncFromSyncValueRejected];
-        self.then_with_natives(p, value_promise, natives, env, super::super::promise::ThenCapability::Resolving)
+        let natives = [
+            Native::AsyncFromSyncValue,
+            Native::AsyncFromSyncValueRejected,
+        ];
+        self.then_with_natives(
+            p,
+            value_promise,
+            natives,
+            env,
+            super::super::promise::ThenCapability::Resolving,
+        )
     }
 
-    fn async_from_sync_env(&mut self, done: bool, iterator: Value, close_on_rejection: bool) -> Value {
+    fn async_from_sync_env(
+        &mut self,
+        done: bool,
+        iterator: Value,
+        close_on_rejection: bool,
+    ) -> Value {
         self.heap.alloc_array(crate::heap::ArrayObject::new(
             Self::empty_object(self.array_proto),
             vec![
@@ -90,7 +104,10 @@ impl Vm {
         ))
     }
 
-    pub(in crate::vm) fn async_from_sync_value(&mut self, args: &[Value]) -> Result<Value, JsError> {
+    pub(in crate::vm) fn async_from_sync_value(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let env = self.active_native_env().unwrap_or(Value::UNDEFINED);
         let (done, iterator) =
@@ -102,10 +119,9 @@ impl Vm {
                         elements.get(1).unwrap_or(Value::UNDEFINED),
                     )
                 });
-        if done
-            && let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
-            }
+        if done && let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
+            *done = true;
+        }
         self.iterator_result(value, done)
     }
 

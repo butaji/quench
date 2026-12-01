@@ -6,26 +6,61 @@ const MAX_COPY_CHAIN: usize = 8;
 
 /// The view a body's loop arrays take: the typed kind the element records of `function`'s own code were switched to
 /// (`quickened_typed_kind`), else dense. A typed array read in a loop then holds its view, not a dense proof that leaves.
-pub(crate) fn body_views(vm: &Vm, function: u32, unit: &super::lane_unit::Unit) -> quench_runtime::vm::engine_types::ElementViews {
-    let view = vm.programs.views_in_lane(vm.active_program).and_then(|views| views.get(function as usize)).and_then(quench_runtime::vm::program_store::derived_lane_view);
-    let sites = unit.instructions.iter().zip(&unit.origins).filter_map(|(instruction, origin)| match (crate::compiled::performed(instruction), origin) {
-        (Some(quench_runtime::staged::Operation::ElementRead { .. } | quench_runtime::staged::Operation::ElementWrite { .. }), super::lane_unit::Origin::Caller(pc)) => Some(*pc as usize),
-        _ => None,
-    });
+pub(crate) fn body_views(
+    vm: &Vm,
+    function: u32,
+    unit: &super::lane_unit::Unit,
+) -> quench_runtime::vm::engine_types::ElementViews {
+    let view = vm
+        .programs
+        .views_in_lane(vm.active_program)
+        .and_then(|views| views.get(function as usize))
+        .and_then(quench_runtime::vm::program_store::derived_lane_view);
+    let sites = unit
+        .instructions
+        .iter()
+        .zip(&unit.origins)
+        .filter_map(|(instruction, origin)| {
+            match (crate::compiled::performed(instruction), origin) {
+                (
+                    Some(
+                        quench_runtime::staged::Operation::ElementRead { .. }
+                        | quench_runtime::staged::Operation::ElementWrite { .. },
+                    ),
+                    super::lane_unit::Origin::Caller(pc),
+                ) => Some(*pc as usize),
+                _ => None,
+            }
+        });
     view.and_then(|view| quickened_typed_kind(view, sites))
-        .map_or(quench_runtime::vm::engine_types::ElementViews::Dense, |kind| quench_runtime::vm::engine_types::ElementViews::Typed(Some(kind)))
+        .map_or(
+            quench_runtime::vm::engine_types::ElementViews::Dense,
+            |kind| quench_runtime::vm::engine_types::ElementViews::Typed(Some(kind)),
+        )
 }
 
 /// The typed kind the element records of `view` at `pcs` were switched to (`requicken_typed`), where they agree: the
 /// view a compiled body's loop arrays take (`lane_region::lower_body`). A record no run reached yet (a loop not entered
 /// so far) names no kind. `None` where none is typed, or two kinds are.
-fn quickened_typed_kind(view: &crate::dispatch_fast::LaneView, pcs: impl Iterator<Item = usize>) -> Option<quench_runtime::tier_surface::TypedArrayKind> {
+fn quickened_typed_kind(
+    view: &crate::dispatch_fast::LaneView,
+    pcs: impl Iterator<Item = usize>,
+) -> Option<quench_runtime::tier_surface::TypedArrayKind> {
     let mut kind = None;
     for pc in pcs {
         // SAFETY: `pc` names an instruction of `view`'s function, whose record it holds; a typed record's immediate is its kind.
         let record = unsafe { &*view.records.base().add(pc) };
-        let Some(next) = (crate::dispatch_fast::is_typed_element_row(record.handler, true) || crate::dispatch_fast::is_typed_element_row(record.handler, false)).then(|| quench_runtime::staged::typed_elements::native_kind_at(unsafe { record.operand.imm }).kind) else { continue };
-        if kind.is_some_and(|kind| kind != next) { return None; }
+        let Some(next) = (crate::dispatch_fast::is_typed_element_row(record.handler, true)
+            || crate::dispatch_fast::is_typed_element_row(record.handler, false))
+        .then(|| {
+            quench_runtime::staged::typed_elements::native_kind_at(unsafe { record.operand.imm })
+                .kind
+        }) else {
+            continue;
+        };
+        if kind.is_some_and(|kind| kind != next) {
+            return None;
+        }
         kind = Some(next);
     }
     kind
@@ -36,33 +71,77 @@ fn quickened_typed_kind(view: &crate::dispatch_fast::LaneView, pcs: impl Iterato
 /// kind's element type, so an Int32Array read defines an int32, not a Number the body converts at every use; a
 /// write types nothing (`Type::ANY`). Either proves its view for that kind alone (`Observed::kind_at`). An access
 /// of any other base leaves at the view's proof, and a read of any other element at its type's.
-pub(crate) fn typed_reads(vm: &Vm, function: u32, unit: &super::lane_unit::Unit) -> Vec<super::facts::ObservedRead> {
-    let Some(view) = vm.programs.views_in_lane(vm.active_program).and_then(|views| views.get(function as usize))
-        .and_then(quench_runtime::vm::program_store::derived_lane_view) else { return Vec::new() };
-    let observed: Vec<super::facts::ObservedRead> = unit.instructions.iter().zip(&unit.origins).enumerate().filter_map(|(at, (instruction, origin))| {
-        let super::lane_unit::Origin::Caller(pc) = origin else { return None };
-        let reads = match crate::compiled::performed(instruction) {
-            Some(quench_runtime::staged::Operation::ElementRead { .. }) => true,
-            Some(quench_runtime::staged::Operation::ElementWrite { .. }) => false,
-            _ => return None,
-        };
-        // SAFETY: `pc` names an instruction of `view`'s function, whose record it holds; a typed record's immediate is its kind.
-        let record = unsafe { &*view.records.base().add(*pc as usize) };
-        crate::dispatch_fast::is_typed_element_row(record.handler, reads).then(|| quench_runtime::staged::typed_elements::native_kind_at(unsafe { record.operand.imm }))
-            .map(|native| super::facts::ObservedRead { pc: at, ty: if reads { native.element_type() } else { quench_runtime::typed_ir::Type::ANY }, kind: Some(native.kind) })
-    }).collect();
+pub(crate) fn typed_reads(
+    vm: &Vm,
+    function: u32,
+    unit: &super::lane_unit::Unit,
+) -> Vec<super::facts::ObservedRead> {
+    let Some(view) = vm
+        .programs
+        .views_in_lane(vm.active_program)
+        .and_then(|views| views.get(function as usize))
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+    else {
+        return Vec::new();
+    };
+    let observed: Vec<super::facts::ObservedRead> = unit
+        .instructions
+        .iter()
+        .zip(&unit.origins)
+        .enumerate()
+        .filter_map(|(at, (instruction, origin))| {
+            let super::lane_unit::Origin::Caller(pc) = origin else {
+                return None;
+            };
+            let reads = match crate::compiled::performed(instruction) {
+                Some(quench_runtime::staged::Operation::ElementRead { .. }) => true,
+                Some(quench_runtime::staged::Operation::ElementWrite { .. }) => false,
+                _ => return None,
+            };
+            // SAFETY: `pc` names an instruction of `view`'s function, whose record it holds; a typed record's immediate is its kind.
+            let record = unsafe { &*view.records.base().add(*pc as usize) };
+            crate::dispatch_fast::is_typed_element_row(record.handler, reads)
+                .then(|| {
+                    quench_runtime::staged::typed_elements::native_kind_at(unsafe {
+                        record.operand.imm
+                    })
+                })
+                .map(|native| super::facts::ObservedRead {
+                    pc: at,
+                    ty: if reads {
+                        native.element_type()
+                    } else {
+                        quench_runtime::typed_ir::Type::ANY
+                    },
+                    kind: Some(native.kind),
+                })
+        })
+        .collect();
     same_array_accesses(unit, observed)
 }
 
 /// The registers a sole `Move` copied into, with the source each copies (a register written once).
-fn copy_sources(unit: &super::lane_unit::Unit) -> std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register> {
+fn copy_sources(
+    unit: &super::lane_unit::Unit,
+) -> std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register>
+{
     use quench_runtime::staged::Operation;
     let mut writes = std::collections::HashMap::<quench_runtime::bytecode::Register, usize>::new();
-    for instruction in &unit.instructions { for register in instruction.written_registers() { *writes.entry(register).or_default() += 1; } }
+    for instruction in &unit.instructions {
+        for register in instruction.written_registers() {
+            *writes.entry(register).or_default() += 1;
+        }
+    }
     let mut copied = std::collections::HashMap::new();
     for instruction in &unit.instructions {
-        if let Some(Operation::Move { destination, source }) = crate::compiled::performed(*instruction) {
-            if writes.get(&destination) == Some(&1) { copied.insert(destination, source); }
+        if let Some(Operation::Move {
+            destination,
+            source,
+        }) = crate::compiled::performed(*instruction)
+        {
+            if writes.get(&destination) == Some(&1) {
+                copied.insert(destination, source);
+            }
         }
     }
     copied
@@ -70,10 +149,18 @@ fn copy_sources(unit: &super::lane_unit::Unit) -> std::collections::HashMap<quen
 
 /// `register` followed back through its copies, at most `MAX_COPY_CHAIN` of them.
 fn array_root(
-    copied: &std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register>,
+    copied: &std::collections::HashMap<
+        quench_runtime::bytecode::Register,
+        quench_runtime::bytecode::Register,
+    >,
     mut register: quench_runtime::bytecode::Register,
 ) -> quench_runtime::bytecode::Register {
-    for _ in 0..MAX_COPY_CHAIN { match copied.get(&register) { Some(&source) => register = source, None => break } }
+    for _ in 0..MAX_COPY_CHAIN {
+        match copied.get(&register) {
+            Some(&source) => register = source,
+            None => break,
+        }
+    }
     register
 }
 
@@ -81,7 +168,10 @@ fn array_root(
 /// observed access whose base is the same array: the same register, or one a `Move` copied it to and nothing else
 /// writes. The kind is a fact of the array, not of the site: its access proves the view for that kind once (or takes
 /// the view an earlier access kept, `Proofs::typed`) and leaves where the base is another value.
-fn same_array_accesses(unit: &super::lane_unit::Unit, mut observed: Vec<super::facts::ObservedRead>) -> Vec<super::facts::ObservedRead> {
+fn same_array_accesses(
+    unit: &super::lane_unit::Unit,
+    mut observed: Vec<super::facts::ObservedRead>,
+) -> Vec<super::facts::ObservedRead> {
     use quench_runtime::staged::Operation;
     let base_of = |instruction| match crate::compiled::performed(instruction) {
         Some(Operation::ElementRead { base, .. }) => Some((base, true)),
@@ -91,18 +181,42 @@ fn same_array_accesses(unit: &super::lane_unit::Unit, mut observed: Vec<super::f
     // A register's array: the register a sole `Move` copied into it, followed back (each written once).
     let copied = copy_sources(unit);
     let root = |register| array_root(&copied, register);
-    let kinds: Vec<(quench_runtime::bytecode::Register, quench_runtime::tier_surface::TypedArrayKind)> = observed.iter()
-        .filter_map(|read| Some((root(base_of(unit.instructions[read.pc])?.0), read.kind?))).collect();
+    let kinds: Vec<(
+        quench_runtime::bytecode::Register,
+        quench_runtime::tier_surface::TypedArrayKind,
+    )> = observed
+        .iter()
+        .filter_map(|read| Some((root(base_of(unit.instructions[read.pc])?.0), read.kind?)))
+        .collect();
     let mut added = Vec::new();
     for (pc, instruction) in unit.instructions.iter().enumerate() {
-        if observed.iter().any(|read| read.pc == pc) { continue; }
-        let Some((base, reads)) = base_of(*instruction) else { continue };
+        if observed.iter().any(|read| read.pc == pc) {
+            continue;
+        }
+        let Some((base, reads)) = base_of(*instruction) else {
+            continue;
+        };
         let base = root(base);
-        let mut same = kinds.iter().filter(|(known, _)| *known == base).map(|(_, kind)| *kind);
+        let mut same = kinds
+            .iter()
+            .filter(|(known, _)| *known == base)
+            .map(|(_, kind)| *kind);
         let Some(kind) = same.next() else { continue };
-        if same.any(|other| other != kind) { continue; }
-        let Some(native) = quench_runtime::staged::typed_elements::NativeKind::new(kind) else { continue };
-        added.push(super::facts::ObservedRead { pc, ty: if reads { native.element_type() } else { quench_runtime::typed_ir::Type::ANY }, kind: Some(kind) });
+        if same.any(|other| other != kind) {
+            continue;
+        }
+        let Some(native) = quench_runtime::staged::typed_elements::NativeKind::new(kind) else {
+            continue;
+        };
+        added.push(super::facts::ObservedRead {
+            pc,
+            ty: if reads {
+                native.element_type()
+            } else {
+                quench_runtime::typed_ir::Type::ANY
+            },
+            kind: Some(kind),
+        });
     }
     observed.extend(added);
     observed.sort_by_key(|read| read.pc);

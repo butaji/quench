@@ -5,7 +5,11 @@ use super::*;
 impl Vm {
     /// Whether `holder`'s own property `key` is still a lazy data property: its group has not
     /// materialized and script has not replaced it.
-    pub(in crate::vm) fn is_pending_lazy_data_property(&self, holder: Value, key: PropertyKey) -> bool {
+    pub(in crate::vm) fn is_pending_lazy_data_property(
+        &self,
+        holder: Value,
+        key: PropertyKey,
+    ) -> bool {
         self.lazy_data_accessor(holder, key).is_some()
     }
 
@@ -40,10 +44,15 @@ impl Vm {
         let member = self.lazy_member(accessor)?;
         let mut entries = match self.member_slot(member, MemberSlot::Listeners) {
             listeners if listeners.is_undefined() => Vec::new(),
-            listeners => self.heap.array_elements(listeners).map(|elements| elements.to_vec()).unwrap_or_default(),
+            listeners => self
+                .heap
+                .array_elements(listeners)
+                .map(|elements| elements.to_vec())
+                .unwrap_or_default(),
         };
         entries.extend([listener, Value::number(f64::from(index))]);
-        let listeners = self.with_call_roots([accessor, member, listener], |vm| vm.new_array(entries));
+        let listeners =
+            self.with_call_roots([accessor, member, listener], |vm| vm.new_array(entries));
         if let Some(slot) = self
             .heap
             .environment_slot_mut(member, MemberSlot::Listeners as usize)

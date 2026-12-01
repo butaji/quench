@@ -103,9 +103,9 @@ pub fn transform_esm_module(source: &str) -> String {
             out.push('\n');
             continue;
         }
-        let declaration = trimmed
-            .strip_prefix("export ")
-            .filter(|rest| rest.starts_with("const ") || rest.starts_with("let ") || rest.starts_with("var "));
+        let declaration = trimmed.strip_prefix("export ").filter(|rest| {
+            rest.starts_with("const ") || rest.starts_with("let ") || rest.starts_with("var ")
+        });
         if let Some(declaration) = declaration {
             out.push_str(indent);
             out.push_str(declaration);
@@ -270,7 +270,9 @@ fn convert_import_spec(spec: &str) -> Option<String> {
     }
     if let Some(inner) = left.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
         let names = parse_import_names(inner);
-        return Some(format!("const {{ {names} }} = globalThis.require(\"{module}\");"));
+        return Some(format!(
+            "const {{ {names} }} = globalThis.require(\"{module}\");"
+        ));
     }
     if let Some(rest) = left.strip_prefix("* as ") {
         let local = rest.trim();
@@ -295,9 +297,11 @@ fn convert_import_spec(spec: &str) -> Option<String> {
         // require result so `Readable === stream.Readable` holds (require is
         // not guaranteed to return a unique object per call). The default
         // binding is the module object itself, matching CJS ESM interop.
-        let mut out =
-            format!("const {default_binding} = globalThis.require(\"{module}\");\n");
-        if let Some(inner) = rest_part.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        let mut out = format!("const {default_binding} = globalThis.require(\"{module}\");\n");
+        if let Some(inner) = rest_part
+            .strip_prefix('{')
+            .and_then(|s| s.strip_suffix('}'))
+        {
             let names = parse_import_names(inner);
             out.push_str(&format!("const {{ {names} }} = {default_binding};"));
         } else {
@@ -375,7 +379,10 @@ fn parse_import_names(inner: &str) -> String {
                 while chars.peek() == Some(&' ') {
                     chars.next();
                 }
-                if chars.peek().is_some() && chars.peek() != Some(&' ') && chars.peek() != Some(&',') {
+                if chars.peek().is_some()
+                    && chars.peek() != Some(&' ')
+                    && chars.peek() != Some(&',')
+                {
                     let saved = parts.pop().unwrap_or_default();
                     if !saved.is_empty() {
                         parts.push(saved);
@@ -421,7 +428,6 @@ fn parse_import_names(inner: &str) -> String {
         .join(", ")
 }
 
-
 /// Strip the trailing `with { type: 'json' }` clause from an import path.
 fn strip_import_with_clause(rest: &str) -> &str {
     let bytes = rest.as_bytes();
@@ -438,10 +444,9 @@ fn strip_import_with_clause(rest: &str) -> &str {
             }
             None => match c {
                 b'"' | b'\'' | b'`' => in_string = Some(c),
-                b'w'
-                    if bytes[i..].starts_with(b"with ") => {
-                        return rest[..i].trim();
-                    }
+                b'w' if bytes[i..].starts_with(b"with ") => {
+                    return rest[..i].trim();
+                }
                 _ => {}
             },
         }

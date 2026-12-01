@@ -26,7 +26,11 @@ pub const fn return_status(pc: u32) -> u32 {
 /// The record a return status names, or `None` where `status` is not one (a named status, or no
 /// status at all). The one decoder of `return_status`; `LaneExit::read` and the linked entry use it.
 pub const fn return_status_pc(status: u32) -> Option<u32> {
-    if status >= GENERAL_RETURN_STATUS_BASE { Some(status - GENERAL_RETURN_STATUS_BASE) } else { None }
+    if status >= GENERAL_RETURN_STATUS_BASE {
+        Some(status - GENERAL_RETURN_STATUS_BASE)
+    } else {
+        None
+    }
 }
 
 /// The bits of a record's word its completion's PC is read from: the trampoline keeps their low 32
@@ -72,12 +76,21 @@ pub enum LaneStatus {
 
 impl LaneStatus {
     /// Every named status.
-    pub const ALL: [LaneStatus; 5] = [Self::NativeJsStopped, Self::Terminated, Self::Returned, Self::NotEntered, Self::Threw];
+    pub const ALL: [LaneStatus; 5] = [
+        Self::NativeJsStopped,
+        Self::Terminated,
+        Self::Returned,
+        Self::NotEntered,
+        Self::Threw,
+    ];
 
     /// The named status `status` is, or `None` where it is a return status naming a PC
     /// (`>= GENERAL_RETURN_STATUS_BASE`) or no status at all.
     pub fn of(status: u32) -> Option<Self> {
-        Self::ALL.iter().copied().find(|named| *named as u32 == status)
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|named| *named as u32 == status)
     }
 }
 

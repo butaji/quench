@@ -1,12 +1,12 @@
 //! Placing a linked body's rows in one code buffer: the entry thunk, the rows copied and patched
 //! (`stitcher::place_rows`), the exit stubs and routines behind them, and the symbolic fields
 //! a loader fills.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::aot_image::Symbol;
-use quench_bjit::EXIT_STUB_LEN;
 use crate::compiled::stitcher::{self, Exit};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_bjit::EXIT_STUB_LEN;
 
 /// An AArch64 branch instruction: four bytes, its 26-bit immediate the last field ld64 relocates.
 const BRANCH_INSTRUCTION_BYTES: usize = 4;
@@ -28,8 +28,20 @@ pub(crate) struct SymbolSite {
 
 /// The symbolic fields of `rows` (`symbols` by row, the symbol of each row's named hole), at their code
 /// offsets from the code's start, `head` bytes past the entry thunk; a field must be an absolute word.
-fn symbol_sites(rows: &[Placed], symbols: &[Symbolic], head: usize) -> Result<Vec<SymbolSite>, String> {
-    let named = |row: usize, hole: u32| symbols.get(row).into_iter().flatten().flatten().find(|(index, _)| u32::from(*index) == hole).map(|(_, symbol)| *symbol);
+fn symbol_sites(
+    rows: &[Placed],
+    symbols: &[Symbolic],
+    head: usize,
+) -> Result<Vec<SymbolSite>, String> {
+    let named = |row: usize, hole: u32| {
+        symbols
+            .get(row)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .find(|(index, _)| u32::from(*index) == hole)
+            .map(|(_, symbol)| *symbol)
+    };
     quench_bjit::symbolic_fields(rows, |row, hole| named(row, hole).is_some()).into_iter().map(|field| -> Result<SymbolSite, String> {
         // A value hole is an absolute word, a 32-bit immediate where the value is one (a guard's shape,
         // `Symbol::GuardShape`), or a PC-relative 32-bit field (`REL32`, the symbol's address less the field's);
@@ -49,9 +61,18 @@ fn symbol_sites(rows: &[Placed], symbols: &[Symbolic], head: usize) -> Result<Ve
 /// each row and, for a loop region, of the resume thunk (`entry_resume`), which follows the stubs;
 /// each resume stub's `jumps` is patched to its row.
 /// Patches each jump's displacement to its target row (`patch_jump`), the rows starting at `head`.
-fn patch_jumps(code: &mut [u8], head: usize, starts: &[usize], jumps: &[Jump]) -> Result<(), String> {
+fn patch_jumps(
+    code: &mut [u8],
+    head: usize,
+    starts: &[usize],
+    jumps: &[Jump],
+) -> Result<(), String> {
     for jump in jumps {
-        patch_jump(code, head + starts[jump.row], starts[jump.target] as i64 - starts[jump.row] as i64)?;
+        patch_jump(
+            code,
+            head + starts[jump.row],
+            starts[jump.target] as i64 - starts[jump.row] as i64,
+        )?;
     }
     Ok(())
 }
@@ -62,7 +83,9 @@ fn patch_jumps(code: &mut [u8], head: usize, starts: &[usize], jumps: &[Jump]) -
 fn clear_branch_addends(code: &mut [u8], sites: &[SymbolSite]) -> Result<(), String> {
     for site in sites {
         if site.class == quench_bjit::BRANCH26 {
-            let field = code.get_mut(site.offset..site.offset + BRANCH_INSTRUCTION_BYTES).ok_or("a symbolic branch is outside its code")?;
+            let field = code
+                .get_mut(site.offset..site.offset + BRANCH_INSTRUCTION_BYTES)
+                .ok_or("a symbolic branch is outside its code")?;
             let word = u32::from_le_bytes(field.try_into().expect("four-byte instruction"));
             field.copy_from_slice(&(word & !BRANCH_IMMEDIATE_MASK).to_le_bytes());
         }
@@ -70,23 +93,51 @@ fn clear_branch_addends(code: &mut [u8], sites: &[SymbolSite]) -> Result<(), Str
     Ok(())
 }
 
-pub(crate) fn place_rows(ending: Ending, rows: &[Placed], (exits, routines): (&[Vec<Target>], &[Vec<u8>]), jumps: &[Jump], proven_row: usize, symbols: &[Symbolic]) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), String> {
+pub(crate) fn place_rows(
+    ending: Ending,
+    rows: &[Placed],
+    (exits, routines): (&[Vec<Target>], &[Vec<u8>]),
+    jumps: &[Jump],
+    proven_row: usize,
+    symbols: &[Symbolic],
+) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), String> {
     let head = thunk_len(ending)?;
-    let resume: &[u8] = if ending == Ending::Region { &routine("entry_resume")?.code } else { &[] };
+    let resume: &[u8] = if ending == Ending::Region {
+        &routine("entry_resume")?.code
+    } else {
+        &[]
+    };
     let bound = stitcher::room(rows);
-    let stubs = exits.iter().flatten().filter(|target| matches!(target, Target::Stub { .. })).count();
+    let stubs = exits
+        .iter()
+        .flatten()
+        .filter(|target| matches!(target, Target::Stub { .. }))
+        .count();
     // The rows' length and starts, known before any copy: the stubs and routines lie after the copied code, and the
     // exits' addresses (which the copy patches in) come from the starts.
     let (len, starts) = stitcher::placement(rows);
-    let tail: usize = routines.iter().map(Vec::len).sum::<usize>() + stubs * EXIT_STUB_LEN + resume.len();
+    let tail: usize =
+        routines.iter().map(Vec::len).sum::<usize>() + stubs * EXIT_STUB_LEN + resume.len();
     let mut code = vec![0u8; head + bound + tail];
     let base = code.as_mut_ptr();
     let (routine_at, at) = append_routines(&mut code, head + len, routines);
-    let (addresses, mut at) = exit_addresses(&mut code, (base as usize + head, &starts), at, (exits, &routine_at))?;
+    let (addresses, mut at) = exit_addresses(
+        &mut code,
+        (base as usize + head, &starts),
+        at,
+        (exits, &routine_at),
+    )?;
     // The stubs and routines written above lie after the copied code (`head + len`), so the copy does
     // not overlap them.
     let fallback = base as usize;
-    let _ = stitcher::place_rows(&mut code, head, rows, |row, kind| Exit::Address(addresses[row].get(kind as usize).copied().unwrap_or(fallback)));
+    let _ = stitcher::place_rows(&mut code, head, rows, |row, kind| {
+        Exit::Address(
+            addresses[row]
+                .get(kind as usize)
+                .copied()
+                .unwrap_or(fallback),
+        )
+    });
     patch_jumps(&mut code, head, &starts, jumps)?;
     let sites = symbol_sites(rows, symbols, head)?;
     clear_branch_addends(&mut code, &sites)?;
@@ -98,5 +149,10 @@ pub(crate) fn place_rows(ending: Ending, rows: &[Placed], (exits, routines): (&[
     let resume_at = at;
     at += resume.len();
     code.truncate(at);
-    Ok((code, starts.iter().map(|start| head + start).collect(), resume_at, sites))
+    Ok((
+        code,
+        starts.iter().map(|start| head + start).collect(),
+        resume_at,
+        sites,
+    ))
 }

@@ -4,7 +4,7 @@
 //! remembered, and pacing planned from the live count.
 
 use super::*;
-use crate::snapshot::{read_list, Reader, SnapshotError, SnapshotResult, Writer};
+use crate::snapshot::{Reader, SnapshotError, SnapshotResult, Writer, read_list};
 
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -22,10 +22,18 @@ impl Heap {
                 }
             }
         }
-        write_records(writer, &self.object_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.array_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.function_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.promise_records, |writer, record| record.write_snapshot(writer))?;
+        write_records(writer, &self.object_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.array_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.function_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.promise_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
         if self.await_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("a suspended async function"));
         }
@@ -35,13 +43,25 @@ impl Heap {
         if self.wasm_gc_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("WebAssembly"));
         }
-        write_records(writer, &self.iterator_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.collection_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.environment_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.symbol_records, |writer, record| record.write_snapshot(writer))?;
-        write_records(writer, &self.string_records, |writer, record: &JsString| Ok(record.write_snapshot(writer)))?;
+        write_records(writer, &self.iterator_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.collection_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.environment_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.symbol_records, |writer, record| {
+            record.write_snapshot(writer)
+        })?;
+        write_records(writer, &self.string_records, |writer, record: &JsString| {
+            Ok(record.write_snapshot(writer))
+        })?;
         // Every small string was written out above: each is kept as its text.
-        write_records(writer, &self.small_strings, |writer, record| Ok(record.written_text().write_snapshot(writer)))?;
+        write_records(writer, &self.small_strings, |writer, record| {
+            Ok(record.written_text().write_snapshot(writer))
+        })?;
         self.properties.write_snapshot(writer, self.tracked_runs());
         self.roots.write_snapshot(writer);
         self.write_sparse_arrays(writer);
@@ -82,7 +102,13 @@ impl Heap {
             let array = reader.value()?;
             let length = reader.len()?;
             let values = read_list(reader, |reader| Ok((reader.len()?, reader.value()?)))?;
-            Ok((array, SparseElements { values: values.into_iter().collect(), length }))
+            Ok((
+                array,
+                SparseElements {
+                    values: values.into_iter().collect(),
+                    length,
+                },
+            ))
         })?;
         heap.sparse_arrays = (!sparse.is_empty()).then(|| Box::new(sparse.into_iter().collect()));
         heap.settle_restored_pacing();
@@ -92,7 +118,11 @@ impl Heap {
 
     /// Restores one slot: its cell, and the marks, free bitmap and free count that name it.
     fn read_slot(heap: &mut Self, reader: &mut Reader<'_>, index: usize) -> SnapshotResult<()> {
-        let cell = if reader.bool()? { Some(Cell::read_snapshot(reader)?) } else { None };
+        let cell = if reader.bool()? {
+            Some(Cell::read_snapshot(reader)?)
+        } else {
+            None
+        };
         let live = cell.is_some();
         if cell.as_ref().is_some_and(Cell::has_weak_entries) {
             heap.weak_cells.push(index as u32);
@@ -125,14 +155,38 @@ impl Heap {
     fn read_record_spaces(heap: &mut Self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         read_records(reader, &mut heap.object_records, Object::read_snapshot)?;
         read_records(reader, &mut heap.array_records, ArrayObject::read_snapshot)?;
-        read_records(reader, &mut heap.function_records, FunctionRecord::read_snapshot)?;
-        read_records(reader, &mut heap.promise_records, PromiseCell::read_snapshot)?;
-        read_records(reader, &mut heap.iterator_records, IteratorRecord::read_snapshot)?;
-        read_records(reader, &mut heap.collection_records, CollectionRecord::read_snapshot)?;
-        read_records(reader, &mut heap.environment_records, EnvironmentRecord::read_snapshot)?;
+        read_records(
+            reader,
+            &mut heap.function_records,
+            FunctionRecord::read_snapshot,
+        )?;
+        read_records(
+            reader,
+            &mut heap.promise_records,
+            PromiseCell::read_snapshot,
+        )?;
+        read_records(
+            reader,
+            &mut heap.iterator_records,
+            IteratorRecord::read_snapshot,
+        )?;
+        read_records(
+            reader,
+            &mut heap.collection_records,
+            CollectionRecord::read_snapshot,
+        )?;
+        read_records(
+            reader,
+            &mut heap.environment_records,
+            EnvironmentRecord::read_snapshot,
+        )?;
         read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
         read_records(reader, &mut heap.string_records, JsString::read_snapshot)?;
-        read_records(reader, &mut heap.small_strings, |reader| Ok(small_strings::SmallParts::written(JsString::read_snapshot(reader)?)))?;
+        read_records(reader, &mut heap.small_strings, |reader| {
+            Ok(small_strings::SmallParts::written(JsString::read_snapshot(
+                reader,
+            )?))
+        })?;
         Ok(())
     }
 
@@ -142,25 +196,42 @@ impl Heap {
     fn register_restored_prototypes(&mut self) {
         let mut prototypes = Vec::new();
         self.object_records.for_each_live(|id, object| {
-            if object.was_used_as_prototype() { prototypes.push(Value::direct_object(id)); }
+            if object.was_used_as_prototype() {
+                prototypes.push(Value::direct_object(id));
+            }
         });
         self.array_records.for_each_live(|id, array| {
-            if array.was_used_as_prototype() { prototypes.push(Value::direct_array(id)); }
+            if array.was_used_as_prototype() {
+                prototypes.push(Value::direct_array(id));
+            }
         });
         self.function_records.for_each_live(|id, function| {
-            if function.object.was_used_as_prototype() { prototypes.push(Value::direct_function(id)); }
+            if function.object.was_used_as_prototype() {
+                prototypes.push(Value::direct_function(id));
+            }
         });
         self.promise_records.for_each_live(|id, promise| {
-            if promise.object.was_used_as_prototype() { prototypes.push(Value::direct_promise(id)); }
+            if promise.object.was_used_as_prototype() {
+                prototypes.push(Value::direct_promise(id));
+            }
         });
         self.iterator_records.for_each_live(|id, iterator| {
-            if iterator.object.was_used_as_prototype() { prototypes.push(Value::direct_iterator(id)); }
+            if iterator.object.was_used_as_prototype() {
+                prototypes.push(Value::direct_iterator(id));
+            }
         });
         self.collection_records.for_each_live(|id, collection| {
-            if collection.object.was_used_as_prototype() { prototypes.push(Value::direct_collection(id)); }
+            if collection.object.was_used_as_prototype() {
+                prototypes.push(Value::direct_collection(id));
+            }
         });
         for (index, slot) in self.slots.iter().enumerate() {
-            if slot.cell.as_ref().and_then(Cell::object).is_some_and(Object::was_used_as_prototype) {
+            if slot
+                .cell
+                .as_ref()
+                .and_then(Cell::object)
+                .is_some_and(Object::was_used_as_prototype)
+            {
                 prototypes.push(Value::heap(index as u32));
             }
         }
@@ -168,7 +239,9 @@ impl Heap {
         for prototype in prototypes {
             let watch = self.dependencies.watch();
             let subject = watch.subject().expect("a new watch names its subject");
-            self.prototype_object_mut(prototype).expect("a restored prototype").watch_as(watch);
+            self.prototype_object_mut(prototype)
+                .expect("a restored prototype")
+                .watch_as(watch);
             known.push((prototype, subject));
         }
         self.prototypes = known;
@@ -178,9 +251,12 @@ impl Heap {
     fn settle_restored_pacing(&mut self) {
         let mut payload = 0;
         self.for_each_cell(|cell| payload += cell.payload_bytes());
-        self.array_records.for_each_live(|_, array| payload += external::array_payload_bytes(array));
-        self.string_records.for_each_live(|_, string| payload += string.flat_unit_bytes());
-        self.small_strings.for_each_live(|_, record| payload += record.text_bytes());
+        self.array_records
+            .for_each_live(|_, array| payload += external::array_payload_bytes(array));
+        self.string_records
+            .for_each_live(|_, string| payload += string.flat_unit_bytes());
+        self.small_strings
+            .for_each_live(|_, record| payload += record.text_bytes());
         self.payload_bytes = payload;
         let legacy_live = self.slots.len() - self.free_slots;
         let live = legacy_live
@@ -269,14 +345,31 @@ mod tests {
         let bytes = writer.finish();
         let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
         let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap();
-        let registered: Vec<Value> = restored.prototypes.iter().map(|(value, _)| *value).collect();
+        let registered: Vec<Value> = restored
+            .prototypes
+            .iter()
+            .map(|(value, _)| *value)
+            .collect();
         assert_eq!(registered.len(), 2);
-        assert!(registered.contains(&prototype) && registered.contains(&record_prototype) && !registered.contains(&plain));
+        assert!(
+            registered.contains(&prototype)
+                && registered.contains(&record_prototype)
+                && !registered.contains(&plain)
+        );
         for value in [prototype, record_prototype] {
-            assert!(restored.object(value).and_then(Object::watched_subject).is_some());
+            assert!(
+                restored
+                    .object(value)
+                    .and_then(Object::watched_subject)
+                    .is_some()
+            );
         }
         restored.collect([prototype, record_prototype]);
-        assert_eq!(restored.prototypes.len(), 2, "live prototypes stay registered");
+        assert_eq!(
+            restored.prototypes.len(),
+            2,
+            "live prototypes stay registered"
+        );
     }
 
     #[test]
@@ -285,23 +378,46 @@ mod tests {
         let mut heap = Heap::new();
         let prefix = heap.alloc_string(JsString::from_str("a prefix long enough "));
         let suffix = heap.alloc_string(JsString::from_str(" and a suffix"));
-        let (prefix_id, suffix_id) = (prefix.direct_string_index().unwrap(), suffix.direct_string_index().unwrap());
-        let small = heap.alloc_small_string(SmallParts::new([prefix_id, suffix_id, 0], 2, Some((25.0, 1))).unwrap()).unwrap();
-        assert!(SmallParts::new([prefix_id, suffix_id, 0], 2, Some((2.5, 1))).is_none(), "a double beside two strings takes a parts record");
+        let (prefix_id, suffix_id) = (
+            prefix.direct_string_index().unwrap(),
+            suffix.direct_string_index().unwrap(),
+        );
+        let small = heap
+            .alloc_small_string(
+                SmallParts::new([prefix_id, suffix_id, 0], 2, Some((25.0, 1))).unwrap(),
+            )
+            .unwrap();
+        assert!(
+            SmallParts::new([prefix_id, suffix_id, 0], 2, Some((2.5, 1))).is_none(),
+            "a double beside two strings takes a parts record"
+        );
         assert!(is_small_string(small.direct_string_index().unwrap()));
         // A double between them takes a template, whose strings stay rooted with the table.
         let template = heap.small_template(prefix_id, suffix_id).unwrap();
         assert_eq!(heap.small_template(prefix_id, suffix_id), Some(template));
-        let templated = heap.alloc_small_string(SmallParts::templated(template, 2.5)).unwrap();
+        let templated = heap
+            .alloc_small_string(SmallParts::templated(template, 2.5))
+            .unwrap();
         heap.collect([small, templated]);
         assert!(heap.is_live(prefix) && heap.is_live(suffix));
-        assert_eq!(text(&heap, templated), "a prefix long enough 2.5 and a suffix");
-        let nested = SmallParts::new([small.direct_string_index().unwrap(), 0, 0], 1, Some((-1.5, 0))).unwrap();
+        assert_eq!(
+            text(&heap, templated),
+            "a prefix long enough 2.5 and a suffix"
+        );
+        let nested = SmallParts::new(
+            [small.direct_string_index().unwrap(), 0, 0],
+            1,
+            Some((-1.5, 0)),
+        )
+        .unwrap();
         let outer = heap.alloc_small_string(nested).unwrap();
         // The parts outlive collections that root only the small strings, read or not.
         heap.collect([small, outer]);
         heap.collect([small, outer]);
-        assert_eq!(text(&heap, outer), "-1.5a prefix long enough 25 and a suffix");
+        assert_eq!(
+            text(&heap, outer),
+            "-1.5a prefix long enough 25 and a suffix"
+        );
         heap.collect([small, outer]);
         assert_eq!(text(&heap, small), "a prefix long enough 25 and a suffix");
         let mut writer = crate::snapshot::Writer::new();
@@ -309,9 +425,18 @@ mod tests {
         let bytes = writer.finish();
         let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
         let mut restored = Heap::read_snapshot(&mut reader, MemoryPolicy::default()).unwrap();
-        assert_eq!(text(&restored, small), "a prefix long enough 25 and a suffix");
+        assert_eq!(
+            text(&restored, small),
+            "a prefix long enough 25 and a suffix"
+        );
         restored.collect([outer]);
-        assert!(!restored.is_live(small), "a small string no root reaches is freed");
-        assert_eq!(text(&restored, outer), "-1.5a prefix long enough 25 and a suffix");
+        assert!(
+            !restored.is_live(small),
+            "a small string no root reaches is freed"
+        );
+        assert_eq!(
+            text(&restored, outer),
+            "-1.5a prefix long enough 25 and a suffix"
+        );
     }
 }

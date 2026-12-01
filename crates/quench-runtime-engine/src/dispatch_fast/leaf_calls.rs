@@ -6,9 +6,8 @@ use crate::ext_traits::*;
 /// The bytes one register of a frame's window spans (`lane_return_leaf`).
 const REG_SLOT_BYTES: u64 = 8;
 use super::*;
-use quench_runtime::staged::call_leaf::LeafWindow;
 use quench_runtime::staged::Concrete;
-
+use quench_runtime::staged::call_leaf::LeafWindow;
 
 script_handler! {
     /// `script_call_leaf_prove_miss` of a site whose link is not proved: the target it links, whose
@@ -103,8 +102,21 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8, const ARGC: u16>(
     // stack's length covers only once the leaf is materialized: no collection runs before.
     unsafe {
         let window = Registers(vm(cx).lane_stack.values.top());
-        let passed = r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
-        lane_enter_leaf(cx, AdmittedWindow::of(target, passed, ARGC), window, ip, r, target, LEAF, ARGC, this, None, true)
+        let passed =
+            r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
+        lane_enter_leaf(
+            cx,
+            AdmittedWindow::of(target, passed, ARGC),
+            window,
+            ip,
+            r,
+            target,
+            LEAF,
+            ARGC,
+            this,
+            None,
+            true,
+        )
     }
 }
 
@@ -125,12 +137,34 @@ fn leaf_arm(leaf: LeafForm, argc: u16) -> Handler {
     macro_rules! leaf {
         ($form:ident) => {
             match argc {
-                0 => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::LEAF_CALL | leaf_parameters($form, 0) as u16 }>(),
-                1 => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::LEAF_CALL | leaf_parameters($form, 1) as u16 }>(),
-                2 => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::LEAF_CALL | leaf_parameters($form, 2) as u16 }>(),
-                3 => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::LEAF_CALL | leaf_parameters($form, 3) as u16 }>(),
-                4 => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::LEAF_CALL | leaf_parameters($form, 4) as u16 }>(),
-                _ => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
+                0 => protocol_handler::<
+                    { quench_runtime::bytecode::CALL_ROW as u16 },
+                    ACC_NONE,
+                    { protocol_family::LEAF_CALL | leaf_parameters($form, 0) as u16 },
+                >(),
+                1 => protocol_handler::<
+                    { quench_runtime::bytecode::CALL_ROW as u16 },
+                    ACC_NONE,
+                    { protocol_family::LEAF_CALL | leaf_parameters($form, 1) as u16 },
+                >(),
+                2 => protocol_handler::<
+                    { quench_runtime::bytecode::CALL_ROW as u16 },
+                    ACC_NONE,
+                    { protocol_family::LEAF_CALL | leaf_parameters($form, 2) as u16 },
+                >(),
+                3 => protocol_handler::<
+                    { quench_runtime::bytecode::CALL_ROW as u16 },
+                    ACC_NONE,
+                    { protocol_family::LEAF_CALL | leaf_parameters($form, 3) as u16 },
+                >(),
+                4 => protocol_handler::<
+                    { quench_runtime::bytecode::CALL_ROW as u16 },
+                    ACC_NONE,
+                    { protocol_family::LEAF_CALL | leaf_parameters($form, 4) as u16 },
+                >(),
+                _ => call_row::<
+                    { protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 },
+                >(),
             }
         };
     }
@@ -139,7 +173,10 @@ fn leaf_arm(leaf: LeafForm, argc: u16) -> Handler {
         CAPTURE_LEAF => leaf!(CAPTURE_LEAF),
         CONTEXT_LEAF => leaf!(CONTEXT_LEAF),
         THIS_LEAF => leaf!(THIS_LEAF),
-        _ => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
+        _ => {
+            call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(
+            )
+        }
     }
 }
 
@@ -151,7 +188,9 @@ fn leaf_arm(leaf: LeafForm, argc: u16) -> Handler {
 pub(crate) fn leaf_call_handler(entry: CallEntry, i: &LaneInstruction) -> Handler {
     const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
     if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
-        return call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>();
+        return call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 },
+        >();
     }
     leaf_arm(entry.leaf_form(), ImmediateLayout::argument_count(i.imm()))
 }
@@ -163,7 +202,10 @@ pub(crate) fn leaf_call_handler(entry: CallEntry, i: &LaneInstruction) -> Handle
 #[inline(always)]
 fn binds_directly_in_lane(target: &ScriptCallTarget, receiver: Value) -> bool {
     quench_runtime::staged::call_leaf::guard_receiver_binds(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()), receiver.to_bits(), target.this_binding == ThisBinding::Sloppy, (),
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        receiver.to_bits(),
+        target.this_binding == ThisBinding::Sloppy,
+        (),
     )
     .is_some()
 }
@@ -180,7 +222,12 @@ pub(crate) struct AdmittedWindow {
 impl AdmittedWindow {
     #[inline(always)]
     pub(crate) fn of(target: &ScriptCallTarget, passed: *const Value, argc: u16) -> Self {
-        Self { fill: usize::from(target.fill), registers: usize::from(target.registers), passed, argc }
+        Self {
+            fill: usize::from(target.fill),
+            registers: usize::from(target.registers),
+            passed,
+            argc,
+        }
     }
 }
 
@@ -232,12 +279,14 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
     caller_program: Option<ProgramId>,
     checked: bool,
 ) -> (Registers, Ip) {
-    use quench_runtime::staged::call_leaf::{step_leaf_call_of, LeafContext, LeafEntry};
+    use quench_runtime::staged::call_leaf::{LeafContext, LeafEntry, step_leaf_call_of};
     // A form that binds the receiver writes the leaf's `this` (`call_leaf::binds_this`); any other reads none.
     // A call row's hand-off checked `this` where it bound it (`checked`, `call_hand_over`).
     if !checked && quench_runtime::staged::call_leaf::binds_this(form) {
         // SAFETY: the running lane's context; the program store keeps the view alive.
-        note_lane_this(unsafe { vm(cx) }, this, || unsafe { (*target.view).this_rows });
+        note_lane_this(unsafe { vm(cx) }, this, || unsafe {
+            (*target.view).this_rows
+        });
     }
     // SAFETY: the function's contract.
     unsafe {
@@ -249,11 +298,19 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
             argc: u64::from(argc),
             form,
         };
-        let context = LeafContext { this: this.to_bits(), env: target.env.to_bits(), capture: target.capture.expose_provenance() as u64 };
+        let context = LeafContext {
+            this: this.to_bits(),
+            env: target.env.to_bits(),
+            capture: target.capture.expose_provenance() as u64,
+        };
         let leaf = std::ptr::addr_of_mut!((*cx).leaf);
         step_leaf_call_of(
-            &mut Concrete::new(std::ptr::null()), &mut window_fill, leaf.expose_provenance() as u64,
-            window.0.expose_provenance() as u64, entry, context,
+            &mut Concrete::new(std::ptr::null()),
+            &mut window_fill,
+            leaf.expose_provenance() as u64,
+            window.0.expose_provenance() as u64,
+            entry,
+            context,
         );
         (*leaf).caller_program = caller_program;
         let base = (*target.view).records();
@@ -266,7 +323,11 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
 /// records and context again, and the call's result in its register, as the plain
 /// activation's return makes them (`call_return::step_activation_return_of`). `None` while no leaf runs.
 #[inline(always)]
-pub(crate) fn complete_leaf_in_lane(cx: *mut LaneContext, value: Value, form: LeafForm) -> Option<(Registers, Ip)> {
+pub(crate) fn complete_leaf_in_lane(
+    cx: *mut LaneContext,
+    value: Value,
+    form: LeafForm,
+) -> Option<(Registers, Ip)> {
     let resumed = lane_return_leaf(cx, value, form)?;
     // SAFETY: the running lane's context, whose leaf just completed.
     if let Some(program) = unsafe { (*cx).leaf.caller_program.take() } {
@@ -281,7 +342,11 @@ pub(crate) fn complete_leaf_in_lane(cx: *mut LaneContext, value: Value, form: Le
 /// nothing, where no leaf runs or the leaf crosses programs (`caller_program`), which
 /// `complete_leaf_in_lane` completes.
 #[inline(always)]
-pub(crate) fn lane_return_leaf_header(cx: *mut LaneContext, value: Value, form: LeafForm) -> Option<(Registers, Ip)> {
+pub(crate) fn lane_return_leaf_header(
+    cx: *mut LaneContext,
+    value: Value,
+    form: LeafForm,
+) -> Option<(Registers, Ip)> {
     // SAFETY: the running lane's context.
     if unsafe { (*cx).leaf.caller_program }.is_some() {
         return None;
@@ -303,10 +368,16 @@ fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Optio
         u64::from((*call).a & quench_runtime::bytecode::REGISTER_MASK) * REG_SLOT_BYTES
     };
     let caller = quench_runtime::staged::call_leaf::step_leaf_return_of(
-        &mut Concrete::new(std::ptr::null()), leaf.expose_provenance() as u64, value.to_bits(), result_at, (),
+        &mut Concrete::new(std::ptr::null()),
+        leaf.expose_provenance() as u64,
+        value.to_bits(),
+        result_at,
+        (),
     )?;
     let call: Ip = std::ptr::with_exposed_provenance(caller.call as usize);
-    let registers = Registers(std::ptr::with_exposed_provenance_mut(caller.registers as usize));
+    let registers = Registers(std::ptr::with_exposed_provenance_mut(
+        caller.registers as usize,
+    ));
     let base: Ip = std::ptr::with_exposed_provenance(caller.base as usize);
     // SAFETY: the running lane's context; the target stays cached.
     unsafe {
@@ -344,7 +415,10 @@ pub(crate) fn cross_leaf_call_in_lane(
 ) -> Option<(Registers, Ip)> {
     let form = target.entry.leaf_form();
     let argc = ImmediateLayout::argument_count(i.imm());
-    if form == NOT_LEAF || argc > FIXED_ARGUMENT_COPIES || i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+    if form == NOT_LEAF
+        || argc > FIXED_ARGUMENT_COPIES
+        || i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+    {
         return None;
     }
     let vm = unsafe { vm(cx) };
@@ -360,13 +434,27 @@ pub(crate) fn cross_leaf_call_in_lane(
     if !admits_window_in_lane(vm, target, argc) {
         return None;
     }
-    vm.programs.record_js_jit_lane_entry(target.program(), target.function);
+    vm.programs
+        .record_js_jit_lane_entry(target.program(), target.function);
     // SAFETY: as `script_call_leaf_prove_miss`'s window and leaf.
     unsafe {
         let window = Registers(vm.lane_stack.values.top());
-        let passed = r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
+        let passed =
+            r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm())));
         let caller_program = (*cx).program;
-        let entered = lane_enter_leaf(cx, AdmittedWindow::of(target, passed, argc), window, ip, r, target, form, argc, this, Some(caller_program), false);
+        let entered = lane_enter_leaf(
+            cx,
+            AdmittedWindow::of(target, passed, argc),
+            window,
+            ip,
+            r,
+            target,
+            form,
+            argc,
+            this,
+            Some(caller_program),
+            false,
+        );
         enter_program_in_lane(cx, target.program());
         Some(entered)
     }

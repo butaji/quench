@@ -27,7 +27,9 @@ pub enum World {
 impl World {
     /// The world a byte (`World as u8`, an image file's) names; `None` for any other byte.
     pub fn from_byte(byte: u8) -> Option<Self> {
-        [Self::Open, Self::Locals, Self::Closed].into_iter().find(|world| *world as u8 == byte)
+        [Self::Open, Self::Locals, Self::Closed]
+            .into_iter()
+            .find(|world| *world as u8 == byte)
     }
 }
 
@@ -55,11 +57,19 @@ pub(super) fn world(program: &ResidualProgram) -> World {
         if !cfg!(feature = "source") || imports {
             return World::Open;
         }
-        let Some(demands) = program.source.as_ref().and_then(|source| Engine::standalone_source_demands(&source.text, kind)) else {
+        let Some(demands) = program
+            .source
+            .as_ref()
+            .and_then(|source| Engine::standalone_source_demands(&source.text, kind))
+        else {
             return World::Open;
         };
-        if !demands.eval.is_empty() { World::Open }
-        else if demands.requires_dynamic_source() { World::Locals }
-        else { World::Closed }
+        if !demands.eval.is_empty() {
+            World::Open
+        } else if demands.requires_dynamic_source() {
+            World::Locals
+        } else {
+            World::Closed
+        }
     }
 }

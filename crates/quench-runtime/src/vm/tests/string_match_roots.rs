@@ -135,7 +135,9 @@ fn string_match_search_fallback_roots_converted_input_and_fresh_matcher() {
                             let atom = vm.intern_atom("input");
                             let input = vm.own_property(value, atom).unwrap();
                             assert!(
-                                vm.heap.string(input).is_some_and(|text| text.units()==[0xd800,97])
+                                vm.heap
+                                    .string(input)
+                                    .is_some_and(|text| text.units() == [0xd800, 97])
                             );
                             vm.heap.release_root(owner);
                         }
@@ -290,7 +292,9 @@ fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
                             let atom = vm.intern_atom("input");
                             let input = vm.own_property(value, atom).unwrap();
                             assert!(
-                                vm.heap.string(input).is_some_and(|text| text.units()==[0xd800,97])
+                                vm.heap
+                                    .string(input)
+                                    .is_some_and(|text| text.units() == [0xd800, 97])
                             );
                             vm.heap.release_root(root);
                         }

@@ -1,8 +1,8 @@
 //! A root environment's binding slots, which `LoadCapture` and `StoreCapture` records of a
 //! module's top-level declarations read and write in place, from a frame or an activation.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// A frame run's depth-0 capture slots, read when its capture walk ran: dense ones become
 /// `LaneContext::capture`; whether they are a root environment's, whose binding slots the

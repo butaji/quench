@@ -75,7 +75,8 @@ fn regexp_argument_literals_share_an_object_only_while_no_evaluation_can_tell() 
     // `s.replace(/re/g, y)` and its siblings: while the callee is the realm's String method
     // and the RegExp builtins are intact, the site answers one object per frame
     // (`Vm::regexp_literal_argument_of`); each evaluation still behaves as a fresh one.
-    let program = Engine::specialize(REGEXP_ARGUMENT_LITERAL_SOURCE, "regexp-argument-literal.js").unwrap();
+    let program =
+        Engine::specialize(REGEXP_ARGUMENT_LITERAL_SOURCE, "regexp-argument-literal.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
 }
@@ -105,8 +106,12 @@ fn lane_regexp_exec_keeps_last_index_and_coercion_order() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-regexp-exec.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["0,1,1,2,null,0,1,1,2,TypeError"]);
+    vm.execute(&Engine::specialize(source, "lane-regexp-exec.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["0,1,1,2,null,0,1,1,2,TypeError"]
+    );
 }
 
 #[test]
@@ -129,8 +134,16 @@ fn lane_loops_make_regexp_literals_natively_with_fresh_state() {
       first.test("xabbc");
       print([first.lastIndex, last.lastIndex, first !== last, last.source, last.flags, last.exec("xabbbc")[1], total].join(" "));
     "#;
-    for (policy, osr) in compiled_loop_diagnostics(source, "lane-regexp-literal-loop.js", "run", &["5 0 true a(b+)c g bbb 8970000"]) {
-        assert!(osr.native_region_runs > 0 && osr.exits < osr.native_region_runs, "{policy:?}: {osr:?}");
+    for (policy, osr) in compiled_loop_diagnostics(
+        source,
+        "lane-regexp-literal-loop.js",
+        "run",
+        &["5 0 true a(b+)c g bbb 8970000"],
+    ) {
+        assert!(
+            osr.native_region_runs > 0 && osr.exits < osr.native_region_runs,
+            "{policy:?}: {osr:?}"
+        );
     }
 }
 
@@ -159,5 +172,10 @@ fn compiled_loops_answer_regexp_argument_literals_as_the_interpreter_does() {
     "#;
     // Only the answer is checked: whether the loop's call of `replace` stays native is the
     // call tiers' concern.
-    let _ = compiled_loop_diagnostics(source, "lane-regexp-argument-loop.js", "run", &["bnn 8970000 true 0 qq"]);
+    let _ = compiled_loop_diagnostics(
+        source,
+        "lane-regexp-argument-loop.js",
+        "run",
+        &["bnn 8970000 true 0 qq"],
+    );
 }

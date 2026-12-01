@@ -6,15 +6,13 @@ use super::window_steps::tests::{agree, run};
 #[test]
 fn a_generator_stepped_from_native_code_makes_no_frame() {
     // `Array.from` steps the generator as the native `next`: a lane run rooted at its record.
-    let (lines, made) = run(
-        r#"
+    let (lines, made) = run(r#"
         function* range(n) { for (let i = 0; i < n; i++) yield i; }
         let total = 0;
         for (let round = 0; round < 50; round++) total += Array.from(range(10)).length;
         const it = range(2);
         print([total, JSON.stringify(Array.from(it)), JSON.stringify(it.next())].join(" "));
-        "#,
-    );
+        "#);
     assert_eq!(lines, ["500 [0,1] {\"done\":true}"]);
     assert_eq!(made, 0, "a native step made a frame");
 }
@@ -35,7 +33,9 @@ fn native_steps_throw_and_return_through_a_generators_handlers() {
     );
     assert_eq!(
         lines,
-        [r#"caught x fin {"value":3,"done":false} {"done":true} {"done":true} fin {"value":5,"done":true} {"done":true} early"#]
+        [
+            r#"caught x fin {"value":3,"done":false} {"done":true} {"done":true} fin {"value":5,"done":true} {"done":true} early"#
+        ]
     );
 }
 

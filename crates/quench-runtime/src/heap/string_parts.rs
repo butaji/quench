@@ -1,21 +1,39 @@
 //! Strings of parts (`JsString::from_parts`): traced while they are parts, and written out as
 //! flat text on first read.
-use super::*;
 use super::records::{ParallelRecordMarks, StringRecordSpace};
+use super::*;
 use crate::vm::wtf16::{Part, Parts, Units};
 
 /// The strings the just-marked string `record_id` is made of, pushed onto `work`.
-pub(super) fn trace_parts(records: &mut StringRecordSpace, record_id: RecordId, work: &mut Vec<Value>) {
+pub(super) fn trace_parts(
+    records: &mut StringRecordSpace,
+    record_id: RecordId,
+    work: &mut Vec<Value>,
+) {
     // SAFETY: the caller just marked the record, so it is occupied.
-    let Some(parts) = (unsafe { records.get_live(record_id) }).parts().copied() else { return };
-    parts.for_each_text(|part| if !mark_leaf_part(|id| mark_flat(records, id), part) { work.push(Value::direct_string(part)) });
+    let Some(parts) = (unsafe { records.get_live(record_id) }).parts().copied() else {
+        return;
+    };
+    parts.for_each_text(|part| {
+        if !mark_leaf_part(|id| mark_flat(records, id), part) {
+            work.push(Value::direct_string(part))
+        }
+    });
 }
 
 /// `trace_parts` through a parallel view.
-pub(super) fn trace_parts_if_new(records: &ParallelRecordMarks<'_, JsString>, record_id: RecordId, work: &mut Vec<Value>) {
+pub(super) fn trace_parts_if_new(
+    records: &ParallelRecordMarks<'_, JsString>,
+    record_id: RecordId,
+    work: &mut Vec<Value>,
+) {
     // SAFETY: the caller's view just marked the occupied record.
     if let Some(parts) = unsafe { records.get(record_id) }.parts() {
-        parts.for_each_text(|part| if !mark_leaf_part(|id| mark_flat_if_new(records, id), part) { work.push(Value::direct_string(part)) });
+        parts.for_each_text(|part| {
+            if !mark_leaf_part(|id| mark_flat_if_new(records, id), part) {
+                work.push(Value::direct_string(part))
+            }
+        });
     }
 }
 
@@ -68,7 +86,10 @@ pub(super) fn mark_flat(records: &mut StringRecordSpace, record_id: RecordId) ->
 }
 
 /// `mark_flat` through a parallel view.
-pub(super) fn mark_flat_if_new(records: &ParallelRecordMarks<'_, JsString>, record_id: RecordId) -> bool {
+pub(super) fn mark_flat_if_new(
+    records: &ParallelRecordMarks<'_, JsString>,
+    record_id: RecordId,
+) -> bool {
     if super::is_small_string(record_id) {
         return false;
     }
@@ -79,7 +100,6 @@ pub(super) fn mark_flat_if_new(records: &ParallelRecordMarks<'_, JsString>, reco
     }
     flat
 }
-
 
 impl Heap {
     /// The string record `record_id`, written out first if it is parts.
@@ -135,7 +155,9 @@ impl Heap {
                 // SAFETY: as above; written out by the pass before.
                 Part::Text(part_id) => match unsafe { self.written_out_string(part_id) }.units() {
                     Units::Ascii(bytes) => bytes,
-                    Units::Latin1(_) | Units::Wide(_) => unreachable!("a part is ASCII (`Vm::string_of_parts`)"),
+                    Units::Latin1(_) | Units::Wide(_) => {
+                        unreachable!("a part is ASCII (`Vm::string_of_parts`)")
+                    }
                 },
                 Part::Number(_) => numbers.next().expect("a text per number").as_slice(),
             }),
@@ -154,7 +176,11 @@ impl Heap {
             .parts()
             .expect("the caller found parts");
         let text = self.parts_text(&parts);
-        let record = self.string_records.base_ptr().expect("a live record has a space").cast_mut();
+        let record = self
+            .string_records
+            .base_ptr()
+            .expect("a live record has a space")
+            .cast_mut();
         // SAFETY: parts need no drop, no reference to this record is live (a string of parts
         // is read only through `written_out_string`, which writes it out first, and by the
         // collector, which does not run now), and the record is initialized.
@@ -177,7 +203,8 @@ impl Heap {
             unsafe { self.written_out_string(record_id) };
         }
         let mut small = Vec::new();
-        self.small_strings.for_each_live(|local, _| small.push(local));
+        self.small_strings
+            .for_each_live(|local, _| small.push(local));
         for local in small {
             // SAFETY: as above.
             unsafe { self.small_string_text(local) };
@@ -188,7 +215,9 @@ impl Heap {
     /// text, `Vm::keep_eval_text`): its old storage goes once nothing else holds it. False,
     /// and nothing changes, when `value` is no flat string record or `text` is not its text.
     pub(crate) fn share_string_storage(&mut self, value: Value, text: JsString) -> bool {
-        let Some(record_id) = value.direct_string_index() else { return false };
+        let Some(record_id) = value.direct_string_index() else {
+            return false;
+        };
         if super::small_strings::small_string_local(record_id).is_some() {
             return false;
         }

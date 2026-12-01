@@ -68,7 +68,10 @@ impl Method {
     ];
 
     fn code(self) -> f64 {
-        Self::ALL.iter().position(|method| *method == self).unwrap_or_default() as f64
+        Self::ALL
+            .iter()
+            .position(|method| *method == self)
+            .unwrap_or_default() as f64
     }
 }
 
@@ -103,12 +106,20 @@ fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     let key = c.private_symbol_rooted(Some("kConsoleState"));
     let retained = c.retain(key)?;
-    shared.borrow_mut().builtin_cache.insert(SLOT_KEY.into(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(SLOT_KEY.into(), retained);
     Ok(key)
 }
 
 /// Gives `console` a fresh state.
-fn attach_state(c: &mut Context<'_>, console: RootId, ignore_errors: bool, indent_width: f64) -> Result<RootId, RootedError> {
+fn attach_state(
+    c: &mut Context<'_>,
+    console: RootId,
+    ignore_errors: bool,
+    indent_width: f64,
+) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     let empty = c.string_rooted("");
     put(c, state, INDENT, empty)?;
@@ -129,7 +140,10 @@ fn attach_state(c: &mut Context<'_>, console: RootId, ignore_errors: bool, inden
 fn state(c: &mut Context<'_>, console: RootId) -> Result<RootId, RootedError> {
     let key = slot_key(c)?;
     if c.is_object_rooted(console)? {
-        if let Some(state) = c.own_property_fields_rooted(console, key)?.and_then(|fields| fields.value) {
+        if let Some(state) = c
+            .own_property_fields_rooted(console, key)?
+            .and_then(|fields| fields.value)
+        {
             return Ok(state);
         }
     }
@@ -150,15 +164,32 @@ pub(super) fn indentation(c: &mut Context<'_>, console: RootId) -> Result<String
 
 /// `kWriteToConsole`: `text` indented by the group indentation, written with a newline to
 /// the console's stream; write errors are ignored unless the console was told otherwise.
-pub(super) fn write_text(c: &mut Context<'_>, console: RootId, stream: Stream, text: &str) -> Result<RootId, RootedError> {
+pub(super) fn write_text(
+    c: &mut Context<'_>,
+    console: RootId,
+    stream: Stream,
+    text: &str,
+) -> Result<RootId, RootedError> {
     let indent = indentation(c, console)?;
-    let mut line = if indent.is_empty() { text.to_owned() } else { format!("{indent}{}", text.replace('\n', &format!("\n{indent}"))) };
+    let mut line = if indent.is_empty() {
+        text.to_owned()
+    } else {
+        format!("{indent}{}", text.replace('\n', &format!("\n{indent}")))
+    };
     line.push('\n');
     let global = super::console_shared_vm::facade(c)?;
     if c.strict_equal_rooted(console, global)? {
         return super::console_shared_vm::write_stream(c, stream, &line);
     }
-    let target = get(c, console, if matches!(stream, Stream::Stdout) { "_stdout" } else { "_stderr" })?;
+    let target = get(
+        c,
+        console,
+        if matches!(stream, Stream::Stdout) {
+            "_stdout"
+        } else {
+            "_stderr"
+        },
+    )?;
     let text = c.string_rooted(&line);
     let state = state(c, console)?;
     let ignore = get(c, state, IGNORE_ERRORS)?;
@@ -176,7 +207,13 @@ pub(super) fn write_text(c: &mut Context<'_>, console: RootId, stream: Stream, t
     Ok(c.undefined())
 }
 
-fn guarded_write(c: &mut Context<'_>, target: RootId, text: RootId, noop: RootId, error_event: RootId) -> Result<(), RootedError> {
+fn guarded_write(
+    c: &mut Context<'_>,
+    target: RootId,
+    text: RootId,
+    noop: RootId,
+    error_event: RootId,
+) -> Result<(), RootedError> {
     let count = get(c, target, "listenerCount")?;
     let count = c.call_rooted(count, target, &[error_event])?;
     if c.to_number(count)? == 0.0 {
@@ -194,30 +231,56 @@ fn console_of(c: &mut Context<'_>, receiver: RootId) -> Result<(Method, RootId),
     let code = get(c, data, "method")?;
     let method = Method::ALL[c.to_number(code)? as usize];
     let bound = get(c, data, "console")?;
-    let console = if c.rooted_value(bound).is_some_and(|value| value.is_undefined()) { receiver } else { bound };
+    let console = if c
+        .rooted_value(bound)
+        .is_some_and(|value| value.is_undefined())
+    {
+        receiver
+    } else {
+        bound
+    };
     Ok((method, console))
 }
 
 /// A method's host function, bound to `console` when given.
-fn method_function(c: &mut Context<'_>, name: &str, method: Method, console: Option<RootId>) -> Result<RootId, RootedError> {
+fn method_function(
+    c: &mut Context<'_>,
+    name: &str,
+    method: Method,
+    console: Option<RootId>,
+) -> Result<RootId, RootedError> {
     let data = c.null_object_rooted()?;
     let code = c.number(method.code());
     put(c, data, "method", code)?;
     if let Some(console) = console {
         put(c, data, "console", console)?;
     }
-    c.host_function_named_with_data(crate::host::shared_vm::operation!("consoleMethod"), name, data)
+    c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("consoleMethod"),
+        name,
+        data,
+    )
 }
 
 /// Every console method: the bound console's, else the receiver's.
-pub(crate) fn invoke(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn invoke(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (method, console) = console_of(c, receiver)?;
     run(c, console, method, args)
 }
 
 fn label(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedError> {
     match args.first() {
-        Some(&label) if !c.rooted_value(label).is_some_and(|value| value.is_undefined()) => c.to_string(label),
+        Some(&label)
+            if !c
+                .rooted_value(label)
+                .is_some_and(|value| value.is_undefined()) =>
+        {
+            c.to_string(label)
+        }
         _ => Ok(DEFAULT_LABEL.to_owned()),
     }
 }
@@ -251,7 +314,11 @@ fn format_time(milliseconds: f64) -> String {
     if hours != 0.0 || minutes != 0.0 {
         let fixed = format!("{seconds:.TIME_DIGITS$}");
         let (whole, fraction) = fixed.split_once('.').unwrap_or((&fixed, ""));
-        let lead = if hours != 0.0 { format!("{hours}:{minutes:02}") } else { format!("{minutes}") };
+        let lead = if hours != 0.0 {
+            format!("{hours}:{minutes:02}")
+        } else {
+            format!("{minutes}")
+        };
         let unit = if hours != 0.0 { "h:m" } else { "" };
         return format!("{lead}:{whole:0>2}.{fraction} ({unit}m:ss.mmm)");
     }
@@ -262,17 +329,29 @@ fn format_time(milliseconds: f64) -> String {
     format!("{rounded}ms")
 }
 
-fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) -> Result<RootId, RootedError> {
+fn run(
+    c: &mut Context<'_>,
+    console: RootId,
+    method: Method,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     match method {
         Method::Log | Method::Warn => {
             let text = format::format(c, args)?;
-            let stream = if method == Method::Log { Stream::Stdout } else { Stream::Stderr };
+            let stream = if method == Method::Log {
+                Stream::Stdout
+            } else {
+                Stream::Stderr
+            };
             write_text(c, console, stream, &text)?;
         }
         Method::Dir => {
             let value = arg(c, args, 0);
-            let mut options = Options { custom_inspect: false, ..Options::default() };
+            let mut options = Options {
+                custom_inspect: false,
+                ..Options::default()
+            };
             let given = arg(c, args, 1);
             if c.is_object_rooted(given)? {
                 let depth = get(c, given, "depth")?;
@@ -297,7 +376,10 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
             let label = label(c, args)?;
             let timers = table(c, console, TIMERS)?;
             if !absent(c, timers, &label)? {
-                warn_process(c, &format!("Label '{label}' already exists for console.time()"))?;
+                warn_process(
+                    c,
+                    &format!("Label '{label}' already exists for console.time()"),
+                )?;
                 return Ok(undefined);
             }
             let start = now(c)?;
@@ -308,13 +390,21 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
             let label = label(c, args)?;
             let timers = table(c, console, TIMERS)?;
             if absent(c, timers, &label)? {
-                let name = if method == Method::TimeEnd { "timeEnd" } else { "timeLog" };
+                let name = if method == Method::TimeEnd {
+                    "timeEnd"
+                } else {
+                    "timeLog"
+                };
                 warn_process(c, &format!("No such label '{label}' for console.{name}()"))?;
                 return Ok(undefined);
             }
             let start = get(c, timers, &label)?;
             let elapsed = now(c)? - c.to_number(start)?;
-            let mut line = vec![c.string_rooted("%s: %s"), c.string_rooted(&label), c.string_rooted(&format_time(elapsed))];
+            let mut line = vec![
+                c.string_rooted("%s: %s"),
+                c.string_rooted(&label),
+                c.string_rooted(&format_time(elapsed)),
+            ];
             if method == Method::TimeEnd {
                 let key = c.string_rooted(&label);
                 c.delete_property_rooted(timers, key)?;
@@ -381,7 +471,14 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
             let label = label(c, args)?;
             let counts = table(c, console, COUNTS)?;
             let count = get(c, counts, &label)?;
-            let count = if c.rooted_value(count).is_some_and(|value| value.is_undefined()) { 1.0 } else { c.to_number(count)? + 1.0 };
+            let count = if c
+                .rooted_value(count)
+                .is_some_and(|value| value.is_undefined())
+            {
+                1.0
+            } else {
+                c.to_number(count)? + 1.0
+            };
             let value = c.number(count);
             put(c, counts, &label, value)?;
             let line = c.string_rooted(&format!("{label}: {count}"));
@@ -421,8 +518,17 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
         Method::Table => {
             let data = arg(c, args, 0);
             let properties = arg(c, args, 1);
-            if !c.rooted_value(properties).is_some_and(|value| value.is_undefined()) && !c.is_array_rooted(properties)? {
-                return Err(super::util_shared_vm::argument_type_error(c, properties, "properties", "Array")?);
+            if !c
+                .rooted_value(properties)
+                .is_some_and(|value| value.is_undefined())
+                && !c.is_array_rooted(properties)?
+            {
+                return Err(super::util_shared_vm::argument_type_error(
+                    c,
+                    properties,
+                    "properties",
+                    "Array",
+                )?);
             }
             if !c.is_object_rooted(data)? {
                 return run(c, console, Method::Log, &[data]);
@@ -442,7 +548,11 @@ fn table(c: &mut Context<'_>, console: RootId, name: &str) -> Result<RootId, Roo
 
 /// Defines `console`'s members after its writers: the methods bound to it, the streams,
 /// the error handlers and `Console`, in `CONSOLE_KEYS` order.
-pub(super) fn install_global_members(c: &mut Context<'_>, console: RootId, keys: &[(&str, bool)]) -> Result<(), RootedError> {
+pub(super) fn install_global_members(
+    c: &mut Context<'_>,
+    console: RootId,
+    keys: &[(&str, bool)],
+) -> Result<(), RootedError> {
     let process = node_state(c)
         .borrow()
         .process_module
@@ -462,8 +572,12 @@ pub(super) fn install_global_members(c: &mut Context<'_>, console: RootId, keys:
             }
             "Console" => class(c)?,
             "profile" | "profileEnd" | "timeStamp" => noop_named(c, key)?,
-            "context" => c.host_function_named(crate::host::shared_vm::operation!("consoleContext"), key)?,
-            "createTask" => c.host_function_named(crate::host::shared_vm::operation!("consoleCreateTask"), key)?,
+            "context" => {
+                c.host_function_named(crate::host::shared_vm::operation!("consoleContext"), key)?
+            }
+            "createTask" => {
+                c.host_function_named(crate::host::shared_vm::operation!("consoleCreateTask"), key)?
+            }
             name => {
                 let method = PROTOTYPE_KEYS
                     .iter()
@@ -491,8 +605,28 @@ fn noop_named(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
 
 /// The members of an inspector console context, which write only to an inspector session.
 const CONTEXT_MEMBERS: [&str; 22] = [
-    "dir", "dirXml", "table", "groupEnd", "clear", "count", "countReset", "profile", "profileEnd", "timeLog", "debug",
-    "error", "info", "log", "warn", "trace", "group", "groupCollapsed", "assert", "time", "timeEnd", "timeStamp",
+    "dir",
+    "dirXml",
+    "table",
+    "groupEnd",
+    "clear",
+    "count",
+    "countReset",
+    "profile",
+    "profileEnd",
+    "timeLog",
+    "debug",
+    "error",
+    "info",
+    "log",
+    "warn",
+    "trace",
+    "group",
+    "groupCollapsed",
+    "assert",
+    "time",
+    "timeEnd",
+    "timeStamp",
 ];
 
 /// `console.context(name)`: a console of no-op methods.
@@ -506,14 +640,22 @@ pub(crate) fn context(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
 }
 
 /// `console.createTask(name)`: a task whose `run(fn)` calls `fn`.
-pub(crate) fn create_task(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_task(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let task = c.object_rooted()?;
     let run = c.host_function_named(crate::host::shared_vm::operation!("consoleTaskRun"), "run")?;
     put(c, task, "run", run)?;
     Ok(task)
 }
 
-pub(crate) fn task_run(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn task_run(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let function = arg(c, args, 0);
     let undefined = c.undefined();
     c.call_rooted(function, undefined, &[])
@@ -526,7 +668,10 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if let Some(class) = shared.borrow().builtin_cache.get(CLASS_KEY).copied() {
         return Ok(class);
     }
-    let class = c.host_constructor_named(crate::host::shared_vm::operation!("consoleConstructor"), "Console")?;
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("consoleConstructor"),
+        "Console",
+    )?;
     let prototype = get(c, class, "prototype")?;
     for &(key, name, method, length) in &PROTOTYPE_KEYS {
         let function = method_function(c, name, method, None)?;
@@ -535,7 +680,10 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.define_named_data_property_rooted(prototype, key, function, true, true, true)?;
     }
     let retained = c.retain(class)?;
-    shared.borrow_mut().builtin_cache.insert(CLASS_KEY.into(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(CLASS_KEY.into(), retained);
     Ok(class)
 }
 
@@ -548,8 +696,14 @@ fn writable(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
 }
 
 fn writable_stream_error(c: &mut Context<'_>, name: &str) -> RootedError {
-    match c.type_error_rooted(&format!("Console expects a writable stream instance for {name}")) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::CONSOLE_WRITABLE_STREAM) {
+    match c.type_error_rooted(&format!(
+        "Console expects a writable stream instance for {name}"
+    )) {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::CONSOLE_WRITABLE_STREAM,
+        ) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },
@@ -559,7 +713,11 @@ fn writable_stream_error(c: &mut Context<'_>, name: &str) -> RootedError {
 
 /// `new Console(stdout, stderr, ignoreErrors)` or `new Console({ stdout, stderr,
 /// ignoreErrors, groupIndentation })`; without `new`, constructs.
-pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
         let class = class(c)?;
         return c.construct_rooted(class, class, args);
@@ -576,20 +734,33 @@ pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]
         let indentation = get(c, options, "groupIndentation")?;
         (stdout, stderr, ignore, indentation)
     };
-    let stderr = if c.rooted_value(stderr).is_some_and(|value| value.is_undefined()) { stdout } else { stderr };
+    let stderr = if c
+        .rooted_value(stderr)
+        .is_some_and(|value| value.is_undefined())
+    {
+        stdout
+    } else {
+        stderr
+    };
     if !writable(c, stdout)? {
         return Err(writable_stream_error(c, "stdout"));
     }
     if !writable(c, stderr)? {
         return Err(writable_stream_error(c, "stderr"));
     }
-    let indentation = if c.rooted_value(indentation).is_some_and(|value| value.is_undefined()) {
+    let indentation = if c
+        .rooted_value(indentation)
+        .is_some_and(|value| value.is_undefined())
+    {
         DEFAULT_GROUP_INDENTATION
     } else {
         let maximum = c.number(MAX_GROUP_INDENTATION);
         super::util_shared_vm::validate_integer(c, indentation, "groupIndentation", 0.0, maximum)?
     };
-    let ignore_errors = c.rooted_value(ignore).is_none_or(|value| value.is_undefined()) || c.truthy_rooted(ignore)?;
+    let ignore_errors = c
+        .rooted_value(ignore)
+        .is_none_or(|value| value.is_undefined())
+        || c.truthy_rooted(ignore)?;
     for &(name, _, method, _) in &PROTOTYPE_KEYS {
         let function = method_function(c, name, method, Some(receiver))?;
         put(c, receiver, name, function)?;
@@ -597,7 +768,8 @@ pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]
     define_method(c, receiver, "_stdout", stdout)?;
     define_method(c, receiver, "_stderr", stderr)?;
     for name in ["_stdoutErrorHandler", "_stderrErrorHandler"] {
-        let handler = c.host_function_named(crate::host::shared_vm::operation!("consoleNoop"), "")?;
+        let handler =
+            c.host_function_named(crate::host::shared_vm::operation!("consoleNoop"), "")?;
         define_method(c, receiver, name, handler)?;
     }
     let ignore = c.boolean(ignore_errors);
@@ -613,5 +785,6 @@ pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]
 /// Whether `table` has no entry `name`.
 fn absent(c: &mut Context<'_>, table: RootId, name: &str) -> Result<bool, RootedError> {
     let value = get(c, table, name)?;
-    Ok(c.rooted_value(value).is_some_and(|value| value.is_undefined()))
+    Ok(c.rooted_value(value)
+        .is_some_and(|value| value.is_undefined()))
 }

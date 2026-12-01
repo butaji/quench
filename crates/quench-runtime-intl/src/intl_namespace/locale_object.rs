@@ -178,7 +178,11 @@ impl Vm {
     }
 
     /// The canonical form of a tag the `Intl.Locale` constructor builds.
-    fn canonical_language_tag(&mut self, p: &ResidualProgram, tag: &str) -> Result<String, JsError> {
+    fn canonical_language_tag(
+        &mut self,
+        p: &ResidualProgram,
+        tag: &str,
+    ) -> Result<String, JsError> {
         canonical_locale(tag).ok_or_else(|| self.range_error(p, "invalid language tag".into()))
     }
 

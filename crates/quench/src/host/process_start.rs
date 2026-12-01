@@ -62,12 +62,19 @@ const STANDARD_STREAMS: libc::c_int = 3;
 #[cfg(unix)]
 fn open_standard_streams() {
     let mut streams: [libc::pollfd; STANDARD_STREAMS as usize] =
-        std::array::from_fn(|fd| libc::pollfd { fd: fd as libc::c_int, events: 0, revents: 0 });
+        std::array::from_fn(|fd| libc::pollfd {
+            fd: fd as libc::c_int,
+            events: 0,
+            revents: 0,
+        });
     // SAFETY: polls the three descriptors with no timeout; `streams` outlives the call.
     if unsafe { libc::poll(streams.as_mut_ptr(), streams.len() as libc::nfds_t, 0) } < 0 {
         return;
     }
-    for _ in streams.iter().filter(|stream| stream.revents & libc::POLLNVAL != 0) {
+    for _ in streams
+        .iter()
+        .filter(|stream| stream.revents & libc::POLLNVAL != 0)
+    {
         // SAFETY: opens a path; the lowest free descriptor is the closed standard one.
         unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDWR) };
     }

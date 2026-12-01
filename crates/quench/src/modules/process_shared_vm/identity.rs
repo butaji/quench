@@ -1,36 +1,53 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
-use crate::modules::js::node_state;
 use super::*;
+use crate::modules::js::node_state;
 
 /// The process's arguments, executable and ids on `process`. A restored startup snapshot
 /// (`Host::resume`) holds another process's, which these replace in place.
-pub(super) fn install_identity(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+pub(super) fn install_identity(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     // A build-time evaluation keeps them unread until the entry reads them, when its gate
     // refuses the initializer: they are this process's, not the image's.
     if crate::aot::prefix::active() {
         set_text(context, process, "arch", process_state::architecture())?;
         set_text(context, process, "platform", &process_state::platform())?;
         let exec_argv = node_state(context).borrow().exec_argv.clone();
-        let exec_argv = exec_argv.iter().map(|value| context.string_rooted(value)).collect::<Vec<_>>();
+        let exec_argv = exec_argv
+            .iter()
+            .map(|value| context.string_rooted(value))
+            .collect::<Vec<_>>();
         let exec_argv = context.array_rooted(&exec_argv)?;
         install(context, process, "execArgv", exec_argv)?;
-        let initializer = context.host_function(crate::host::shared_vm::operation!("processIdentityInitialize"))?;
+        let initializer = context.host_function(crate::host::shared_vm::operation!(
+            "processIdentityInitialize"
+        ))?;
         return context.define_lazy_data_properties_rooted(process, IDENTITY, true, initializer);
     }
     // A startup image's dumping run leaves them all unread, in their eager order: each run that
     // maps the image builds its own at the first read (`refresh_identity`), and a run that
     // never reads them, P0's, never builds them (38K instructions of its start, 2026-11-29).
     if crate::host::startup_image::dumping() {
-        let initializer = context.host_function(crate::host::shared_vm::operation!("processIdentityInitialize"))?;
-        return context.define_lazy_data_properties_rooted(process, IMAGE_IDENTITY, true, initializer);
+        let initializer = context.host_function(crate::host::shared_vm::operation!(
+            "processIdentityInitialize"
+        ))?;
+        return context.define_lazy_data_properties_rooted(
+            process,
+            IMAGE_IDENTITY,
+            true,
+            initializer,
+        );
     }
     install_identity_now(context, process)
 }
 
 /// Every member `install_identity_now` defines, in its order: the lazy group a startup image
 /// holds.
-const IMAGE_IDENTITY: &[&str] = &["argv", "execArgv", "arch", "platform", "execPath", "argv0", "pid", "ppid"];
+const IMAGE_IDENTITY: &[&str] = &[
+    "argv", "execArgv", "arch", "platform", "execPath", "argv0", "pid", "ppid",
+];
 
 /// The members of `install_identity` that a build-time evaluation keeps lazy: the target's
 /// architecture and platform are the image's too, as are its Node options (`execArgv`: an
@@ -38,7 +55,11 @@ const IMAGE_IDENTITY: &[&str] = &["argv", "execArgv", "arch", "platform", "execP
 const IDENTITY: &[&str] = &["argv", "execPath", "argv0", "pid", "ppid"];
 
 /// `install_identity`'s lazy initializer.
-pub(crate) fn initialize_identity(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn initialize_identity(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let process = process_root(context)?;
     install_identity_now(context, process)?;
     Ok(context.undefined())
@@ -46,11 +67,16 @@ pub(crate) fn initialize_identity(context: &mut NativeContext<'_>, _: RootId, _:
 
 /// The installed `process`.
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    node_state(context).borrow().process_module
+    node_state(context)
+        .borrow()
+        .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
-fn install_identity_now(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+fn install_identity_now(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     let shared_state = node_state(context);
     let argv = shared_state.borrow().process_argv.clone();
     let exec_argv = shared_state.borrow().exec_argv.clone();
@@ -67,8 +93,8 @@ fn install_identity_now(context: &mut NativeContext<'_>, process: RootId) -> Res
     }
     set_text(context, process, "arch", process_state::architecture())?;
     set_text(context, process, "platform", &process_state::platform())?;
-    let executable =
-        crate::shared_run::current_executable().map_err(|error| RootedError::host(error.to_string()))?;
+    let executable = crate::shared_run::current_executable()
+        .map_err(|error| RootedError::host(error.to_string()))?;
     let host_argv0 = std::env::args_os().next().map(std::path::PathBuf::from);
     // In the parallel harness the runner itself embeds Quench, so its argv0
     // matches current_exe even though the harness selects a separate Node CLI
@@ -135,9 +161,18 @@ pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), Ro
 }
 
 /// `process.hrtime` with its `bigint`, and `process.__irMark` under `QUENCH_DEV=ir-mark`.
-pub(super) fn install_clocks(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
-    let hrtime = context.host_function_named(crate::host::shared_vm::operation!("processHrtime"), "hrtime")?;
-    let bigint = context.host_function_named(crate::host::shared_vm::operation!("processHrtimeBigint"), "bigint")?;
+pub(super) fn install_clocks(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
+    let hrtime = context.host_function_named(
+        crate::host::shared_vm::operation!("processHrtime"),
+        "hrtime",
+    )?;
+    let bigint = context.host_function_named(
+        crate::host::shared_vm::operation!("processHrtimeBigint"),
+        "bigint",
+    )?;
     install(context, hrtime, "bigint", bigint)?;
     install(context, process, "hrtime", hrtime)?;
     if quench_runtime::trace::Dev::IrMark.on() {
@@ -249,7 +284,9 @@ fn install_frozen(
     if context.define_data_property_rooted(object, key, value, false, true, false)? {
         Ok(())
     } else {
-        Err(RootedError::host(format!("cannot install frozen process.config member {name}")))
+        Err(RootedError::host(format!(
+            "cannot install frozen process.config member {name}"
+        )))
     }
 }
 
@@ -267,10 +304,7 @@ pub(super) fn install_facts(
     install(context, process, property, object)
 }
 
-fn fact_value(
-    context: &mut NativeContext<'_>,
-    fact: ProcessFact,
-) -> Result<RootId, RootedError> {
+fn fact_value(context: &mut NativeContext<'_>, fact: ProcessFact) -> Result<RootId, RootedError> {
     match fact {
         ProcessFact::SharedOpenSsl => Ok(context.boolean(process_state::shared_openssl())),
         ProcessFact::Boolean(value) => Ok(context.boolean(value)),
@@ -355,9 +389,6 @@ pub(crate) fn uptime(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let seconds = node_state(context)
-        .borrow()
-        .process_control
-        .uptime();
+    let seconds = node_state(context).borrow().process_control.uptime();
     Ok(context.number(seconds))
 }

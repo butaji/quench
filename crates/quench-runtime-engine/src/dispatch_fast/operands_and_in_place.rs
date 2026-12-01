@@ -7,7 +7,13 @@ use super::*;
 ///
 /// # Safety
 /// As `lane_frame::ScopeReads`: `cx` is the running lane's context, `r` its register file.
-pub(super) unsafe fn window_closure_into(cx: *mut (), r: Registers, _ip: Ip, function: u32, registers: u16) -> Option<Value> {
+pub(super) unsafe fn window_closure_into(
+    cx: *mut (),
+    r: Registers,
+    _ip: Ip,
+    function: u32,
+    registers: u16,
+) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);
@@ -34,7 +40,9 @@ pub(super) fn window_closure_value_in_lane(
     let code = unsafe { &*(*cx).code };
     let parent = unsafe { (*cx).registers }.env();
     // A module's hoisted declaration is its instance's closure, which the interpreter returns.
-    if owner == quench_runtime::vm::ROOT_FUNCTION_ID && vm.is_module_function(unsafe { (*cx).program }, function) {
+    if owner == quench_runtime::vm::ROOT_FUNCTION_ID
+        && vm.is_module_function(unsafe { (*cx).program }, function)
+    {
         return None;
     }
     // A closure that reads nothing of its environment takes none, so the window is not made.
@@ -47,7 +55,16 @@ pub(super) fn window_closure_value_in_lane(
     // innermost activation's and whose environment's parent is the context's.
     let window = |vm: &mut Vm| unsafe {
         let bindings = activation.take_record_bindings();
-        window_environment(vm, code, r.0.add(usize::from(registers)), owner, parent, (*cx).program, r.this(), Some(bindings))
+        window_environment(
+            vm,
+            code,
+            r.0.add(usize::from(registers)),
+            owner,
+            parent,
+            (*cx).program,
+            r.this(),
+            Some(bindings),
+        )
     };
     let value = match vm.closure_template_in_lane(function) {
         // A recorded closure is made from its template once: over another environment where
@@ -96,7 +113,11 @@ pub(super) fn operand_value_in_lane(
 /// A call-out operand's value in the lane: a register's or a program constant's
 /// (`operand_value_in_lane`); a call-out names only those two kinds.
 #[inline(always)]
-pub(super) fn call_operand_in_lane(cx: *mut LaneContext, r: Registers, operand: quench_runtime::bytecode::Operand) -> Value {
+pub(super) fn call_operand_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    operand: quench_runtime::bytecode::Operand,
+) -> Value {
     operand_value_in_lane(cx, r, operand.0).expect("a call-out operand is a register or a constant")
 }
 
@@ -139,7 +160,11 @@ pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i
     // `Value::int_key_offset` is crate-private to quench-runtime; `as_int` is the public
     // int32 view and gives the same result for every value.
     let integer = value.as_int()?;
-    if DECREMENT { integer.checked_sub(1) } else { integer.checked_add(1) }
+    if DECREMENT {
+        integer.checked_sub(1)
+    } else {
+        integer.checked_add(1)
+    }
 }
 
 /// The environment clone of plan `plan` a `CloneEnv` row makes in the lane context `cx` over its
@@ -155,7 +180,12 @@ pub(crate) fn integer_increment<const DECREMENT: bool>(value: Value) -> Option<i
 ///
 /// # Safety
 /// `cx` is the running lane's context and `r` its register file.
-pub(super) unsafe fn clone_environment_of(cx: *mut (), r: Registers, window: u16, plan: u32) -> bool {
+pub(super) unsafe fn clone_environment_of(
+    cx: *mut (),
+    r: Registers,
+    window: u16,
+    plan: u32,
+) -> bool {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     let env_set = !unsafe { (*cx).registers }.env().is_deleted();
@@ -169,10 +199,15 @@ pub(super) unsafe fn clone_environment_of(cx: *mut (), r: Registers, window: u16
             // SAFETY: the context's program outlives the lane run.
             let code = unsafe { &*(*cx).code };
             let body = code.function(vm.frames[frame].function as usize);
-            let Some(clone) = body.environment_clones.get(plan as usize) else { return false };
+            let Some(clone) = body.environment_clones.get(plan as usize) else {
+                return false;
+            };
             // It checks the environment before it allocates the copy, so an error leaves the frame
             // for the general path to raise it from.
-            if vm.clone_frame_environment(frame, &clone.fresh, body.environment_clones.resets(clone)).is_err() {
+            if vm
+                .clone_frame_environment(frame, &clone.fresh, body.environment_clones.resets(clone))
+                .is_err()
+            {
                 return false;
             }
             note_allocation(vm);
@@ -187,28 +222,45 @@ pub(super) unsafe fn clone_environment_of(cx: *mut (), r: Registers, window: u16
     if source.is_deleted() {
         return true;
     }
-    let Some(function) = vm.lane_stack.top_frame().map(|activation| activation.function()) else {
+    let Some(function) = vm
+        .lane_stack
+        .top_frame()
+        .map(|activation| activation.function())
+    else {
         return false;
     };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let body = code.function(function as usize);
-    let Some(clone) = body.environment_clones.get(plan as usize) else { return false };
+    let Some(clone) = body.environment_clones.get(plan as usize) else {
+        return false;
+    };
     // It checks the environment before it allocates the copy, so an error leaves the activation for
     // the general path to raise it from.
-    let Ok(environment) = vm.iteration_environment(source, unsafe { (*cx).program }, function, &clone.fresh, body.environment_clones.resets(clone))
-    else {
+    let Ok(environment) = vm.iteration_environment(
+        source,
+        unsafe { (*cx).program },
+        function,
+        &clone.fresh,
+        body.environment_clones.resets(clone),
+    ) else {
         return false;
     };
     note_allocation(vm);
-    let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) = vm.heap_reads().environment(environment) else {
+    let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+        vm.heap_reads().environment(environment)
+    else {
         unreachable!("an iteration copy is an environment");
     };
     let storage = std::ptr::from_ref(slots);
     // SAFETY: as above; the copy's slot storage never moves while it lives.
     unsafe {
-        entries.add(usize::from(WINDOW_ENVIRONMENT)).write(environment);
-        entries.add(usize::from(WINDOW_SLOTS)).write(std::mem::transmute::<u64, Value>(storage as u64));
+        entries
+            .add(usize::from(WINDOW_ENVIRONMENT))
+            .write(environment);
+        entries
+            .add(usize::from(WINDOW_SLOTS))
+            .write(std::mem::transmute::<u64, Value>(storage as u64));
     }
     true
 }
@@ -244,9 +296,17 @@ pub(super) fn memory_after_step(cx: *mut LaneContext, incoming: MemoryView) -> M
 /// in the running function's registers then. Any other step takes the general path.
 #[cold]
 #[inline(never)]
-pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip) -> Resumed {
+pub(super) fn step_beside_activations_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let Some(function) = vm.lane_stack.top_frame().map(|activation| activation.function()) else {
+    let Some(function) = vm
+        .lane_stack
+        .top_frame()
+        .map(|activation| activation.function())
+    else {
         return Resumed::Exit(exit(ip));
     };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
@@ -256,14 +316,28 @@ pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, r: Registers
     let instruction = body.widened(body.code[pc]);
     // A record that returns its result completes its activation, which the general path does
     // (`general_step_in_lane`); no record follows it in the function.
-    if !instruction.op().steps_with_result() || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+    if !instruction.op().steps_with_result()
+        || instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
+    {
         return Resumed::Exit(exit(ip));
     }
-    let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::of(code))
-        .and_then(|row| row.call_out()).expect("a result step is a call-out row");
-    let operands = operation.operands().read(&code.method_arguments, |operand| call_operand_in_lane(cx, r, operand));
+    let (operation, result) = quench_runtime::staged::Operation::<(), ()>::decode(
+        instruction,
+        quench_runtime::staged::DecodeContext::of(code),
+    )
+    .and_then(|row| row.call_out())
+    .expect("a result step is a call-out row");
+    let operands = operation
+        .operands()
+        .read(&code.method_arguments, |operand| {
+            call_operand_in_lane(cx, r, operand)
+        });
     let value = match unwound_in_place(cx, ip, |vm, code| {
-        let site = quench_runtime::vm::call_out::CallSite { owner: vm.call_out_owner(operation), function, resume: pc + 1 };
+        let site = quench_runtime::vm::call_out::CallSite {
+            owner: vm.call_out_owner(operation),
+            function,
+            resume: pc + 1,
+        };
         vm.call_out(code, site, operation, operands)
     }) {
         Ok(value) => value,
@@ -275,7 +349,14 @@ pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, r: Registers
         r.set(result, value);
     }
     let memory = memory_after_step(cx, unsafe { (*cx).memory });
-    Resumed::At(r, following(ip), Carried { memory, ..Carried::stepped(cx, Carried::script(cx), r, instruction) })
+    Resumed::At(
+        r,
+        following(ip),
+        Carried {
+            memory,
+            ..Carried::stepped(cx, Carried::script(cx), r, instruction)
+        },
+    )
 }
 
 /// Make `operation` of the record at `ip` from the lane, as its general step would: in a
@@ -290,7 +371,9 @@ pub(crate) fn in_place_in_lane<T>(
     ip: Ip,
     operation: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<T, JsError>,
 ) -> Option<T> {
-    made_in_place(cx, ip, operation).map_err(|(error, made)| raised_in_place(cx, ip, error, made, false)).ok()
+    made_in_place(cx, ip, operation)
+        .map_err(|(error, made)| raised_in_place(cx, ip, error, made, false))
+        .ok()
 }
 
 /// `in_place_in_lane` whose raise stays in the lane where the lane can unwind it
@@ -311,7 +394,8 @@ pub(super) fn unwound_in_place<T>(
     ip: Ip,
     operation: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<T, JsError>,
 ) -> Result<T, Ip> {
-    made_in_place(cx, ip, operation).map_err(|(error, made)| raised_in_place(cx, ip, error, made, true))
+    made_in_place(cx, ip, operation)
+        .map_err(|(error, made)| raised_in_place(cx, ip, error, made, true))
 }
 
 /// The raise of an operation made in place at the record `ip`, out of line: the record the run
@@ -321,17 +405,32 @@ pub(super) fn unwound_in_place<T>(
 /// from them (`exit`).
 #[cold]
 #[inline(never)]
-pub(super) fn raised_in_place(cx: *mut LaneContext, ip: Ip, error: JsError, made: InPlaceMade, unwind: bool) -> Ip {
+pub(super) fn raised_in_place(
+    cx: *mut LaneContext,
+    ip: Ip,
+    error: JsError,
+    made: InPlaceMade,
+    unwind: bool,
+) -> Ip {
     let vm = unsafe { vm(cx) };
-    let unwinds = unwind && made != InPlaceMade::Materialized && handler_edges::unwinds_in_lane(&error);
+    let unwinds =
+        unwind && made != InPlaceMade::Materialized && handler_edges::unwinds_in_lane(&error);
     if made == InPlaceMade::Beside && !unwinds {
         // SAFETY: `ip` is a record of the running function's view.
         let pc = unsafe { record_pc(cx, ip) as usize };
-        vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc: pc, frames: vm.frames.len() });
+        vm.lane_deferred = Some(DeferredLaneCall {
+            cx: cx.cast(),
+            call_pc: pc,
+            frames: vm.frames.len(),
+        });
         vm.materialize_deferred_lane();
     }
     vm.lane_completion.raise(error);
-    if unwinds { handler_edges::unwind_raised(cx, ip) } else { exit(ip) }
+    if unwinds {
+        handler_edges::unwind_raised(cx, ip)
+    } else {
+        exit(ip)
+    }
 }
 
 /// The operation of `in_place_in_lane`, made with its record published (frame) or deferred
@@ -351,7 +450,11 @@ pub(super) fn made_in_place<T>(
     vm.lane_stack.note_wasm_pc(pc);
     let beside = vm.lane_stack.has_frames();
     if beside {
-        vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc: pc, frames: vm.frames.len() });
+        vm.lane_deferred = Some(DeferredLaneCall {
+            cx: cx.cast(),
+            call_pc: pc,
+            frames: vm.frames.len(),
+        });
     } else {
         let frame = unsafe { (*cx).frame() };
         vm.frames[frame].pc = pc;
@@ -383,7 +486,8 @@ pub(super) fn made_in_place<T>(
 #[inline(never)]
 pub(super) fn after_nested_collection_in_lane(cx: *mut LaneContext) {
     let vm = unsafe { vm(cx) };
-    vm.lane_stack.enter_generation((vm.cache_epochs.gc, vm.realm.globals));
+    vm.lane_stack
+        .enter_generation((vm.cache_epochs.gc, vm.realm.globals));
     // SAFETY: `cx` is the running context, of this Host.
     unsafe { retire_lane_binding(cx.cast()) };
 }

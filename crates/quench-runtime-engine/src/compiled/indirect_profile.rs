@@ -4,9 +4,9 @@
 //! caller (`profiled_indirect_targets`): the rows say which function is where, so no per-site
 //! cache keeps a second copy of it.
 
+use super::{CompiledProgram, MAX_JIT_PROFILED_INDIRECT_TARGETS, ProgramId, Vm};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{CompiledProgram, MAX_JIT_PROFILED_INDIRECT_TARGETS, ProgramId, Vm};
 use quench_runtime::Value;
 use quench_runtime::tier_surface::{Cell, TableTarget};
 use std::cell::RefCell;
@@ -104,7 +104,12 @@ mod tests {
         hits.note(1, 3);
         hits.note(7, 1);
         let sites = hits.0.borrow();
-        let counts = |site: usize| sites[site].iter().map(|t| (t.function, t.hits)).collect::<Vec<_>>();
+        let counts = |site: usize| {
+            sites[site]
+                .iter()
+                .map(|t| (t.function, t.hits))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(counts(0), [(3, 2), (5, 3), (9, 1)]);
         assert_eq!(counts(1), [(3, 1)]);
     }

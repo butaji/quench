@@ -17,7 +17,9 @@ pub struct LaneStack {
     /// inlines as a guarded switch (`lane_unit::unit`). A link's slot may hold another site's
     /// callee since; this record alone names the site's own. A collection drops the callees it
     /// swept (`forget_dead_callees`).
-    pub call_sites: std::cell::RefCell<rustc_hash::FxHashMap<usize, smallvec::SmallVec<[CallTarget; INLINE_SITE_TARGETS]>>>,
+    pub call_sites: std::cell::RefCell<
+        rustc_hash::FxHashMap<usize, smallvec::SmallVec<[CallTarget; INLINE_SITE_TARGETS]>>,
+    >,
     /// Pairs of a call record's link address and a callee its `call_sites` record holds, direct-mapped
     /// (`noted_slot`): a polymorphic site's steady state re-notes the callees it alternates between, and
     /// a hit here skips the map. Any callee leaving a record empties it.
@@ -169,7 +171,8 @@ pub struct LaneStack {
     /// collection epoch it was found in (`Vm::generator_record_mut`): a step, and a delegate's
     /// step alternating with its delegating generator's, finds them without a heap lookup. A
     /// collection, the only way a generator's cell is freed and its index reused, retires them.
-    pub last_generator: [(Value, u64, *mut crate::vm::activation::GeneratorRecord); LAST_GENERATOR_SLOTS],
+    pub last_generator:
+        [(Value, u64, *mut crate::vm::activation::GeneratorRecord); LAST_GENERATOR_SLOTS],
 }
 
 /// A lane stack a nested run parked (`Vm::nested_lane_run`) with the receiver and environment of
@@ -195,7 +198,9 @@ impl Default for LaneStack {
     fn default() -> Self {
         Self {
             values: LaneValues::with_capacity(LANE_STACK_VALUES),
-            activation_records: std::cell::UnsafeCell::new(LaneActivations::with_capacity(LANE_STACK_ACTIVATIONS)),
+            activation_records: std::cell::UnsafeCell::new(LaneActivations::with_capacity(
+                LANE_STACK_ACTIVATIONS,
+            )),
             plain: PlainFrames {
                 depth: std::cell::Cell::new(0),
                 registers: std::cell::Cell::new(std::ptr::null_mut()),
@@ -214,7 +219,9 @@ impl Default for LaneStack {
             wasm_storage_bytes: 0,
             call_sites: std::cell::RefCell::default(),
             noted: Box::new([const { std::cell::Cell::new(None) }; NOTED_SITE_CALLEES]),
-            linked: Box::new([const { std::cell::Cell::new((0, Value::UNDEFINED)) }; NOTED_SITE_CALLEES]),
+            linked: Box::new(
+                [const { std::cell::Cell::new((0, Value::UNDEFINED)) }; NOTED_SITE_CALLEES],
+            ),
             script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
@@ -242,7 +249,8 @@ impl Default for LaneStack {
             boundary_frames: None,
             wasm_export: None,
             last_window_plan: [None; SHARED_PLANS],
-            last_generator: [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); LAST_GENERATOR_SLOTS],
+            last_generator: [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut());
+                LAST_GENERATOR_SLOTS],
         }
     }
 }
@@ -254,7 +262,6 @@ pub const LANE_STACK_ACTIVATIONS: usize = 1 << 16;
 pub const LANE_STACK_VALUES: usize = 1 << 20;
 
 impl LaneStack {
-
     /// Forget resolved call targets, as the general loop's call target cache is reset.
     #[inline]
     pub fn clear_script_targets(&mut self) {
@@ -273,7 +280,10 @@ impl LaneStack {
         self.js_import = None;
         self.bound_call = None;
         self.forget_noted();
-        self.call_sites.get_mut().retain(|_, targets| { targets.retain(|target| target.identity().is_none_or(&live)); !targets.is_empty() });
+        self.call_sites.get_mut().retain(|_, targets| {
+            targets.retain(|target| target.identity().is_none_or(&live));
+            !targets.is_empty()
+        });
     }
 
     /// Retires everything this stack resolved before the collection that ended under `key`
@@ -311,15 +321,29 @@ impl LaneStack {
 
     /// Every activation, records and plain headers alike (`activation_count`): whether any is.
     #[inline(always)]
-    pub fn has_frames(&self) -> bool { self.activation_count() != 0 }
+    pub fn has_frames(&self) -> bool {
+        self.activation_count() != 0
+    }
 
     /// The chain of the activation at `depth`, the innermost, moved off the stack to the end
     /// of `record`'s, the suspending frame's (`FrameRecord::with_objects`); usually none.
     #[inline(always)]
-    pub fn take_with_objects(&mut self, depth: usize, record: &mut crate::vm::activation::FrameRecord) {
-        if self.with_objects.last().is_some_and(|(owner, _)| *owner >= depth) {
-            let first = self.with_objects.partition_point(|(owner, _)| *owner < depth);
-            record.with_objects_mut().extend(self.with_objects.drain(first..).map(|(_, object)| object));
+    pub fn take_with_objects(
+        &mut self,
+        depth: usize,
+        record: &mut crate::vm::activation::FrameRecord,
+    ) {
+        if self
+            .with_objects
+            .last()
+            .is_some_and(|(owner, _)| *owner >= depth)
+        {
+            let first = self
+                .with_objects
+                .partition_point(|(owner, _)| *owner < depth);
+            record
+                .with_objects_mut()
+                .extend(self.with_objects.drain(first..).map(|(_, object)| object));
         }
     }
 
@@ -327,7 +351,9 @@ impl LaneStack {
     /// `entered` of its chain: what a handler's entry unwinds (`Vm::unwind_handler_scopes`).
     #[inline]
     pub fn unwind_with_objects(&mut self, depth: usize, entered: usize) {
-        let first = self.with_objects.partition_point(|(owner, _)| *owner < depth);
+        let first = self
+            .with_objects
+            .partition_point(|(owner, _)| *owner < depth);
         self.with_objects.truncate(first + entered);
     }
 
@@ -335,7 +361,11 @@ impl LaneStack {
     /// moved to the end of `open`, the suspending frame's (`FrameRecord::active_iterators`).
     #[inline(always)]
     pub fn take_iterators(&mut self, depth: usize, open: &mut Vec<crate::vm::ActiveIterator>) {
-        if self.iterators.last().is_some_and(|(owner, _)| *owner >= depth) {
+        if self
+            .iterators
+            .last()
+            .is_some_and(|(owner, _)| *owner >= depth)
+        {
             let first = self.iterators.partition_point(|(owner, _)| *owner < depth);
             open.extend(self.iterators.drain(first..).map(|(_, iterator)| iterator));
         }
@@ -356,7 +386,9 @@ impl LaneStack {
     ) -> Option<ParameterHome> {
         let (body, entries) = self.window_at(code, heap.object(object)?.window_depth()?)?;
         // SAFETY: an environment activation's window holds a local for each slot the function binds.
-        let arguments = unsafe { ParameterHome::of(entries, body, usize::from(body.arguments_slot?)) }.read(crate::vm::tier_queries::HeapReads::of(heap));
+        let arguments =
+            unsafe { ParameterHome::of(entries, body, usize::from(body.arguments_slot?)) }
+                .read(crate::vm::tier_queries::HeapReads::of(heap));
         (arguments == object).then(|| unsafe { ParameterHome::of(entries, body, slot) })
     }
 
@@ -365,7 +397,11 @@ impl LaneStack {
     #[inline]
     pub fn extend_roots(&self, programs: &ProgramStore, out: &mut Vec<Value>) {
         self.extend_window_roots(programs, out);
-        out.extend(self.frames().filter_map(|frame| frame.script()).map(|script| script.callee));
+        out.extend(
+            self.frames()
+                .filter_map(|frame| frame.script())
+                .map(|script| script.callee),
+        );
         out.extend(self.with_object_roots());
         out.extend(self.side_roots());
         out.extend(self.steps.iter().flat_map(LaneArrayStep::roots));
@@ -376,10 +412,13 @@ impl LaneStack {
 }
 
 impl ParkedLane {
-
     /// Appends to `out` every value the parked run holds.
     #[inline]
-    pub fn extend_roots(&self, programs: &crate::vm::program_store::ProgramStore, out: &mut Vec<Value>) {
+    pub fn extend_roots(
+        &self,
+        programs: &crate::vm::program_store::ProgramStore,
+        out: &mut Vec<Value>,
+    ) {
         self.stack.extend_roots(programs, out);
         let [this, env] = self.innermost;
         crate::vm::activation::extend_this_env_roots(out, this, env);

@@ -160,7 +160,8 @@ pub(crate) const WASM_MODULE_WEIGHED_FUNCTIONS: usize = 64;
 // Native graph, regexp and JS region compile budgets (native_graph, regexp_native, js_compiled)
 // Bounds the working CFG, not the source function. Large unpartitioned native
 // graphs exhausted 14 GiB on a 50 KiB input; callers may choose any nonzero budget.
-pub(crate) const DEFAULT_REGION_INSTRUCTION_BUDGET: std::num::NonZeroUsize = std::num::NonZeroUsize::new(1024).unwrap();
+pub(crate) const DEFAULT_REGION_INSTRUCTION_BUDGET: std::num::NonZeroUsize =
+    std::num::NonZeroUsize::new(1024).unwrap();
 
 /// The largest native search, in bytes of machine code.
 pub const REGEXP_NATIVE_MAX_CODE_BYTES: usize = 256 * 1024;

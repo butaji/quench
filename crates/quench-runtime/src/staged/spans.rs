@@ -7,7 +7,7 @@
 //! fastest scan.
 
 use super::Stage;
-use super::code_units::{code_unit, WIDE_UNIT_BYTES};
+use super::code_units::{WIDE_UNIT_BYTES, code_unit};
 use super::region::Region;
 
 /// The ASCII letters of the case map: 26 of them.
@@ -47,25 +47,40 @@ pub struct UnitSpan<W> {
 /// Whether the units of `needle` are the units of `text` from `start`, one unit at a time; an empty
 /// needle matches. The caller proves `start + needle.length <= text.length`.
 #[inline(always)]
-pub fn equal_at_by_rows<S: Stage>(stage: &mut S, text: UnitSpan<S::Word>, needle: UnitSpan<S::Word>, start: S::Word) -> S::Cond {
+pub fn equal_at_by_rows<S: Stage>(
+    stage: &mut S,
+    text: UnitSpan<S::Word>,
+    needle: UnitSpan<S::Word>,
+    start: S::Word,
+) -> S::Cond {
     let nonempty = stage.ne_imm(needle.length, 0u64);
-    let same = stage.choose(nonempty, #[inline(always)] |stage| {
-        let zero = stage.constant(0);
-        let [index] = stage.loop_words([zero], #[inline(always)] |stage, [index]| {
-            let at = stage.add(start, index);
-            let left = code_unit(stage, text.form.wide(), text.units, at);
-            let right = code_unit(stage, needle.form.wide(), needle.units, index);
-            let same = stage.eq(left, right);
-            let next = stage.add_imm(index, 1u64);
-            let more = stage.ult(next, needle.length);
-            let go_on = stage.all(same, more);
-            // A mismatch stops at its own index, below the length; a full match stops at the length.
-            (go_on, [stage.select(same, next, index)])
-        });
-        let full = stage.eq(index, needle.length);
-        let (one, none) = (stage.constant(1), stage.constant(0));
-        stage.select(full, one, none)
-    }, #[inline(always)] |stage| stage.constant(1));
+    let same = stage.choose(
+        nonempty,
+        #[inline(always)]
+        |stage| {
+            let zero = stage.constant(0);
+            let [index] = stage.loop_words(
+                [zero],
+                #[inline(always)]
+                |stage, [index]| {
+                    let at = stage.add(start, index);
+                    let left = code_unit(stage, text.form.wide(), text.units, at);
+                    let right = code_unit(stage, needle.form.wide(), needle.units, index);
+                    let same = stage.eq(left, right);
+                    let next = stage.add_imm(index, 1u64);
+                    let more = stage.ult(next, needle.length);
+                    let go_on = stage.all(same, more);
+                    // A mismatch stops at its own index, below the length; a full match stops at the length.
+                    (go_on, [stage.select(same, next, index)])
+                },
+            );
+            let full = stage.eq(index, needle.length);
+            let (one, none) = (stage.constant(1), stage.constant(0));
+            stage.select(full, one, none)
+        },
+        #[inline(always)]
+        |stage| stage.constant(1),
+    );
     stage.ne_imm(same, 0u64)
 }
 
@@ -82,52 +97,82 @@ fn last_start<S: Stage>(stage: &mut S, length: S::Word, needle: S::Word) -> (S::
 /// The first index at or after `from` where `needle` occurs in `text`, and whether one does. `from` is
 /// at most the text's length (the rows clamp it).
 #[inline(always)]
-pub fn find_by_rows<S: Stage>(stage: &mut S, text: UnitSpan<S::Word>, needle: UnitSpan<S::Word>, from: S::Word) -> (S::Cond, S::Word) {
+pub fn find_by_rows<S: Stage>(
+    stage: &mut S,
+    text: UnitSpan<S::Word>,
+    needle: UnitSpan<S::Word>,
+    from: S::Word,
+) -> (S::Cond, S::Word) {
     let (fits, last) = last_start(stage, text.length, needle.length);
     let past = stage.ult(last, from);
     let empty = stage.not(fits);
     let none = stage.any(empty, past);
-    let searched = stage.choose(none, #[inline(always)] |stage| stage.constant(u64::MAX), #[inline(always)] |stage| {
-        let [at] = stage.loop_words([from], #[inline(always)] |stage, [at]| {
-            let matched = equal_at_by_rows(stage, text, needle, at);
-            let room = stage.ult(at, last);
-            let unmatched = stage.not(matched);
-            let go_on = stage.all(unmatched, room);
-            let next = stage.add_imm(at, 1u64);
-            let no_room = stage.not(room);
-            let missed = stage.all(unmatched, no_room);
-            let ended = stage.constant(u64::MAX);
-            let stepped = stage.select(go_on, next, at);
-            (go_on, [stage.select(missed, ended, stepped)])
-        });
-        at
-    });
+    let searched = stage.choose(
+        none,
+        #[inline(always)]
+        |stage| stage.constant(u64::MAX),
+        #[inline(always)]
+        |stage| {
+            let [at] = stage.loop_words(
+                [from],
+                #[inline(always)]
+                |stage, [at]| {
+                    let matched = equal_at_by_rows(stage, text, needle, at);
+                    let room = stage.ult(at, last);
+                    let unmatched = stage.not(matched);
+                    let go_on = stage.all(unmatched, room);
+                    let next = stage.add_imm(at, 1u64);
+                    let no_room = stage.not(room);
+                    let missed = stage.all(unmatched, no_room);
+                    let ended = stage.constant(u64::MAX);
+                    let stepped = stage.select(go_on, next, at);
+                    (go_on, [stage.select(missed, ended, stepped)])
+                },
+            );
+            at
+        },
+    );
     (stage.ne_imm(searched, u64::MAX), searched)
 }
 
 /// The last index at or before `from` where `needle` occurs in `text`, and whether one does: `from`
 /// is first clamped to the last start the needle fits at.
 #[inline(always)]
-pub fn rfind_by_rows<S: Stage>(stage: &mut S, text: UnitSpan<S::Word>, needle: UnitSpan<S::Word>, from: S::Word) -> (S::Cond, S::Word) {
+pub fn rfind_by_rows<S: Stage>(
+    stage: &mut S,
+    text: UnitSpan<S::Word>,
+    needle: UnitSpan<S::Word>,
+    from: S::Word,
+) -> (S::Cond, S::Word) {
     let (fits, last) = last_start(stage, text.length, needle.length);
     let past = stage.ult(last, from);
     let from = stage.select(past, last, from);
     let empty = stage.not(fits);
-    let searched = stage.choose(empty, #[inline(always)] |stage| stage.constant(u64::MAX), #[inline(always)] |stage| {
-        let [at] = stage.loop_words([from], #[inline(always)] |stage, [at]| {
-            let matched = equal_at_by_rows(stage, text, needle, at);
-            let room = stage.ne_imm(at, 0u64);
-            let unmatched = stage.not(matched);
-            let go_on = stage.all(unmatched, room);
-            let previous = stage.add_imm(at, u64::MAX);
-            let no_room = stage.not(room);
-            let missed = stage.all(unmatched, no_room);
-            let ended = stage.constant(u64::MAX);
-            let stepped = stage.select(go_on, previous, at);
-            (go_on, [stage.select(missed, ended, stepped)])
-        });
-        at
-    });
+    let searched = stage.choose(
+        empty,
+        #[inline(always)]
+        |stage| stage.constant(u64::MAX),
+        #[inline(always)]
+        |stage| {
+            let [at] = stage.loop_words(
+                [from],
+                #[inline(always)]
+                |stage, [at]| {
+                    let matched = equal_at_by_rows(stage, text, needle, at);
+                    let room = stage.ne_imm(at, 0u64);
+                    let unmatched = stage.not(matched);
+                    let go_on = stage.all(unmatched, room);
+                    let previous = stage.add_imm(at, u64::MAX);
+                    let no_room = stage.not(room);
+                    let missed = stage.all(unmatched, no_room);
+                    let ended = stage.constant(u64::MAX);
+                    let stepped = stage.select(go_on, previous, at);
+                    (go_on, [stage.select(missed, ended, stepped)])
+                },
+            );
+            at
+        },
+    );
     (stage.ne_imm(searched, u64::MAX), searched)
 }
 
@@ -139,9 +184,15 @@ pub(crate) fn concrete_units<'a>(span: UnitSpan<u64>) -> crate::vm::wtf16::Units
     // SAFETY: a Concrete span names the live units of a string the caller holds for the call.
     unsafe {
         match span.form {
-            SpanForm::Ascii => Units::Ascii(std::slice::from_raw_parts(span.units as *const u8, length)),
-            SpanForm::Latin1 => Units::Latin1(std::slice::from_raw_parts(span.units as *const u8, length)),
-            SpanForm::Wide => Units::Wide(std::slice::from_raw_parts(span.units as *const u16, length)),
+            SpanForm::Ascii => {
+                Units::Ascii(std::slice::from_raw_parts(span.units as *const u8, length))
+            }
+            SpanForm::Latin1 => {
+                Units::Latin1(std::slice::from_raw_parts(span.units as *const u8, length))
+            }
+            SpanForm::Wide => {
+                Units::Wide(std::slice::from_raw_parts(span.units as *const u16, length))
+            }
         }
     }
 }
@@ -151,9 +202,21 @@ pub(crate) fn concrete_units<'a>(span: UnitSpan<u64>) -> crate::vm::wtf16::Units
 pub(crate) fn concrete_span(units: crate::vm::wtf16::Units<'_>) -> UnitSpan<u64> {
     use crate::vm::wtf16::Units;
     match units {
-        Units::Ascii(bytes) => UnitSpan { form: SpanForm::Ascii, units: bytes.as_ptr() as u64, length: bytes.len() as u64 },
-        Units::Latin1(bytes) => UnitSpan { form: SpanForm::Latin1, units: bytes.as_ptr() as u64, length: bytes.len() as u64 },
-        Units::Wide(wide) => UnitSpan { form: SpanForm::Wide, units: wide.as_ptr() as u64, length: wide.len() as u64 },
+        Units::Ascii(bytes) => UnitSpan {
+            form: SpanForm::Ascii,
+            units: bytes.as_ptr() as u64,
+            length: bytes.len() as u64,
+        },
+        Units::Latin1(bytes) => UnitSpan {
+            form: SpanForm::Latin1,
+            units: bytes.as_ptr() as u64,
+            length: bytes.len() as u64,
+        },
+        Units::Wide(wide) => UnitSpan {
+            form: SpanForm::Wide,
+            units: wide.as_ptr() as u64,
+            length: wide.len() as u64,
+        },
     }
 }
 
@@ -182,30 +245,62 @@ fn store_unit<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Wor
 #[inline(always)]
 fn each_unit<S: Stage>(stage: &mut S, length: S::Word, mut body: impl FnMut(&mut S, S::Word)) {
     let some = stage.ne_imm(length, 0u64);
-    stage.choose(some, #[inline(always)] |stage| {
-        let zero = stage.constant(0);
-        let [_] = stage.loop_words([zero], #[inline(always)] |stage, [index]| {
-            body(stage, index);
-            let next = stage.add_imm(index, 1u64);
-            (stage.ult(next, length), [next])
-        });
-        stage.constant(0)
-    }, #[inline(always)] |stage| stage.constant(0));
+    stage.choose(
+        some,
+        #[inline(always)]
+        |stage| {
+            let zero = stage.constant(0);
+            let [_] = stage.loop_words(
+                [zero],
+                #[inline(always)]
+                |stage, [index]| {
+                    body(stage, index);
+                    let next = stage.add_imm(index, 1u64);
+                    (stage.ult(next, length), [next])
+                },
+            );
+            stage.constant(0)
+        },
+        #[inline(always)]
+        |stage| stage.constant(0),
+    );
 }
 
 /// The `length` units at `source` written to `target`, both of one width; the runs do not overlap.
 #[inline(always)]
-pub fn copy_by_rows<S: Stage>(stage: &mut S, wide: bool, target: S::Word, source: S::Word, length: S::Word) {
-    each_unit(stage, length, #[inline(always)] |stage, index| {
-        let unit = code_unit(stage, wide, source, index);
-        store_unit(stage, wide, target, index, unit);
-    });
+pub fn copy_by_rows<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    target: S::Word,
+    source: S::Word,
+    length: S::Word,
+) {
+    each_unit(
+        stage,
+        length,
+        #[inline(always)]
+        |stage, index| {
+            let unit = code_unit(stage, wide, source, index);
+            store_unit(stage, wide, target, index, unit);
+        },
+    );
 }
 
 /// `unit` written to each of the `length` units at `target`.
 #[inline(always)]
-pub fn fill_by_rows<S: Stage>(stage: &mut S, wide: bool, target: S::Word, unit: S::Word, length: S::Word) {
-    each_unit(stage, length, #[inline(always)] |stage, index| store_unit(stage, wide, target, index, unit));
+pub fn fill_by_rows<S: Stage>(
+    stage: &mut S,
+    wide: bool,
+    target: S::Word,
+    unit: S::Word,
+    length: S::Word,
+) {
+    each_unit(
+        stage,
+        length,
+        #[inline(always)]
+        |stage, index| store_unit(stage, wide, target, index, unit),
+    );
 }
 
 /// The ASCII case map of `byte`, upper or lower: a letter of the other case moves by 32, any
@@ -216,38 +311,71 @@ pub fn case_byte<S: Stage>(stage: &mut S, byte: S::Word, upper: bool) -> S::Word
     let from_first = stage.add_imm(byte, u64::from(first).wrapping_neg());
     let letters = stage.constant(ASCII_LETTERS);
     let letter = stage.ult(from_first, letters);
-    let moved = stage.add_imm(byte, if upper { ASCII_CASE_BIT.wrapping_neg() } else { ASCII_CASE_BIT });
+    let moved = stage.add_imm(
+        byte,
+        if upper {
+            ASCII_CASE_BIT.wrapping_neg()
+        } else {
+            ASCII_CASE_BIT
+        },
+    );
     stage.select(letter, moved, byte)
 }
 
 /// The ASCII case map of the `length` bytes at `source` written to `target`.
 #[inline(always)]
-pub fn case_by_rows<S: Stage>(stage: &mut S, target: S::Word, source: S::Word, length: S::Word, upper: bool) {
-    each_unit(stage, length, #[inline(always)] |stage, index| {
-        let byte = code_unit(stage, false, source, index);
-        let mapped = case_byte(stage, byte, upper);
-        store_unit(stage, false, target, index, mapped);
-    });
+pub fn case_by_rows<S: Stage>(
+    stage: &mut S,
+    target: S::Word,
+    source: S::Word,
+    length: S::Word,
+    upper: bool,
+) {
+    each_unit(
+        stage,
+        length,
+        #[inline(always)]
+        |stage, index| {
+            let byte = code_unit(stage, false, source, index);
+            let mapped = case_byte(stage, byte, upper);
+            store_unit(stage, false, target, index, mapped);
+        },
+    );
 }
 
 /// Whether the ASCII case map changes any of the `length` bytes at `source`.
 #[inline(always)]
-pub fn case_changes_by_rows<S: Stage>(stage: &mut S, source: S::Word, length: S::Word, upper: bool) -> S::Cond {
+pub fn case_changes_by_rows<S: Stage>(
+    stage: &mut S,
+    source: S::Word,
+    length: S::Word,
+    upper: bool,
+) -> S::Cond {
     let some = stage.ne_imm(length, 0u64);
-    let changed = stage.choose(some, #[inline(always)] |stage| {
-        let zero = stage.constant(0);
-        let [index] = stage.loop_words([zero], #[inline(always)] |stage, [index]| {
-            let byte = code_unit(stage, false, source, index);
-            let mapped = case_byte(stage, byte, upper);
-            let same = stage.eq(byte, mapped);
-            let next = stage.add_imm(index, 1u64);
-            let more = stage.ult(next, length);
-            // A change stops at its own index, below the length; no change stops at the length.
-            (stage.all(same, more), [stage.select(same, next, index)])
-        });
-        let unchanged = stage.eq(index, length);
-        let (none, one) = (stage.constant(0), stage.constant(1));
-        stage.select(unchanged, none, one)
-    }, #[inline(always)] |stage| stage.constant(0));
+    let changed = stage.choose(
+        some,
+        #[inline(always)]
+        |stage| {
+            let zero = stage.constant(0);
+            let [index] = stage.loop_words(
+                [zero],
+                #[inline(always)]
+                |stage, [index]| {
+                    let byte = code_unit(stage, false, source, index);
+                    let mapped = case_byte(stage, byte, upper);
+                    let same = stage.eq(byte, mapped);
+                    let next = stage.add_imm(index, 1u64);
+                    let more = stage.ult(next, length);
+                    // A change stops at its own index, below the length; no change stops at the length.
+                    (stage.all(same, more), [stage.select(same, next, index)])
+                },
+            );
+            let unchanged = stage.eq(index, length);
+            let (none, one) = (stage.constant(0), stage.constant(1));
+            stage.select(unchanged, none, one)
+        },
+        #[inline(always)]
+        |stage| stage.constant(0),
+    );
     stage.ne_imm(changed, 0u64)
 }

@@ -1,6 +1,6 @@
 //! ANSI color facts and native util.styleText policy.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{get, is_nullish, set};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_FOREGROUND: u16 = 39;
@@ -13,7 +13,11 @@ pub(crate) fn function(
 ) -> Result<RootId, RootedError> {
     let null = context.null();
     let data = context.array_rooted(&[inspect, null])?;
-    context.host_function_named_with_data(crate::host::shared_vm::operation!("styleText"), "styleText", data)
+    context.host_function_named_with_data(
+        crate::host::shared_vm::operation!("styleText"),
+        "styleText",
+        data,
+    )
 }
 
 #[derive(Clone)]
@@ -272,10 +276,7 @@ fn stream_method(
     let value = get(context, stream, name)?;
     context.is_callable_rooted(value)
 }
-fn node_stream(
-    context: &mut NativeContext<'_>,
-    stream: RootId,
-) -> Result<bool, RootedError> {
+fn node_stream(context: &mut NativeContext<'_>, stream: RootId) -> Result<bool, RootedError> {
     if !context.truthy_rooted(stream)? {
         return Ok(false);
     }
@@ -290,10 +291,7 @@ fn node_stream(
             || (stream_method(context, stream, "pipe")? && stream_method(context, stream, "on")?),
     )
 }
-fn valid_stream(
-    context: &mut NativeContext<'_>,
-    stream: RootId,
-) -> Result<bool, RootedError> {
+fn valid_stream(context: &mut NativeContext<'_>, stream: RootId) -> Result<bool, RootedError> {
     if !context.truthy_rooted(stream)? {
         return Ok(false);
     }
@@ -320,7 +318,11 @@ pub(crate) fn should_colorize(
 ) -> Result<bool, RootedError> {
     // A build-time run asks it as a question of a standard stream's descriptor.
     let fd = get(context, stream, "fd")?;
-    if let Some(fd) = context.rooted_value(fd).and_then(|fd| fd.as_number()).filter(|fd| *fd == 1.0 || *fd == 2.0) {
+    if let Some(fd) = context
+        .rooted_value(fd)
+        .and_then(|fd| fd.as_number())
+        .filter(|fd| *fd == 1.0 || *fd == 2.0)
+    {
         if let Some(colorize) = crate::aot::prefix::colorize(context, fd as i32)? {
             return Ok(colorize);
         }
@@ -378,7 +380,10 @@ fn invalid_format(
         let value = context.call_rooted(inspect, undefined, &[format])?;
         context.to_string(value)?
     };
-    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
-        "The argument 'format' {requirement}. Received {received}"
-    )))
+    Err(throw_plain_coded(
+        context,
+        Plain::TypeError,
+        crate::modules::codes::INVALID_ARG_VALUE,
+        &format!("The argument 'format' {requirement}. Received {received}"),
+    ))
 }

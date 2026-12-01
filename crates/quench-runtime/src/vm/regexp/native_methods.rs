@@ -20,9 +20,9 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match (native, self.heap.get(this)) {
-            (Native::RegExpSource, Some(Cell::RegExp { meta, .. })) => Ok(self
-                .heap
-                .alloc_string(escape_regexp_source(&meta.source))),
+            (Native::RegExpSource, Some(Cell::RegExp { meta, .. })) => {
+                Ok(self.heap.alloc_string(escape_regexp_source(&meta.source)))
+            }
             (Native::RegExpSource, _)
                 if self
                     .realm
@@ -65,7 +65,11 @@ impl Vm {
             .position(|(_, accessor, _)| *accessor == native)
             .map(RegExpFlags::at)
             .ok_or_else(|| JsError("invalid RegExp flag accessor".into()))?;
-        Ok(if flags.contains(flag) { Value::TRUE } else { Value::FALSE })
+        Ok(if flags.contains(flag) {
+            Value::TRUE
+        } else {
+            Value::FALSE
+        })
     }
 
     pub(in crate::vm) fn regexp_flags_native(

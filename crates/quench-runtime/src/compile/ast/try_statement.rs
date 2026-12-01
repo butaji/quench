@@ -238,9 +238,16 @@ impl FunctionCompiler<'_, '_> {
     /// (`Handler::return_target`). Any other body reaches the path only through its own
     /// returns' jumps, so its handlers name neither, and the slot stays a plain local that
     /// may move into a register (`frame_registers::promote`, which keeps named slots).
-    fn resumed_return(&self, return_target: Option<u32>, return_atom: Atom) -> (Option<u32>, Option<u16>) {
+    fn resumed_return(
+        &self,
+        return_target: Option<u32>,
+        return_atom: Atom,
+    ) -> (Option<u32>, Option<u16>) {
         let return_target = return_target.filter(|_| self.generator);
-        (return_target, return_target.and_then(|_| self.local_slot(return_atom)))
+        (
+            return_target,
+            return_target.and_then(|_| self.local_slot(return_atom)),
+        )
     }
 
     fn append_iterator_close_finalizer(
@@ -289,7 +296,9 @@ impl FunctionCompiler<'_, '_> {
                 start: *start,
                 end: *end,
                 target,
-                slot: self.local_slot(error_atom).map(crate::bytecode::ThrownValueSlot::Local),
+                slot: self
+                    .local_slot(error_atom)
+                    .map(crate::bytecode::ThrownValueSlot::Local),
                 return_target: None,
                 return_slot: None,
                 with_depth: self.with_depth,

@@ -4,18 +4,41 @@
 use super::errors::{self, StreamError};
 use super::utils::{self, is_readable_node_stream, is_writable_node_stream};
 use super::{intrinsic, next_tick, on, put_bool, remove_listener};
-use crate::modules::js::{arg, captures, closure, get, is_null, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{
+    Context, Outcome, arg, captures, closure, get, is_null, is_nullish, is_undefined, put,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// The listeners `eos` installs, each sharing one record.
 const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    ("onlegacyfinish", crate::host::shared_vm::marked_operation!("streamEosOnLegacyFinish")),
-    ("onfinish", crate::host::shared_vm::marked_operation!("streamEosOnFinish")),
-    ("onend", crate::host::shared_vm::marked_operation!("streamEosOnEnd")),
-    ("onerror", crate::host::shared_vm::marked_operation!("streamEosOnError")),
-    ("onclose", crate::host::shared_vm::marked_operation!("streamEosOnClose")),
-    ("onclosed", crate::host::shared_vm::marked_operation!("streamEosOnClosed")),
-    ("onrequest", crate::host::shared_vm::marked_operation!("streamEosOnRequest")),
+    (
+        "onlegacyfinish",
+        crate::host::shared_vm::marked_operation!("streamEosOnLegacyFinish"),
+    ),
+    (
+        "onfinish",
+        crate::host::shared_vm::marked_operation!("streamEosOnFinish"),
+    ),
+    (
+        "onend",
+        crate::host::shared_vm::marked_operation!("streamEosOnEnd"),
+    ),
+    (
+        "onerror",
+        crate::host::shared_vm::marked_operation!("streamEosOnError"),
+    ),
+    (
+        "onclose",
+        crate::host::shared_vm::marked_operation!("streamEosOnClose"),
+    ),
+    (
+        "onclosed",
+        crate::host::shared_vm::marked_operation!("streamEosOnClosed"),
+    ),
+    (
+        "onrequest",
+        crate::host::shared_vm::marked_operation!("streamEosOnRequest"),
+    ),
 ];
 
 /// `eos(stream[, options], callback)`, the exported `finished`.
@@ -29,17 +52,29 @@ pub(crate) fn finished(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
 }
 
 /// `eos(stream, options, callback)`: the cleanup function it returns.
-pub(crate) fn eos(c: &mut Context<'_>, stream: RootId, options: RootId, callback: RootId) -> Outcome {
+pub(crate) fn eos(
+    c: &mut Context<'_>,
+    stream: RootId,
+    options: RootId,
+    callback: RootId,
+) -> Outcome {
     let options = if is_nullish(c, options) {
         c.object_rooted()?
     } else {
-        if !c.is_object_rooted(options)? || c.is_array_rooted(options)? || c.is_callable_rooted(options)? {
-            return Err(super::super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+        if !c.is_object_rooted(options)?
+            || c.is_array_rooted(options)?
+            || c.is_callable_rooted(options)?
+        {
+            return Err(super::super::util_shared_vm::argument_type_error(
+                c, options, "options", "Object",
+            )?);
         }
         options
     };
     if !c.is_callable_rooted(callback)? {
-        return Err(super::super::util_shared_vm::argument_type_error(c, callback, "callback", "function")?);
+        return Err(super::super::util_shared_vm::argument_type_error(
+            c, callback, "callback", "function",
+        )?);
     }
     let signal = get(c, options, "signal")?;
     super::super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
@@ -52,7 +87,12 @@ pub(crate) fn eos(c: &mut Context<'_>, stream: RootId, options: RootId, callback
         return eos_web(c, record, stream, signal);
     }
     if !utils::is_node_stream(c, stream)? {
-        let error = errors::invalid_argument_type(c, stream, "stream", "an instance of ReadableStream, WritableStream, or Stream")?;
+        let error = errors::invalid_argument_type(
+            c,
+            stream,
+            "stream",
+            "an instance of ReadableStream, WritableStream, or Stream",
+        )?;
         return Err(c.throw(error));
     }
     let mut readable = get(c, options, "readable")?;
@@ -74,7 +114,8 @@ pub(crate) fn eos(c: &mut Context<'_>, stream: RootId, options: RootId, callback
         let node_readable = c.boolean(node_readable);
         let node_writable = is_writable_node_stream(c, stream)?;
         let node_writable = c.boolean(node_writable);
-        c.strict_equal_rooted(node_readable, readable)? && c.strict_equal_rooted(node_writable, writable)?
+        c.strict_equal_rooted(node_readable, readable)?
+            && c.strict_equal_rooted(node_writable, writable)?
     };
     put_bool(c, record, "willEmitClose", will_emit_close)?;
     let writable_finished = utils::is_writable_finished(c, stream, Some(false))?;
@@ -111,7 +152,10 @@ pub(crate) fn eos(c: &mut Context<'_>, stream: RootId, options: RootId, callback
         on(c, stream, "close", legacy)?;
     }
     let aborted = get(c, stream, "aborted")?;
-    if !will_emit_close && c.rooted_value(aborted).is_some_and(|value| value.as_bool().is_some()) {
+    if !will_emit_close
+        && c.rooted_value(aborted)
+            .is_some_and(|value| value.as_bool().is_some())
+    {
         let onclose = listener(c, "onclose")?;
         on(c, stream, "aborted", onclose)?;
     }
@@ -148,12 +192,15 @@ pub(crate) fn eos(c: &mut Context<'_>, stream: RootId, options: RootId, callback
         let mut readable_only = || -> Result<bool, RootedError> {
             Ok(!writable_flag
                 && (!will_emit_close || utils::is_writable(c, stream)?.is_some_and(|value| value))
-                && (readable_finished == Some(true) || utils::is_readable(c, stream)? == Some(false)))
+                && (readable_finished == Some(true)
+                    || utils::is_readable(c, stream)? == Some(false)))
         };
         let finished = writable_only || readable_only()? || {
             let request = get(c, stream, "req")?;
             let aborted = get(c, stream, "aborted")?;
-            c.truthy_rooted(readable_state)? && c.truthy_rooted(request)? && c.truthy_rooted(aborted)?
+            c.truthy_rooted(readable_state)?
+                && c.truthy_rooted(request)?
+                && c.truthy_rooted(aborted)?
         };
         finished.then_some("onclosed")
     };
@@ -161,9 +208,19 @@ pub(crate) fn eos(c: &mut Context<'_>, stream: RootId, options: RootId, callback
         let settle = listener(c, name)?;
         next_tick(c, settle, &[])?;
     }
-    let cleanup = closure(c, crate::host::shared_vm::operation!("streamEosCleanup"), "cleanup", &[record])?;
+    let cleanup = closure(
+        c,
+        crate::host::shared_vm::operation!("streamEosCleanup"),
+        "cleanup",
+        &[record],
+    )?;
     if c.truthy_rooted(signal)? && !c.truthy_rooted(closed)? {
-        let abort = closure(c, crate::host::shared_vm::operation!("streamEosAbort"), "abort", &[record, signal])?;
+        let abort = closure(
+            c,
+            crate::host::shared_vm::operation!("streamEosAbort"),
+            "abort",
+            &[record, signal],
+        )?;
         let aborted = get(c, signal, "aborted")?;
         if c.truthy_rooted(aborted)? {
             next_tick(c, abort, &[])?;
@@ -181,13 +238,19 @@ fn no_pending_callbacks(c: &mut Context<'_>, state: RootId) -> Result<bool, Root
         return Ok(true);
     }
     let pending = get(c, state, "pendingcb")?;
-    Ok(is_undefined(c, pending) || c.rooted_value(pending).and_then(|value| value.as_number()) == Some(0.0))
+    Ok(is_undefined(c, pending)
+        || c.rooted_value(pending).and_then(|value| value.as_number()) == Some(0.0))
 }
 
 /// `eosWeb(stream, options, callback)`: settle when the web stream's closed promise does.
 fn eos_web(c: &mut Context<'_>, record: RootId, stream: RootId, signal: RootId) -> Outcome {
     if c.truthy_rooted(signal)? {
-        let abort = closure(c, crate::host::shared_vm::operation!("streamEosWebAbort"), "abort", &[record, signal])?;
+        let abort = closure(
+            c,
+            crate::host::shared_vm::operation!("streamEosWebAbort"),
+            "abort",
+            &[record, signal],
+        )?;
         let aborted = get(c, signal, "aborted")?;
         if c.truthy_rooted(aborted)? {
             next_tick(c, abort, &[])?;
@@ -199,7 +262,12 @@ fn eos_web(c: &mut Context<'_>, record: RootId, stream: RootId, signal: RootId) 
     let key = utils::registered_symbol(c, "nodejs.webstream.isClosedPromise")?;
     let closed = c.get_property_rooted(stream, key)?;
     let promise = get(c, closed, "promise")?;
-    let resolver = closure(c, crate::host::shared_vm::operation!("streamEosWebSettled"), "", &[record])?;
+    let resolver = closure(
+        c,
+        crate::host::shared_vm::operation!("streamEosWebSettled"),
+        "",
+        &[record],
+    )?;
     let then = get(c, promise, "then")?;
     c.call_rooted(then, promise, &[resolver, resolver])?;
     let nop = intrinsic(c, |i| i.nop)?;
@@ -210,7 +278,12 @@ pub(crate) fn web_settled(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     let [record] = captures(c)?;
     if !super::truthy_member(c, record, "aborted")? {
         let values = c.array_rooted(args)?;
-        let deliver = closure(c, crate::host::shared_vm::operation!("streamEosWebDeliver"), "", &[record, values])?;
+        let deliver = closure(
+            c,
+            crate::host::shared_vm::operation!("streamEosWebDeliver"),
+            "",
+            &[record, values],
+        )?;
         next_tick(c, deliver, &[])?;
     }
     Ok(c.undefined())
@@ -233,8 +306,15 @@ pub(crate) fn web_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome
 
 /// The user's callback, called once with `this` the stream: no longer after `cleanup`
 /// unless `even_cleaned` (the abort path calls the callback it held before cleaning up).
-fn invoke(c: &mut Context<'_>, record: RootId, args: &[RootId], even_cleaned: bool) -> Result<(), RootedError> {
-    if super::truthy_member(c, record, "called")? || (!even_cleaned && super::truthy_member(c, record, "cleaned")?) {
+fn invoke(
+    c: &mut Context<'_>,
+    record: RootId,
+    args: &[RootId],
+    even_cleaned: bool,
+) -> Result<(), RootedError> {
+    if super::truthy_member(c, record, "called")?
+        || (!even_cleaned && super::truthy_member(c, record, "cleaned")?)
+    {
         return Ok(());
     }
     put_bool(c, record, "called", true)?;
@@ -252,7 +332,13 @@ fn invoke(c: &mut Context<'_>, record: RootId, args: &[RootId], even_cleaned: bo
 
 /// `readableFinished`/`writableFinished` set, `willEmitClose` dropped for a destroyed
 /// stream; whether the callback still waits for the close event.
-fn finished_half(c: &mut Context<'_>, record: RootId, own: &str, other: &str, other_finished: &str) -> Result<(), RootedError> {
+fn finished_half(
+    c: &mut Context<'_>,
+    record: RootId,
+    own: &str,
+    other: &str,
+    other_finished: &str,
+) -> Result<(), RootedError> {
     put_bool(c, record, own, true)?;
     let stream = get(c, record, "stream")?;
     let destroyed = get(c, stream, "destroyed")?;
@@ -260,10 +346,13 @@ fn finished_half(c: &mut Context<'_>, record: RootId, own: &str, other: &str, ot
         put_bool(c, record, "willEmitClose", false)?;
     }
     let live = get(c, stream, other)?;
-    if super::truthy_member(c, record, "willEmitClose")? && (!c.truthy_rooted(live)? || super::truthy_member(c, record, other)?) {
+    if super::truthy_member(c, record, "willEmitClose")?
+        && (!c.truthy_rooted(live)? || super::truthy_member(c, record, other)?)
+    {
         return Ok(());
     }
-    if !super::truthy_member(c, record, other)? || super::truthy_member(c, record, other_finished)? {
+    if !super::truthy_member(c, record, other)? || super::truthy_member(c, record, other_finished)?
+    {
         invoke(c, record, &[], false)?;
     }
     Ok(())
@@ -274,20 +363,38 @@ pub(crate) fn on_legacy_finish(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> 
     let stream = get(c, record, "stream")?;
     let writable = get(c, stream, "writable")?;
     if !c.truthy_rooted(writable)? {
-        finished_half(c, record, "writableFinished", "readable", "readableFinished")?;
+        finished_half(
+            c,
+            record,
+            "writableFinished",
+            "readable",
+            "readableFinished",
+        )?;
     }
     Ok(c.undefined())
 }
 
 pub(crate) fn on_finish(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record] = captures(c)?;
-    finished_half(c, record, "writableFinished", "readable", "readableFinished")?;
+    finished_half(
+        c,
+        record,
+        "writableFinished",
+        "readable",
+        "readableFinished",
+    )?;
     Ok(c.undefined())
 }
 
 pub(crate) fn on_end(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [record] = captures(c)?;
-    finished_half(c, record, "readableFinished", "writable", "writableFinished")?;
+    finished_half(
+        c,
+        record,
+        "readableFinished",
+        "writable",
+        "writableFinished",
+    )?;
     Ok(c.undefined())
 }
 
@@ -304,7 +411,9 @@ fn held_error(c: &mut Context<'_>, stream: RootId) -> Result<Option<RootId>, Roo
     if !c.truthy_rooted(errored)? {
         errored = utils::readable_errored(c, stream)?;
     }
-    let boolean = c.rooted_value(errored).is_some_and(|value| value.as_bool().is_some());
+    let boolean = c
+        .rooted_value(errored)
+        .is_some_and(|value| value.as_bool().is_some());
     Ok((c.truthy_rooted(errored)? && !boolean).then_some(errored))
 }
 
@@ -366,7 +475,12 @@ pub(crate) fn cleanup(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
 fn cleanup_now(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     put_bool(c, record, "cleaned", true)?;
     let stream = get(c, record, "stream")?;
-    for (event, name) in [("aborted", "onclose"), ("complete", "onfinish"), ("abort", "onclose"), ("request", "onrequest")] {
+    for (event, name) in [
+        ("aborted", "onclose"),
+        ("complete", "onfinish"),
+        ("abort", "onclose"),
+        ("request", "onrequest"),
+    ] {
         let listener = get(c, record, name)?;
         remove_listener(c, stream, event, listener)?;
     }
@@ -407,8 +521,13 @@ pub(crate) fn promises_finished(c: &mut Context<'_>, _: RootId, args: &[RootId])
     if !is_nullish(c, options) {
         let cleanup = get(c, options, "cleanup")?;
         if c.truthy_rooted(cleanup)? {
-            if c.rooted_value(cleanup).and_then(|value| value.as_bool()).is_none() {
-                return Err(super::super::util_shared_vm::argument_type_error(c, cleanup, "cleanup", "boolean")?);
+            if c.rooted_value(cleanup)
+                .and_then(|value| value.as_bool())
+                .is_none()
+            {
+                return Err(super::super::util_shared_vm::argument_type_error(
+                    c, cleanup, "cleanup", "boolean",
+                )?);
             }
             auto_cleanup = true;
         }
@@ -416,7 +535,12 @@ pub(crate) fn promises_finished(c: &mut Context<'_>, _: RootId, args: &[RootId])
     let promise = c.pending_promise_rooted()?;
     let holder = c.null_object_rooted()?;
     let auto = c.boolean(auto_cleanup);
-    let callback = closure(c, crate::host::shared_vm::operation!("streamPromisesFinishedSettle"), "", &[promise, holder, auto])?;
+    let callback = closure(
+        c,
+        crate::host::shared_vm::operation!("streamPromisesFinishedSettle"),
+        "",
+        &[promise, holder, auto],
+    )?;
     match super::attempt(eos(c, stream, options, callback))? {
         Ok(cleanup) => put(c, holder, "cleanup", cleanup)?,
         Err(thrown) => c.reject_promise_rooted(promise, thrown)?,
@@ -451,10 +575,20 @@ pub(crate) enum Tolerated {
 }
 
 /// The promise an async disposal returns: settled when the stream finishes.
-pub(crate) fn settle_when_finished(c: &mut Context<'_>, stream: RootId, error: RootId, tolerated: Tolerated) -> Outcome {
+pub(crate) fn settle_when_finished(
+    c: &mut Context<'_>,
+    stream: RootId,
+    error: RootId,
+    tolerated: Tolerated,
+) -> Outcome {
     let promise = c.pending_promise_rooted()?;
     let aborts = c.boolean(matches!(tolerated, Tolerated::Aborts));
-    let callback = closure(c, crate::host::shared_vm::operation!("streamDisposeSettle"), "", &[promise, error, aborts])?;
+    let callback = closure(
+        c,
+        crate::host::shared_vm::operation!("streamDisposeSettle"),
+        "",
+        &[promise, error, aborts],
+    )?;
     let undefined = c.undefined();
     match super::attempt(eos(c, stream, undefined, callback))? {
         Ok(_) => {}
@@ -470,7 +604,8 @@ pub(crate) fn dispose_settle(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
         true
     } else if c.truthy_rooted(aborts)? {
         let name = get(c, error, "name")?;
-        c.string_text(name)?.is_some_and(|name| name == "AbortError")
+        c.string_text(name)?
+            .is_some_and(|name| name == "AbortError")
     } else {
         c.strict_equal_rooted(error, expected)?
     };
@@ -484,7 +619,13 @@ pub(crate) fn dispose_settle(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 }
 
 /// `eos(stream, options, callback)` from Rust with an options record.
-pub(crate) fn eos_with(c: &mut Context<'_>, stream: RootId, readable: Option<bool>, writable: Option<bool>, callback: RootId) -> Outcome {
+pub(crate) fn eos_with(
+    c: &mut Context<'_>,
+    stream: RootId,
+    readable: Option<bool>,
+    writable: Option<bool>,
+    callback: RootId,
+) -> Outcome {
     let options = c.object_rooted()?;
     for (name, value) in [("readable", readable), ("writable", writable)] {
         let value = match value {

@@ -1,18 +1,30 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
 use super::util_module_shared_vm::{process, type_of};
-use crate::modules::js::{arg, define, get, Context};
+use crate::modules::js::{Context, arg, define, get};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// `util.debuglog(set, cb)`: a logger enabled by `NODE_DEBUG`.
-pub(crate) fn debuglog(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn debuglog(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let set = arg(c, args, 0);
     let callback = arg(c, args, 1);
     let state = c.null_object_rooted()?;
     define(c, state, "set", set)?;
     define(c, state, "callback", callback)?;
-    let logger = c.host_function_named_with_data(crate::host::shared_vm::operation!("utilDebugLogger"), "logger", state)?;
-    let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("utilDebugEnabled"), "get", state)?;
+    let logger = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("utilDebugLogger"),
+        "logger",
+        state,
+    )?;
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("utilDebugEnabled"),
+        "get",
+        state,
+    )?;
     let descriptor = c.null_object_rooted()?;
     define(c, descriptor, "get", getter)?;
     let yes = c.boolean(true);
@@ -25,8 +37,12 @@ pub(crate) fn debuglog(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 
 /// Whether `NODE_DEBUG` (a comma list of case-insensitive `*` patterns) names `set`.
 fn debug_enabled(set: &str) -> bool {
-    let Ok(patterns) = std::env::var("NODE_DEBUG") else { return false };
-    patterns.split(',').any(|pattern| wildcard_match(&pattern.to_uppercase(), set))
+    let Ok(patterns) = std::env::var("NODE_DEBUG") else {
+        return false;
+    };
+    patterns
+        .split(',')
+        .any(|pattern| wildcard_match(&pattern.to_uppercase(), set))
 }
 
 fn wildcard_match(pattern: &str, text: &str) -> bool {
@@ -34,7 +50,9 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
         None => pattern == text,
         Some((head, tail)) => {
             text.starts_with(head)
-                && (head.len()..=text.len()).any(|start| text.is_char_boundary(start) && wildcard_match(tail, &text[start..]))
+                && (head.len()..=text.len()).any(|start| {
+                    text.is_char_boundary(start) && wildcard_match(tail, &text[start..])
+                })
         }
     }
 }
@@ -44,7 +62,11 @@ fn debug_set(c: &mut Context<'_>, state: RootId) -> Result<String, RootedError> 
     Ok(c.to_string(set)?.to_uppercase())
 }
 
-pub(crate) fn debug_enabled_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn debug_enabled_get(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let set = debug_set(c, state)?;
     Ok(c.boolean(debug_enabled(&set)))
@@ -52,7 +74,11 @@ pub(crate) fn debug_enabled_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
 
 /// The logger: on its first call it resolves the set's implementation and hands it to the
 /// callback; an enabled set writes `SET pid: message` to stderr.
-pub(crate) fn debug_logger(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn debug_logger(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let set = debug_set(c, state)?;
     let implementations = inspect::primordial(c, "debugImpls")?;
@@ -60,7 +86,11 @@ pub(crate) fn debug_logger(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
     if type_of(c, implementation) == ValueType::Undefined {
         let set_root = c.string_rooted(&set);
         implementation = if debug_enabled(&set) {
-            c.host_function_named_with_data(crate::host::shared_vm::operation!("utilDebugWrite"), "debug", set_root)?
+            c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("utilDebugWrite"),
+                "debug",
+                set_root,
+            )?
         } else {
             c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
         };
@@ -85,7 +115,11 @@ pub(crate) fn noop(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
 }
 
 /// An enabled set's `debug(...args)`.
-pub(crate) fn debug_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn debug_write(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let set = c.host_function_data()?;
     let set = c.to_string(set)?;
     let process = process(c)?;

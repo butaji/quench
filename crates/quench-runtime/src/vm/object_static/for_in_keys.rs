@@ -4,7 +4,10 @@
 
 use super::*;
 use crate::heap::ArrayElements;
-use crate::staged::iteration::{FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE, FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next};
+use crate::staged::iteration::{
+    FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE,
+    FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,
+};
 use crate::vm::enumerable_key_memo::EnumerableSlots;
 
 mod chain_walk;
@@ -112,7 +115,11 @@ impl ForInOwnKeys {
 impl Vm {
     /// The state a for-in over `source` steps (`ForInNext`): its object and key snapshot,
     /// at the first key. `null` and `undefined` list no key.
-    pub(in crate::vm) fn for_in_start(&mut self, p: &ResidualProgram, source: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn for_in_start(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+    ) -> Result<Value, JsError> {
         if source.is_null() || source.is_undefined() {
             let keys = self.array_of(&[]);
             return Ok(self.for_in_state(Value::UNDEFINED, keys));
@@ -141,7 +148,12 @@ impl Vm {
         let state = self.for_in_state_record(object, keys);
         // The new loop steps next: it becomes the active one.
         if let Some(len) = self.heap.array(keys).map(|keys| keys.elements().len()) {
-            self.for_in.active = Some(ActiveForIn { state, object, keys, len });
+            self.for_in.active = Some(ActiveForIn {
+                state,
+                object,
+                keys,
+                len,
+            });
         }
         state
     }
@@ -150,9 +162,15 @@ impl Vm {
     /// the snapshot's validity where `keys` is the one last listed (`staged::iteration`: its
     /// shape and epoch as raw words, else `FOR_IN_NO_MEMO`).
     fn for_in_state_record(&mut self, object: Value, keys: Value) -> Value {
-        let (shape, listed_epoch, slot_words) = self.for_in.own_keys.as_ref().filter(|listed| listed.keys == keys)
-            .map_or((FOR_IN_NO_MEMO, FOR_IN_NO_MEMO, Value::UNDEFINED),
-                |listed| (u64::from(listed.shape), listed.epoch, listed.slot_words));
+        let (shape, listed_epoch, slot_words) = self
+            .for_in
+            .own_keys
+            .as_ref()
+            .filter(|listed| listed.keys == keys)
+            .map_or(
+                (FOR_IN_NO_MEMO, FOR_IN_NO_MEMO, Value::UNDEFINED),
+                |listed| (u64::from(listed.shape), listed.epoch, listed.slot_words),
+            );
         let mut elements = [Value::integer(0); FOR_IN_STATE_LEN];
         elements[FOR_IN_OBJECT] = object;
         elements[FOR_IN_KEYS] = keys;
@@ -160,23 +178,45 @@ impl Vm {
         elements[FOR_IN_EPOCH] = Value::from_bits(listed_epoch);
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
-        if let Some((state, _)) = self.for_in.spare_state.take().filter(|&(_, spared)| spared == epoch) {
-            if self.for_in.active.is_some_and(|active| active.state == state) {
+        if let Some((state, _)) = self
+            .for_in
+            .spare_state
+            .take()
+            .filter(|&(_, spared)| spared == epoch)
+        {
+            if self
+                .for_in
+                .active
+                .is_some_and(|active| active.state == state)
+            {
                 self.for_in.active = None;
             }
-            let values = self.heap.array_mut(state).expect("spared for-in state").elements_mut().make_mut();
-            elements.into_iter().enumerate().for_each(|(index, value)| values.set(index, value));
+            let values = self
+                .heap
+                .array_mut(state)
+                .expect("spared for-in state")
+                .elements_mut()
+                .make_mut();
+            elements
+                .into_iter()
+                .enumerate()
+                .for_each(|(index, value)| values.set(index, value));
             return state;
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
-        let object = crate::heap::ArrayObject::fresh(self.array_proto, ArrayElements::from_slice(&elements));
+        let object =
+            crate::heap::ArrayObject::fresh(self.array_proto, ArrayElements::from_slice(&elements));
         self.heap.alloc_array(object)
     }
 
     /// The next key of the for-in `state` that is still an enumerable property of its
     /// object, past any deleted or made non-enumerable since the snapshot
     /// (EnumerateObjectProperties); `None` once the snapshot is exhausted.
-    pub(in crate::vm) fn for_in_next(&mut self, p: &ResidualProgram, state: Value) -> Result<Option<Value>, JsError> {
+    pub(in crate::vm) fn for_in_next(
+        &mut self,
+        p: &ResidualProgram,
+        state: Value,
+    ) -> Result<Option<Value>, JsError> {
         if let Some(step) = self.for_in_step_listed(state) {
             return Ok(step);
         }
@@ -224,7 +264,10 @@ impl Vm {
     /// object and the last key's exhaustion take.
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
-        let (arrays, objects) = (self.heap.array_record_base()?, self.heap.object_record_base()?);
+        let (arrays, objects) = (
+            self.heap.array_record_base()?,
+            self.heap.object_record_base()?,
+        );
         concrete_for_in_next(arrays, objects, state, self.heap.collection_epoch())
     }
 
@@ -232,7 +275,12 @@ impl Vm {
     /// The loop becomes the active one (`ForInMemo::active`).
     #[inline(always)]
     fn for_in_peek(&mut self, state: Value) -> Option<(Value, Value, Value, usize)> {
-        let cursor = self.heap.array(state)?.elements().get(FOR_IN_CURSOR)?.as_int()?;
+        let cursor = self
+            .heap
+            .array(state)?
+            .elements()
+            .get(FOR_IN_CURSOR)?
+            .as_int()?;
         let cursor = usize::try_from(cursor).ok()?;
         if let Some(active) = self.for_in.active.filter(|active| active.state == state) {
             if cursor >= active.len {
@@ -248,13 +296,22 @@ impl Vm {
     /// read from its state.
     #[cold]
     #[inline(never)]
-    fn for_in_activate(&mut self, state: Value, cursor: usize) -> Option<(Value, Value, Value, usize)> {
+    fn for_in_activate(
+        &mut self,
+        state: Value,
+        cursor: usize,
+    ) -> Option<(Value, Value, Value, usize)> {
         let elements = self.heap.array(state)?.elements();
         let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
         let listed = self.heap.array(keys)?.elements();
         let len = listed.len();
         let key = listed.get(cursor)?;
-        self.for_in.active = Some(ActiveForIn { state, object, keys, len });
+        self.for_in.active = Some(ActiveForIn {
+            state,
+            object,
+            keys,
+            len,
+        });
         Some((object, keys, key, cursor))
     }
 
@@ -265,7 +322,9 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some(array) = self.heap.array_mut(state) else { return };
+        let Some(array) = self.heap.array_mut(state) else {
+            return;
+        };
         if !array.replace_in_place(FOR_IN_CURSOR, next) {
             array.elements_mut().make_mut().set(FOR_IN_CURSOR, next);
         }
@@ -282,7 +341,9 @@ impl Vm {
     /// property of `object`, as a step asks, without a lookup.
     #[inline(always)]
     fn for_in_snapshot_current(&self, object: Value, keys: Value) -> bool {
-        let Some(listed) = self.for_in.own_keys.as_ref() else { return false };
+        let Some(listed) = self.for_in.own_keys.as_ref() else {
+            return false;
+        };
         self.object_data(object)
             .filter(|data| !data.has_side_descriptors())
             .and_then(|data| listed.keys(data.shape(), self.heap.collection_epoch()))
@@ -324,13 +385,18 @@ impl Vm {
         if chain.first().is_none_or(|&(first, _)| first != object) {
             return false;
         }
-        chain.iter().enumerate().all(|(index, &(walked_object, shape))| {
-            self.object_data(walked_object).is_some_and(|data| {
-                data.shape() == shape
-                    && !data.has_side_descriptors()
-                    && chain.get(index + 1).is_none_or(|&(next, _)| data.proto() == next)
+        chain
+            .iter()
+            .enumerate()
+            .all(|(index, &(walked_object, shape))| {
+                self.object_data(walked_object).is_some_and(|data| {
+                    data.shape() == shape
+                        && !data.has_side_descriptors()
+                        && chain
+                            .get(index + 1)
+                            .is_none_or(|&(next, _)| data.proto() == next)
+                })
             })
-        })
     }
 
     /// `object_for_in_key_is_enumerable` for `key` of the snapshot `keys` over `object`. A key the
@@ -338,7 +404,13 @@ impl Vm {
     /// so no lookup is made. Any other step takes the walk, which skips a key deleted or made
     /// non-enumerable since the snapshot.
     #[inline]
-    fn for_in_key_is_enumerable(&mut self, p: &ResidualProgram, object: Value, keys: Value, key: Value) -> Result<bool, JsError> {
+    fn for_in_key_is_enumerable(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        keys: Value,
+        key: Value,
+    ) -> Result<bool, JsError> {
         if self.for_in_walk_holds(object, keys) {
             return Ok(true);
         }
@@ -379,7 +451,14 @@ impl Vm {
 
 impl Vm {
     /// The array of for-in `keys` with `prototype`.
-    pub(super) fn alloc_for_in_key_array(&mut self, keys: crate::heap::ArrayElements, prototype: Value) -> Value {
-        self.heap.alloc_array(crate::heap::ArrayObject::new(Self::empty_object(prototype), keys))
+    pub(super) fn alloc_for_in_key_array(
+        &mut self,
+        keys: crate::heap::ArrayElements,
+        prototype: Value,
+    ) -> Value {
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(prototype),
+            keys,
+        ))
     }
 }

@@ -27,14 +27,30 @@ fn script_directive_completion_survives_declarations_and_preserves_string_units(
                 .eval_global_script_named(&program, source, false, "directive-completion.js")
                 .unwrap();
             match expected {
-                Some(expected) => assert!(vm.heap.string(value).is_some_and(|text| text.host_string() == expected), "{source}"),
+                Some(expected) => assert!(
+                    vm.heap
+                        .string(value)
+                        .is_some_and(|text| text.host_string() == expected),
+                    "{source}"
+                ),
                 None => assert!(value.is_undefined(), "{source}"),
             }
         }
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
-        let value = vm.eval_global_script_named(&program, r"'\ud800'; var x;", false, "directive-completion.js").unwrap();
-        assert!(vm.heap.string(value).is_some_and(|text| text.units().wide().as_ref() == [0xd800]));
+        let value = vm
+            .eval_global_script_named(
+                &program,
+                r"'\ud800'; var x;",
+                false,
+                "directive-completion.js",
+            )
+            .unwrap();
+        assert!(
+            vm.heap
+                .string(value)
+                .is_some_and(|text| text.units().wide().as_ref() == [0xd800])
+        );
     }
 }
 
@@ -89,7 +105,11 @@ class Derived extends Base {
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
         let program = compile(source, "static-block-context.js").unwrap();
         Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!("quench-static-context-{}-{}", std::process::id(), program.specialized));
+        let path = std::env::temp_dir().join(format!(
+            "quench-static-context-{}-{}",
+            std::process::id(),
+            program.specialized
+        ));
         program.write_binary(&path).unwrap();
         let decoded = crate::ResidualProgram::read_binary(&path).unwrap();
         Vm::new(TestHost::default()).execute(&decoded).unwrap();
@@ -118,7 +138,9 @@ fn anonymous_function_definitions_are_named_by_their_plan() {
     for name in ["arrow", "expression", "fallback", "method"] {
         assert!(
             program.functions.iter().any(|function| {
-                function.inferred_name.is_some_and(|atom| program.atoms[atom as usize] == *name)
+                function
+                    .inferred_name
+                    .is_some_and(|atom| program.atoms[atom as usize] == *name)
             }),
             "{name} is named at closure creation"
         );
@@ -135,15 +157,23 @@ fn data_script_literals_are_built_from_their_source_text() {
     // The literal a data script declares is one template step reading the source; one whose
     // object literal semantics differ from JSON.parse (a `__proto__` key), or that is not the
     // whole value, keeps its syntax tree.
-    let steps = |source: &str| Engine::specialize(source, "data_steps.js").unwrap().literal_templates;
+    let steps = |source: &str| {
+        Engine::specialize(source, "data_steps.js")
+            .unwrap()
+            .literal_templates
+    };
     let json_step = |source: &str| {
         steps(source)
             .iter()
             .any(|template| matches!(template.as_ref(), [crate::bytecode::LiteralStep::Json(_)]))
     };
-    assert!(json_step("/* data */ var d = [{\"a\": [1, 2]}, {\"b\": null}];"));
+    assert!(json_step(
+        "/* data */ var d = [{\"a\": [1, 2]}, {\"b\": null}];"
+    ));
     assert!(json_step("module.exports = {\"k\": {\"n\": [true]}}"));
-    assert!(!json_step("var d = {\"__proto__\": {\"a\": 1}, \"b\": [1]};"));
+    assert!(!json_step(
+        "var d = {\"__proto__\": {\"a\": 1}, \"b\": [1]};"
+    ));
     assert!(!json_step("var d = [[1], [2]][0];"));
     assert!(!json_step("var d = f([[1], [2]]);"));
 }

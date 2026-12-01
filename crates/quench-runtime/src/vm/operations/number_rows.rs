@@ -55,14 +55,16 @@ macro_rules! number_relations {
 #[macro_export]
 #[doc(hidden)]
 macro_rules! number_relation_rows {
-    ($consumer:ident) => { $consumer! {
-        Equal => [Equality "==", StrictEquality "==="], equal;
-        NotEqual => [Inequality "!=", StrictInequality "!=="], not_equal;
-        LessThan => [LessThan "<"], less_than;
-        LessEqual => [LessEqualThan "<="], less_equal;
-        GreaterThan => [GreaterThan ">"], greater_than;
-        GreaterEqual => [GreaterEqualThan ">="], greater_equal;
-    }};
+    ($consumer:ident) => {
+        $consumer! {
+            Equal => [Equality "==", StrictEquality "==="], equal;
+            NotEqual => [Inequality "!=", StrictInequality "!=="], not_equal;
+            LessThan => [LessThan "<"], less_than;
+            LessEqual => [LessEqualThan "<="], less_equal;
+            GreaterThan => [GreaterThan ">"], greater_than;
+            GreaterEqual => [GreaterEqualThan ">="], greater_equal;
+        }
+    };
 }
 #[allow(unused_imports)] // the stencil build's supernode rules (`supernode_rules.rs`) name it
 pub(crate) use number_relation_rows;
@@ -163,10 +165,12 @@ macro_rules! number_unary {
 
 /// Each unary operation with the operator that denotes it; consumers take the table.
 macro_rules! number_unary_rows {
-    ($consumer:ident) => { $consumer! {
-        Plus => UnaryPlus, plus;
-        Negate => UnaryNegation, negate;
-    }};
+    ($consumer:ident) => {
+        $consumer! {
+            Plus => UnaryPlus, plus;
+            Negate => UnaryNegation, negate;
+        }
+    };
 }
 pub(crate) use number_unary_rows;
 self::number_unary_rows!(number_unary);
@@ -210,14 +214,16 @@ macro_rules! number_bitwise {
 #[macro_export]
 #[doc(hidden)]
 macro_rules! number_bitwise_rows {
-    ($consumer:ident) => { $consumer! {
-        And => BitwiseAnd, and, "&";
-        Or => BitwiseOR, or, "|";
-        Xor => BitwiseXOR, xor, "^";
-        ShiftLeft => ShiftLeft, shift_left, "<<";
-        ShiftRight => ShiftRight, shift_right, ">>";
-        ShiftRightUnsigned => ShiftRightZeroFill, shift_right_unsigned, ">>>";
-    }};
+    ($consumer:ident) => {
+        $consumer! {
+            And => BitwiseAnd, and, "&";
+            Or => BitwiseOR, or, "|";
+            Xor => BitwiseXOR, xor, "^";
+            ShiftLeft => ShiftLeft, shift_left, "<<";
+            ShiftRight => ShiftRight, shift_right, ">>";
+            ShiftRightUnsigned => ShiftRightZeroFill, shift_right_unsigned, ">>>";
+        }
+    };
 }
 pub(crate) use number_bitwise_rows;
 number_bitwise_rows!(number_bitwise);
@@ -273,7 +279,11 @@ pub fn int32_bitwise_bits(operation: NumberBitwise, left: i32, right: i32) -> i3
 #[inline(always)]
 pub(crate) fn number_bitwise_f64_result(operation: NumberBitwise, left: i32, right: i32) -> f64 {
     let bits = operation.apply(&mut I32BitwiseStage, left, right);
-    if operation.keeps_int32(bits) { f64::from(bits) } else { f64::from(bits as u32) }
+    if operation.keeps_int32(bits) {
+        f64::from(bits)
+    } else {
+        f64::from(bits as u32)
+    }
 }
 
 pub struct NumberF64Stage;
@@ -397,7 +407,11 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) fn truncate_i64(value: f64) -> i64 {
-    if value.is_nan() || value.abs() >= PORTABLE_TRUNCATION_BOUND { i64::MIN } else { value as i64 }
+    if value.is_nan() || value.abs() >= PORTABLE_TRUNCATION_BOUND {
+        i64::MIN
+    } else {
+        value as i64
+    }
 }
 
 /// The integer the Number `value` is, of magnitude at most `SAFE_INTEGER_LIMIT` (`-0` as `0`): its
@@ -409,7 +423,8 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
 #[inline(always)]
 pub fn safe_integer(value: f64) -> Option<i64> {
     let integer = truncate_i64(value);
-    (integer as f64 == value && integer.unsigned_abs() <= SAFE_INTEGER_LIMIT as u64).then_some(integer)
+    (integer as f64 == value && integer.unsigned_abs() <= SAFE_INTEGER_LIMIT as u64)
+        .then_some(integer)
 }
 
 /// The remainder of two integral Numbers of magnitude at most `SAFE_INTEGER_LIMIT`, the
@@ -424,7 +439,11 @@ pub fn integral_remainder(left: f64, right: f64) -> Option<f64> {
         return None;
     }
     let remainder = dividend % divisor;
-    Some(if remainder == 0 { f64::from_bits(left.to_bits() & BINARY64_SIGN_BIT) } else { remainder as f64 })
+    Some(if remainder == 0 {
+        f64::from_bits(left.to_bits() & BINARY64_SIGN_BIT)
+    } else {
+        remainder as f64
+    })
 }
 
 /// Number remainder after operand conversion, the slow path compiled code calls
@@ -444,11 +463,13 @@ pub extern "C" fn number_remainder(left: f64, right: f64) -> f64 {
 pub fn remainder(left: f64, right: f64) -> f64 {
     // Integral operands take the integer remainder (`integral_remainder`, ~15 instructions where
     // `fmod` costs ~170); everything else the float remainder.
-    integral_remainder(left, right).unwrap_or_else(#[inline(always)] || left % right)
+    integral_remainder(left, right).unwrap_or_else(
+        #[inline(always)]
+        || left % right,
+    )
 }
 
 #[path = "number_rows/operator_codes.rs"]
 mod operator_codes;
-pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};
 pub(crate) use operator_codes::unary_operator;
-
+pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};

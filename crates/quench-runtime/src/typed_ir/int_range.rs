@@ -20,81 +20,153 @@ pub struct IntRange {
 
 impl IntRange {
     /// The span of int32: what an int32-represented value holds at widest, and where widening settles.
-    pub const FULL: Self = Self { min: i32::MIN as i64, max: i32::MAX as i64 };
+    pub const FULL: Self = Self {
+        min: i32::MIN as i64,
+        max: i32::MAX as i64,
+    };
 
-    pub(crate) const NON_NEGATIVE: Self = Self { min: 0, max: Self::FULL.max };
+    pub(crate) const NON_NEGATIVE: Self = Self {
+        min: 0,
+        max: Self::FULL.max,
+    };
 
     /// The widest span integer arithmetic over int32s stays within without wrapping an i64,
     /// where widening settles a range that left int32: a result outside it has no range.
-    pub const WORD: Self = Self { min: -(1 << WORD_BITS), max: 1 << WORD_BITS };
+    pub const WORD: Self = Self {
+        min: -(1 << WORD_BITS),
+        max: 1 << WORD_BITS,
+    };
 
     /// The integers a Number holds exactly.
-    pub const EXACT: Self = Self { min: -(1 << EXACT_BITS), max: 1 << EXACT_BITS };
+    pub const EXACT: Self = Self {
+        min: -(1 << EXACT_BITS),
+        max: 1 << EXACT_BITS,
+    };
 
     /// What an int32 observed to be `value` gives a later entry to guard once: its sign.
-    pub const fn entering(value: i32) -> Self { if value >= 0 { Self::NON_NEGATIVE } else { Self::FULL } }
+    pub const fn entering(value: i32) -> Self {
+        if value >= 0 {
+            Self::NON_NEGATIVE
+        } else {
+            Self::FULL
+        }
+    }
 
     pub fn singleton(value: impl Into<i64>) -> Self {
         let value = value.into();
-        Self { min: value, max: value }
+        Self {
+            min: value,
+            max: value,
+        }
     }
 
     pub fn packed() -> Self {
         let half = 1_i64 << (crate::value::NarrowLayout::INTEGER_BITS - 1);
-        Self { min: -half, max: half - 1 }
+        Self {
+            min: -half,
+            max: half - 1,
+        }
     }
 
-    pub fn bounds(min: i64, max: i64) -> Option<Self> { (min <= max).then_some(Self { min, max }) }
+    pub fn bounds(min: i64, max: i64) -> Option<Self> {
+        (min <= max).then_some(Self { min, max })
+    }
 
-    pub fn fits_int32(&self) -> bool { Self::FULL.contains(*self) }
+    pub fn fits_int32(&self) -> bool {
+        Self::FULL.contains(*self)
+    }
 
     /// The range of the binary64 Numbers the integers of `self` round to. Rounding to nearest
     /// is monotone, so the bounds' own are the range's: `self` within `EXACT`, wider beyond.
     pub fn rounded(self) -> Self {
-        Self { min: self.min as f64 as i64, max: self.max as f64 as i64 }
+        Self {
+            min: self.min as f64 as i64,
+            max: self.max as f64 as i64,
+        }
     }
 
     pub fn join(self, other: Self) -> Self {
-        Self { min: self.min.min(other.min), max: self.max.max(other.max) }
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
     }
 
     /// Open upward: the maximum to int32's, or from there to `WORD`'s.
     pub(crate) fn widen_up(self) -> Self {
-        Self { max: if self.max <= Self::FULL.max { Self::FULL.max } else { Self::WORD.max }, ..self }
+        Self {
+            max: if self.max <= Self::FULL.max {
+                Self::FULL.max
+            } else {
+                Self::WORD.max
+            },
+            ..self
+        }
     }
 
     /// Open downward: the minimum to int32's, or from there to `WORD`'s.
     pub(crate) fn widen_down(self) -> Self {
-        Self { min: if self.min >= Self::FULL.min { Self::FULL.min } else { Self::WORD.min }, ..self }
+        Self {
+            min: if self.min >= Self::FULL.min {
+                Self::FULL.min
+            } else {
+                Self::WORD.min
+            },
+            ..self
+        }
     }
 
     /// `self` joined with `next`, each bound `next` moved opened a step (int32's, then
     /// `WORD`'s), so a chain of widenings is finite.
     pub(crate) fn widen(self, next: Self) -> Self {
         let hull = self.join(next);
-        let up = if hull.max > self.max { hull.widen_up() } else { hull };
-        if hull.min < self.min { up.widen_down() } else { up }
+        let up = if hull.max > self.max {
+            hull.widen_up()
+        } else {
+            hull
+        };
+        if hull.min < self.min {
+            up.widen_down()
+        } else {
+            up
+        }
     }
 
     pub fn intersect(self, other: Self) -> Option<Self> {
         Self::bounds(self.min.max(other.min), self.max.min(other.max))
     }
 
-    pub fn contains(self, other: Self) -> bool { self.min <= other.min && other.max <= self.max }
+    pub fn contains(self, other: Self) -> bool {
+        self.min <= other.min && other.max <= self.max
+    }
 
     pub fn add(self, other: Self) -> Option<Self> {
-        Some(Self { min: self.min.checked_add(other.min)?, max: self.max.checked_add(other.max)? })
+        Some(Self {
+            min: self.min.checked_add(other.min)?,
+            max: self.max.checked_add(other.max)?,
+        })
     }
 
     pub fn subtract(self, other: Self) -> Option<Self> {
-        Some(Self { min: self.min.checked_sub(other.max)?, max: self.max.checked_sub(other.min)? })
+        Some(Self {
+            min: self.min.checked_sub(other.max)?,
+            max: self.max.checked_sub(other.min)?,
+        })
     }
 
     pub fn multiply(self, other: Self) -> Option<Self> {
-        let corners = [(self.min, other.min), (self.min, other.max), (self.max, other.min), (self.max, other.max)];
+        let corners = [
+            (self.min, other.min),
+            (self.min, other.max),
+            (self.max, other.min),
+            (self.max, other.max),
+        ];
         let [a, b, c, d] = corners.map(|(left, right)| left.checked_mul(right));
         let products = [a?, b?, c?, d?];
-        Some(Self { min: *products.iter().min()?, max: *products.iter().max()? })
+        Some(Self {
+            min: *products.iter().min()?,
+            max: *products.iter().max()?,
+        })
     }
 
     /// Sign-extended N-bit operands remain sign-extended after &, | or ^.
@@ -105,13 +177,21 @@ impl IntRange {
         let magnitude = [inputs.min, inputs.max].map(|value| value.max(!value) as u64);
         let width = u64::BITS - (magnitude[0] | magnitude[1]).leading_zeros() + 1;
         let half = 1_i64 << (width - 1);
-        Self { min: -half, max: half - 1 }
+        Self {
+            min: -half,
+            max: half - 1,
+        }
     }
 
     pub fn shift_right(self, count: Self) -> Option<Self> {
-        if count.min != count.max { return None; }
+        if count.min != count.max {
+            return None;
+        }
         let shift = (count.min as u32) & crate::value::WORD32_SHIFT_MASK;
-        Some(Self { min: self.min >> shift, max: self.max >> shift })
+        Some(Self {
+            min: self.min >> shift,
+            max: self.max >> shift,
+        })
     }
 
     /// The range of `self >>> count` where `count` is one known shift of nonzero amount. A
@@ -119,11 +199,23 @@ impl IntRange {
     /// operand is reinterpreted as a uint32 first, so only the upper bound of the shifted uint32
     /// is known. A zero shift keeps the uint32, which is not an int32: `None`.
     pub fn shift_right_unsigned(self, count: Self) -> Option<Self> {
-        if count.min != count.max { return None; }
+        if count.min != count.max {
+            return None;
+        }
         let shift = (count.min as u32) & crate::value::WORD32_SHIFT_MASK;
-        if shift == 0 { return None; }
-        if self.min >= 0 { return Some(Self { min: self.min >> shift, max: self.max >> shift }); }
-        Some(Self { min: 0, max: i64::from(u32::MAX >> shift) })
+        if shift == 0 {
+            return None;
+        }
+        if self.min >= 0 {
+            return Some(Self {
+                min: self.min >> shift,
+                max: self.max >> shift,
+            });
+        }
+        Some(Self {
+            min: 0,
+            max: i64::from(u32::MAX >> shift),
+        })
     }
 }
 
@@ -133,35 +225,59 @@ mod tests {
 
     #[test]
     fn signed_width_encloses_bitwise_results_across_zero_and_word_boundaries() {
-        for a in -4..=4 { for b in a..=4 { for c in -4..=4 { for d in c..=4 {
-            let bound = IntRange { min: a, max: b }.bitwise_hull(IntRange { min: c, max: d });
-            for x in a..=b { for y in c..=d {
-                for result in [x & y, x | y, x ^ y] { assert!(bound.contains(IntRange::singleton(result))); }
-            }}
-        }}}}
+        for a in -4..=4 {
+            for b in a..=4 {
+                for c in -4..=4 {
+                    for d in c..=4 {
+                        let bound =
+                            IntRange { min: a, max: b }.bitwise_hull(IntRange { min: c, max: d });
+                        for x in a..=b {
+                            for y in c..=d {
+                                for result in [x & y, x | y, x ^ y] {
+                                    assert!(bound.contains(IntRange::singleton(result)));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for width in 1..=i32::BITS {
             let half = 1_i64 << (width - 1);
             let range = IntRange::bounds(-half, half - 1).unwrap();
             assert_eq!(range.bitwise_hull(range), range);
-            for x in [range.min, -1, 0, range.max] { for y in [range.min, -1, 0, range.max] {
-                for result in [x & y, x | y, x ^ y] { assert!(range.contains(IntRange::singleton(result))); }
-            }}
+            for x in [range.min, -1, 0, range.max] {
+                for y in [range.min, -1, 0, range.max] {
+                    for result in [x & y, x | y, x ^ y] {
+                        assert!(range.contains(IntRange::singleton(result)));
+                    }
+                }
+            }
         }
     }
 
     #[test]
     fn arithmetic_shift_uses_word32_counts_and_closes_packed_bitwise_updates() {
-        for range in [IntRange::FULL, IntRange::packed(), IntRange { min: -1, max: 1 }] {
+        for range in [
+            IntRange::FULL,
+            IntRange::packed(),
+            IntRange { min: -1, max: 1 },
+        ] {
             for count in [-33, -32, -1, 0, 1, 31, 32, 33, 64] {
                 let bound = range.shift_right(IntRange::singleton(count)).unwrap();
                 for value in [range.min, range.max, -1, 0, 1] {
                     if range.contains(IntRange::singleton(value)) {
-                        assert!(bound.contains(IntRange::singleton((value as i32).wrapping_shr(count as u32))));
+                        assert!(bound.contains(IntRange::singleton(
+                            (value as i32).wrapping_shr(count as u32)
+                        )));
                     }
                 }
             }
         }
-        assert_eq!(IntRange::FULL.shift_right(IntRange { min: 0, max: 1 }), None);
+        assert_eq!(
+            IntRange::FULL.shift_right(IntRange { min: 0, max: 1 }),
+            None
+        );
         let packed = IntRange::packed();
         let shifted = packed.shift_right(IntRange::singleton(1)).unwrap();
         for mask in [shifted.min, -1, 0, 1, shifted.max] {
@@ -172,27 +288,66 @@ mod tests {
     #[test]
     fn mathematical_bounds_reject_overflow_and_close_positive_packed_decrement() {
         let packed = IntRange::packed();
-        let positive = packed.intersect(IntRange { min: 1, max: IntRange::FULL.max }).unwrap();
+        let positive = packed
+            .intersect(IntRange {
+                min: 1,
+                max: IntRange::FULL.max,
+            })
+            .unwrap();
         assert!(packed.contains(positive.subtract(IntRange::singleton(1)).unwrap()));
         assert!(!packed.contains(packed.subtract(IntRange::singleton(1)).unwrap()));
         let beyond = |range: Option<IntRange>| !range.unwrap().fits_int32();
         assert!(beyond(IntRange::FULL.add(IntRange::singleton(1))));
         assert!(beyond(IntRange::FULL.subtract(IntRange::singleton(1))));
-        assert_eq!(IntRange::singleton(i32::MIN).subtract(IntRange::singleton(i32::MIN)), Some(IntRange::singleton(0)));
+        assert_eq!(
+            IntRange::singleton(i32::MIN).subtract(IntRange::singleton(i32::MIN)),
+            Some(IntRange::singleton(0))
+        );
         assert!(beyond(IntRange::FULL.multiply(IntRange::singleton(2))));
-        assert!(beyond(IntRange::singleton(i32::MIN).multiply(IntRange::singleton(-1))));
-        assert_eq!(IntRange::singleton(i64::MAX).add(IntRange::singleton(1)), None);
-        assert_eq!(IntRange::singleton(i64::MAX).multiply(IntRange::singleton(2)), None);
-        assert_eq!(IntRange { min: -3, max: 2 }.multiply(IntRange { min: -4, max: 5 }), Some(IntRange { min: -15, max: 12 }));
-        for a in -8..=8 { for b in a..=8 { for c in -8..=8 { for d in c..=8 {
-            let left = IntRange { min: a, max: b };
-            let right = IntRange { min: c, max: d };
-            for x in a..=b { for y in c..=d {
-                assert!(left.multiply(right).unwrap().contains(IntRange::singleton(x * y)));
-                assert!(left.add(right).unwrap().contains(IntRange::singleton(x + y)));
-                assert!(left.subtract(right).unwrap().contains(IntRange::singleton(x - y)));
-            }}
-        }}}}
+        assert!(beyond(
+            IntRange::singleton(i32::MIN).multiply(IntRange::singleton(-1))
+        ));
+        assert_eq!(
+            IntRange::singleton(i64::MAX).add(IntRange::singleton(1)),
+            None
+        );
+        assert_eq!(
+            IntRange::singleton(i64::MAX).multiply(IntRange::singleton(2)),
+            None
+        );
+        assert_eq!(
+            IntRange { min: -3, max: 2 }.multiply(IntRange { min: -4, max: 5 }),
+            Some(IntRange { min: -15, max: 12 })
+        );
+        for a in -8..=8 {
+            for b in a..=8 {
+                for c in -8..=8 {
+                    for d in c..=8 {
+                        let left = IntRange { min: a, max: b };
+                        let right = IntRange { min: c, max: d };
+                        for x in a..=b {
+                            for y in c..=d {
+                                assert!(
+                                    left.multiply(right)
+                                        .unwrap()
+                                        .contains(IntRange::singleton(x * y))
+                                );
+                                assert!(
+                                    left.add(right)
+                                        .unwrap()
+                                        .contains(IntRange::singleton(x + y))
+                                );
+                                assert!(
+                                    left.subtract(right)
+                                        .unwrap()
+                                        .contains(IntRange::singleton(x - y))
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -212,42 +367,106 @@ mod tests {
     #[test]
     fn an_integer_word_and_its_number_agree_within_the_exact_span_and_rounding_is_monotone() {
         assert_eq!(IntRange::EXACT.rounded(), IntRange::EXACT);
-        assert!(IntRange::EXACT.contains(IntRange::singleton(crate::bytecode::MAX_ARRAY_LENGTH as i64)));
+        assert!(IntRange::EXACT.contains(IntRange::singleton(
+            crate::bytecode::MAX_ARRAY_LENGTH as i64
+        )));
         assert!(IntRange::WORD.contains(IntRange::WORD.rounded()));
-        let beyond = IntRange { min: -(1 << 60) - 1, max: (1 << 60) + 1 };
-        assert!(beyond.rounded().contains(IntRange::singleton((1_i64 << 59) + 3)));
-        for value in [beyond.min, -(1 << 57) - 5, 1 << 53 | 1, (1 << 55) + 3, beyond.max] {
+        let beyond = IntRange {
+            min: -(1 << 60) - 1,
+            max: (1 << 60) + 1,
+        };
+        assert!(
+            beyond
+                .rounded()
+                .contains(IntRange::singleton((1_i64 << 59) + 3))
+        );
+        for value in [
+            beyond.min,
+            -(1 << 57) - 5,
+            1 << 53 | 1,
+            (1 << 55) + 3,
+            beyond.max,
+        ] {
             let number = value as f64 as i64;
-            assert!(IntRange { min: value.min(number), max: value.max(number) }.rounded().contains(IntRange::singleton(number)));
+            assert!(
+                IntRange {
+                    min: value.min(number),
+                    max: value.max(number)
+                }
+                .rounded()
+                .contains(IntRange::singleton(number))
+            );
         }
         let odd = IntRange::singleton((1_i64 << 53) + 1);
-        assert_eq!(odd.rounded(), IntRange::singleton(1_i64 << 53), "ties round to even");
+        assert_eq!(
+            odd.rounded(),
+            IntRange::singleton(1_i64 << 53),
+            "ties round to even"
+        );
     }
 
     #[test]
     fn a_range_that_leaves_int32_widens_to_the_word_span_and_no_further() {
-        let past = IntRange { min: 0, max: i64::from(i32::MAX) + 1 };
-        assert_eq!(IntRange::FULL.widen(past), IntRange { min: IntRange::FULL.min, max: IntRange::WORD.max });
-        let beyond = IntRange { min: IntRange::FULL.min - 1, max: 0 };
-        assert_eq!(IntRange::FULL.widen(beyond), IntRange { min: IntRange::WORD.min, max: IntRange::FULL.max });
-        let word = IntRange { min: IntRange::WORD.min, max: IntRange::WORD.max };
+        let past = IntRange {
+            min: 0,
+            max: i64::from(i32::MAX) + 1,
+        };
+        assert_eq!(
+            IntRange::FULL.widen(past),
+            IntRange {
+                min: IntRange::FULL.min,
+                max: IntRange::WORD.max
+            }
+        );
+        let beyond = IntRange {
+            min: IntRange::FULL.min - 1,
+            max: 0,
+        };
+        assert_eq!(
+            IntRange::FULL.widen(beyond),
+            IntRange {
+                min: IntRange::WORD.min,
+                max: IntRange::FULL.max
+            }
+        );
+        let word = IntRange {
+            min: IntRange::WORD.min,
+            max: IntRange::WORD.max,
+        };
         assert_eq!(word.widen(IntRange::singleton(0)), word);
     }
 
     #[test]
     fn zero_fill_shift_by_a_known_count_encloses_every_uint32_outcome() {
-        let ranges = [IntRange { min: -3, max: 2 }, IntRange { min: 0, max: 9 }, IntRange { min: -40, max: -1 }];
+        let ranges = [
+            IntRange { min: -3, max: 2 },
+            IntRange { min: 0, max: 9 },
+            IntRange { min: -40, max: -1 },
+        ];
         for left in ranges {
             for shift in 1..32_i64 {
-                let range = left.shift_right_unsigned(IntRange::singleton(shift)).expect("nonzero shift");
+                let range = left
+                    .shift_right_unsigned(IntRange::singleton(shift))
+                    .expect("nonzero shift");
                 assert!(range.fits_int32());
                 for x in left.min.max(i32::MIN.into())..=left.max.min(i32::MAX.into()) {
                     let result = (x as i32 as u32 >> shift) as i64;
-                    assert!(range.contains(IntRange::singleton(result)), "{x} >>> {shift}");
+                    assert!(
+                        range.contains(IntRange::singleton(result)),
+                        "{x} >>> {shift}"
+                    );
                 }
             }
         }
-        assert!(IntRange::FULL.shift_right_unsigned(IntRange::singleton(0)).is_none());
-        assert!(IntRange::FULL.shift_right_unsigned(IntRange { min: 1, max: 2 }).is_none());
+        assert!(
+            IntRange::FULL
+                .shift_right_unsigned(IntRange::singleton(0))
+                .is_none()
+        );
+        assert!(
+            IntRange::FULL
+                .shift_right_unsigned(IntRange { min: 1, max: 2 })
+                .is_none()
+        );
     }
 }

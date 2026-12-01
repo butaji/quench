@@ -50,7 +50,10 @@ impl Vm {
         input: crate::heap::RootId,
         descriptors_root: &mut Option<crate::heap::RootId>,
         keys: &mut Vec<crate::heap::RootId>,
-        definitions: &mut Vec<(crate::heap::RootId, super::property_definition::RootedPropertyDescriptor)>,
+        definitions: &mut Vec<(
+            crate::heap::RootId,
+            super::property_definition::RootedPropertyDescriptor,
+        )>,
     ) -> Result<Value, JsError> {
         if !self.is_object_like(self.heap.root_value(target).unwrap()) {
             return Err(self.type_error(p, "defineProperties target is not an object".into()));
@@ -77,13 +80,18 @@ impl Vm {
         p: &ResidualProgram,
         descriptors: crate::heap::RootId,
         keys: &[crate::heap::RootId],
-        definitions: &mut Vec<(crate::heap::RootId, super::property_definition::RootedPropertyDescriptor)>,
+        definitions: &mut Vec<(
+            crate::heap::RootId,
+            super::property_definition::RootedPropertyDescriptor,
+        )>,
     ) -> Result<(), JsError> {
         for &key in keys {
             let object = self.heap.root_value(descriptors).unwrap();
             let property = self.heap.root_value(key).unwrap();
             let current = self.object_get_own_property_descriptor(p, &[object, property])?;
-            if current.is_undefined() || !self.descriptor_flag(current, self.runtime_atoms.enumerable) {
+            if current.is_undefined()
+                || !self.descriptor_flag(current, self.runtime_atoms.enumerable)
+            {
                 continue;
             }
             let object = self.heap.root_value(descriptors).unwrap();
@@ -92,10 +100,7 @@ impl Vm {
             let record = self.to_property_descriptor(p, view)?;
             definitions.push((
                 key,
-                super::property_definition::RootedPropertyDescriptor::new(
-                    &mut self.heap,
-                    record,
-                ),
+                super::property_definition::RootedPropertyDescriptor::new(&mut self.heap, record),
             ));
         }
         Ok(())
@@ -106,7 +111,10 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         target: crate::heap::RootId,
-        definitions: &[(crate::heap::RootId, super::property_definition::RootedPropertyDescriptor)],
+        definitions: &[(
+            crate::heap::RootId,
+            super::property_definition::RootedPropertyDescriptor,
+        )],
     ) -> Result<(), JsError> {
         for (key, descriptor) in definitions {
             let object = self.heap.root_value(target).unwrap();
@@ -127,7 +135,10 @@ impl Vm {
 
     /// The `caller` and `arguments` of the function prototype: undefined data properties whose
     /// accessors throw a TypeError.
-    fn install_restricted_function_properties(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    fn install_restricted_function_properties(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let throw_type_error = self.throw_type_error_for_current_realm();
         for name in ["caller", "arguments"] {
             let atom = self.intern_atom(name);

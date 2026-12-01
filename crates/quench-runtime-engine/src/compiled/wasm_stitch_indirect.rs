@@ -11,18 +11,20 @@
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s private helpers
 //! through `super`. The site's data comes from the artifact's analysis (`site`).
 
+use super::{IndirectSite, Planned, World, leak, row, slot};
+use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+use crate::compiled::{
+    CONTEXT_CALL_REFERENCE, CONTEXT_INSTANCE, CONTEXT_MEMORY_LENGTH, CONTEXT_TABLE_WORDS,
+};
+use crate::compiled::{Plan, Slot};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::compiled::{CONTEXT_CALL_REFERENCE, CONTEXT_INSTANCE, CONTEXT_MEMORY_LENGTH, CONTEXT_TABLE_WORDS};
-use crate::compiled::{Plan, Slot};
-use super::{IndirectSite, Planned, World, leak, row, slot};
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::tier_surface::{TableTarget, TableWords};
-use quench_runtime::staged::wasm_call::Call;
-use quench_runtime::staged::wasm_step::Step;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
-use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::wasm_call::Call;
+use quench_runtime::staged::wasm_step::Step;
+use quench_runtime::tier_surface::{TableTarget, TableWords};
 
 // The row's stencil reads these layouts from `quench_bjit::wasm` (`wasm_rows_indirect.rs`), so each
 // is asserted against the runtime's own.
@@ -42,13 +44,17 @@ const _: () = assert!(CONTEXT_MEMORY_LENGTH as usize == codes::CONTEXT_MEMORY_LE
 
 /// Whether `instruction` is a `Call::Reference`.
 fn is_reference(instruction: WideInstruction) -> bool {
-    matches!(Step::of(instruction.op(), instruction.imm()), Some(Step::Call(Call::Reference)))
+    matches!(
+        Step::of(instruction.op(), instruction.imm()),
+        Some(Step::Call(Call::Reference))
+    )
 }
 
 /// Whether `instruction` loads a constant: the lowering places the call's signature constant
 /// between the target and the call.
 fn is_constant(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::wasm_instance::Instance::of(instruction.op()) == Some(quench_runtime::staged::wasm_instance::Instance::Constant)
+    quench_runtime::staged::wasm_instance::Instance::of(instruction.op())
+        == Some(quench_runtime::staged::wasm_instance::Instance::Constant)
 }
 
 /// The `Call::Reference` the target at `pc` feeds: the first instruction after it that loads no
@@ -59,14 +65,19 @@ fn call_of(pc: usize, instructions: &[WideInstruction]) -> Option<usize> {
     let target = instructions[pc];
     let call_pc = (pc + 1..instructions.len()).find(|&at| !is_constant(instructions[at]))?;
     let call = instructions[call_pc];
-    let clobbered = instructions[pc + 1..call_pc].iter().any(|constant| constant.a() == target.a());
+    let clobbered = instructions[pc + 1..call_pc]
+        .iter()
+        .any(|constant| constant.a() == target.a());
     if !is_reference(call) || call.b() != target.a() || clobbered {
         return None;
     }
     // Conservative: any instruction whose target lies in the span (a branch, or a branch
     // table's entry) refuses. A non-branch instruction whose field reads so refuses too.
     let span = pc + 1..=call_pc;
-    if instructions.iter().any(|other| span.contains(&(other.jump_target() as usize))) {
+    if instructions
+        .iter()
+        .any(|other| span.contains(&(other.jump_target() as usize)))
+    {
         return None;
     }
     Some(call_pc)
@@ -74,7 +85,10 @@ fn call_of(pc: usize, instructions: &[WideInstruction]) -> Option<usize> {
 
 /// Whether `instruction` is a `Call::IndirectTarget`.
 fn is_target(instruction: WideInstruction) -> bool {
-    matches!(Step::of(instruction.op(), instruction.imm()), Some(Step::Call(Call::IndirectTarget)))
+    matches!(
+        Step::of(instruction.op(), instruction.imm()),
+        Some(Step::Call(Call::IndirectTarget))
+    )
 }
 
 /// The rows of the indirect target at `pc` (`Call::IndirectTarget`): a move of its element index
@@ -83,16 +97,25 @@ fn is_target(instruction: WideInstruction) -> bool {
 pub(crate) fn target(pc: usize, instructions: &[WideInstruction]) -> Option<Vec<Planned>> {
     let instruction = instructions[pc];
     call_of(pc, instructions)?;
-    Some(vec![row((codes::MOVE, 0, codes::W64, codes::REGISTER), [slot(instruction.a()), slot(instruction.c()), 0], None)])
+    Some(vec![row(
+        (codes::MOVE, 0, codes::W64, codes::REGISTER),
+        [slot(instruction.a()), slot(instruction.c()), 0],
+        None,
+    )])
 }
 
 /// The row of the indirect call at `pc` (`Call::Reference`): the target before it, past
 /// constants, must feed this call (`call_of`).
-pub(crate) fn reference(pc: usize, instructions: &[WideInstruction], world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn reference(
+    pc: usize,
+    instructions: &[WideInstruction],
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let instruction = instructions[pc];
     // The target this call reads: the nearest target before it, past constants only.
     let target_pc = (0..pc).rev().find(|&at| !is_constant(instructions[at]))?;
-    (is_target(instructions[target_pc]) && call_of(target_pc, instructions) == Some(pc)).then_some(())?;
+    (is_target(instructions[target_pc]) && call_of(target_pc, instructions) == Some(pc))
+        .then_some(())?;
     let site = (world.indirect)(pc)?;
     let destination = u32::try_from(slot(instruction.result_register())).ok()?;
     let window = u32::try_from(slot(instruction.call_window().base)).ok()?;
@@ -105,8 +128,17 @@ pub(crate) fn reference(pc: usize, instructions: &[WideInstruction], world: &Wor
         u64::from(site.site),
         0,
     ];
-    let name = leak(codes::wasm_name((codes::CALL_INDIRECT, 0, codes::W64, codes::REGISTER)));
-    Some(vec![Planned { stencil: name, holes: padded_holes(holes), taken: None }])
+    let name = leak(codes::wasm_name((
+        codes::CALL_INDIRECT,
+        0,
+        codes::W64,
+        codes::REGISTER,
+    )));
+    Some(vec![Planned {
+        stencil: name,
+        holes: padded_holes(holes),
+        taken: None,
+    }])
 }
 
 /// Two 32-bit values in one hole: `low` in bits 0..32, `high` in 32..64.

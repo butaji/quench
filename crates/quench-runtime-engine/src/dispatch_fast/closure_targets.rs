@@ -1,8 +1,8 @@
 //! F4: a function's call target serves each of its closures, whose own facts alone are
 //! rebuilt when a call site meets a fresh one.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 #[quench_macros::ext(DispatchFastClosureTargetsVm)]
 impl Vm {
@@ -10,7 +10,12 @@ impl Vm {
     /// program, unless `framed` (across programs, or numeric), under a host that observes no
     /// promise lifecycle; and whether they would settle from an environment activation
     /// (`settles_in_environment`).
-    pub(crate) fn settling_calls(&self, body: &quench_runtime::bytecode::Function, plan: &quench_runtime::bytecode::CallPlan, framed: bool) -> (bool, bool) {
+    pub(crate) fn settling_calls(
+        &self,
+        body: &quench_runtime::bytecode::Function,
+        plan: &quench_runtime::bytecode::CallPlan,
+        framed: bool,
+    ) -> (bool, bool) {
         let may_settle = !framed && !self.host.observes_promise_lifecycle();
         (may_settle, may_settle && settles_in_environment(body, plan))
     }
@@ -22,25 +27,47 @@ impl Vm {
     pub(crate) fn user_target_in_lane(&self, callee: Value) -> Option<(ProgramId, u32, Value)> {
         let target = self.same_realm_user_target(callee)?;
         let takes_with_chain = self.with_scope_entered
-            && self.programs.residual(target.0).is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Eval);
+            && self
+                .programs
+                .residual(target.0)
+                .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Eval);
         (!takes_with_chain).then_some(target)
     }
 
     /// `known`, a function's target, for its closure `callee` of `env`: only the closure's facts read.
-    pub(crate) fn closure_target(&mut self, code: &ResidualProgram, program: ProgramId, callee: Value, env: Value,
-        known: ScriptCallTarget) -> Option<ScriptCallTarget> {
-        let capture = if known.view.is_null() { std::ptr::null() } else { self.target_capture(code, program, env) };
+    pub(crate) fn closure_target(
+        &mut self,
+        code: &ResidualProgram,
+        program: ProgramId,
+        callee: Value,
+        env: Value,
+        known: ScriptCallTarget,
+    ) -> Option<ScriptCallTarget> {
+        let capture = if known.view.is_null() {
+            std::ptr::null()
+        } else {
+            self.target_capture(code, program, env)
+        };
         // An arrow's `this` is its own closure's environment's, like `capture`.
         let (this_binding, lexical_this) = match known.this_binding {
-            ThisBinding::Lexical | ThisBinding::CallerReceiver => match self.captured_lexical_this(env) {
-                Some(this) if this.is_deleted() => return None,
-                Some(this) => (ThisBinding::Lexical, this),
-                None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
-            },
+            ThisBinding::Lexical | ThisBinding::CallerReceiver => {
+                match self.captured_lexical_this(env) {
+                    Some(this) if this.is_deleted() => return None,
+                    Some(this) => (ThisBinding::Lexical, this),
+                    None => (ThisBinding::CallerReceiver, Value::UNDEFINED),
+                }
+            }
             // A sloppy function's plain `this`, the global object, is its function's.
             binding => (binding, known.lexical_this),
         };
-        Some(ScriptCallTarget { callee, env, capture, this_binding, lexical_this, ..known })
+        Some(ScriptCallTarget {
+            callee,
+            env,
+            capture,
+            this_binding,
+            lexical_this,
+            ..known
+        })
     }
 
     /// `callee`'s entry, made from the one `linked` names where that holds another closure of
@@ -68,7 +95,8 @@ impl Vm {
         // SAFETY: no program is installed or retired while a call resolves.
         let code = unsafe { &*std::ptr::from_ref(self.programs.residual(program)?) };
         let target = self.closure_target(code, program, callee, env, known)?;
-        self.lane_stack.remember_script_target(target, self.heap_reads().memory_policy());
+        self.lane_stack
+            .remember_script_target(target, self.heap_reads().memory_policy());
         self.script_call_index(callee)
     }
 
@@ -93,7 +121,9 @@ impl Vm {
                 return None;
             }
             let stores = entry.capture.addr() & CAPTURE_STORES;
-            let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) = self.heap_reads().environment(env) else {
+            let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+                self.heap_reads().environment(env)
+            else {
                 return None;
             };
             let storage = slots.dense_storage()?;
@@ -114,7 +144,12 @@ impl Vm {
     /// program: their capture facts then match (`target_capture`); an arrow's lexical `this`
     /// is read from its own environment. Anything else resolves in `closure_target`.
     #[inline(always)]
-    fn sibling_closure_target(&mut self, entry: &ScriptCallTarget, callee: Value, env: Value) -> Option<ScriptCallTarget> {
+    fn sibling_closure_target(
+        &mut self,
+        entry: &ScriptCallTarget,
+        callee: Value,
+        env: Value,
+    ) -> Option<ScriptCallTarget> {
         // A sibling over the entry's own environment, as closures made over their maker's
         // parent are (`Vm::maker_free_environment`), shares every fact the entry read of it:
         // its captures and an arrow's lexical `this`.
@@ -137,21 +172,41 @@ impl Vm {
 
     /// `sibling_closure_target`'s entry for `callee` over `env`, its captures read.
     #[inline(always)]
-    fn sibling_capture_target(&mut self, entry: &ScriptCallTarget, callee: Value, env: Value) -> Option<ScriptCallTarget> {
+    fn sibling_capture_target(
+        &mut self,
+        entry: &ScriptCallTarget,
+        callee: Value,
+        env: Value,
+    ) -> Option<ScriptCallTarget> {
         // A closure of the same function over the same environment, as an immediately
         // invoked function expression makes at each run of its enclosing body: every fact
         // of the entry holds for it but its identity.
         if entry.view.is_null() || env == entry.env {
-            return Some(ScriptCallTarget { callee, env, ..*entry });
+            return Some(ScriptCallTarget {
+                callee,
+                env,
+                ..*entry
+            });
         }
         if entry.capture.is_null() {
             return None;
         }
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { function: old, scope: old_scope, .. }) = self.heap_reads().reachable_environment(entry.env) else {
+        let Some(quench_runtime::tier_surface::EnvironmentRecord {
+            function: old,
+            scope: old_scope,
+            ..
+        }) = self.heap_reads().reachable_environment(entry.env)
+        else {
             return None;
         };
         let (old, old_program) = (*old, old_scope.program());
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { function, slots, scope, .. }) = self.heap_reads().reachable_environment(env) else {
+        let Some(quench_runtime::tier_surface::EnvironmentRecord {
+            function,
+            slots,
+            scope,
+            ..
+        }) = self.heap_reads().reachable_environment(env)
+        else {
             return None;
         };
         if *function != old || scope.program() != old_program {
@@ -162,14 +217,24 @@ impl Vm {
         if stores != 0 {
             self.write_barrier(env);
         }
-        Some(ScriptCallTarget { callee, env, capture: storage.map_addr(|address| address | stores), ..*entry })
+        Some(ScriptCallTarget {
+            callee,
+            env,
+            capture: storage.map_addr(|address| address | stores),
+            ..*entry
+        })
     }
 }
 
 /// The entry a call of `body` takes, whose resolution `shape` records: settling, an environment
 /// activation, a gather of rest parameters or a keeping of the arguments take their own, a class
 /// constructor its first resolution's, and any other the activation or leaf its shape allows.
-pub(crate) fn target_entry(body: &quench_runtime::bytecode::Function, plan: &quench_runtime::bytecode::CallPlan, shape: &TargetBody, (settles, environment, cross): (bool, bool, bool)) -> CallEntry {
+pub(crate) fn target_entry(
+    body: &quench_runtime::bytecode::Function,
+    plan: &quench_runtime::bytecode::CallPlan,
+    shape: &TargetBody,
+    (settles, environment, cross): (bool, bool, bool),
+) -> CallEntry {
     if settles {
         CallEntry::Settles
     } else if body.is_class_constructor {
@@ -196,7 +261,10 @@ pub(crate) fn target_entry(body: &quench_runtime::bytecode::Function, plan: &que
 /// activation lays out an ordinary body (`CallPlan::environment_activation`): each parameter a
 /// frame local, every register starting `undefined`. Its `await` suspends it in place, its frame
 /// taking the window's environment (`generator_yields::suspend_settling`).
-pub(crate) fn settles_in_environment(body: &quench_runtime::bytecode::Function, plan: &quench_runtime::bytecode::CallPlan) -> bool {
+pub(crate) fn settles_in_environment(
+    body: &quench_runtime::bytecode::Function,
+    plan: &quench_runtime::bytecode::CallPlan,
+) -> bool {
     body.is_async
         && !body.is_generator
         && !body.is_class_constructor

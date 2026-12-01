@@ -31,14 +31,28 @@ pub(crate) fn compile(program: &ResidualProgram, function_id: u32) -> Option<JsJ
 /// The numeric function's image, compiling on the code generator's thread (`NumericImage::start`);
 /// `None` where `compile` would decline before compiling.
 /// Declines without the JIT's routes (`jit_routes`).
-pub(crate) fn start(program: &ResidualProgram, function_id: u32, unit: crate::compiled::admission::CompiledUnit) -> Option<quench_runtime::vm::jit_backend::OffThread<Option<crate::compiled::NumericImage>>> {
+pub(crate) fn start(
+    program: &ResidualProgram,
+    function_id: u32,
+    unit: crate::compiled::admission::CompiledUnit,
+) -> Option<quench_runtime::vm::jit_backend::OffThread<Option<crate::compiled::NumericImage>>> {
     (crate::jit_routes::jit()?.numeric)(program, function_id, unit)
 }
 
 /// `start`'s route, which `jit_routes` installs.
-pub(crate) type NumericStart = fn(&ResidualProgram, u32, crate::compiled::admission::CompiledUnit) -> Option<quench_runtime::vm::jit_backend::OffThread<Option<crate::compiled::NumericImage>>>;
+pub(crate) type NumericStart = fn(
+    &ResidualProgram,
+    u32,
+    crate::compiled::admission::CompiledUnit,
+) -> Option<
+    quench_runtime::vm::jit_backend::OffThread<Option<crate::compiled::NumericImage>>,
+>;
 
-pub(crate) fn start_numeric(program: &ResidualProgram, function_id: u32, unit: crate::compiled::admission::CompiledUnit) -> Option<quench_runtime::vm::jit_backend::OffThread<Option<crate::compiled::NumericImage>>> {
+pub(crate) fn start_numeric(
+    program: &ResidualProgram,
+    function_id: u32,
+    unit: crate::compiled::admission::CompiledUnit,
+) -> Option<quench_runtime::vm::jit_backend::OffThread<Option<crate::compiled::NumericImage>>> {
     admitted(program, function_id)?;
     crate::compiled::NumericImage::start(program, function_id, unit)
 }
@@ -48,10 +62,18 @@ fn admitted(program: &ResidualProgram, function_id: u32) -> Option<()> {
         return None;
     }
     let function = program.function_get(function_id as usize)?;
-    (function_candidate(function, program) && !function.code.iter().any(|instruction| instruction.is_wide())).then_some(())
+    (function_candidate(function, program)
+        && !function
+            .code
+            .iter()
+            .any(|instruction| instruction.is_wide()))
+    .then_some(())
 }
 
-pub(crate) fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str {
+pub(crate) fn candidate_rejection_reason(
+    program: &ResidualProgram,
+    function_id: u32,
+) -> &'static str {
     let Some(function) = program.function_get(function_id as usize) else {
         return "invalid-function-id";
     };
@@ -74,7 +96,9 @@ pub(crate) fn candidate_rejection_reason(program: &ResidualProgram, function_id:
 }
 
 pub(crate) fn function_candidate(function: &Function, program: &ResidualProgram) -> bool {
-    function.lazy_flag(LazyFlag::JsTierCandidate, || scanned_function_candidate(function, program))
+    function.lazy_flag(LazyFlag::JsTierCandidate, || {
+        scanned_function_candidate(function, program)
+    })
 }
 
 fn scanned_function_candidate(function: &Function, program: &ResidualProgram) -> bool {
@@ -107,10 +131,12 @@ fn unsupported_members(function: &Function) -> bool {
         || !function.handlers.is_empty()
 }
 
-pub(crate) fn eligible(function: &Function, program: &quench_runtime::bytecode::ResidualProgram) -> bool {
+pub(crate) fn eligible(
+    function: &Function,
+    program: &quench_runtime::bytecode::ResidualProgram,
+) -> bool {
     if unsupported_kind(function)
-        || (!function.plain_activation(program)
-            && !activation_is_irrelevant(function))
+        || (!function.plain_activation(program) && !activation_is_irrelevant(function))
     {
         return false;
     }
@@ -138,9 +164,10 @@ fn activation_is_irrelevant(function: &Function) -> bool {
     function.arguments_slot.is_none()
         && !function.inherited_with_scope
         && function.wide.is_empty()
-        && function.code.iter().all(|packed| packed.as_wide().op().traits().has(Traits::ACTIVATION_FREE))
+        && function
+            .code
+            .iter()
+            .all(|packed| packed.as_wide().op().traits().has(Traits::ACTIVATION_FREE))
 }
 
 pub(crate) use quench_runtime::vm::engine_types::JsEntryFacts;
-
-

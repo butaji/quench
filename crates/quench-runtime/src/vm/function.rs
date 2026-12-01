@@ -68,27 +68,47 @@ impl Vm {
         // reads of the target, which may run guest code; the bound function made after them
         // observes nothing they could.
         let target_root = self.heap.root(target);
-        let metadata = self.bound_function_metadata(p, target_root, args.len().saturating_sub(1) as f64);
-        let target = self.heap.root_value(target_root).expect("bound target root remains live");
+        let metadata =
+            self.bound_function_metadata(p, target_root, args.len().saturating_sub(1) as f64);
+        let target = self
+            .heap
+            .root_value(target_root)
+            .expect("bound target root remains live");
         self.heap.release_root(target_root);
         let (prototype, length, name) = metadata?;
         let this = args.first().copied().unwrap_or(Value::UNDEFINED);
         let bound_args = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                args.get(1..).unwrap_or_default().to_vec(),
-            ));
+            Self::empty_object(self.array_proto),
+            args.get(1..).unwrap_or_default().to_vec(),
+        ));
         // `name` is "bound " and the target's name, interned as a builtin's name is.
         let name_atom = self.intern_atom(&format!("bound {name}"));
         let name = self.heap.alloc_string(self.atom_value(name_atom));
         // Every bound function's own `length` and `name`, and its environment's three values,
         // reach the shapes the first one's adds recorded: the next ones are made finished there.
         if let Some((shape, env_shape)) = self.bound_function_shape {
-            let (storage, inline) = self.heap.initial_object_storage(env_shape, &[target, this, bound_args], false);
+            let (storage, inline) =
+                self.heap
+                    .initial_object_storage(env_shape, &[target, this, bound_args], false);
             let object_prototype = self.realm_object_prototype(self.realm.globals);
-            let env = self.heap.alloc_object(crate::heap::Object::with_property_storage(object_prototype, storage, inline));
+            let env = self
+                .heap
+                .alloc_object(crate::heap::Object::with_property_storage(
+                    object_prototype,
+                    storage,
+                    inline,
+                ));
             let realm = self.realm.globals;
-            let object = self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
-            let function = self.alloc_function_in(FunctionRecord { object, kind: FunctionKind::Native(Native::FunctionBoundCall), env }, realm);
+            let object =
+                self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
+            let function = self.alloc_function_in(
+                FunctionRecord {
+                    object,
+                    kind: FunctionKind::Native(Native::FunctionBoundCall),
+                    env,
+                },
+                realm,
+            );
             self.capture_function_name_for_atom(function, name_atom);
             return Ok(function);
         }
@@ -97,12 +117,28 @@ impl Vm {
         self.set_property(env, self.runtime_atoms.bound_this, this)?;
         self.set_property(env, self.runtime_atoms.bound_args, bound_args)?;
         let function = self.native_with_env(Native::FunctionBoundCall, env);
-        self.object_data_mut(function).expect("bound function has object storage").set_proto(prototype);
+        self.object_data_mut(function)
+            .expect("bound function has object storage")
+            .set_proto(prototype);
         let length_atom = self.length_atom;
-        self.set_property_with_attributes(function, length_atom, Value::number(length), BOUND_FUNCTION_NAMED_ATTRIBUTES)?;
-        self.set_property_with_attributes(function, self.runtime_atoms.name, name, BOUND_FUNCTION_NAMED_ATTRIBUTES)?;
+        self.set_property_with_attributes(
+            function,
+            length_atom,
+            Value::number(length),
+            BOUND_FUNCTION_NAMED_ATTRIBUTES,
+        )?;
+        self.set_property_with_attributes(
+            function,
+            self.runtime_atoms.name,
+            name,
+            BOUND_FUNCTION_NAMED_ATTRIBUTES,
+        )?;
         self.capture_function_name_for_atom(function, name_atom);
-        let shape_of = |vm: &Self, object: Value| vm.object_data(object).map(crate::heap::Object::shape).filter(|&shape| !vm.shape_is_dictionary(shape));
+        let shape_of = |vm: &Self, object: Value| {
+            vm.object_data(object)
+                .map(crate::heap::Object::shape)
+                .filter(|&shape| !vm.shape_is_dictionary(shape))
+        };
         self.bound_function_shape = shape_of(self, function).zip(shape_of(self, env));
         Ok(function)
     }
@@ -116,7 +152,9 @@ impl Vm {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
-        self.heap.property_get(data, slot).filter(|value| !self.is_accessor_pair(data.shape(), *value))
+        self.heap
+            .property_get(data, slot)
+            .filter(|value| !self.is_accessor_pair(data.shape(), *value))
     }
 
     /// What a bound function of the target `target_root` holds is read from it (ECMA-262
@@ -128,7 +166,10 @@ impl Vm {
         target_root: RootId,
         bound_count: f64,
     ) -> Result<(Value, f64, String), JsError> {
-        let target = self.heap.root_value(target_root).expect("bound target root remains live");
+        let target = self
+            .heap
+            .root_value(target_root)
+            .expect("bound target root remains live");
         let prototype = self.object_get_prototype_of(p, target)?;
         let prototype_root = self.heap.root(prototype);
         let outcome = self.bound_function_length_and_name(p, target_root, bound_count);
@@ -137,28 +178,55 @@ impl Vm {
         Ok((prototype, length, name))
     }
 
-    fn bound_function_length_and_name(&mut self, p: &ResidualProgram, target_root: RootId, bound_count: f64) -> Result<(f64, String), JsError> {
-        let target = self.heap.root_value(target_root).expect("bound target root remains live");
+    fn bound_function_length_and_name(
+        &mut self,
+        p: &ResidualProgram,
+        target_root: RootId,
+        bound_count: f64,
+    ) -> Result<(f64, String), JsError> {
+        let target = self
+            .heap
+            .root_value(target_root)
+            .expect("bound target root remains live");
         // A target holding both as own data properties, as a function holds them unless
         // redefined, answers HasOwnProperty and both reads from its shape, running nothing.
         if let Some(length) = self.plain_own_data(target, self.length_atom)
             && let Some(name) = self.plain_own_data(target, self.runtime_atoms.name)
         {
-            return Ok((bound_length(length, bound_count), self.heap.string(name).map(ToString::to_string).unwrap_or_default()));
+            return Ok((
+                bound_length(length, bound_count),
+                self.heap
+                    .string(name)
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+            ));
         }
         let length_atom = self.length_atom;
         let length_key = self.heap.alloc_string(self.atom_value(length_atom));
         // HasOwnProperty(Target, "length"): [[GetOwnProperty]], a Proxy's through its trap.
-        let length = if self.own_property_enumerable(p, target, length_key)?.is_some() {
-            let target = self.heap.root_value(target_root).expect("bound target root remains live");
+        let length = if self
+            .own_property_enumerable(p, target, length_key)?
+            .is_some()
+        {
+            let target = self
+                .heap
+                .root_value(target_root)
+                .expect("bound target root remains live");
             bound_length(self.get_property(p, target, length_atom)?, bound_count)
         } else {
             0.0
         };
-        let target = self.heap.root_value(target_root).expect("bound target root remains live");
+        let target = self
+            .heap
+            .root_value(target_root)
+            .expect("bound target root remains live");
         let name_atom = self.runtime_atoms.name;
         let target_name = self.get_property(p, target, name_atom)?;
-        let name = self.heap.string(target_name).map(ToString::to_string).unwrap_or_default();
+        let name = self
+            .heap
+            .string(target_name)
+            .map(ToString::to_string)
+            .unwrap_or_default();
         Ok((length, name))
     }
 
@@ -178,7 +246,10 @@ impl Vm {
             // method: the call is that function's, with the first argument as its receiver.
             if matches!(
                 self.heap.function(target),
-                Some(FunctionRecord { kind: FunctionKind::Native(Native::FunctionCall), .. })
+                Some(FunctionRecord {
+                    kind: FunctionKind::Native(Native::FunctionCall),
+                    ..
+                })
             ) {
                 let this = args.first().copied().unwrap_or(Value::UNDEFINED);
                 return self.call_value(p, receiver, this, args.get(1..).unwrap_or_default());
@@ -208,21 +279,34 @@ impl Vm {
         let mut through_call = false;
         for depth in 0..CALL_FORWARDING_DEPTH {
             match self.heap.function(callee) {
-                Some(FunctionRecord { kind: FunctionKind::Native(Native::FunctionBoundCall), env, .. }) => {
+                Some(FunctionRecord {
+                    kind: FunctionKind::Native(Native::FunctionBoundCall),
+                    env,
+                    ..
+                }) => {
                     let (target, this, bound) = self.bound_function_parts(*env)?;
                     if !args.prepend(&bound) {
                         return None;
                     }
                     (callee, receiver) = (target, this);
                 }
-                Some(FunctionRecord { kind: FunctionKind::Native(Native::FunctionCall), .. }) => {
+                Some(FunctionRecord {
+                    kind: FunctionKind::Native(Native::FunctionCall),
+                    ..
+                }) => {
                     through_call |= depth == 0;
                     callee = receiver;
                     receiver = args.shift();
                 }
                 record => {
                     let kind = record.map(|record| record.kind);
-                    return (depth != 0).then_some(Forwarded { callee, receiver, args, kind, through_call });
+                    return (depth != 0).then_some(Forwarded {
+                        callee,
+                        receiver,
+                        args,
+                        kind,
+                        through_call,
+                    });
                 }
             }
         }
@@ -233,25 +317,51 @@ impl Vm {
     /// user function the loop pushes in place, with the forwarded receiver and arguments
     /// (`function_call_miss`): `f.call(thisArg, ...args)`, a bound function without bound arguments.
     #[inline(never)]
-    pub(super) fn try_forwarded_user_call(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize,
-        callee: Value) -> Option<Result<StepResult, JsError>> {
+    pub(super) fn try_forwarded_user_call(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        callee: Value,
+    ) -> Option<Result<StepResult, JsError>> {
         // Only a call passing a register window forwards its values (not `CallArray`'s array).
-        if !matches!(i.op().immediate_layout(), crate::bytecode::ImmediateLayout::CallWindowWithEvalFlags) { return None; }
+        if !matches!(
+            i.op().immediate_layout(),
+            crate::bytecode::ImmediateLayout::CallWindowWithEvalFlags
+        ) {
+            return None;
+        }
         let window: *const [Value] = self.register_window(f, i.call_window());
         // SAFETY: the window lies in the caller frame, which callee setup only reads.
-        let forwarded = self.forwarded_call(callee, self.read(f, i.register_c()), unsafe { &*window })?;
+        let forwarded =
+            self.forwarded_call(callee, self.read(f, i.register_c()), unsafe { &*window })?;
         let target = self.in_loop_call_target(p, forwarded.callee)?;
-        self.push_in_loop_call(p, f, pc, target, forwarded.callee, forwarded.receiver, forwarded.args, i.result_register())
+        self.push_in_loop_call(
+            p,
+            f,
+            pc,
+            target,
+            forwarded.callee,
+            forwarded.receiver,
+            forwarded.args,
+            i.result_register(),
+        )
     }
 
     /// A bound function's target, bound `this` and bound arguments, read from the
     /// environment object `Function.prototype.bind` made (`env`); `None` for any other.
-    pub(super) fn bound_function_parts(&self, env: Value) -> Option<(Value, Value, std::borrow::Cow<'_, [Value]>)> {
+    pub(super) fn bound_function_parts(
+        &self,
+        env: Value,
+    ) -> Option<(Value, Value, std::borrow::Cow<'_, [Value]>)> {
         let (target, receiver, list) = self.bound_function_words(env)?;
         let arguments = Some(list)
             .filter(|list| !list.is_undefined())
             .and_then(|list| self.heap.array_elements(list))
-            .map_or(std::borrow::Cow::Borrowed(&[][..]), |elements| elements.as_slice());
+            .map_or(std::borrow::Cow::Borrowed(&[][..]), |elements| {
+                elements.as_slice()
+            });
         Some((target, receiver, arguments))
     }
 
@@ -262,13 +372,17 @@ impl Vm {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
                 let atoms = self.runtime_atoms;
-                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args]
-                    .map(|atom| self.shape_slot(shape, atom).and_then(|slot| u16::try_from(slot).ok()));
+                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args].map(|atom| {
+                    self.shape_slot(shape, atom)
+                        .and_then(|slot| u16::try_from(slot).ok())
+                });
                 match slots {
                     [Some(target), Some(this), Some(args)]
-                        if !self.shape_may_have_accessors(shape) && !self.shape_is_dictionary(shape) =>
+                        if !self.shape_may_have_accessors(shape)
+                            && !self.shape_is_dictionary(shape) =>
                     {
-                        self.bound_parts_layout.set(Some((shape, [target, this, args])));
+                        self.bound_parts_layout
+                            .set(Some((shape, [target, this, args])));
                         Some([target, this, args])
                     }
                     _ => None,
@@ -294,12 +408,14 @@ impl Vm {
                 (
                     self.heap.property_get_flat(data, usize::from(target)),
                     self.heap.property_get_flat(data, usize::from(this)),
-                    Some(self.heap.property_get_flat(data, usize::from(args))).filter(|list| !list.is_undefined()),
+                    Some(self.heap.property_get_flat(data, usize::from(args)))
+                        .filter(|list| !list.is_undefined()),
                 )
             },
             None => (
                 self.own_property(env, self.runtime_atoms.bound_target)?,
-                self.own_property(env, self.runtime_atoms.bound_this).unwrap_or(Value::UNDEFINED),
+                self.own_property(env, self.runtime_atoms.bound_this)
+                    .unwrap_or(Value::UNDEFINED),
                 self.own_property(env, self.runtime_atoms.bound_args),
             ),
         };
@@ -404,7 +520,11 @@ impl<const N: usize> ForwardedArgs for WindowArgs<'_, N> {
 
 impl<const N: usize> ForwardedArgs for smallvec::SmallVec<[Value; N]> {
     fn shift(&mut self) -> Value {
-        if self.is_empty() { Value::UNDEFINED } else { self.remove(0) }
+        if self.is_empty() {
+            Value::UNDEFINED
+        } else {
+            self.remove(0)
+        }
     }
     fn prepend(&mut self, bound: &[Value]) -> bool {
         self.insert_many(0, bound.iter().copied());

@@ -13,37 +13,39 @@
 //! requested so the interpreter's safepoint runs, and an entry guard that finds a register that is
 //! no Number returns `LaneExit::Entry`.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
+use super::LaneHelpers;
+use super::base_rows::{self, Heap, HeapRow};
 use super::lane_unit::{InlinedCall, Origin};
 use super::osr_loop::LoopRegion;
-use quench_runtime::bytecode::{Atom, FieldBase, FieldLookup, OperandKind, Register, ResidualProgram, WideInstruction};
+use super::{ElementViews, NativeFieldLoad};
+use crate::dispatch_fast::operand_feedback::OperandKinds;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use oxc_ast::ast::{BinaryOperator, UnaryOperator};
+use quench_bjit::numeric::{self, Kind, Place};
+use quench_bjit::{PINNED, PINNED_F, Row as Placed, Stencil};
+use quench_runtime::bytecode::{
+    Atom, FieldBase, FieldLookup, OperandKind, Register, ResidualProgram, WideInstruction,
+};
 use quench_runtime::code_dependencies::InstanceofFact;
 use quench_runtime::typed_ir::{Representation, Type};
 use quench_runtime::value::Value;
-use crate::dispatch_fast::operand_feedback::OperandKinds;
 use quench_runtime::vm::in_presence::InPresence;
-use oxc_ast::ast::{BinaryOperator, UnaryOperator};
-use super::base_rows::{self, Heap, HeapRow};
-use super::{ElementViews, NativeFieldLoad};
-use quench_bjit::numeric::{self, Kind, Place};
-use quench_bjit::{PINNED, PINNED_F, Row as Placed, Stencil};
-use super::LaneHelpers;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 pub(crate) mod adds;
 pub(crate) mod call_args;
-pub(crate) mod names;
 pub(crate) mod call_plan;
-pub(crate) mod sites;
 pub(crate) mod callees;
-pub(crate) mod decode;
 pub(crate) mod declared;
+pub(crate) mod decode;
 pub(crate) mod entry_facts;
 pub(crate) mod exact;
 pub(crate) mod fold;
 pub(crate) mod function;
+pub(crate) mod names;
+pub(crate) mod sites;
 pub(crate) use function::inlined_exit_key;
 pub(crate) mod globals;
 pub(crate) mod link;
@@ -57,8 +59,8 @@ pub(crate) mod residuals;
 pub(crate) mod resume;
 pub(crate) mod span;
 pub(crate) mod steps;
-pub(crate) mod throws;
 pub(crate) mod stitch;
+pub(crate) mod throws;
 pub(crate) mod tile;
 pub(crate) mod webs;
 use sites::*;
@@ -68,16 +70,16 @@ pub(crate) mod region_tests;
 use decode::*;
 use entry_facts::*;
 use globals::*;
-use link::*;
-pub(crate) use link::row_entries;
 pub(crate) use link::SymbolSite;
+pub(crate) use link::row_entries;
+use link::*;
 use plan::*;
 use repr::*;
 pub(crate) use resume::ResumeTable;
 use resume::*;
 use span::*;
-use steps::*;
 pub(crate) use steps::covers;
+use steps::*;
 use stitch::*;
 use webs::*;
 
@@ -101,10 +103,13 @@ pub(crate) struct Known<'a> {
     /// The add a cache site recorded for an atom, as a define's (`false`) or an adding store's (`true`,
     /// whose proved prototype chain is then a Stable fact) transition (`Vm::native_field_add`): a
     /// `DefineField` or an adding `SetField` runs it as `staged::add`'s row. `None` where no fact may be held.
-    pub(crate) adds: Option<&'a dyn Fn(u16, Atom, bool) -> Option<quench_runtime::staged::add_plan::AddSite>>,
+    pub(crate) adds:
+        Option<&'a dyn Fn(u16, Atom, bool) -> Option<quench_runtime::staged::add_plan::AddSite>>,
     /// The naming a cache site recorded for a `SetFunctionName`'s atom, with the word of the name's string
     /// (`Vm::native_function_name`): the instruction runs it as `staged::naming`'s row. `None` where no fact may be held.
-    pub(crate) names: Option<&'a dyn Fn(u16, Atom) -> Option<(quench_runtime::staged::add_plan::Transition, u64)>>,
+    pub(crate) names: Option<
+        &'a dyn Fn(u16, Atom) -> Option<(quench_runtime::staged::add_plan::Transition, u64)>,
+    >,
     /// The address of the code's invalidation word (`code_dependencies::Invalidation`), which code that
     /// holds a Stable fact and makes a call reads before the rows that hold it.
     pub(crate) invalidation: Option<usize>,
@@ -153,7 +158,8 @@ pub(crate) struct RealmProof {
 impl Known<'_> {
     /// Whether a store of `atom` may run in place: no method cache names it.
     fn stores_in_place(&self, atom: Atom) -> bool {
-        self.stores.is_some_and(|names| !names.contains(atom as usize))
+        self.stores
+            .is_some_and(|names| !names.contains(atom as usize))
     }
 
     /// Whether `atom` names `length`.
@@ -187,9 +193,21 @@ struct Totals {
     helper_calls: u64,
 }
 
-static TOTALS: Mutex<Totals> = Mutex::new(Totals { regions: 0, ops: 0, bytes: 0, nanos: 0, rejected: 0, bodies: 0, covered: 0, exits: 0, direct_calls: 0, helper_calls: 0 });
+static TOTALS: Mutex<Totals> = Mutex::new(Totals {
+    regions: 0,
+    ops: 0,
+    bytes: 0,
+    nanos: 0,
+    rejected: 0,
+    bodies: 0,
+    covered: 0,
+    exits: 0,
+    direct_calls: 0,
+    helper_calls: 0,
+});
 static REJECTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-static LEAVES: Mutex<BTreeMap<(u32, u32), (quench_runtime::bytecode::Op, u64)>> = Mutex::new(BTreeMap::new());
+static LEAVES: Mutex<BTreeMap<(u32, u32), (quench_runtime::bytecode::Op, u64)>> =
+    Mutex::new(BTreeMap::new());
 static REPORT: std::sync::Once = std::sync::Once::new();
 
 /// What a loop site did in the lane, counted under `QUENCH_TRACE=js-jit` (printed with the totals): the
@@ -258,7 +276,8 @@ pub(crate) fn inlined_sites() -> u64 {
     INLINED_SITES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-static EVENTS: [std::sync::atomic::AtomicU64; EVENT_COUNT] = [const { std::sync::atomic::AtomicU64::new(0) }; EVENT_COUNT];
+static EVENTS: [std::sync::atomic::AtomicU64; EVENT_COUNT] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; EVENT_COUNT];
 
 /// The most frequent leave sites a run reports.
 const TOP_LEAVES: usize = 40;
@@ -279,16 +298,23 @@ pub(crate) fn leave(function: u32, pc: u32, op: quench_runtime::bytecode::Op) {
 
 /// Whether regions and events are counted: a report that reads them is on (`report`, `census`).
 fn counted() -> bool {
-    static COUNTED: std::sync::LazyLock<bool> =
-        std::sync::LazyLock::new(|| quench_runtime::trace::Channel::JsJit.on() || quench_runtime::trace::Channel::Census.on());
+    static COUNTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        quench_runtime::trace::Channel::JsJit.on() || quench_runtime::trace::Channel::Census.on()
+    });
     *COUNTED
 }
 
 /// What regions did, for the tier census: regions built, the instructions they cover, and runs that
 /// entered published code. All zero unless a report is on.
 pub(crate) fn census() -> (u64, u64, u64) {
-    let regions = TOTALS.lock().map_or((0, 0), |totals| (totals.regions, totals.ops));
-    (regions.0, regions.1, EVENTS[Event::Entered as usize].load(std::sync::atomic::Ordering::Relaxed))
+    let regions = TOTALS
+        .lock()
+        .map_or((0, 0), |totals| (totals.regions, totals.ops));
+    (
+        regions.0,
+        regions.1,
+        EVENTS[Event::Entered as usize].load(std::sync::atomic::Ordering::Relaxed),
+    )
 }
 
 /// Counts `event` where a report is on.
@@ -307,19 +333,56 @@ extern "C" fn report() {
     if !quench_runtime::trace::Channel::JsJit.on() {
         return;
     }
-    let (Ok(totals), Ok(rejects)) = (TOTALS.lock(), REJECTS.lock()) else { return };
+    let (Ok(totals), Ok(rejects)) = (TOTALS.lock(), REJECTS.lock()) else {
+        return;
+    };
     let ops = totals.ops.max(1);
     eprintln!(
         "bjit regions={} rejected={} ops={} bytes={} bytes_per_op={:.1} build_ns={} build_ns_per_op={:.1}",
-        totals.regions, totals.rejected, totals.ops, totals.bytes, totals.bytes as f64 / ops as f64, totals.nanos,
+        totals.regions,
+        totals.rejected,
+        totals.ops,
+        totals.bytes,
+        totals.bytes as f64 / ops as f64,
+        totals.nanos,
         totals.nanos as f64 / ops as f64
     );
     let rows = (totals.covered + totals.exits).max(1);
-    eprintln!("bjit-bodies bodies={} covered={} exits={} covered_share={:.1}% direct_calls={} helper_calls={}", totals.bodies, totals.covered, totals.exits, 100.0 * totals.covered as f64 / rows as f64, totals.direct_calls, totals.helper_calls);
-    let [entered, left, declined, compiled, bodies, recurrent, planned, published, compiling, unpaid, short, body_declined, stale, deferred, base] =
-        std::array::from_fn::<u64, EVENT_COUNT, _>(|i| EVENTS[i].load(std::sync::atomic::Ordering::Relaxed));
-    eprintln!("bjit-loops entered={entered} left={left} declined={declined} compiles={compiled} lane_body_compiles={bodies} inlined_sites={}", inlined_sites());
-    eprintln!("lane-body-attempts started={bodies} recurrent={recurrent} planned={planned} published={published} compiling={compiling} unpaid={unpaid} short={short} declined={body_declined} stale={stale} deferred={deferred} base={base}");
+    eprintln!(
+        "bjit-bodies bodies={} covered={} exits={} covered_share={:.1}% direct_calls={} helper_calls={}",
+        totals.bodies,
+        totals.covered,
+        totals.exits,
+        100.0 * totals.covered as f64 / rows as f64,
+        totals.direct_calls,
+        totals.helper_calls
+    );
+    let [
+        entered,
+        left,
+        declined,
+        compiled,
+        bodies,
+        recurrent,
+        planned,
+        published,
+        compiling,
+        unpaid,
+        short,
+        body_declined,
+        stale,
+        deferred,
+        base,
+    ] = std::array::from_fn::<u64, EVENT_COUNT, _>(|i| {
+        EVENTS[i].load(std::sync::atomic::Ordering::Relaxed)
+    });
+    eprintln!(
+        "bjit-loops entered={entered} left={left} declined={declined} compiles={compiled} lane_body_compiles={bodies} inlined_sites={}",
+        inlined_sites()
+    );
+    eprintln!(
+        "lane-body-attempts started={bodies} recurrent={recurrent} planned={planned} published={published} compiling={compiling} unpaid={unpaid} short={short} declined={body_declined} stale={stale} deferred={deferred} base={base}"
+    );
     if let Ok(leaves) = LEAVES.lock() {
         let mut ranked: Vec<_> = leaves.iter().collect();
         ranked.sort_by(|a, b| (b.1).1.cmp(&(a.1).1).then(a.0.cmp(b.0)));
@@ -348,15 +411,30 @@ fn note(update: impl FnOnce(&mut Totals, &mut BTreeMap<String, u64>)) {
 }
 
 /// The webs of `decoded`, their representations and homes, and the rows renamed to webs.
-fn analyze(span: &Span, decoded: &[Decoded], widened: (&[usize], &[Option<OperandKinds>]), seen: &[Type]) -> (Reprs, Homes, Webs, Vec<Decoded>) {
+fn analyze(
+    span: &Span,
+    decoded: &[Decoded],
+    widened: (&[usize], &[Option<OperandKinds>]),
+    seen: &[Type],
+) -> (Reprs, Homes, Webs, Vec<Decoded>) {
     // A register with several webs may not have a web in an int slot, whose writes keep a
     // tagged word's high half; such a register is left whole.
     let mut merged = Bits::default();
     loop {
         let (webs, renamed) = Webs::split(span, decoded, &merged);
         let reprs = representations(span, &renamed, widened, seen, &webs);
-        let homes = Homes::of(&ranked(&renamed, &reprs, Some(Representation::Int32)), &ranked(&renamed, &reprs, Some(Representation::Float64)), webs.orig.clone(), &webs.clashes(span, &renamed));
-        let split: Vec<Register> = homes.slots.iter().map(|web| webs.orig[usize::from(*web)]).filter(|register| webs.count(*register) > 1).collect();
+        let homes = Homes::of(
+            &ranked(&renamed, &reprs, Some(Representation::Int32)),
+            &ranked(&renamed, &reprs, Some(Representation::Float64)),
+            webs.orig.clone(),
+            &webs.clashes(span, &renamed),
+        );
+        let split: Vec<Register> = homes
+            .slots
+            .iter()
+            .map(|web| webs.orig[usize::from(*web)])
+            .filter(|register| webs.count(*register) > 1)
+            .collect();
         if split.is_empty() {
             return (reprs, homes, webs, renamed);
         }

@@ -12,7 +12,12 @@ fn wasm_gc_descriptor_is_the_last_traced_reference_word() {
     let declarations = crate::WasmTypes::singletons_for_test(vec![i8_anyref_struct(true)]);
     let layout = declarations.layout(0).expect("a described struct layout");
     let mut stored = WasmGcFields::new(layout, 0, Some(descriptor)).unwrap();
-    stored.put(layout, 1, crate::wasm::gc::GcField::new(1, anyref_storage()).unwrap(), external.to_bits());
+    stored.put(
+        layout,
+        1,
+        crate::wasm::gc::GcField::new(1, anyref_storage()).unwrap(),
+        external.to_bits(),
+    );
     assert!(matches!(stored.descriptor(), Some(found) if found == descriptor));
     let owner = heap.alloc_wasm_gc(WasmGcRecord::new(declarations, 0, stored));
     let root = heap.root(owner);
@@ -38,9 +43,18 @@ fn wasm_scalar_and_gc_fields_follow_the_shared_strong_root_lifecycle() {
     let external = heap.alloc(Cell::WasmExtern(value));
     let layout = declarations.layout(0).expect("a struct layout");
     let mut stored = WasmGcFields::new(layout, 0, None).unwrap();
-    stored.put(layout, 1, crate::wasm::gc::GcField::new(1, anyref_storage()).unwrap(), external.to_bits());
+    stored.put(
+        layout,
+        1,
+        crate::wasm::gc::GcField::new(1, anyref_storage()).unwrap(),
+        external.to_bits(),
+    );
     let owner = heap.alloc_wasm_gc(WasmGcRecord::new(declarations, 0, stored));
-    let tag = heap.alloc(Cell::WasmTag { object: Box::new(plain_object()), declarations: crate::WasmTypes::default(), ty: 0 });
+    let tag = heap.alloc(Cell::WasmTag {
+        object: Box::new(plain_object()),
+        declarations: crate::WasmTypes::default(),
+        ty: 0,
+    });
     let exception = heap.alloc(Cell::WasmException {
         tag,
         payload: Box::new(vec![owner]),
@@ -73,7 +87,9 @@ fn regexp_legacy_constructor_is_traced_through_live_instances() {
                 source: "a".into(),
                 flags: crate::vm::RegExpFlags::validated(""),
                 legacy_constructor: owner(constructor),
-                matcher: crate::heap::RegExpMatcher::compiled(Rc::new(quench_regexp::Regex::with_flags("a", Default::default()).unwrap())),
+                matcher: crate::heap::RegExpMatcher::compiled(Rc::new(
+                    quench_regexp::Regex::with_flags("a", Default::default()).unwrap(),
+                )),
             }),
         });
         let root = heap.root(regexp);

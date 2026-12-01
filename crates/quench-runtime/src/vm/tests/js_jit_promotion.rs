@@ -28,8 +28,8 @@ fn third_method_receiver_promotes_site_to_megamorphic() {
 
 #[test]
 fn js_jit_tier_tracking_has_a_hard_bound() {
-    let program = Engine::compile(crate::ExecutionRequest::script("void 0", "js-jit-cap.js"))
-        .unwrap();
+    let program =
+        Engine::compile(crate::ExecutionRequest::script("void 0", "js-jit-cap.js")).unwrap();
     let mut programs = super::super::program_store::ProgramStore::default();
     let id = programs.insert(program).unwrap();
     for function in 0..4096 {
@@ -61,7 +61,8 @@ fn js_jit_failed_install_leaves_the_function_terminal() {
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     let id = vm.programs.insert(program.clone()).unwrap();
     for _ in 0..32 {
-        vm.programs.note_js_function_entry(id, function, false, false);
+        vm.programs
+            .note_js_function_entry(id, function, false, false);
     }
     vm.programs.install_js_tier(id, function, None);
     assert!(
@@ -72,8 +73,11 @@ fn js_jit_failed_install_leaves_the_function_terminal() {
 
 #[test]
 fn js_jit_promotion_requires_a_confident_numeric_profile() {
-    let program = Engine::compile(crate::ExecutionRequest::script("void 0", "js-jit-profile-gate.js"))
-        .unwrap();
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        "void 0",
+        "js-jit-profile-gate.js",
+    ))
+    .unwrap();
     let mut programs = super::super::program_store::ProgramStore::default();
     let id = programs.insert(program).unwrap();
     for observation in 0..16 {
@@ -90,7 +94,6 @@ fn js_jit_promotion_requires_a_confident_numeric_profile() {
 
 #[test]
 fn js_jit_profile_gate_uses_prespecified_exact_binomial_looks() {
-
     fn upper_tail(n: u8, k: u8, p: f64) -> f64 {
         let n = u32::from(n);
         let k = u32::from(k);
@@ -109,7 +112,11 @@ fn js_jit_profile_gate_uses_prespecified_exact_binomial_looks() {
 
     // Each fixed look spends alpha/4 under p=0.8. Testing at these points
     // bounds false promotion across looks for this function at 5%.
-    for (observations, minimum) in crate::vm::tier_policy::TierRows::PROCESS.table().js_function.promotion_looks {
+    for (observations, minimum) in crate::vm::tier_policy::TierRows::PROCESS
+        .table()
+        .js_function
+        .promotion_looks
+    {
         assert!(upper_tail(observations, minimum, 0.8) <= 0.05 / 4.0);
         assert!(upper_tail(observations, minimum - 1, 0.8) > 0.05 / 4.0);
     }
@@ -165,10 +172,11 @@ fn js_jit_leaves_profiling_builds_on_the_instrumented_dispatcher() {
     let mut vm = Vm::new(TestHost::default());
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     vm.execute(&program).unwrap();
-    assert!(vm
-        .programs
-        .js_tier(super::super::program_store::ProgramId::MAIN, 1)
-        .is_none());
+    assert!(
+        vm.programs
+            .js_tier(super::super::program_store::ProgramId::MAIN, 1)
+            .is_none()
+    );
 }
 
 #[test]
@@ -188,7 +196,8 @@ fn promoted_move_coalescing_reads_liveness_of_the_code_it_rewrites() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "promoted-move-rounds.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "promoted-move-rounds.js").unwrap())
+        .unwrap();
     assert_eq!(output.borrow().as_slice(), ["SIGA,SIGC"]);
 }
 
@@ -198,8 +207,18 @@ fn js_function_tiers_follow_the_memory_policy() {
         let mut vm = Vm::new(TestHost::default());
         vm.set_memory_policy(policy);
         vm.set_execution_mode(crate::ExecutionMode::Compiled);
-        assert_eq!(vm.tier_may_run(crate::jit_mode::Tier::ANY), crate::vm::tier_policy::tier_may_run(policy, crate::jit_mode::Tier::ANY), "{policy:?}");
+        assert_eq!(
+            vm.tier_may_run(crate::jit_mode::Tier::ANY),
+            crate::vm::tier_policy::tier_may_run(policy, crate::jit_mode::Tier::ANY),
+            "{policy:?}"
+        );
     }
-    assert!(crate::vm::tier_policy::tier_may_run(crate::MemoryPolicy::Throughput, crate::jit_mode::Tier::ANY));
-    assert!(!crate::vm::tier_policy::tier_may_run(crate::MemoryPolicy::MemoryFirst, crate::jit_mode::Tier::ANY));
+    assert!(crate::vm::tier_policy::tier_may_run(
+        crate::MemoryPolicy::Throughput,
+        crate::jit_mode::Tier::ANY
+    ));
+    assert!(!crate::vm::tier_policy::tier_may_run(
+        crate::MemoryPolicy::MemoryFirst,
+        crate::jit_mode::Tier::ANY
+    ));
 }

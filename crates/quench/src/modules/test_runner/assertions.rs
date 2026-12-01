@@ -1,7 +1,7 @@
 //! `t.assert`: the assertion methods bound to a test's plan, each counting itself in the node.
 
-use super::{function, with_state, NodeId};
-use crate::modules::js::{define, get, Context};
+use super::{NodeId, function, with_state};
+use crate::modules::js::{Context, define, get};
 use quench_runtime::{RootId, RootedError};
 
 /// The assertion methods `t.assert` binds to the test's plan.
@@ -39,7 +39,12 @@ pub(super) fn assert(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedEr
             continue;
         }
         let data = c.array_rooted(&[method, node])?;
-        let wrapper = function(c, crate::host::shared_vm::operation!("nodeTestAssert"), name, data)?;
+        let wrapper = function(
+            c,
+            crate::host::shared_vm::operation!("nodeTestAssert"),
+            name,
+            data,
+        )?;
         define(c, object, name, wrapper)?;
     }
     let object = c.retain(object)?;
@@ -47,11 +52,18 @@ pub(super) fn assert(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedEr
     Ok(object)
 }
 
-pub(crate) fn planned_assert(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn planned_assert(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let method = get(c, data, "0")?;
     let node = get(c, data, "1")?;
-    let id = c.rooted_value(node).and_then(|value| value.as_number()).unwrap_or_default() as NodeId;
+    let id = c
+        .rooted_value(node)
+        .and_then(|value| value.as_number())
+        .unwrap_or_default() as NodeId;
     with_state(c, |state| state.tree[id].assertions += 1);
     let undefined = c.undefined();
     c.call_rooted(method, undefined, args)

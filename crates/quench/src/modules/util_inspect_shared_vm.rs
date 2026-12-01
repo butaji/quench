@@ -3,14 +3,16 @@
 //! inspects a received value.
 mod shape;
 
-use crate::modules::js::{get, Context};
-use shape::{classify_iterable, classify_plain, Body, Opened, Probe, ITERABLE_OPENS, PLAIN_OPENS};
-use quench_runtime::{BuiltinBrand, BuiltinData, DescriptorFields, PromiseSnapshot, RootId, RootedError, ValueType};
+use crate::modules::js::{Context, get};
+use quench_runtime::{
+    BuiltinBrand, BuiltinData, DescriptorFields, PromiseSnapshot, RootId, RootedError, ValueType,
+};
+use shape::{Body, ITERABLE_OPENS, Opened, PLAIN_OPENS, Probe, classify_iterable, classify_plain};
 
 /// `kMinLineWidth`: strings at most this long are never split into lines.
 const MIN_LINE_WIDTH: usize = 16;
-use crate::modules::console_shared_vm::STRING_LINE_RESERVE;
 use crate::modules::console_shared_vm::ENTRY_INDENTATION;
+use crate::modules::console_shared_vm::STRING_LINE_RESERVE;
 /// `formatProperty` indents object properties by three columns in `compact: true` mode.
 const SINGLE_LINE_PROPERTY_INDENTATION: usize = 3;
 use crate::modules::console_shared_vm::SINGLE_LINE_START;
@@ -45,7 +47,12 @@ pub(crate) const DEFAULT_OPTIONS: [(&str, DefaultOption); 12] = [
     ("colors", DefaultOption::Boolean(false)),
     ("customInspect", DefaultOption::Boolean(true)),
     ("showProxy", DefaultOption::Boolean(false)),
-    ("maxArrayLength", DefaultOption::Number(crate::modules::console_format_shared_vm::DEFAULT_MAX_ARRAY_LENGTH as f64)),
+    (
+        "maxArrayLength",
+        DefaultOption::Number(
+            crate::modules::console_format_shared_vm::DEFAULT_MAX_ARRAY_LENGTH as f64,
+        ),
+    ),
     ("maxStringLength", DefaultOption::Number(10_000.0)),
     ("breakLength", DefaultOption::Number(80.0)),
     ("compact", DefaultOption::Number(3.0)),
@@ -141,12 +148,49 @@ pub(crate) const STYLES: &[(&str, &str)] = &[
 ];
 /// `builtInObjects`: global constructors whose prototype `toString` counts as built in.
 const BUILT_IN_OBJECTS: &[&str] = &[
-    "Object", "Function", "Array", "Number", "Boolean", "String", "Symbol", "Date", "Promise", "RegExp", "Error",
-    "AggregateError", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError",
-    "ArrayBuffer", "Uint8Array", "Int8Array", "Uint16Array", "Int16Array", "Uint32Array", "Int32Array",
-    "Float32Array", "Float64Array", "Uint8ClampedArray", "BigUint64Array", "BigInt64Array", "DataView", "Map",
-    "BigInt", "Set", "WeakMap", "WeakSet", "Proxy", "Reflect", "SharedArrayBuffer", "WeakRef",
-    "FinalizationRegistry", "Float16Array", "Iterator",
+    "Object",
+    "Function",
+    "Array",
+    "Number",
+    "Boolean",
+    "String",
+    "Symbol",
+    "Date",
+    "Promise",
+    "RegExp",
+    "Error",
+    "AggregateError",
+    "EvalError",
+    "RangeError",
+    "ReferenceError",
+    "SyntaxError",
+    "TypeError",
+    "URIError",
+    "ArrayBuffer",
+    "Uint8Array",
+    "Int8Array",
+    "Uint16Array",
+    "Int16Array",
+    "Uint32Array",
+    "Int32Array",
+    "Float32Array",
+    "Float64Array",
+    "Uint8ClampedArray",
+    "BigUint64Array",
+    "BigInt64Array",
+    "DataView",
+    "Map",
+    "BigInt",
+    "Set",
+    "WeakMap",
+    "WeakSet",
+    "Proxy",
+    "Reflect",
+    "SharedArrayBuffer",
+    "WeakRef",
+    "FinalizationRegistry",
+    "Float16Array",
+    "Iterator",
 ];
 
 /// The original functions and symbols the formatter reads, captured once (`primordials`).
@@ -190,7 +234,12 @@ pub(crate) fn primordial(c: &mut Context<'_>, name: &str) -> Result<RootId, Root
     get(c, primordials, name)
 }
 
-fn call_primordial(c: &mut Context<'_>, name: &str, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+fn call_primordial(
+    c: &mut Context<'_>,
+    name: &str,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let function = primordial(c, name)?;
     c.call_rooted(function, this, args)
 }
@@ -207,7 +256,11 @@ pub(crate) fn quote_units(units: &[u16]) -> Vec<u16> {
         b'\''
     } else if !contains(b'"') {
         b'"'
-    } else if !contains(b'`') && !units.windows(2).any(|pair| pair == [u16::from(b'$'), u16::from(b'{')]) {
+    } else if !contains(b'`')
+        && !units
+            .windows(2)
+            .any(|pair| pair == [u16::from(b'$'), u16::from(b'{')])
+    {
         b'`'
     } else {
         b'\''
@@ -242,7 +295,11 @@ pub(crate) fn escape_units(units: &[u16], escape_single_quote: bool) -> Vec<u16>
             _ if unit == u16::from(b'\\') => Some("\\\\".to_owned()),
             _ if unit == u16::from(b'\'') && escape_single_quote => Some("\\'".to_owned()),
             0..=C0_END | DELETE..=C1_END => Some(format!("\\x{unit:02X}")),
-            0xd800..=0xdbff if units.get(index + 1).is_some_and(|next| (0xdc00..=0xdfff).contains(next)) => {
+            0xd800..=0xdbff
+                if units
+                    .get(index + 1)
+                    .is_some_and(|next| (0xdc00..=0xdfff).contains(next)) =>
+            {
                 output.extend_from_slice(&units[index..index + 2]);
                 index += 2;
                 continue;
@@ -351,7 +408,13 @@ impl Options {
     fn set(&mut self, c: &mut Context<'_>, name: &str, value: RootId) -> Result<(), RootedError> {
         let number = number_of(c, value);
         let truthy = c.truthy_rooted(value)?;
-        let limit = |number: Option<f64>, nullish: bool| if nullish { f64::INFINITY } else { number.unwrap_or(f64::NAN) };
+        let limit = |number: Option<f64>, nullish: bool| {
+            if nullish {
+                f64::INFINITY
+            } else {
+                number.unwrap_or(f64::NAN)
+            }
+        };
         match name {
             "showHidden" => self.show_hidden = truthy,
             "depth" => {
@@ -364,16 +427,27 @@ impl Options {
             "colors" => {
                 self.colors = truthy;
                 if !matches!(self.stylize, Stylize::User(_)) {
-                    self.stylize = if truthy { Stylize::Colors } else { Stylize::Plain };
+                    self.stylize = if truthy {
+                        Stylize::Colors
+                    } else {
+                        Stylize::Plain
+                    };
                 }
             }
             "customInspect" => self.custom_inspect = truthy,
             "showProxy" => self.show_proxy = truthy,
-            "maxArrayLength" => self.max_array_length = limit(number, type_of(c, value) == ValueType::Null),
-            "maxStringLength" => self.max_string_length = limit(number, type_of(c, value) == ValueType::Null),
+            "maxArrayLength" => {
+                self.max_array_length = limit(number, type_of(c, value) == ValueType::Null)
+            }
+            "maxStringLength" => {
+                self.max_string_length = limit(number, type_of(c, value) == ValueType::Null)
+            }
             "breakLength" => self.break_length = number.unwrap_or(f64::NAN),
             "compact" => {
-                self.compact = match (c.rooted_value(value).and_then(|value| value.as_bool()), number) {
+                self.compact = match (
+                    c.rooted_value(value).and_then(|value| value.as_bool()),
+                    number,
+                ) {
                     (Some(true), _) => Compact::Single,
                     (_, Some(levels)) => Compact::Lines(levels),
                     _ => Compact::Never,
@@ -392,7 +466,9 @@ impl Options {
                 self.getters = match c.string_text(value)?.as_deref() {
                     Some("get") => Getters::Get,
                     Some("set") => Getters::Set,
-                    _ if c.rooted_value(value).and_then(|value| value.as_bool()) == Some(true) => Getters::All,
+                    _ if c.rooted_value(value).and_then(|value| value.as_bool()) == Some(true) => {
+                        Getters::All
+                    }
                     _ => Getters::No,
                 }
             }
@@ -413,7 +489,9 @@ impl Options {
             return Ok(());
         }
         for key in c.enumerable_own_keys_rooted(options, false, true)? {
-            let Some(name) = c.string_text(key)? else { continue };
+            let Some(name) = c.string_text(key)? else {
+                continue;
+            };
             if name == "stylize" || DEFAULT_OPTIONS.iter().any(|(default, _)| *default == name) {
                 let value = c.get_property_rooted(options, key)?;
                 self.set(c, &name, value)?;
@@ -425,14 +503,23 @@ impl Options {
     }
 
     /// The options `inspect(value, opts)` formats with: the defaults, then `opts`.
-    pub(crate) fn from_arguments(c: &mut Context<'_>, args: &[RootId]) -> Result<Self, RootedError> {
+    pub(crate) fn from_arguments(
+        c: &mut Context<'_>,
+        args: &[RootId],
+    ) -> Result<Self, RootedError> {
         let mut options = Self::defaults(c)?;
         if args.len() > 1 {
-            let depth = args.get(2).copied().filter(|depth| type_of(c, *depth) != ValueType::Undefined);
+            let depth = args
+                .get(2)
+                .copied()
+                .filter(|depth| type_of(c, *depth) != ValueType::Undefined);
             if let Some(depth) = depth {
                 options.set(c, "depth", depth)?;
             }
-            let colors = args.get(3).copied().filter(|colors| type_of(c, *colors) != ValueType::Undefined);
+            let colors = args
+                .get(3)
+                .copied()
+                .filter(|colors| type_of(c, *colors) != ValueType::Undefined);
             if let Some(colors) = colors {
                 options.set(c, "colors", colors)?;
             }
@@ -448,14 +535,24 @@ impl Options {
             Stylize::User(function) => function,
             Stylize::Plain | Stylize::Colors => {
                 let colors = c.boolean(self.colors);
-                c.host_function_named_with_data(crate::host::shared_vm::operation!("utilInspectStylize"), "stylize", colors)?
+                c.host_function_named_with_data(
+                    crate::host::shared_vm::operation!("utilInspectStylize"),
+                    "stylize",
+                    colors,
+                )?
             }
         };
         c.assign_named_property_rooted(object, "stylize", stylize)?;
         let bool = |c: &mut Context<'_>, value: bool| c.boolean(value);
         let entries: [(&str, RootId); 12] = [
             ("showHidden", bool(c, self.show_hidden)),
-            ("depth", match self.depth { Some(depth) => c.number(depth), None => c.null() }),
+            (
+                "depth",
+                match self.depth {
+                    Some(depth) => c.number(depth),
+                    None => c.null(),
+                },
+            ),
             ("colors", bool(c, self.colors)),
             ("customInspect", bool(c, self.custom_inspect)),
             ("showProxy", bool(c, self.show_proxy)),
@@ -470,7 +567,14 @@ impl Options {
                     Compact::Never => bool(c, false),
                 },
             ),
-            ("sorted", match self.sorted { Sorted::By(function) => function, Sorted::Yes => bool(c, true), Sorted::No => bool(c, false) }),
+            (
+                "sorted",
+                match self.sorted {
+                    Sorted::By(function) => function,
+                    Sorted::Yes => bool(c, true),
+                    Sorted::No => bool(c, false),
+                },
+            ),
             (
                 "getters",
                 match self.getters {
@@ -533,7 +637,11 @@ enum Formatter {
 }
 
 /// `inspect(value, options)` with prepared options.
-pub(crate) fn inspect_value(c: &mut Context<'_>, value: RootId, options: Options) -> Result<String, RootedError> {
+pub(crate) fn inspect_value(
+    c: &mut Context<'_>,
+    value: RootId,
+    options: Options,
+) -> Result<String, RootedError> {
     let mut inspector = Inspector {
         options,
         seen: Vec::new(),
@@ -568,7 +676,13 @@ impl Inspector {
         }
     }
 
-    fn format_value(&mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, typed_array: bool) -> Result<String, RootedError> {
+    fn format_value(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+        typed_array: bool,
+    ) -> Result<String, RootedError> {
         match type_of(c, value) {
             ValueType::Object | ValueType::Function => {}
             ValueType::Null => return self.stylize(c, "null", "null"),
@@ -596,7 +710,10 @@ impl Inspector {
             let custom_key = primordial(c, "custom")?;
             let custom = c.get_property_rooted(value, custom_key)?;
             let inspect = primordial(c, "inspect")?;
-            if c.is_callable_rooted(custom)? && !c.strict_equal_rooted(custom, inspect)? && !is_prototype_object(c, value)? {
+            if c.is_callable_rooted(custom)?
+                && !c.strict_equal_rooted(custom, inspect)?
+                && !is_prototype_object(c, value)?
+            {
                 let depth = match self.options.depth {
                     Some(depth) => c.number(depth - recurse_times as f64),
                     None => c.null(),
@@ -626,7 +743,11 @@ impl Inspector {
         self.format_raw(c, value, recurse_times, typed_array)
     }
 
-    fn circular_index(&self, c: &mut Context<'_>, value: RootId) -> Result<Option<usize>, RootedError> {
+    fn circular_index(
+        &self,
+        c: &mut Context<'_>,
+        value: RootId,
+    ) -> Result<Option<usize>, RootedError> {
         for (index, entry) in self.circular.iter().enumerate() {
             if c.strict_equal_rooted(*entry, value)? {
                 return Ok(Some(index + 1));
@@ -635,7 +756,13 @@ impl Inspector {
         Ok(None)
     }
 
-    fn format_proxy(&mut self, c: &mut Context<'_>, target: RootId, handler: RootId, recurse_times: usize) -> Result<String, RootedError> {
+    fn format_proxy(
+        &mut self,
+        c: &mut Context<'_>,
+        target: RootId,
+        handler: RootId,
+        recurse_times: usize,
+    ) -> Result<String, RootedError> {
         if self.options.depth_exceeded(recurse_times) {
             return self.stylize(c, "Proxy [Array]", "special");
         }
@@ -650,8 +777,11 @@ impl Inspector {
         Ok(self.reduce_to_single_string(output, "", &braces, Extras::Array, recurse_times, None))
     }
 
-
-    fn format_primitive(&mut self, c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
+    fn format_primitive(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+    ) -> Result<String, RootedError> {
         if type_of(c, value) != ValueType::String {
             let (text, style) = primitive_text(c, value, self.options.numeric_separator)?;
             return self.stylize(c, &text, style);
@@ -666,7 +796,8 @@ impl Inspector {
         }
         if self.options.compact != Compact::Single
             && units.len() > MIN_LINE_WIDTH
-            && units.len() as f64 > self.options.break_length - (self.indentation + STRING_LINE_RESERVE) as f64
+            && units.len() as f64
+                > self.options.break_length - (self.indentation + STRING_LINE_RESERVE) as f64
         {
             let mut lines = Vec::new();
             for line in units.split_inclusive(|unit| *unit == u16::from(b'\n')) {
@@ -678,13 +809,26 @@ impl Inspector {
         Ok(self.stylize(c, &quote(&units), "string")? + &trailer)
     }
 
-    fn format_raw(&mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, typed_array: bool) -> Result<String, RootedError> {
-        let mut proto_props = (self.options.show_hidden && !self.options.depth_exceeded(recurse_times)).then(Vec::new);
+    fn format_raw(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+        typed_array: bool,
+    ) -> Result<String, RootedError> {
+        let mut proto_props = (self.options.show_hidden
+            && !self.options.depth_exceeded(recurse_times))
+        .then(Vec::new);
         let constructor = self.constructor_name(c, value, recurse_times, &mut proto_props)?;
         let proto_props = proto_props.filter(|props| !props.is_empty());
         let tag = self.shown_tag(c, value)?;
         let probe = Probe {
-            value, recurse_times, typed_array, constructor: constructor.as_deref(), tag: &tag, has_proto_props: proto_props.is_some(),
+            value,
+            recurse_times,
+            typed_array,
+            constructor: constructor.as_deref(),
+            tag: &tag,
+            has_proto_props: proto_props.is_some(),
         };
         let opened = match classify_iterable(c, value, probe.constructor)? {
             Some(shape) => ITERABLE_OPENS[shape as usize](self, c, &probe, shape)?,
@@ -720,14 +864,30 @@ impl Inspector {
 
     /// The part of `formatRaw` every shape shares: the depth cut, the entries and properties,
     /// the circular reference marker, sorting and the reduction to one string.
-    fn format_body(&mut self, c: &mut Context<'_>, probe: &Probe<'_>, body: Body, proto_props: Option<Vec<String>>) -> Result<String, RootedError> {
+    fn format_body(
+        &mut self,
+        c: &mut Context<'_>,
+        probe: &Probe<'_>,
+        body: Body,
+        proto_props: Option<Vec<String>>,
+    ) -> Result<String, RootedError> {
         if self.options.depth_exceeded(probe.recurse_times) {
             let name = prefix(probe.constructor, probe.tag, "Object", "");
             let name = &name[..name.len() - 1];
-            let name = if probe.constructor.is_some() { format!("[{name}]") } else { name.to_owned() };
+            let name = if probe.constructor.is_some() {
+                format!("[{name}]")
+            } else {
+                name.to_owned()
+            };
             return self.stylize(c, &name, "special");
         }
-        let Body { mut base, formatter, mut braces, extras, keys } = body;
+        let Body {
+            mut base,
+            formatter,
+            mut braces,
+            extras,
+            keys,
+        } = body;
         let (value, recurse_times) = (probe.value, probe.recurse_times + 1);
         self.seen.push(value);
         self.current_depth = recurse_times;
@@ -740,10 +900,13 @@ impl Inspector {
         self.seen.pop();
         self.sort_properties(c, &mut output, extras, keys.len())?;
         let numeric = match formatter {
-            Formatter::Array | Formatter::TypedArray { .. } => Some(all_numeric(c, value, output.len())?),
+            Formatter::Array | Formatter::TypedArray { .. } => {
+                Some(all_numeric(c, value, output.len())?)
+            }
             _ => None,
         };
-        let result = self.reduce_to_single_string(output, &base, &braces, extras, recurse_times, numeric);
+        let result =
+            self.reduce_to_single_string(output, &base, &braces, extras, recurse_times, numeric);
         let budget = self.budget.entry(self.indentation).or_default();
         *budget += js_length(&result);
         if *budget > OUTPUT_BUDGET {
@@ -754,11 +917,21 @@ impl Inspector {
 
     /// `<ref *N>` before the base text, or before the opening brace on a single line, where
     /// the value is referenced from inside itself.
-    fn mark_circular(&mut self, c: &mut Context<'_>, value: RootId, base: &mut String, braces: &mut (String, String)) -> Result<(), RootedError> {
+    fn mark_circular(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        base: &mut String,
+        braces: &mut (String, String),
+    ) -> Result<(), RootedError> {
         if let Some(index) = self.circular_index(c, value)? {
             let reference = self.stylize(c, &format!("<ref *{index}>"), "special")?;
             if self.options.compact != Compact::Single {
-                *base = if base.is_empty() { reference } else { format!("{reference} {base}") };
+                *base = if base.is_empty() {
+                    reference
+                } else {
+                    format!("{reference} {base}")
+                };
             } else {
                 braces.0 = format!("{reference} {}", braces.0);
             }
@@ -768,7 +941,13 @@ impl Inspector {
 
     /// `sorted`: all of an object's entries, or the `keys` properties after an array's or
     /// collection's elements.
-    fn sort_properties(&self, c: &mut Context<'_>, output: &mut Vec<String>, extras: Extras, keys: usize) -> Result<(), RootedError> {
+    fn sort_properties(
+        &self,
+        c: &mut Context<'_>,
+        output: &mut Vec<String>,
+        extras: Extras,
+        keys: usize,
+    ) -> Result<(), RootedError> {
         if matches!(self.options.sorted, Sorted::No) {
             return Ok(());
         }
@@ -787,17 +966,25 @@ impl Inspector {
     /// With `showHidden`, `proto_props` collects the prototype properties
     /// `addPrototypeProperties` writes.
     fn constructor_name(
-        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, proto_props: &mut Option<Vec<String>>,
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+        proto_props: &mut Option<Vec<String>>,
     ) -> Result<Option<String>, RootedError> {
         let mut object = value;
         let mut first_prototype = None;
         let constructor_key = c.string_rooted("constructor");
         loop {
-            if let Some(constructor) = c.own_property_fields_rooted(object, constructor_key)?.and_then(|fields| fields.value) {
+            if let Some(constructor) = c
+                .own_property_fields_rooted(object, constructor_key)?
+                .and_then(|fields| fields.value)
+            {
                 if type_of(c, constructor) == ValueType::Function {
                     let name = get(c, constructor, "name")?;
                     let name = c.to_string(name)?;
-                    if !name.is_empty() && c.instance_of_rooted(value, constructor).unwrap_or(false) {
+                    if !name.is_empty() && c.instance_of_rooted(value, constructor).unwrap_or(false)
+                    {
                         let first_is_object = match first_prototype {
                             Some(first) => c.strict_equal_rooted(first, object)?,
                             None => false,
@@ -805,7 +992,13 @@ impl Inspector {
                         if let Some(output) = proto_props.as_mut() {
                             if !first_is_object || !BUILT_IN_OBJECTS.contains(&name.as_str()) {
                                 let start = first_prototype.unwrap_or(value);
-                                self.add_prototype_properties(c, value, start, recurse_times, output)?;
+                                self.add_prototype_properties(
+                                    c,
+                                    value,
+                                    start,
+                                    recurse_times,
+                                    output,
+                                )?;
                             }
                         }
                         return Ok(Some(name));
@@ -846,7 +1039,12 @@ impl Inspector {
     /// `addPrototypeProperties`: the non-method properties of up to three prototypes above
     /// `main`, before a built-in one, that `main` does not shadow.
     fn add_prototype_properties(
-        &mut self, c: &mut Context<'_>, main: RootId, start: RootId, recurse_times: usize, output: &mut Vec<String>,
+        &mut self,
+        c: &mut Context<'_>,
+        main: RootId,
+        start: RootId,
+        recurse_times: usize,
+        output: &mut Vec<String>,
     ) -> Result<(), RootedError> {
         const PROTOTYPE_LAYERS: usize = 3;
         let constructor_key = c.string_rooted("constructor");
@@ -859,7 +1057,10 @@ impl Inspector {
                 if type_of(c, object) == ValueType::Null {
                     return Ok(());
                 }
-                if let Some(constructor) = c.own_property_fields_rooted(object, constructor_key)?.and_then(|fields| fields.value) {
+                if let Some(constructor) = c
+                    .own_property_fields_rooted(object, constructor_key)?
+                    .and_then(|fields| fields.value)
+                {
                     if type_of(c, constructor) == ValueType::Function {
                         let name = get(c, constructor, "name")?;
                         if BUILT_IN_OBJECTS.contains(&c.to_string(name)?.as_str()) {
@@ -874,7 +1075,9 @@ impl Inspector {
             keys = c.own_keys_rooted(object)?;
             self.seen.push(main);
             for &key in &keys {
-                if c.string_text(key)?.as_deref() == Some("constructor") || c.own_property_fields_rooted(main, key)?.is_some() {
+                if c.string_text(key)?.as_deref() == Some("constructor")
+                    || c.own_property_fields_rooted(main, key)?.is_some()
+                {
                     continue;
                 }
                 let mut shadowed = false;
@@ -889,12 +1092,22 @@ impl Inspector {
                 if shadowed {
                     continue;
                 }
-                let Some(fields) = c.own_property_fields_rooted(object, key)? else { continue };
-                if fields.value.is_some_and(|value| type_of(c, value) == ValueType::Function) {
+                let Some(fields) = c.own_property_fields_rooted(object, key)? else {
+                    continue;
+                };
+                if fields
+                    .value
+                    .is_some_and(|value| type_of(c, value) == ValueType::Function)
+                {
                     continue;
                 }
-                let text = self.format_described(c, recurse_times, key, Extras::Object, fields, main)?;
-                output.push(if self.options.colors { format!("\u{1b}[2m{text}\u{1b}[22m") } else { text });
+                let text =
+                    self.format_described(c, recurse_times, key, Extras::Object, fields, main)?;
+                output.push(if self.options.colors {
+                    format!("\u{1b}[2m{text}\u{1b}[22m")
+                } else {
+                    text
+                });
             }
             self.seen.pop();
         }
@@ -911,12 +1124,19 @@ impl Inspector {
     }
 
     fn format_entries(
-        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, formatter: &Formatter, braces: &mut (String, String),
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+        formatter: &Formatter,
+        braces: &mut (String, String),
     ) -> Result<Vec<String>, RootedError> {
         match formatter {
             Formatter::None => Ok(Vec::new()),
             Formatter::Array => self.format_array(c, value, recurse_times),
-            Formatter::TypedArray { length } => self.format_typed_array(c, value, *length, recurse_times),
+            Formatter::TypedArray { length } => {
+                self.format_typed_array(c, value, *length, recurse_times)
+            }
             Formatter::Set(entries) => self.format_set_entries(c, entries, recurse_times, false),
             Formatter::Map(entries) => {
                 let shown = self.shown(entries.len());
@@ -932,7 +1152,9 @@ impl Inspector {
                 Ok(output)
             }
             Formatter::Iterator => {
-                let Some(preview) = c.collection_preview_rooted(value)? else { return Ok(Vec::new()) };
+                let Some(preview) = c.collection_preview_rooted(value)? else {
+                    return Ok(Vec::new());
+                };
                 if preview.is_key_value {
                     if let Some(start) = braces.0.strip_suffix(" Iterator] {") {
                         braces.0 = format!("{start} Entries] {{");
@@ -952,7 +1174,11 @@ impl Inspector {
                     _ => Vec::new(),
                 };
                 let shown = self.shown(bytes.len());
-                let mut text = bytes[..shown].iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(" ");
+                let mut text = bytes[..shown]
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 let remaining = bytes.len() - shown;
                 if remaining > 0 {
                     text.push_str(&format!(" ... {remaining} more byte{}", plural(remaining)));
@@ -962,20 +1188,29 @@ impl Inspector {
             }
             Formatter::Promise => {
                 let (result, rejected) = match c.promise_snapshot_rooted(value)? {
-                    None | Some(PromiseSnapshot::Pending) => return Ok(vec![self.stylize(c, "<pending>", "special")?]),
+                    None | Some(PromiseSnapshot::Pending) => {
+                        return Ok(vec![self.stylize(c, "<pending>", "special")?]);
+                    }
                     Some(PromiseSnapshot::Fulfilled(result)) => (result, false),
                     Some(PromiseSnapshot::Rejected(result)) => (result, true),
                 };
                 self.indentation += ENTRY_INDENTATION;
                 let text = self.format_value(c, result, recurse_times, false)?;
                 self.indentation -= ENTRY_INDENTATION;
-                Ok(vec![if rejected { format!("{} {text}", self.stylize(c, "<rejected>", "special")?) } else { text }])
+                Ok(vec![if rejected {
+                    format!("{} {text}", self.stylize(c, "<rejected>", "special")?)
+                } else {
+                    text
+                }])
             }
             Formatter::WeakCollection { map } => {
                 if !self.options.show_hidden {
                     return Ok(vec![self.stylize(c, "<items unknown>", "special")?]);
                 }
-                let entries = c.collection_preview_rooted(value)?.map(|preview| preview.entries).unwrap_or_default();
+                let entries = c
+                    .collection_preview_rooted(value)?
+                    .map(|preview| preview.entries)
+                    .unwrap_or_default();
                 if *map {
                     self.format_map_entries(c, &entries, recurse_times, true)
                 } else {
@@ -990,7 +1225,13 @@ impl Inspector {
     }
 
     /// `formatSet` and `formatSetIterInner`.
-    fn format_set_entries(&mut self, c: &mut Context<'_>, entries: &[RootId], recurse_times: usize, weak: bool) -> Result<Vec<String>, RootedError> {
+    fn format_set_entries(
+        &mut self,
+        c: &mut Context<'_>,
+        entries: &[RootId],
+        recurse_times: usize,
+        weak: bool,
+    ) -> Result<Vec<String>, RootedError> {
         let shown = self.shown(entries.len());
         self.indentation += ENTRY_INDENTATION;
         let mut output = Vec::with_capacity(shown + 1);
@@ -1006,7 +1247,13 @@ impl Inspector {
     }
 
     /// `formatMapIterInner`: entries alternate keys and values.
-    fn format_map_entries(&mut self, c: &mut Context<'_>, entries: &[RootId], recurse_times: usize, weak: bool) -> Result<Vec<String>, RootedError> {
+    fn format_map_entries(
+        &mut self,
+        c: &mut Context<'_>,
+        entries: &[RootId],
+        recurse_times: usize,
+        weak: bool,
+    ) -> Result<Vec<String>, RootedError> {
         let pairs = entries.len() / 2;
         let shown = self.shown(pairs);
         self.indentation += ENTRY_INDENTATION;
@@ -1018,7 +1265,14 @@ impl Inspector {
                 format!("{key} => {entry}")
             } else {
                 let braces = ("[".to_owned(), "]".to_owned());
-                self.reduce_to_single_string(vec![key, entry], "", &braces, Extras::Array, recurse_times, None)
+                self.reduce_to_single_string(
+                    vec![key, entry],
+                    "",
+                    &braces,
+                    Extras::Array,
+                    recurse_times,
+                    None,
+                )
             });
         }
         self.indentation -= ENTRY_INDENTATION;
@@ -1030,14 +1284,27 @@ impl Inspector {
     }
 
     /// `formatArray`.
-    fn format_array(&mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize) -> Result<Vec<String>, RootedError> {
+    fn format_array(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+    ) -> Result<Vec<String>, RootedError> {
         let length = array_length(c, value)?;
         let shown = self.shown(length);
         let mut output = Vec::with_capacity(shown + 1);
         for index in 0..shown {
             let key = c.string_rooted(&index.to_string());
             if c.own_property_fields_rooted(value, key)?.is_none() {
-                return self.format_sparse_array(c, value, recurse_times, shown, output, index, length);
+                return self.format_sparse_array(
+                    c,
+                    value,
+                    recurse_times,
+                    shown,
+                    output,
+                    index,
+                    length,
+                );
             }
             output.push(self.format_property(c, value, recurse_times, key, Extras::Element)?);
         }
@@ -1048,7 +1315,13 @@ impl Inspector {
     /// `formatSpecialArray`: holes become `<n empty items>`.
     #[allow(clippy::too_many_arguments)]
     fn format_sparse_array(
-        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, max_length: usize, mut output: Vec<String>, start: usize,
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+        max_length: usize,
+        mut output: Vec<String>,
+        start: usize,
         length: usize,
     ) -> Result<Vec<String>, RootedError> {
         let keys = c.enumerable_own_keys_rooted(value, false, true)?;
@@ -1057,14 +1330,20 @@ impl Inspector {
         while position < keys.len() && output.len() < max_length {
             let key = keys[position];
             let text = c.string_text(key)?.unwrap_or_default();
-            let Some(number) = array_index(&text) else { break };
+            let Some(number) = array_index(&text) else {
+                break;
+            };
             if number > MAX_ARRAY_INDEX {
                 break;
             }
             let number = number as usize;
             if number != index {
                 let empty = number - index;
-                output.push(self.stylize(c, &format!("<{empty} empty item{}>", plural(empty)), "undefined")?);
+                output.push(self.stylize(
+                    c,
+                    &format!("<{empty} empty item{}>", plural(empty)),
+                    "undefined",
+                )?);
                 index = number;
                 if output.len() == max_length {
                     break;
@@ -1077,7 +1356,11 @@ impl Inspector {
         let remaining = length - index;
         if output.len() != max_length {
             if remaining > 0 {
-                output.push(self.stylize(c, &format!("<{remaining} empty item{}>", plural(remaining)), "undefined")?);
+                output.push(self.stylize(
+                    c,
+                    &format!("<{remaining} empty item{}>", plural(remaining)),
+                    "undefined",
+                )?);
             }
         } else {
             push_remaining(&mut output, remaining);
@@ -1086,7 +1369,13 @@ impl Inspector {
     }
 
     /// `formatTypedArray`.
-    fn format_typed_array(&mut self, c: &mut Context<'_>, value: RootId, length: usize, recurse_times: usize) -> Result<Vec<String>, RootedError> {
+    fn format_typed_array(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        length: usize,
+        recurse_times: usize,
+    ) -> Result<Vec<String>, RootedError> {
         let shown = self.shown(length);
         let mut output = Vec::with_capacity(shown + 1);
         for index in 0..shown {
@@ -1097,7 +1386,13 @@ impl Inspector {
         push_remaining(&mut output, length - shown);
         if self.options.show_hidden {
             self.indentation += ENTRY_INDENTATION;
-            for name in ["BYTES_PER_ELEMENT", "length", "byteLength", "byteOffset", "buffer"] {
+            for name in [
+                "BYTES_PER_ELEMENT",
+                "length",
+                "byteLength",
+                "byteOffset",
+                "buffer",
+            ] {
                 let property = get(c, value, name)?;
                 let text = self.format_value(c, property, recurse_times, true)?;
                 output.push(format!("[{name}]: {text}"));
@@ -1108,12 +1403,23 @@ impl Inspector {
     }
 
     /// `formatProperty`.
-    fn format_property(&mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, key: RootId, extras: Extras) -> Result<String, RootedError> {
+    fn format_property(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        recurse_times: usize,
+        key: RootId,
+        extras: Extras,
+    ) -> Result<String, RootedError> {
         let fields = match c.own_property_fields_rooted(value, key)? {
             Some(fields) => fields,
             None => {
                 let value = c.get_property_rooted(value, key)?;
-                DescriptorFields { value: Some(value), enumerable: Some(false), ..DescriptorFields::default() }
+                DescriptorFields {
+                    value: Some(value),
+                    enumerable: Some(false),
+                    ..DescriptorFields::default()
+                }
             }
         };
         self.format_described(c, recurse_times, key, extras, fields, value)
@@ -1121,26 +1427,41 @@ impl Inspector {
 
     /// `formatProperty` with the property's descriptor; getters run on `receiver`.
     fn format_described(
-        &mut self, c: &mut Context<'_>, recurse_times: usize, key: RootId, extras: Extras, fields: DescriptorFields, receiver: RootId,
+        &mut self,
+        c: &mut Context<'_>,
+        recurse_times: usize,
+        key: RootId,
+        extras: Extras,
+        fields: DescriptorFields,
+        receiver: RootId,
     ) -> Result<String, RootedError> {
-        let defined = |c: &Context<'_>, root: Option<RootId>| root.filter(|root| type_of(c, *root) != ValueType::Undefined);
+        let defined = |c: &Context<'_>, root: Option<RootId>| {
+            root.filter(|root| type_of(c, *root) != ValueType::Undefined)
+        };
         let mut separator = " ".to_owned();
         let text = if let Some(property) = defined(c, fields.value) {
-            let indentation = if self.options.compact != Compact::Single || extras != Extras::Object {
+            let indentation = if self.options.compact != Compact::Single || extras != Extras::Object
+            {
                 ENTRY_INDENTATION
             } else {
                 SINGLE_LINE_PROPERTY_INDENTATION
             };
             self.indentation += indentation;
             let text = self.format_value(c, property, recurse_times, false)?;
-            if indentation == SINGLE_LINE_PROPERTY_INDENTATION && self.options.break_length < self.visible_length(&text) as f64 {
+            if indentation == SINGLE_LINE_PROPERTY_INDENTATION
+                && self.options.break_length < self.visible_length(&text) as f64
+            {
                 separator = format!("\n{}", " ".repeat(self.indentation));
             }
             self.indentation -= indentation;
             text
         } else if let Some(getter) = defined(c, fields.get) {
             let setter = defined(c, fields.set);
-            let label = if setter.is_some() { "Getter/Setter" } else { "Getter" };
+            let label = if setter.is_some() {
+                "Getter/Setter"
+            } else {
+                "Getter"
+            };
             let invoke = match self.options.getters {
                 Getters::No => false,
                 Getters::All => true,
@@ -1171,7 +1492,10 @@ impl Inspector {
             if text == "__proto__" {
                 "['__proto__']".to_owned()
             } else if fields.enumerable == Some(false) {
-                format!("[{}]", String::from_utf16_lossy(&escape_units(&units, true)))
+                format!(
+                    "[{}]",
+                    String::from_utf16_lossy(&escape_units(&units, true))
+                )
             } else if identifier_key(&text) {
                 self.stylize(c, &text, "name")?
             } else {
@@ -1181,13 +1505,22 @@ impl Inspector {
         Ok(format!("{name}:{separator}{text}"))
     }
 
-    fn format_getter(&mut self, c: &mut Context<'_>, getter: RootId, receiver: RootId, label: &str, recurse_times: usize) -> Result<String, RootedError> {
+    fn format_getter(
+        &mut self,
+        c: &mut Context<'_>,
+        getter: RootId,
+        receiver: RootId,
+        label: &str,
+        recurse_times: usize,
+    ) -> Result<String, RootedError> {
         let open = self.stylize(c, &format!("[{label}:"), "special")?;
         let close = self.stylize(c, "]", "special")?;
         let result = match c.call_rooted(getter, receiver, &[]) {
             Ok(result) => result,
             Err(error) => {
-                let Some(exception) = error.exception else { return Err(error) };
+                let Some(exception) = error.exception else {
+                    return Err(error);
+                };
                 let message = get(c, exception, "message")?;
                 let message = c.to_string(message)?;
                 return Ok(format!("{open} <Inspection threw ({message})>{close}"));
@@ -1198,7 +1531,10 @@ impl Inspector {
             ValueType::Null => format!("{open} {}{close}", self.stylize(c, "null", "null")?),
             ValueType::Object => {
                 let label = self.stylize(c, &format!("[{label}]"), "special")?;
-                format!("{label} {}", self.format_value(c, result, recurse_times, false)?)
+                format!(
+                    "{label} {}",
+                    self.format_value(c, result, recurse_times, false)?
+                )
             }
             _ => format!("{open} {}{close}", self.format_primitive(c, result)?),
         };
@@ -1209,7 +1545,13 @@ impl Inspector {
     /// `reduceToSingleString`. `numeric` says whether an array's entries are all numbers,
     /// which right-aligns grouped columns; `None` when there is no array.
     fn reduce_to_single_string(
-        &self, mut output: Vec<String>, base: &str, braces: &(String, String), extras: Extras, recurse_times: usize, numeric: Option<bool>,
+        &self,
+        mut output: Vec<String>,
+        base: &str,
+        braces: &(String, String),
+        extras: Extras,
+        recurse_times: usize,
+        numeric: Option<bool>,
     ) -> String {
         if self.options.compact != Compact::Single {
             if let Compact::Lines(levels) = self.options.compact {
@@ -1218,12 +1560,22 @@ impl Inspector {
                     if extras == Extras::Array && entries > GROUPING_MIN_ENTRIES {
                         output = self.group_array_elements(output, numeric);
                     }
-                    if ((self.current_depth - recurse_times) as f64) < levels && entries == output.len() {
-                        let start = output.len() + self.indentation + js_length(&braces.0) + js_length(base) + SINGLE_LINE_START;
+                    if ((self.current_depth - recurse_times) as f64) < levels
+                        && entries == output.len()
+                    {
+                        let start = output.len()
+                            + self.indentation
+                            + js_length(&braces.0)
+                            + js_length(base)
+                            + SINGLE_LINE_START;
                         if self.is_below_break_length(&output, start, base) {
                             let joined = output.join(", ");
                             if !joined.contains('\n') {
-                                let base = if base.is_empty() { String::new() } else { format!("{base} ") };
+                                let base = if base.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("{base} ")
+                                };
                                 return format!("{base}{} {joined} {}", braces.0, braces.1);
                             }
                         }
@@ -1231,16 +1583,43 @@ impl Inspector {
                 }
             }
             let indentation = format!("\n{}", " ".repeat(self.indentation));
-            let base = if base.is_empty() { String::new() } else { format!("{base} ") };
-            return format!("{base}{}{indentation}  {}{indentation}{}", braces.0, output.join(&format!(",{indentation}  ")), braces.1);
+            let base = if base.is_empty() {
+                String::new()
+            } else {
+                format!("{base} ")
+            };
+            return format!(
+                "{base}{}{indentation}  {}{indentation}{}",
+                braces.0,
+                output.join(&format!(",{indentation}  ")),
+                braces.1
+            );
         }
-        let spaced_base = if base.is_empty() { String::new() } else { format!(" {base}") };
+        let spaced_base = if base.is_empty() {
+            String::new()
+        } else {
+            format!(" {base}")
+        };
         if self.is_below_break_length(&output, 0, base) {
-            return format!("{}{spaced_base} {} {}", braces.0, output.join(", "), braces.1);
+            return format!(
+                "{}{spaced_base} {} {}",
+                braces.0,
+                output.join(", "),
+                braces.1
+            );
         }
         let indentation = " ".repeat(self.indentation);
-        let line = if base.is_empty() && js_length(&braces.0) == 1 { " ".to_owned() } else { format!("{spaced_base}\n{indentation}  ") };
-        format!("{}{line}{} {}", braces.0, output.join(&format!(",\n{indentation}  ")), braces.1)
+        let line = if base.is_empty() && js_length(&braces.0) == 1 {
+            " ".to_owned()
+        } else {
+            format!("{spaced_base}\n{indentation}  ")
+        };
+        format!(
+            "{}{line}{} {}",
+            braces.0,
+            output.join(&format!(",\n{indentation}  ")),
+            braces.1
+        )
     }
 
     fn is_below_break_length(&self, output: &[String], start: usize, base: &str) -> bool {
@@ -1263,12 +1642,22 @@ impl Inspector {
         if self.options.max_array_length < output.len() as f64 {
             output_length -= 1;
         }
-        let data_length = output[..output_length].iter().map(|entry| self.visible_length(entry)).collect::<Vec<_>>();
-        let total_length: usize = data_length.iter().map(|length| length + SEPARATOR_SPACE).sum();
+        let data_length = output[..output_length]
+            .iter()
+            .map(|entry| self.visible_length(entry))
+            .collect::<Vec<_>>();
+        let total_length: usize = data_length
+            .iter()
+            .map(|length| length + SEPARATOR_SPACE)
+            .sum();
         let max_length = data_length.iter().copied().max().unwrap_or_default();
         let actual_max = max_length + SEPARATOR_SPACE;
-        let fits = ((actual_max * MIN_GROUP_COLUMNS + self.indentation) as f64) < self.options.break_length;
-        if !fits || !(total_length as f64 / actual_max as f64 > GROUP_LENGTH_SHARE || max_length <= GROUP_SHORT_ENTRY) {
+        let fits = ((actual_max * MIN_GROUP_COLUMNS + self.indentation) as f64)
+            < self.options.break_length;
+        if !fits
+            || !(total_length as f64 / actual_max as f64 > GROUP_LENGTH_SHARE
+                || max_length <= GROUP_SHORT_ENTRY)
+        {
             return output;
         }
         let average_bias = (actual_max as f64 - total_length as f64 / output.len() as f64).sqrt();
@@ -1277,9 +1666,12 @@ impl Inspector {
             Compact::Lines(levels) => levels,
             Compact::Single | Compact::Never => 0.0,
         };
-        let columns = ((APPROXIMATE_CHARACTER_HEIGHT * biased_max * output_length as f64).sqrt() / biased_max)
+        let columns = ((APPROXIMATE_CHARACTER_HEIGHT * biased_max * output_length as f64).sqrt()
+            / biased_max)
             .round()
-            .min(((self.options.break_length - self.indentation as f64) / actual_max as f64).floor())
+            .min(
+                ((self.options.break_length - self.indentation as f64) / actual_max as f64).floor(),
+            )
             .min(levels * COLUMNS_PER_COMPACT_LEVEL)
             .min(MAX_GROUP_COLUMNS);
         if columns <= 1.0 || columns.is_nan() {
@@ -1287,7 +1679,16 @@ impl Inspector {
         }
         let columns = columns as usize;
         let max_line_length = (0..columns)
-            .map(|column| data_length.iter().skip(column).step_by(columns).copied().max().unwrap_or_default() + SEPARATOR_SPACE)
+            .map(|column| {
+                data_length
+                    .iter()
+                    .skip(column)
+                    .step_by(columns)
+                    .copied()
+                    .max()
+                    .unwrap_or_default()
+                    + SEPARATOR_SPACE
+            })
             .collect::<Vec<_>>();
         let pad_start = numeric.unwrap_or(true);
         let mut grouped = Vec::new();
@@ -1295,12 +1696,15 @@ impl Inspector {
             let end = (row + columns).min(output_length);
             let mut line = String::new();
             for index in row..end - 1 {
-                let padding = max_line_length[index - row] + js_length(&output[index]) - data_length[index];
+                let padding =
+                    max_line_length[index - row] + js_length(&output[index]) - data_length[index];
                 line.push_str(&pad(&format!("{}, ", output[index]), padding, pad_start));
             }
             let last = end - 1;
             if pad_start {
-                let padding = max_line_length[last - row] + js_length(&output[last]) - data_length[last] - SEPARATOR_SPACE;
+                let padding = max_line_length[last - row] + js_length(&output[last])
+                    - data_length[last]
+                    - SEPARATOR_SPACE;
                 line.push_str(&pad(&output[last], padding, true));
             } else {
                 line.push_str(&output[last]);
@@ -1314,9 +1718,20 @@ impl Inspector {
     }
 
     /// `formatError`.
-    fn format_error(&mut self, c: &mut Context<'_>, error: RootId, constructor: Option<&str>, tag: &str, keys: &mut Vec<RootId>) -> Result<String, RootedError> {
+    fn format_error(
+        &mut self,
+        c: &mut Context<'_>,
+        error: RootId,
+        constructor: Option<&str>,
+        tag: &str,
+        keys: &mut Vec<RootId>,
+    ) -> Result<String, RootedError> {
         let name_value = get(c, error, "name")?;
-        let name = if is_nullish(c, name_value) { "Error".to_owned() } else { c.to_string(name_value)? };
+        let name = if is_nullish(c, name_value) {
+            "Error".to_owned()
+        } else {
+            c.to_string(name_value)?
+        };
         let stack = stack_string(c, error)?;
         if !self.options.show_hidden && !keys.is_empty() {
             for property in ["name", "message", "stack"] {
@@ -1340,7 +1755,11 @@ impl Inspector {
         }
         let mut stack = improve_stack(&stack, constructor, &name, tag);
         let message = get(c, error, "message")?;
-        let message = if c.truthy_rooted(message)? { Some(c.to_string(message)?) } else { None };
+        let message = if c.truthy_rooted(message)? {
+            Some(c.to_string(message)?)
+        } else {
+            None
+        };
         let position = message
             .as_deref()
             .and_then(|message| stack.find(message).map(|at| at + message.len()))
@@ -1359,9 +1778,16 @@ impl Inspector {
     }
 
     /// `getStackFrames`: the frames, with a run shared with the cause's stack elided.
-    fn stack_frames(&mut self, c: &mut Context<'_>, error: RootId, stack: &str) -> Result<Vec<String>, RootedError> {
+    fn stack_frames(
+        &mut self,
+        c: &mut Context<'_>,
+        error: RootId,
+        stack: &str,
+    ) -> Result<Vec<String>, RootedError> {
         let mut frames = stack.split('\n').map(str::to_owned).collect::<Vec<_>>();
-        let Ok(cause) = get(c, error, "cause") else { return Ok(frames) };
+        let Ok(cause) = get(c, error, "cause") else {
+            return Ok(frames);
+        };
         if is_nullish(c, cause) || !is_error(c, cause)? {
             return Ok(frames);
         }
@@ -1370,7 +1796,11 @@ impl Inspector {
             let cause_frames = cause_stack[start + 1..].split('\n').collect::<Vec<_>>();
             if let Some((length, offset)) = identical_sequence_range(&frames, &cause_frames) {
                 let skipped = length - KEPT_IDENTICAL_FRAMES;
-                let message = self.stylize(c, &format!("    ... {skipped} lines matching cause stack trace ..."), "undefined")?;
+                let message = self.stylize(
+                    c,
+                    &format!("    ... {skipped} lines matching cause stack trace ..."),
+                    "undefined",
+                )?;
                 frames.splice(offset + 1..offset + 1 + skipped, [message]);
             }
         }
@@ -1378,8 +1808,19 @@ impl Inspector {
     }
 
     /// `getBoxedBase`.
-    fn boxed_base(&mut self, c: &mut Context<'_>, value: RootId, keys: &mut Vec<RootId>, constructor: Option<&str>, tag: &str) -> Result<String, RootedError> {
-        let Some(BuiltinData::Primitive { brand, value: primitive }) = c.builtin_data_rooted(value)? else {
+    fn boxed_base(
+        &mut self,
+        c: &mut Context<'_>,
+        value: RootId,
+        keys: &mut Vec<RootId>,
+        constructor: Option<&str>,
+        tag: &str,
+    ) -> Result<String, RootedError> {
+        let Some(BuiltinData::Primitive {
+            brand,
+            value: primitive,
+        }) = c.builtin_data_rooted(value)?
+        else {
             return Ok(String::new());
         };
         let kind = match brand {
@@ -1390,7 +1831,10 @@ impl Inspector {
             _ => "Symbol",
         };
         if brand == BuiltinBrand::StringObject {
-            let length = c.string_code_units(primitive)?.map(|units| units.len()).unwrap_or_default();
+            let length = c
+                .string_code_units(primitive)?
+                .map(|units| units.len())
+                .unwrap_or_default();
             let mut kept = Vec::with_capacity(keys.len());
             for &key in keys.iter() {
                 let index = c.string_text(key)?.as_deref().and_then(array_index);
@@ -1422,11 +1866,7 @@ impl Inspector {
 }
 
 fn plural(count: usize) -> &'static str {
-    if count > 1 {
-        "s"
-    } else {
-        ""
-    }
+    if count > 1 { "s" } else { "" }
 }
 
 fn push_remaining(output: &mut Vec<String>, remaining: usize) {
@@ -1447,22 +1887,31 @@ fn pad(text: &str, width: usize, start: bool) -> String {
 /// `keyStrRegExp`: a key `formatProperty` writes unquoted.
 pub(super) fn identifier_key(key: &str) -> bool {
     let mut characters = key.chars();
-    characters.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+    characters
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
 /// `numberRegExp`: a canonical array index.
 fn array_index(text: &str) -> Option<f64> {
-    let canonical = text == "0" || (!text.starts_with('0') && !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()));
+    let canonical = text == "0"
+        || (!text.starts_with('0')
+            && !text.is_empty()
+            && text.bytes().all(|byte| byte.is_ascii_digit()));
     canonical.then(|| text.parse().ok()).flatten()
 }
 
 /// `getPrefix`.
 fn prefix(constructor: Option<&str>, tag: &str, fallback: &str, size: &str) -> String {
     match constructor {
-        None if !tag.is_empty() && fallback != tag => format!("[{fallback}{size}: null prototype] [{tag}] "),
+        None if !tag.is_empty() && fallback != tag => {
+            format!("[{fallback}{size}: null prototype] [{tag}] ")
+        }
         None => format!("[{fallback}{size}: null prototype] "),
-        Some(constructor) if !tag.is_empty() && constructor != tag => format!("{constructor}{size} [{tag}] "),
+        Some(constructor) if !tag.is_empty() && constructor != tag => {
+            format!("{constructor}{size} [{tag}] ")
+        }
         Some(constructor) => format!("{constructor}{size} "),
     }
 }
@@ -1514,7 +1963,11 @@ fn all_numeric(c: &mut Context<'_>, value: RootId, count: usize) -> Result<bool,
     Ok(true)
 }
 
-fn key_position(c: &mut Context<'_>, keys: &[RootId], name: &str) -> Result<Option<usize>, RootedError> {
+fn key_position(
+    c: &mut Context<'_>,
+    keys: &[RootId],
+    name: &str,
+) -> Result<Option<usize>, RootedError> {
     for (index, key) in keys.iter().enumerate() {
         if c.string_text(*key)?.as_deref() == Some(name) {
             return Ok(Some(index));
@@ -1602,7 +2055,11 @@ fn null_prototype_error_name(stack: &str) -> String {
             return stack[..end].to_owned();
         }
     }
-    if stack.ends_with("Error") && stack.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+    if stack.ends_with("Error")
+        && stack
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
         return stack.to_owned();
     }
     String::new()
@@ -1612,7 +2069,9 @@ fn null_prototype_error_name(stack: &str) -> String {
 /// (length, offset), when it is long enough to elide.
 fn identical_sequence_range(frames: &[String], cause: &[&str]) -> Option<(usize, usize)> {
     for offset in 0..frames.len().saturating_sub(MIN_IDENTICAL_FRAMES) {
-        let Some(position) = cause.iter().position(|frame| *frame == frames[offset]) else { continue };
+        let Some(position) = cause.iter().position(|frame| *frame == frames[offset]) else {
+            continue;
+        };
         let rest = cause.len() - position;
         if rest > MIN_IDENTICAL_FRAMES {
             let maximum = (frames.len() - offset).min(rest);
@@ -1629,12 +2088,20 @@ fn identical_sequence_range(frames: &[String], cause: &[&str]) -> Option<(usize,
 }
 
 /// `getFunctionBase` and `getClassBase`.
-fn function_base(c: &mut Context<'_>, value: RootId, constructor: Option<&str>, tag: &str) -> Result<String, RootedError> {
+fn function_base(
+    c: &mut Context<'_>,
+    value: RootId,
+    constructor: Option<&str>,
+    tag: &str,
+) -> Result<String, RootedError> {
     let source = call_primordial(c, "functionToString", value, &[])?;
     let source = c.to_string(source)?;
     if source.starts_with("class") && source.ends_with('}') {
         let body = &source[5..source.len() - 1];
-        if body.find('{').is_some_and(|bracket| !body[..bracket].contains('(')) {
+        if body
+            .find('{')
+            .is_some_and(|bracket| !body[..bracket].contains('('))
+        {
             return class_base(c, value, constructor, tag);
         }
     }
@@ -1669,15 +2136,28 @@ fn function_base(c: &mut Context<'_>, value: RootId, constructor: Option<&str>, 
     Ok(base)
 }
 
-fn class_base(c: &mut Context<'_>, value: RootId, constructor: Option<&str>, tag: &str) -> Result<String, RootedError> {
+fn class_base(
+    c: &mut Context<'_>,
+    value: RootId,
+    constructor: Option<&str>,
+    tag: &str,
+) -> Result<String, RootedError> {
     let name_key = c.string_rooted("name");
     let name = if c.own_property_fields_rooted(value, name_key)?.is_some() {
         let name = c.get_property_rooted(value, name_key)?;
-        if c.truthy_rooted(name)? { c.to_string(name)? } else { String::new() }
+        if c.truthy_rooted(name)? {
+            c.to_string(name)?
+        } else {
+            String::new()
+        }
     } else {
         String::new()
     };
-    let name = if name.is_empty() { "(anonymous)".to_owned() } else { name };
+    let name = if name.is_empty() {
+        "(anonymous)".to_owned()
+    } else {
+        name
+    };
     let mut base = format!("class {name}");
     if let Some(constructor) = constructor {
         if constructor != "Function" {
@@ -1700,12 +2180,26 @@ fn class_base(c: &mut Context<'_>, value: RootId, constructor: Option<&str>, tag
 }
 
 /// `formatNumber`, `formatBigInt` and the other primitives' text, with their style.
-fn primitive_text(c: &mut Context<'_>, value: RootId, numeric_separator: bool) -> Result<(String, &'static str), RootedError> {
+fn primitive_text(
+    c: &mut Context<'_>,
+    value: RootId,
+    numeric_separator: bool,
+) -> Result<(String, &'static str), RootedError> {
     Ok(match type_of(c, value) {
         ValueType::Number => (number_text(c, value, numeric_separator)?, "number"),
         ValueType::BigInt => {
             let digits = c.to_string(value)?;
-            (format!("{}n", if numeric_separator { add_numeric_separator(&digits) } else { digits }), "bigint")
+            (
+                format!(
+                    "{}n",
+                    if numeric_separator {
+                        add_numeric_separator(&digits)
+                    } else {
+                        digits
+                    }
+                ),
+                "bigint",
+            )
         }
         ValueType::Boolean => (c.to_string(value)?, "boolean"),
         ValueType::Undefined => ("undefined".to_owned(), "undefined"),
@@ -1719,11 +2213,19 @@ fn primitive_text(c: &mut Context<'_>, value: RootId, numeric_separator: bool) -
 }
 
 /// `formatNumber` without its style.
-fn number_text(c: &mut Context<'_>, value: RootId, numeric_separator: bool) -> Result<String, RootedError> {
+fn number_text(
+    c: &mut Context<'_>,
+    value: RootId,
+    numeric_separator: bool,
+) -> Result<String, RootedError> {
     let number = number_of(c, value).unwrap_or(f64::NAN);
     let text = c.to_string(value)?;
     if !numeric_separator {
-        return Ok(if number == 0.0 && number.is_sign_negative() { "-0".to_owned() } else { text });
+        return Ok(if number == 0.0 && number.is_sign_negative() {
+            "-0".to_owned()
+        } else {
+            text
+        });
     }
     let integer = number.trunc();
     let integer_root = c.number(integer);
@@ -1738,7 +2240,11 @@ fn number_text(c: &mut Context<'_>, value: RootId, numeric_separator: bool) -> R
         return Ok(integer_text);
     }
     let fraction = text.get(integer_text.len() + 1..).unwrap_or_default();
-    Ok(format!("{}.{}", add_numeric_separator(&integer_text), add_numeric_separator_end(fraction)))
+    Ok(format!(
+        "{}.{}",
+        add_numeric_separator(&integer_text),
+        add_numeric_separator_end(fraction)
+    ))
 }
 
 fn add_numeric_separator(integer: &str) -> String {
@@ -1772,7 +2278,11 @@ fn add_numeric_separator_end(fraction: &str) -> String {
 }
 
 /// Sorts entries by UTF-16 code units, or by the caller's comparator.
-fn sort_output(c: &mut Context<'_>, output: &mut [String], sorted: Sorted) -> Result<(), RootedError> {
+fn sort_output(
+    c: &mut Context<'_>,
+    output: &mut [String],
+    sorted: Sorted,
+) -> Result<(), RootedError> {
     let Sorted::By(comparator) = sorted else {
         output.sort_by(|left, right| left.encode_utf16().cmp(right.encode_utf16()));
         return Ok(());
@@ -1832,7 +2342,9 @@ fn has_built_in_to_string(c: &mut Context<'_>, value: RootId) -> Result<bool, Ro
         return Ok(true);
     }
     let converts = |c: &mut Context<'_>, holder: RootId| -> Result<bool, RootedError> {
-        Ok(c.own_property_fields_rooted(holder, to_string)?.is_some() || c.own_property_fields_rooted(holder, to_primitive)?.is_some())
+        Ok(c.own_property_fields_rooted(holder, to_string)?.is_some()
+            || c.own_property_fields_rooted(holder, to_primitive)?
+                .is_some())
     };
     if converts(c, value)? {
         return Ok(false);
@@ -1848,7 +2360,10 @@ fn has_built_in_to_string(c: &mut Context<'_>, value: RootId) -> Result<bool, Ro
         }
     }
     let constructor_key = c.string_rooted("constructor");
-    let Some(constructor) = c.own_property_fields_rooted(pointer, constructor_key)?.and_then(|fields| fields.value) else {
+    let Some(constructor) = c
+        .own_property_fields_rooted(pointer, constructor_key)?
+        .and_then(|fields| fields.value)
+    else {
         return Ok(false);
     };
     if type_of(c, constructor) != ValueType::Function {
@@ -1860,13 +2375,21 @@ fn has_built_in_to_string(c: &mut Context<'_>, value: RootId) -> Result<bool, Ro
 }
 
 /// `formatWithOptionsInternal`: the `util.format` algorithm over UTF-16 code units.
-pub(crate) fn format_with_options(c: &mut Context<'_>, options: Option<RootId>, args: &[RootId]) -> Result<Vec<u16>, RootedError> {
+pub(crate) fn format_with_options(
+    c: &mut Context<'_>,
+    options: Option<RootId>,
+    args: &[RootId],
+) -> Result<Vec<u16>, RootedError> {
     use crate::modules::querystring_shared_vm::PERCENT;
     let mut prepared = None;
     let mut output = Vec::new();
     let mut join: &[u16] = &[];
     let mut next = 0;
-    if let Some(first) = args.first().copied().filter(|first| type_of(c, *first) == ValueType::String) {
+    if let Some(first) = args
+        .first()
+        .copied()
+        .filter(|first| type_of(c, *first) == ValueType::String)
+    {
         let units = c.string_code_units(first)?.unwrap_or_default();
         if args.len() == 1 {
             return Ok(units);
@@ -1996,7 +2519,11 @@ pub(crate) fn format_with_options(c: &mut Context<'_>, options: Option<RootId>, 
 }
 
 /// The options `formatWithOptions(options)` inspects with, prepared on first use.
-fn base(c: &mut Context<'_>, options: Option<RootId>, prepared: &mut Option<Options>) -> Result<Options, RootedError> {
+fn base(
+    c: &mut Context<'_>,
+    options: Option<RootId>,
+    prepared: &mut Option<Options>,
+) -> Result<Options, RootedError> {
     if let Some(prepared) = prepared {
         return Ok(*prepared);
     }
@@ -2020,7 +2547,9 @@ fn json_text(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> 
             }
         }
         Err(error) => {
-            let Some(exception) = error.exception else { return Err(error) };
+            let Some(exception) = error.exception else {
+                return Err(error);
+            };
             let message = get(c, exception, "message")?;
             let message = c.to_string(message)?;
             if message.contains("circular structure") {
@@ -2033,7 +2562,11 @@ fn json_text(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> 
 }
 
 /// `util.inspect(value, opts)`.
-pub(crate) fn inspect(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn inspect(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = args.first().copied().unwrap_or_else(|| c.undefined());
     let options = Options::from_arguments(c, args)?;
     let text = inspect_value(c, value, options)?;
@@ -2041,23 +2574,40 @@ pub(crate) fn inspect(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result
 }
 
 /// `util.format(...args)`.
-pub(crate) fn format(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn format(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let units = format_with_options(c, None, args)?;
     Ok(c.string_units_rooted(&units))
 }
 
 /// `util.formatWithOptions(inspectOptions, ...args)`.
-pub(crate) fn format_with_options_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn format_with_options_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let options = args.first().copied().unwrap_or_else(|| c.undefined());
     if !c.is_object_rooted(options)? {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "inspectOptions", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            options,
+            "inspectOptions",
+            "Object",
+        )?);
     }
     let units = format_with_options(c, Some(options), &args[1..])?;
     Ok(c.string_units_rooted(&units))
 }
 
 /// The `stylize` a custom inspector receives; its data says whether colors are on.
-pub(crate) fn stylize_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn stylize_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let colors = c.host_function_data()?;
     let undefined = c.undefined();
     let text = args.first().copied().unwrap_or(undefined);

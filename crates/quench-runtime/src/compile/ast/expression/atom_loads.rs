@@ -96,7 +96,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// Loads a reference that resolves statically to a promoted register, a frame local or a
     /// closure capture; `None` leaves it to by-name resolution.
-    pub(in crate::compile::ast) fn static_atom_reference(&mut self, atom: Atom) -> Option<Register> {
+    pub(in crate::compile::ast) fn static_atom_reference(
+        &mut self,
+        atom: Atom,
+    ) -> Option<Register> {
         let last_operand = std::mem::take(&mut self.last_operand);
         let atom = self.parameter_binding_atom(atom);
         let compiler_binding = self.is_compiler_binding(atom);
@@ -147,7 +150,11 @@ impl FunctionCompiler<'_, '_> {
             && self.owner.atoms[atom as usize].contains(crate::bytecode::SELF_BINDING_MARKER)
     }
 
-    pub(in crate::compile::ast) fn annex_b_outer_binding_allowed(&self, atom: Atom, declaration_start: u32) -> bool {
+    pub(in crate::compile::ast) fn annex_b_outer_binding_allowed(
+        &self,
+        atom: Atom,
+        declaration_start: u32,
+    ) -> bool {
         let parameter_binding = self
             .local_slots
             .get(&atom)

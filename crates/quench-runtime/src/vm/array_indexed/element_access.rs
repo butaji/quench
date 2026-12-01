@@ -16,7 +16,9 @@ impl Vm {
             Native::ArrayIndexOf => self.array_index_of_native(p, this, args),
             Native::ArrayCopyWithin => self.array_copy_within_native(p, this, args),
             Native::ArrayWith => self.array_copy_native(p, native, this, args),
-            native if native.is_array_callback() => self.array_callback_native(p, native, this, args),
+            native if native.is_array_callback() => {
+                self.array_callback_native(p, native, this, args)
+            }
             Native::ArrayGroup | Native::ArrayGroupToMap => {
                 self.array_group_native(p, native, this, args)
             }
@@ -114,7 +116,11 @@ impl Vm {
     /// The first element a reducer called without an initial value visits
     /// (`ArrayIteration::advance`), skipping what HasProperty finds absent: its accumulator.
     /// `None` when every element is absent.
-    pub(super) fn array_first_present(&mut self, p: &ResidualProgram, iteration: &mut ArrayIteration) -> Result<Option<Value>, JsError> {
+    pub(super) fn array_first_present(
+        &mut self,
+        p: &ResidualProgram,
+        iteration: &mut ArrayIteration,
+    ) -> Result<Option<Value>, JsError> {
         while let Some(index) = iteration.advance() {
             let key = Value::length(index);
             if iteration.typed_array || self.has_property(p, iteration.receiver, key)? {

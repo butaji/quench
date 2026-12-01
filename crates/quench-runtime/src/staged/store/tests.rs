@@ -1,6 +1,6 @@
 use super::*;
-use crate::heap::{Heap, Object};
 use crate::Value;
+use crate::heap::{Heap, Object};
 
 /// An object of `count` int32 properties, in packed inline storage where they fit.
 fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
@@ -17,7 +17,14 @@ fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
 
 fn read(heap: &Heap, object: Value, shape: u32, slot: u16) -> Option<Value> {
     // SAFETY: a live record of the shape, whose slot it holds.
-    unsafe { crate::staged::concrete_own_field_hit(heap.object(object).unwrap(), heap.arena_values_base(), shape, slot) }
+    unsafe {
+        crate::staged::concrete_own_field_hit(
+            heap.object(object).unwrap(),
+            heap.arena_values_base(),
+            shape,
+            slot,
+        )
+    }
 }
 
 fn store(heap: &mut Heap, object: Value, shape: u32, slot: u16, value: Value) -> bool {
@@ -31,17 +38,39 @@ fn a_packed_store_takes_integers_references_and_constants_and_leaves_the_rest() 
     let mut heap = Heap::new();
     let (object, shape) = object_of(&mut heap, 2);
     let other = heap.alloc_object(Object::new(Value::NULL));
-    for value in [Value::integer(-7), Value::integer(1 << 20), other, Value::NULL, Value::UNDEFINED, Value::TRUE, Value::FALSE] {
+    for value in [
+        Value::integer(-7),
+        Value::integer(1 << 20),
+        other,
+        Value::NULL,
+        Value::UNDEFINED,
+        Value::TRUE,
+        Value::FALSE,
+    ] {
         assert!(store(&mut heap, object, shape, 1, value), "{value:?}");
         assert_eq!(read(&heap, object, shape, 1), Some(value));
-        assert_eq!(read(&heap, object, shape, 0), Some(Value::integer(0)), "the other half stays");
+        assert_eq!(
+            read(&heap, object, shape, 0),
+            Some(Value::integer(0)),
+            "the other half stays"
+        );
     }
     let before = read(&heap, object, shape, 1);
     for value in [Value::number(1.5), Value::integer(i32::MAX)] {
-        assert!(!store(&mut heap, object, shape, 1, value), "{value:?} has no narrow form");
-        assert_eq!(read(&heap, object, shape, 1), before, "a refused store changes nothing");
+        assert!(
+            !store(&mut heap, object, shape, 1, value),
+            "{value:?} has no narrow form"
+        );
+        assert_eq!(
+            read(&heap, object, shape, 1),
+            before,
+            "a refused store changes nothing"
+        );
     }
-    assert!(!store(&mut heap, object, shape + 1, 1, Value::integer(1)), "another shape leaves");
+    assert!(
+        !store(&mut heap, object, shape + 1, 1, Value::integer(1)),
+        "another shape leaves"
+    );
 }
 
 #[test]
@@ -80,7 +109,11 @@ fn trace_of(fact: Type) -> Vec<String> {
     stage.ops
 }
 
-fn count(ops: &[String], operation: &str) -> usize { ops.iter().filter(|line| line.starts_with(operation)).count() }
+fn count(ops: &[String], operation: &str) -> usize {
+    ops.iter()
+        .filter(|line| line.starts_with(operation))
+        .count()
+}
 
 /// The binding time of the value's type decides the store's shape: an immediate type
 /// folds the barrier away, an int32 takes the integer narrow arm alone, and nothing known
@@ -88,12 +121,33 @@ fn count(ops: &[String], operation: &str) -> usize { ops.iter().filter(|line| li
 #[test]
 fn a_static_fact_folds_the_barrier_and_selects_the_integer_narrow_arm() {
     let (generic, int32) = (trace_of(Type::ANY), trace_of(Type::INT32));
-    assert_eq!(count(&generic, "store_gate"), 1, "an unknown value asks the gate");
-    for immediate in [Type::NUMBER, Type::INT32, Type::language(ValueType::Boolean), Type::NULLISH] {
-        assert_eq!(count(&trace_of(immediate), "store_gate"), 0, "{immediate:?} names no heap record");
+    assert_eq!(
+        count(&generic, "store_gate"),
+        1,
+        "an unknown value asks the gate"
+    );
+    for immediate in [
+        Type::NUMBER,
+        Type::INT32,
+        Type::language(ValueType::Boolean),
+        Type::NULLISH,
+    ] {
+        assert_eq!(
+            count(&trace_of(immediate), "store_gate"),
+            0,
+            "{immediate:?} names no heap record"
+        );
     }
-    assert_eq!(count(&trace_of(Type::language(ValueType::Object)), "store_gate"), 1, "an object needs the barrier");
-    assert_eq!(count(&generic, "choose"), count(&int32, "choose") + 1, "an int32 needs no tag test");
+    assert_eq!(
+        count(&trace_of(Type::language(ValueType::Object)), "store_gate"),
+        1,
+        "an object needs the barrier"
+    );
+    assert_eq!(
+        count(&generic, "choose"),
+        count(&int32, "choose") + 1,
+        "an int32 needs no tag test"
+    );
     assert!(int32.len() < generic.len());
 }
 
@@ -109,5 +163,9 @@ fn a_slot_holds_test_names_the_classes_its_type_has() {
     assert_eq!(count(&never, "any"), 0, "no class of the type is testable");
     assert_eq!(count(&ops(Type::INT32), "any"), 1);
     let nullable = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
-    assert_eq!(count(&ops(nullable), "any"), 3, "an object, null and undefined");
+    assert_eq!(
+        count(&ops(nullable), "any"),
+        3,
+        "an object, null and undefined"
+    );
 }

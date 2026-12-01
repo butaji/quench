@@ -1,10 +1,10 @@
 use super::*;
 mod atoms;
-mod table;
 mod diagnostics;
-pub(super) use table::MethodCacheTable;
+mod table;
 #[allow(unused_imports)]
 pub use atoms::{AtomBits, MethodCacheAtoms};
+pub(super) use table::MethodCacheTable;
 
 /// Entries of a call site's inline method cache, most recent first; a site that sees more
 /// moves to a megamorphic set.
@@ -113,8 +113,15 @@ impl Vm {
             let len = entries.len();
             retain_entries(heap, entries, len);
             for (index, entry) in entries.iter().enumerate() {
-                if entry.atom != EMPTY_METHOD_CACHE.atom && !entries[..index].iter().any(|other| other.atom == entry.atom) {
-                    self.method_cache_sites.entry(entry.atom).or_default().push(site as u32);
+                if entry.atom != EMPTY_METHOD_CACHE.atom
+                    && !entries[..index]
+                        .iter()
+                        .any(|other| other.atom == entry.atom)
+                {
+                    self.method_cache_sites
+                        .entry(entry.atom)
+                        .or_default()
+                        .push(site as u32);
                 }
             }
         }
@@ -147,10 +154,12 @@ impl Vm {
         }
         let entries = self.method_caches.ways_mut(site);
         if !entries.iter().any(|entry| entry.atom == cache.atom) {
-            self.method_cache_sites.entry(cache.atom).or_default().push(site as u32);
+            self.method_cache_sites
+                .entry(cache.atom)
+                .or_default()
+                .push(site as u32);
         }
-        if entries.iter().any(|entry| entry.records_same(&cache)) || entries[1].target.is_none()
-        {
+        if entries.iter().any(|entry| entry.records_same(&cache)) || entries[1].target.is_none() {
             entries[1] = entries[0];
             entries[0] = cache;
             return;
@@ -180,7 +189,12 @@ impl Vm {
     /// an intermediate's prototype flushes every cache (`set_prototype_of`). The holder's own
     /// layout is still compared here, so a changed holder misses as the walk did.
     #[inline(always)]
-    fn method_cache_holder(&self, receiver: Value, atom: Atom, guard: MethodGuard) -> Option<&Object> {
+    fn method_cache_holder(
+        &self,
+        receiver: Value,
+        atom: Atom,
+        guard: MethodGuard,
+    ) -> Option<&Object> {
         self.shape_property_lookup(receiver, atom)?;
         if guard.depth == 0 && receiver != guard.owner {
             return None;
@@ -354,7 +368,8 @@ impl Vm {
             );
         }
 
-        let (callee, guard) = self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
+        let (callee, guard) =
+            self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
         if let Some(guard) = guard
             && self.heap.is_function_value(callee)
             && let Ok(target) = self.call_target(callee)
@@ -413,18 +428,35 @@ impl Vm {
     /// prototype), with its call target and the cache tier that served it (the inline ways, then
     /// the megamorphic set): the entry whose owner still holds the same callee. `specialized` is
     /// whether the program and the VM use the caches at all.
-    fn cached_method(&self, cache_site: usize, atom: Atom, (shape, proto): (u32, Value), this: Value, specialized: bool)
-        -> Option<(Value, CallTarget, usize)> {
+    fn cached_method(
+        &self,
+        cache_site: usize,
+        atom: Atom,
+        (shape, proto): (u32, Value),
+        this: Value,
+        specialized: bool,
+    ) -> Option<(Value, CallTarget, usize)> {
         specialized.then_some(())?;
         let serves = |entry: &MethodCache| entry.serves(shape, atom, proto, this);
-        let inline = self.method_caches[cache_site].iter().enumerate()
-            .find(|(_, entry)| serves(entry)).map(|(tier, entry)| (*entry, tier));
+        let inline = self.method_caches[cache_site]
+            .iter()
+            .enumerate()
+            .find(|(_, entry)| serves(entry))
+            .map(|(tier, entry)| (*entry, tier));
         // The megamorphic set is the tier after the inline ways, read at the index its site
         // recorded when the set was made, so no scan over the sets.
-        let megamorphic = || self.method_caches.megamorphic_index(cache_site)
-            .and_then(|index| self.megamorphic_methods.get(index))
-            .and_then(|set| set.entries[..usize::from(set.len)].iter().find(|entry| serves(entry)).copied())
-            .map(|entry| (entry, METHOD_CACHE_WAYS));
+        let megamorphic = || {
+            self.method_caches
+                .megamorphic_index(cache_site)
+                .and_then(|index| self.megamorphic_methods.get(index))
+                .and_then(|set| {
+                    set.entries[..usize::from(set.len)]
+                        .iter()
+                        .find(|entry| serves(entry))
+                        .copied()
+                })
+                .map(|entry| (entry, METHOD_CACHE_WAYS))
+        };
         let (entry, tier) = inline.or_else(megamorphic)?;
         let holder = self.method_cache_holder(this, atom, entry.guard)?;
         let callee = self.heap.property_get(holder, entry.guard.slot as usize)?;
@@ -434,17 +466,32 @@ impl Vm {
 
     /// The method `atom` of `this` that method site `site` caches, loaded as `call_method_site_safe`
     /// loads it on a hit and without running guest code: `None` where the caches do not serve it.
-    pub fn method_cache_load(&self, p: &ResidualProgram, site: usize, atom: Atom, this: Value) -> Option<Value> {
+    pub fn method_cache_load(
+        &self,
+        p: &ResidualProgram,
+        site: usize,
+        atom: Atom,
+        this: Value,
+    ) -> Option<Value> {
         let key = self.method_receiver_key(this);
-        self.cached_method(self.method_cache_index(site), atom, key, this, self.specialized && p.specialized)
-            .map(|(callee, _, _)| callee)
+        self.cached_method(
+            self.method_cache_index(site),
+            atom,
+            key,
+            this,
+            self.specialized && p.specialized,
+        )
+        .map(|(callee, _, _)| callee)
     }
 }
 
 impl MethodCache {
     /// Whether this entry records the same lookup and callee as `other`.
     fn records_same(&self, other: &Self) -> bool {
-        self.shape == other.shape && self.atom == other.atom && self.proto == other.proto && self.callee == other.callee
+        self.shape == other.shape
+            && self.atom == other.atom
+            && self.proto == other.proto
+            && self.callee == other.callee
     }
 
     /// Whether this entry answers a lookup of `atom` on a receiver of `shape` whose prototype

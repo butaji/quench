@@ -13,13 +13,17 @@ impl Vm {
         target: Value,
         key: Value,
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
-        if let (Some(atom), Some(name)) = (self.string_key_atom(key), self.heap.string(key).cloned()) {
+        if let (Some(atom), Some(name)) =
+            (self.string_key_atom(key), self.heap.string(key).cloned())
+        {
             // A lazy data property is an accessor whose getter is its member: only a property
             // found as one needs its group materialized and the lookup made again.
             let found = self.ordinary_own_string_property(p, target, &name, atom)?;
             let lazy = found.is_some_and(|(_, attributes)| {
                 attributes.accessor
-                    && attributes.getter.is_some_and(|getter| self.lazy_member(getter).is_some())
+                    && attributes
+                        .getter
+                        .is_some_and(|getter| self.lazy_member(getter).is_some())
             });
             if !lazy {
                 return Ok(found);
@@ -99,7 +103,11 @@ impl Vm {
     /// The own property of the typed array `target` that the string `key` names: an in-range
     /// element, or the absence of one for an invalid index. `None` where `key` is no canonical
     /// numeric key, or `target` is no typed array.
-    fn typed_array_own(&mut self, target: Value, key: &crate::vm::wtf16::JsString) -> Option<Option<(Value, PropertyAttributes)>> {
+    fn typed_array_own(
+        &mut self,
+        target: Value,
+        key: &crate::vm::wtf16::JsString,
+    ) -> Option<Option<(Value, PropertyAttributes)>> {
         if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
             return None;
         }
@@ -138,12 +146,12 @@ impl Vm {
         let value = self
             .heap
             .array_elements(target)
-            .and_then(|elements| {
-                elements
-                    .get(index)
+            .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
+            .or_else(|| {
+                self.heap
+                    .sparse_get(target, index)
                     .filter(|value| !value.is_deleted())
             })
-            .or_else(|| self.heap.sparse_get(target, index).filter(|value| !value.is_deleted()))
             .or_else(|| self.string_index_value(target, index));
         value.map(|value| (value, attributes))
     }
@@ -209,7 +217,12 @@ impl Vm {
     /// Presence needs only the slot; enumerability also reads its attributes. The query
     /// kind is bound by the caller, so presence reads no descriptor metadata.
     /// Exotics keep their shared descriptor operation; effectful lookups decline.
-    pub(super) fn plain_own_query<const ENUMERABLE: bool>(&mut self, p: &ResidualProgram, object: Value, key: Value) -> Option<Option<bool>> {
+    pub(super) fn plain_own_query<const ENUMERABLE: bool>(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+    ) -> Option<Option<bool>> {
         match self.heap.ordinary_object(object) {
             Some(data) => {
                 if data.is_module_namespace() || data.deferred_module().is_some() {
@@ -222,8 +235,9 @@ impl Vm {
             }
             None => {
                 if matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
-                    || !self.object_data(object)
-                        .is_some_and(|data| !data.is_module_namespace() && data.deferred_module().is_none())
+                    || !self.object_data(object).is_some_and(|data| {
+                        !data.is_module_namespace() && data.deferred_module().is_none()
+                    })
                 {
                     return None;
                 }
@@ -231,18 +245,25 @@ impl Vm {
         }
         let text = self.heap.string(key)?.clone();
         let atom = self.string_key_atom(key)?;
-        let found = self.ordinary_own_string_property(p, object, &text, atom).ok()?;
+        let found = self
+            .ordinary_own_string_property(p, object, &text, atom)
+            .ok()?;
         Some(found.map(|(_, attributes)| !ENUMERABLE || attributes.enumerable))
     }
 
     /// `plain_own_query` of an ordinary object other than an arguments object or a primitive wrapper (a
     /// String wrapper's indices are virtual), from its
     /// `shape` alone: presence reads the slot, enumerability also its attributes.
-    pub(super) fn shape_own_query<const ENUMERABLE: bool>(&mut self, shape: u32, key: Value) -> Option<Option<bool>> {
+    pub(super) fn shape_own_query<const ENUMERABLE: bool>(
+        &mut self,
+        shape: u32,
+        key: Value,
+    ) -> Option<Option<bool>> {
         let atom = self.string_key_atom(key)?;
         let slot = self.shape_slot(shape, atom);
         Some(if ENUMERABLE {
-            slot.and_then(|slot| self.shape_slot_attributes(shape, slot)).map(|attributes| attributes.enumerable)
+            slot.and_then(|slot| self.shape_slot_attributes(shape, slot))
+                .map(|attributes| attributes.enumerable)
         } else {
             slot.map(|_| true)
         })

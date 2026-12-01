@@ -5,9 +5,9 @@
 //! their order and their fallbacks: a failed specialization is an `Err`, which they read as the
 //! function running in the interpreter (or as a callee without an entry).
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::vm::specializer::Specializer;
 
 /// The tier a Wasm function is specialized for, with the inputs that tier reads.
@@ -56,10 +56,23 @@ impl Specializer for WasmSpecializer<'_, '_> {
     type Residual = WasmResidual;
 
     fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
-        let Self { index, plans, full_plan, reference_site_ids, tier, admitted } = self;
+        let Self {
+            index,
+            plans,
+            full_plan,
+            reference_site_ids,
+            tier,
+            admitted,
+        } = self;
         let _ = admitted;
         match tier {
-            WasmTierChoice::Optimizing { analysis, isa, guarded, fixed_base, diagnostics_enabled } => {
+            WasmTierChoice::Optimizing {
+                analysis,
+                isa,
+                guarded,
+                fixed_base,
+                diagnostics_enabled,
+            } => {
                 // The body, then the entry, in the order the u-jit driver always built them.
                 let body = analysis.build_function(
                     isa,
@@ -75,13 +88,29 @@ impl Specializer for WasmSpecializer<'_, '_> {
                     .get(index)
                     .and_then(Option::as_ref)
                     .ok_or_else(|| format!("function {index} has no plan"))?;
-                let entry = analysis.build_entry(isa, index, plan, MemoryArguments::of(fixed_base, guarded));
+                let entry = analysis.build_entry(
+                    isa,
+                    index,
+                    plan,
+                    MemoryArguments::of(fixed_base, guarded),
+                );
                 let body = body.ok_or_else(|| format!("function {index} does not build a body"))?;
                 Ok(WasmResidual::Compiled(body, entry))
             }
-            WasmTierChoice::Baseline { analysis, memory_slot, entry_cells, callable } => {
+            WasmTierChoice::Baseline {
+                analysis,
+                memory_slot,
+                entry_cells,
+                callable,
+            } => {
                 let _ = program;
-                stitched_entry(analysis, index, (plans, entry_cells, callable), memory_slot, (full_plan, reference_site_ids))
+                stitched_entry(
+                    analysis,
+                    index,
+                    (plans, entry_cells, callable),
+                    memory_slot,
+                    (full_plan, reference_site_ids),
+                )
                 .map(WasmResidual::Rows)
                 .ok_or_else(|| format!("function {index} does not stitch"))
             }

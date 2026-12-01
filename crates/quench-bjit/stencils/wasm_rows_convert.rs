@@ -18,13 +18,16 @@
 
 use super::wasm_frame::{float_of, trap};
 pub(crate) use super::wasm_stage::ConstantFree;
-use crate::staged::wasm_float::{convert, conversion_operator, float_binary};
+use crate::staged::wasm_float::{conversion_operator, convert, float_binary};
 use crate::wasm::float::F64BinaryOperator as FloatBinary;
 use crate::words::{HOLE_A, HOLE_B, Out, S, slot};
 
 /// The `CopySign` tag of `F64BinaryOperator` (`FLOAT_BINARY_NEEDS_CONSTANTS`'s only entry).
 pub(crate) const COPYSIGN_TAG: u32 = 6;
-const _: () = assert!(matches!(FloatBinary::from_tag(COPYSIGN_TAG), Some(FloatBinary::CopySign)));
+const _: () = assert!(matches!(
+    FloatBinary::from_tag(COPYSIGN_TAG),
+    Some(FloatBinary::CopySign)
+));
 
 /// `D = op A` for the conversion tag `OP` (`ScalarConversionOperator`), any tag: the staged
 /// `staged::wasm_float::convert` over `ConstantFree`, so the NaN trap comes before the overflow
@@ -49,8 +52,17 @@ pub(crate) unsafe fn convert_row<const OP: u32>(s: S) -> Out {
 #[inline(always)]
 pub(crate) unsafe fn copysign_row<const W: u8>(s: S) -> Out {
     unsafe {
-        let (left, right) = (*(slot::<HOLE_A>(&s) as *const u64), *(slot::<HOLE_B>(&s) as *const u64));
-        let word = float_binary(&mut ConstantFree, FloatBinary::CopySign, const { float_of(W) }, left, right);
+        let (left, right) = (
+            *(slot::<HOLE_A>(&s) as *const u64),
+            *(slot::<HOLE_B>(&s) as *const u64),
+        );
+        let word = float_binary(
+            &mut ConstantFree,
+            FloatBinary::CopySign,
+            const { float_of(W) },
+            left,
+            right,
+        );
         *(slot::<0>(&s) as *mut u64) = word;
     }
     Out::Next(s)

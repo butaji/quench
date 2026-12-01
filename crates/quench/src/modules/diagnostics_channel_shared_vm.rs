@@ -8,11 +8,13 @@
 //! it to `ActiveChannel`, the last removal back to `Channel`; `_subscribers` projects the
 //! registry list and `_stores` holds its bound stores.
 use super::event_target_shared_vm::{queue_uncaught, require_new};
-use crate::{host::shared_vm::{marked_operation, MarkedOperation}, modules::js::node_state};
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::{
+    host::shared_vm::{MarkedOperation, marked_operation},
+    modules::js::node_state,
+};
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 use std::collections::HashMap;
-
 
 #[derive(Default)]
 pub(crate) struct SharedDiagnosticsState {
@@ -71,37 +73,113 @@ type Method = (&'static str, MarkedOperation, f64);
 /// `Channel.prototype` and `ActiveChannel.prototype` share one operation per member (each
 /// state is the other with nothing subscribed or bound), with Node's per-class lengths.
 const CHANNEL_METHODS: [Method; 6] = [
-    ("subscribe", marked_operation!("diagnosticsChannelSubscribe"), 1.0),
-    ("unsubscribe", marked_operation!("diagnosticsChannelUnsubscribe"), 0.0),
-    ("bindStore", marked_operation!("diagnosticsChannelBindStore"), 2.0),
-    ("unbindStore", marked_operation!("diagnosticsChannelUnbindStore"), 0.0),
-    ("publish", marked_operation!("diagnosticsChannelPublish"), 0.0),
-    ("runStores", marked_operation!("diagnosticsChannelRunStores"), 3.0),
+    (
+        "subscribe",
+        marked_operation!("diagnosticsChannelSubscribe"),
+        1.0,
+    ),
+    (
+        "unsubscribe",
+        marked_operation!("diagnosticsChannelUnsubscribe"),
+        0.0,
+    ),
+    (
+        "bindStore",
+        marked_operation!("diagnosticsChannelBindStore"),
+        2.0,
+    ),
+    (
+        "unbindStore",
+        marked_operation!("diagnosticsChannelUnbindStore"),
+        0.0,
+    ),
+    (
+        "publish",
+        marked_operation!("diagnosticsChannelPublish"),
+        0.0,
+    ),
+    (
+        "runStores",
+        marked_operation!("diagnosticsChannelRunStores"),
+        3.0,
+    ),
 ];
 const ACTIVE_CHANNEL_METHODS: [Method; 6] = [
-    ("subscribe", marked_operation!("diagnosticsChannelSubscribe"), 1.0),
-    ("unsubscribe", marked_operation!("diagnosticsChannelUnsubscribe"), 1.0),
-    ("bindStore", marked_operation!("diagnosticsChannelBindStore"), 2.0),
-    ("unbindStore", marked_operation!("diagnosticsChannelUnbindStore"), 1.0),
-    ("publish", marked_operation!("diagnosticsChannelPublish"), 1.0),
-    ("runStores", marked_operation!("diagnosticsChannelRunStores"), 3.0),
+    (
+        "subscribe",
+        marked_operation!("diagnosticsChannelSubscribe"),
+        1.0,
+    ),
+    (
+        "unsubscribe",
+        marked_operation!("diagnosticsChannelUnsubscribe"),
+        1.0,
+    ),
+    (
+        "bindStore",
+        marked_operation!("diagnosticsChannelBindStore"),
+        2.0,
+    ),
+    (
+        "unbindStore",
+        marked_operation!("diagnosticsChannelUnbindStore"),
+        1.0,
+    ),
+    (
+        "publish",
+        marked_operation!("diagnosticsChannelPublish"),
+        1.0,
+    ),
+    (
+        "runStores",
+        marked_operation!("diagnosticsChannelRunStores"),
+        3.0,
+    ),
 ];
 /// The members before `hasSubscribers` in each channel prototype's key order.
 const MEMBERS_BEFORE_HAS_SUBSCRIBERS: usize = 4;
 const TRACING_METHODS: [Method; 5] = [
-    ("subscribe", marked_operation!("diagnosticsTracingSubscribe"), 1.0),
-    ("unsubscribe", marked_operation!("diagnosticsTracingUnsubscribe"), 1.0),
+    (
+        "subscribe",
+        marked_operation!("diagnosticsTracingSubscribe"),
+        1.0,
+    ),
+    (
+        "unsubscribe",
+        marked_operation!("diagnosticsTracingUnsubscribe"),
+        1.0,
+    ),
     ("traceSync", marked_operation!("diagnosticsTraceSync"), 1.0),
-    ("tracePromise", marked_operation!("diagnosticsTracePromise"), 1.0),
-    ("traceCallback", marked_operation!("diagnosticsTraceCallback"), 1.0),
+    (
+        "tracePromise",
+        marked_operation!("diagnosticsTracePromise"),
+        1.0,
+    ),
+    (
+        "traceCallback",
+        marked_operation!("diagnosticsTraceCallback"),
+        1.0,
+    ),
 ];
 /// The module's functions after `channel`, in Node's export order.
 const FUNCTIONS: [Method; 5] = [
     ("channel", marked_operation!("diagnosticsChannel"), 1.0),
-    ("hasSubscribers", marked_operation!("diagnosticsHasSubscribers"), 1.0),
+    (
+        "hasSubscribers",
+        marked_operation!("diagnosticsHasSubscribers"),
+        1.0,
+    ),
     ("subscribe", marked_operation!("diagnosticsSubscribe"), 2.0),
-    ("tracingChannel", marked_operation!("diagnosticsTracingChannel"), 1.0),
-    ("unsubscribe", marked_operation!("diagnosticsUnsubscribe"), 2.0),
+    (
+        "tracingChannel",
+        marked_operation!("diagnosticsTracingChannel"),
+        1.0,
+    ),
+    (
+        "unsubscribe",
+        marked_operation!("diagnosticsUnsubscribe"),
+        2.0,
+    ),
 ];
 
 /// A channel's own fields, in Node's definition order.
@@ -131,13 +209,29 @@ mod api {
 
 /// A traced call: the call's own fields, then its tracing channel's event channels, which
 /// are named after the events they carry (`TRACE_EVENTS`).
-const TRACE_FRAME: [&str; 9] =
-    ["function", "receiver", "arguments", "context", "start", "end", "asyncStart", "asyncEnd", "error"];
+const TRACE_FRAME: [&str; 9] = [
+    "function",
+    "receiver",
+    "arguments",
+    "context",
+    "start",
+    "end",
+    "asyncStart",
+    "asyncEnd",
+    "error",
+];
 const TRACE_CALL_FIELDS: usize = 4;
 const TRACE_EVENTS: &[&str] = TRACE_FRAME.split_at(TRACE_CALL_FIELDS).1;
 /// A `runStores` call: the channel, its message and the call it wraps, and the stores bound
 /// when it began (`[store, transform, ...]`).
-const STORE_RUN: [&str; 6] = ["channel", "data", "function", "receiver", "arguments", "stores"];
+const STORE_RUN: [&str; 6] = [
+    "channel",
+    "data",
+    "function",
+    "receiver",
+    "arguments",
+    "stores",
+];
 /// A store run's continuation: the run and the stores still to enter.
 const STORE_STEP: [&str; 2] = ["run", "remaining"];
 /// A traced callback's wrapper and its continuation's call.
@@ -172,7 +266,11 @@ fn api_member(c: &mut Context<'_>, name: &str) -> Outcome {
     get(c, api, name)
 }
 
-fn define_methods(c: &mut Context<'_>, holder: RootId, methods: &[Method]) -> Result<(), RootedError> {
+fn define_methods(
+    c: &mut Context<'_>,
+    holder: RootId,
+    methods: &[Method],
+) -> Result<(), RootedError> {
     for &(name, op, length) in methods {
         let function = c.host_function_named(op.id(), name)?;
         let length = c.number(length);
@@ -182,7 +280,13 @@ fn define_methods(c: &mut Context<'_>, holder: RootId, methods: &[Method]) -> Re
     Ok(())
 }
 
-fn define_getter(c: &mut Context<'_>, holder: RootId, name: &str, op: quench_runtime::HostFunctionId, data: RootId) -> Result<(), RootedError> {
+fn define_getter(
+    c: &mut Context<'_>,
+    holder: RootId,
+    name: &str,
+    op: quench_runtime::HostFunctionId,
+    data: RootId,
+) -> Result<(), RootedError> {
     let getter = c.host_function_named_with_data(op, &format!("get {name}"), data)?;
     let key = c.string_rooted(name);
     let undefined = c.undefined();
@@ -199,7 +303,12 @@ fn define_getter(c: &mut Context<'_>, holder: RootId, name: &str, op: quench_run
 
 /// A class as a declaration makes it: its prototype's methods non-enumerable, `prototype`
 /// read-only.
-fn class(c: &mut Context<'_>, name: &str, constructor: quench_runtime::HostFunctionId, length: f64) -> Outcome {
+fn class(
+    c: &mut Context<'_>,
+    name: &str,
+    constructor: quench_runtime::HostFunctionId,
+    length: f64,
+) -> Outcome {
     let class = c.host_constructor_named(constructor, name)?;
     let length = c.number(length);
     c.define_named_data_property_rooted(class, "length", length, false, false, true)?;
@@ -209,12 +318,23 @@ fn class(c: &mut Context<'_>, name: &str, constructor: quench_runtime::HostFunct
 }
 
 /// A channel prototype: Node's members, `hasSubscribers` answering `active`.
-fn channel_prototype(c: &mut Context<'_>, class: RootId, methods: &[Method], active: bool) -> Outcome {
+fn channel_prototype(
+    c: &mut Context<'_>,
+    class: RootId,
+    methods: &[Method],
+    active: bool,
+) -> Outcome {
     let prototype = get(c, class, "prototype")?;
     let (before, after) = methods.split_at(MEMBERS_BEFORE_HAS_SUBSCRIBERS);
     define_methods(c, prototype, before)?;
     let active = c.boolean(active);
-    define_getter(c, prototype, "hasSubscribers", crate::host::shared_vm::operation!("diagnosticsChannelHasSubscribers"), active)?;
+    define_getter(
+        c,
+        prototype,
+        "hasSubscribers",
+        crate::host::shared_vm::operation!("diagnosticsChannelHasSubscribers"),
+        active,
+    )?;
     define_methods(c, prototype, after)?;
     Ok(prototype)
 }
@@ -239,14 +359,23 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let map = intrinsic(c, global, "Map")?;
     let map_prototype = intrinsic(c, map, "prototype")?;
     put(c, api, api::MAP, map)?;
-    for (member, method) in [(api::MAP_GET, "get"), (api::MAP_SET, "set"), (api::MAP_DELETE, "delete")] {
+    for (member, method) in [
+        (api::MAP_GET, "get"),
+        (api::MAP_SET, "set"),
+        (api::MAP_DELETE, "delete"),
+    ] {
         let function = intrinsic(c, map_prototype, method)?;
         put(c, api, member, function)?;
     }
     let channels = c.construct_rooted(map, map, &[])?;
     put(c, api, api::CHANNELS, channels)?;
     // Node keeps bound stores in a `SafeMap`, a `Map` its inspection names so.
-    let store_map = class(c, "SafeMap", crate::host::shared_vm::operation!("diagnosticsInertConstructor"), 0.0)?;
+    let store_map = class(
+        c,
+        "SafeMap",
+        crate::host::shared_vm::operation!("diagnosticsInertConstructor"),
+        0.0,
+    )?;
     let store_map_prototype = get(c, store_map, "prototype")?;
     c.set_prototype_rooted(store_map_prototype, map_prototype)?;
     put(c, api, api::STORE_MAP_PROTOTYPE, store_map_prototype)?;
@@ -262,22 +391,46 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         put(c, api, member, function)?;
     }
 
-    let channel_class = class(c, "Channel", crate::host::shared_vm::operation!("diagnosticsChannelConstructor"), 1.0)?;
+    let channel_class = class(
+        c,
+        "Channel",
+        crate::host::shared_vm::operation!("diagnosticsChannelConstructor"),
+        1.0,
+    )?;
     let prototype = channel_prototype(c, channel_class, &CHANNEL_METHODS, false)?;
     put(c, api, api::CHANNEL_PROTOTYPE, prototype)?;
     put(c, api, api::CHANNEL_CLASS, channel_class)?;
     let symbol = intrinsic(c, global, "Symbol")?;
     let has_instance = intrinsic(c, symbol, "hasInstance")?;
-    let is_channel = c.host_function_named(crate::host::shared_vm::operation!("diagnosticsChannelHasInstance"), "[Symbol.hasInstance]")?;
+    let is_channel = c.host_function_named(
+        crate::host::shared_vm::operation!("diagnosticsChannelHasInstance"),
+        "[Symbol.hasInstance]",
+    )?;
     c.define_data_property_rooted(channel_class, has_instance, is_channel, true, false, true)?;
-    let active_class = class(c, "ActiveChannel", crate::host::shared_vm::operation!("diagnosticsInertConstructor"), 0.0)?;
+    let active_class = class(
+        c,
+        "ActiveChannel",
+        crate::host::shared_vm::operation!("diagnosticsInertConstructor"),
+        0.0,
+    )?;
     let active = channel_prototype(c, active_class, &ACTIVE_CHANNEL_METHODS, true)?;
     put(c, api, api::ACTIVE_PROTOTYPE, active)?;
 
-    let tracing_class = class(c, "TracingChannel", crate::host::shared_vm::operation!("diagnosticsTracingConstructor"), 1.0)?;
+    let tracing_class = class(
+        c,
+        "TracingChannel",
+        crate::host::shared_vm::operation!("diagnosticsTracingConstructor"),
+        1.0,
+    )?;
     let tracing_prototype = get(c, tracing_class, "prototype")?;
     let undefined = c.undefined();
-    define_getter(c, tracing_prototype, "hasSubscribers", crate::host::shared_vm::operation!("diagnosticsTracingHasSubscribers"), undefined)?;
+    define_getter(
+        c,
+        tracing_prototype,
+        "hasSubscribers",
+        crate::host::shared_vm::operation!("diagnosticsTracingHasSubscribers"),
+        undefined,
+    )?;
     define_methods(c, tracing_prototype, &TRACING_METHODS)?;
     put(c, api, api::TRACING_CLASS, tracing_class)?;
 
@@ -313,7 +466,11 @@ fn channels_get(c: &mut Context<'_>, name: RootId) -> Outcome {
 }
 
 /// `new Channel(name)`: an inactive channel, which `channel(name)` finds from now on.
-pub(crate) fn channel_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn channel_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     require_new(c, "Channel")?;
     let name = arg(c, args, 0);
     let undefined = c.undefined();
@@ -341,7 +498,10 @@ pub(crate) fn channel_constructor(c: &mut Context<'_>, receiver: RootId, args: &
 }
 
 /// The registry key a channel carries, text holding a string name; none for another value.
-fn channel_key(c: &mut Context<'_>, channel: RootId) -> Result<Option<(Option<String>, u64)>, RootedError> {
+fn channel_key(
+    c: &mut Context<'_>,
+    channel: RootId,
+) -> Result<Option<(Option<String>, u64)>, RootedError> {
     if !c.is_object_rooted(channel)? {
         return Ok(None);
     }
@@ -350,7 +510,9 @@ fn channel_key(c: &mut Context<'_>, channel: RootId) -> Result<Option<(Option<St
     if let Some(name) = c.string_text(key)? {
         return Ok(Some((Some(name), 0)));
     }
-    Ok(c.rooted_value(key).and_then(|value| value.as_number()).map(|ordinal| (None, ordinal as u64)))
+    Ok(c.rooted_value(key)
+        .and_then(|value| value.as_number())
+        .map(|ordinal| (None, ordinal as u64)))
 }
 
 fn borrow_key(key: &(Option<String>, u64)) -> ChannelKey<'_> {
@@ -414,12 +576,22 @@ fn store_entries(c: &mut Context<'_>, channel: RootId) -> Result<Vec<RootId>, Ro
     if !c.is_object_rooted(stores)? {
         return Ok(Vec::new());
     }
-    Ok(c.collection_preview_rooted(stores)?.map(|preview| preview.entries).unwrap_or_default())
+    Ok(c.collection_preview_rooted(stores)?
+        .map(|preview| preview.entries)
+        .unwrap_or_default())
 }
 
 /// `maybeMarkInactive`: a channel with no subscriber and no store becomes inactive.
-fn deactivate_if_idle(c: &mut Context<'_>, channel: RootId, key: ChannelKey<'_>) -> Result<(), RootedError> {
-    let subscribed = !node_state(c).borrow().diagnostics.subscribers(key).is_empty();
+fn deactivate_if_idle(
+    c: &mut Context<'_>,
+    channel: RootId,
+    key: ChannelKey<'_>,
+) -> Result<(), RootedError> {
+    let subscribed = !node_state(c)
+        .borrow()
+        .diagnostics
+        .subscribers(key)
+        .is_empty();
     if subscribed || !store_entries(c, channel)?.is_empty() {
         return Ok(());
     }
@@ -431,7 +603,11 @@ fn deactivate_if_idle(c: &mut Context<'_>, channel: RootId, key: ChannelKey<'_>)
 }
 
 /// `_subscribers` after a change: a new array of the registry list, as Node copies on write.
-fn project_subscribers(c: &mut Context<'_>, channel: RootId, key: ChannelKey<'_>) -> Result<(), RootedError> {
+fn project_subscribers(
+    c: &mut Context<'_>,
+    channel: RootId,
+    key: ChannelKey<'_>,
+) -> Result<(), RootedError> {
     let subscribers = node_state(c).borrow().diagnostics.subscribers(key).to_vec();
     let subscribers = c.array_rooted(&subscribers)?;
     put(c, channel, SUBSCRIBERS, subscribers)
@@ -446,17 +622,30 @@ pub(crate) fn channel_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
     };
     activate(c, receiver)?;
     if !c.is_callable_rooted(subscription)? {
-        return Err(super::util_shared_vm::argument_type_error(c, subscription, "subscription", "function")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            subscription,
+            "subscription",
+            "function",
+        )?);
     }
     let retained = c.retain(subscription)?;
     let key = borrow_key(&key);
-    node_state(c).borrow_mut().diagnostics.subscribers_mut(key).push(retained);
+    node_state(c)
+        .borrow_mut()
+        .diagnostics
+        .subscribers_mut(key)
+        .push(retained);
     project_subscribers(c, receiver, key)?;
     Ok(c.undefined())
 }
 
 /// `unsubscribe(subscription)`: whether the first subscription of `subscription` was removed.
-pub(crate) fn channel_unsubscribe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn channel_unsubscribe(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let subscription = arg(c, args, 0);
     let Some(key) = channel_key(c, receiver)? else {
         return Ok(c.boolean(false));
@@ -488,7 +677,11 @@ pub(crate) fn channel_unsubscribe(c: &mut Context<'_>, receiver: RootId, args: &
 
 /// `bindStore(store, transform)`: `runStores` enters `store` with `transform(data)`; binding a
 /// bound store replaces its transform.
-pub(crate) fn channel_bind_store(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn channel_bind_store(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     if channel_key(c, receiver)?.is_none() {
         return Ok(c.undefined());
     }
@@ -502,7 +695,11 @@ pub(crate) fn channel_bind_store(c: &mut Context<'_>, receiver: RootId, args: &[
 }
 
 /// `unbindStore(store)`: whether `store` was bound.
-pub(crate) fn channel_unbind_store(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn channel_unbind_store(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let Some(key) = channel_key(c, receiver)? else {
         return Ok(c.boolean(false));
     };
@@ -521,21 +718,36 @@ pub(crate) fn channel_unbind_store(c: &mut Context<'_>, receiver: RootId, args: 
 }
 
 /// `get hasSubscribers`: whether the prototype is `ActiveChannel`'s (the getter's data).
-pub(crate) fn channel_has_subscribers_getter(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn channel_has_subscribers_getter(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Outcome {
     c.host_function_data()
 }
 
 /// Calls each subscriber of `key` with `message` and `name`, as the list stood when the
 /// publish began; a subscriber's throw reaches the uncaught-exception path on the next tick
 /// and the rest still run.
-fn deliver(c: &mut Context<'_>, key: ChannelKey<'_>, message: RootId, name: RootId) -> Result<(), RootedError> {
+fn deliver(
+    c: &mut Context<'_>,
+    key: ChannelKey<'_>,
+    message: RootId,
+    name: RootId,
+) -> Result<(), RootedError> {
     let retained = node_state(c).borrow().diagnostics.subscribers(key).to_vec();
-    let subscribers = retained.into_iter().filter_map(|root| c.scope_root(root)).collect::<Vec<_>>();
+    let subscribers = retained
+        .into_iter()
+        .filter_map(|root| c.scope_root(root))
+        .collect::<Vec<_>>();
     let undefined = c.undefined();
     for subscriber in subscribers {
         match c.call_rooted(subscriber, undefined, &[message, name]) {
             Ok(_) => {}
-            Err(RootedError { exception: Some(exception), .. }) => queue_uncaught(c, exception)?,
+            Err(RootedError {
+                exception: Some(exception),
+                ..
+            }) => queue_uncaught(c, exception)?,
             Err(error) => return Err(error),
         }
     }
@@ -555,7 +767,11 @@ pub(crate) fn channel_publish(c: &mut Context<'_>, receiver: RootId, args: &[Roo
 /// `runStores(data, fn, thisArg, ...args)`: `fn` runs inside every store bound now, each
 /// entered with its transform of `data` (the last bound outermost, as Node nests them),
 /// after `data` is published.
-pub(crate) fn channel_run_stores(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn channel_run_stores(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let data = arg(c, args, 0);
     let function = arg(c, args, 1);
     let this = arg(c, args, 2);
@@ -563,7 +779,11 @@ pub(crate) fn channel_run_stores(c: &mut Context<'_>, receiver: RootId, args: &[
     let stores = store_entries(c, receiver)?;
     let remaining = stores.len() / STORE_ENTRY_WIDTH;
     let stores = c.array_rooted(&stores)?;
-    let run = c.record_rooted(false, &STORE_RUN, &[receiver, data, function, this, rest, stores])?;
+    let run = c.record_rooted(
+        false,
+        &STORE_RUN,
+        &[receiver, data, function, this, rest, stores],
+    )?;
     run_stores_from(c, run, remaining)
 }
 
@@ -593,7 +813,10 @@ fn run_stores_from(c: &mut Context<'_>, run: RootId, remaining: usize) -> Outcom
         let undefined = c.undefined();
         match c.call_rooted(transform, undefined, &[data]) {
             Ok(context) => context,
-            Err(RootedError { exception: Some(exception), .. }) => {
+            Err(RootedError {
+                exception: Some(exception),
+                ..
+            }) => {
                 queue_uncaught(c, exception)?;
                 return run_stores_from(c, run, entered);
             }
@@ -602,7 +825,11 @@ fn run_stores_from(c: &mut Context<'_>, run: RootId, remaining: usize) -> Outcom
     };
     let remaining = c.number(entered as f64);
     let step = c.record_rooted(false, &STORE_STEP, &[run, remaining])?;
-    let next = c.host_function_named_with_data(crate::host::shared_vm::operation!("diagnosticsRunStoresNext"), "", step)?;
+    let next = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("diagnosticsRunStoresNext"),
+        "",
+        step,
+    )?;
     call_method(c, store, "run", &[context, next])
 }
 
@@ -611,7 +838,10 @@ pub(crate) fn run_stores_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> O
     let step = c.host_function_data()?;
     let run = get(c, step, "run")?;
     let remaining = get(c, step, "remaining")?;
-    let remaining = c.rooted_value(remaining).and_then(|value| value.as_number()).unwrap_or_default();
+    let remaining = c
+        .rooted_value(remaining)
+        .and_then(|value| value.as_number())
+        .unwrap_or_default();
     run_stores_from(c, run, remaining as usize)
 }
 
@@ -626,7 +856,10 @@ fn channel_named(c: &mut Context<'_>, name: RootId) -> Outcome {
     if c.truthy_rooted(existing)? {
         return Ok(existing);
     }
-    if !matches!(c.value_type_rooted(name), Some(ValueType::String | ValueType::Symbol)) {
+    if !matches!(
+        c.value_type_rooted(name),
+        Some(ValueType::String | ValueType::Symbol)
+    ) {
         return Err(super::util_shared_vm::argument_type_error_with_expected(
             c,
             name,
@@ -666,19 +899,25 @@ pub(crate) fn has_subscribers(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 
 /// Whether channel `name` has a subscriber, which a publish delivers its message to.
 pub(crate) fn channel_has_subscribers(state: &crate::host::SharedNodeState, name: &str) -> bool {
-    !state.diagnostics.subscribers(ChannelKey::Name(name)).is_empty()
+    !state
+        .diagnostics
+        .subscribers(ChannelKey::Name(name))
+        .is_empty()
 }
 
 /// A host publish on channel `name`, as the channel's `publish` delivers it: HTTP, net and
 /// the module loader own their timing and payload shape.
-pub(crate) fn publish_named(c: &mut Context<'_>, name: &str, message: RootId) -> Result<(), RootedError> {
+pub(crate) fn publish_named(
+    c: &mut Context<'_>,
+    name: &str,
+    message: RootId,
+) -> Result<(), RootedError> {
     if !channel_has_subscribers(&node_state(c).borrow(), name) {
         return Ok(());
     }
     let name_value = c.string_rooted(name);
     deliver(c, ChannelKey::Name(name), message, name_value)
 }
-
 
 /// `tracingChannel(nameOrChannels)`: `new TracingChannel(nameOrChannels)`.
 pub(crate) fn tracing_channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -689,7 +928,11 @@ pub(crate) fn tracing_channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 
 /// `new TracingChannel(nameOrChannels)`: an event channel per trace event, each read-only:
 /// `tracing:<name>:<event>` for a name, the object's own channel otherwise.
-pub(crate) fn tracing_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn tracing_constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     require_new(c, "TracingChannel")?;
     let source = arg(c, args, 0);
     let prefix = c.string_text(source)?;
@@ -699,7 +942,9 @@ pub(crate) fn tracing_constructor(c: &mut Context<'_>, receiver: RootId, args: &
                 let name = c.string_rooted(&format!("tracing:{prefix}:{event}"));
                 channel_named(c, name)?
             }
-            None if c.value_type_rooted(source) == Some(ValueType::Object) && !is_nullish(c, source) => {
+            None if c.value_type_rooted(source) == Some(ValueType::Object)
+                && !is_nullish(c, source) =>
+            {
                 let channel = get(c, source, event)?;
                 if !is_channel(c, channel)? {
                     return Err(super::util_shared_vm::argument_type_error(
@@ -717,7 +962,7 @@ pub(crate) fn tracing_constructor(c: &mut Context<'_>, receiver: RootId, args: &
                     source,
                     "nameOrChannels",
                     "of type string or an instance of TracingChannel or Object",
-                )?)
+                )?);
             }
         };
         c.define_named_data_property_rooted(receiver, event, channel, false, false, false)?;
@@ -726,11 +971,19 @@ pub(crate) fn tracing_constructor(c: &mut Context<'_>, receiver: RootId, args: &
 }
 
 /// `get hasSubscribers`: the first event channel's truthy `hasSubscribers`, else the last's.
-pub(crate) fn tracing_has_subscribers(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn tracing_has_subscribers(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Outcome {
     let mut answer = c.undefined();
     for &event in TRACE_EVENTS {
         let channel = get(c, receiver, event)?;
-        answer = if is_nullish(c, channel) { c.undefined() } else { get(c, channel, "hasSubscribers")? };
+        answer = if is_nullish(c, channel) {
+            c.undefined()
+        } else {
+            get(c, channel, "hasSubscribers")?
+        };
         if c.truthy_rooted(answer)? {
             break;
         }
@@ -739,7 +992,11 @@ pub(crate) fn tracing_has_subscribers(c: &mut Context<'_>, receiver: RootId, _: 
 }
 
 /// The event channels a handler table names, each with its handler.
-fn handled_events(c: &mut Context<'_>, receiver: RootId, handlers: RootId) -> Result<Vec<(RootId, RootId)>, RootedError> {
+fn handled_events(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    handlers: RootId,
+) -> Result<Vec<(RootId, RootId)>, RootedError> {
     let mut handled = Vec::new();
     for &event in TRACE_EVENTS {
         let handler = get(c, handlers, event)?;
@@ -764,7 +1021,11 @@ pub(crate) fn tracing_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
 }
 
 /// `unsubscribe(handlers)`: whether every handler was subscribed to its event's channel.
-pub(crate) fn tracing_unsubscribe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn tracing_unsubscribe(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let handlers = arg(c, args, 0);
     let mut done = true;
     for (channel, handler) in handled_events(c, receiver, handlers)? {
@@ -776,8 +1037,19 @@ pub(crate) fn tracing_unsubscribe(c: &mut Context<'_>, receiver: RootId, args: &
 
 /// A traced call's frame: `fn`, `thisArg`, the arguments, the context object (a new one for
 /// undefined) and the receiver's event channels.
-fn trace_frame(c: &mut Context<'_>, receiver: RootId, function: RootId, context: RootId, this: RootId, rest: &[RootId]) -> Outcome {
-    let context = if is_undefined(c, context) { c.object_rooted()? } else { context };
+fn trace_frame(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    function: RootId,
+    context: RootId,
+    this: RootId,
+    rest: &[RootId],
+) -> Outcome {
+    let context = if is_undefined(c, context) {
+        c.object_rooted()?
+    } else {
+        context
+    };
     let rest = c.array_rooted(rest)?;
     let mut fields = vec![function, this, rest, context];
     for &event in TRACE_EVENTS {
@@ -809,11 +1081,21 @@ fn run_traced(c: &mut Context<'_>, frame: RootId, op: quench_runtime::HostFuncti
 
 /// `try { call } catch (err) { context.error = err; error.publish(context); throw err }
 /// finally { end.publish(context) }`.
-fn guarded(c: &mut Context<'_>, frame: RootId, call: impl FnOnce(&mut Context<'_>) -> Outcome) -> Outcome {
+fn guarded(
+    c: &mut Context<'_>,
+    frame: RootId,
+    call: impl FnOnce(&mut Context<'_>) -> Outcome,
+) -> Outcome {
     let outcome = match call(c) {
-        Err(RootedError { exception: Some(exception), error }) => {
+        Err(RootedError {
+            exception: Some(exception),
+            error,
+        }) => {
             let reported = report_error(c, frame, exception);
-            reported.and(Err(RootedError { exception: Some(exception), error }))
+            reported.and(Err(RootedError {
+                exception: Some(exception),
+                error,
+            }))
         }
         Err(uncatchable) => return Err(uncatchable),
         outcome => outcome,
@@ -848,7 +1130,11 @@ pub(crate) fn trace_sync(c: &mut Context<'_>, receiver: RootId, args: &[RootId])
     }
     let context = arg(c, args, 1);
     let frame = trace_frame(c, receiver, function, context, this, rest)?;
-    run_traced(c, frame, crate::host::shared_vm::operation!("diagnosticsTraceSyncBody"))
+    run_traced(
+        c,
+        frame,
+        crate::host::shared_vm::operation!("diagnosticsTraceSyncBody"),
+    )
 }
 
 /// `traceSync`'s body: the call, its result stored as `context.result`.
@@ -872,7 +1158,11 @@ pub(crate) fn trace_promise(c: &mut Context<'_>, receiver: RootId, args: &[RootI
     }
     let context = arg(c, args, 1);
     let frame = trace_frame(c, receiver, function, context, this, rest)?;
-    run_traced(c, frame, crate::host::shared_vm::operation!("diagnosticsTracePromiseBody"))
+    run_traced(
+        c,
+        frame,
+        crate::host::shared_vm::operation!("diagnosticsTracePromiseBody"),
+    )
 }
 
 /// `tracePromise`'s body: the call's result as a native promise, settled through the
@@ -886,8 +1176,16 @@ pub(crate) fn trace_promise_body(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
             let resolve = api_member(c, api::PROMISE_RESOLVE)?;
             promise = c.call_rooted(resolve, constructor, &[promise])?;
         }
-        let fulfilled = c.host_function_named_with_data(crate::host::shared_vm::operation!("diagnosticsTraceResolve"), "resolve", frame)?;
-        let rejected = c.host_function_named_with_data(crate::host::shared_vm::operation!("diagnosticsTraceReject"), "reject", frame)?;
+        let fulfilled = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("diagnosticsTraceResolve"),
+            "resolve",
+            frame,
+        )?;
+        let rejected = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("diagnosticsTraceReject"),
+            "reject",
+            frame,
+        )?;
         let then = api_member(c, api::PROMISE_THEN)?;
         c.call_rooted(then, promise, &[fulfilled, rejected])
     })
@@ -931,26 +1229,48 @@ pub(crate) fn trace_callback(c: &mut Context<'_>, receiver: RootId, args: &[Root
         return c.call_rooted(function, this, rest);
     }
     let position = arg(c, args, 1);
-    let position = if is_undefined(c, position) { LAST_ARGUMENT } else { c.to_number(position)? };
-    let position = if position.is_nan() { 0.0 } else { position.trunc() };
-    let index = if position < 0.0 { rest.len() as f64 + position } else { position };
+    let position = if is_undefined(c, position) {
+        LAST_ARGUMENT
+    } else {
+        c.to_number(position)?
+    };
+    let position = if position.is_nan() {
+        0.0
+    } else {
+        position.trunc()
+    };
+    let index = if position < 0.0 {
+        rest.len() as f64 + position
+    } else {
+        position
+    };
     let index = (index >= 0.0 && index < rest.len() as f64).then_some(index as usize);
     let callback = match index {
         Some(index) => rest[index],
         None => c.undefined(),
     };
     if !c.is_callable_rooted(callback)? {
-        return Err(super::util_shared_vm::argument_type_error(c, callback, "callback", "function")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, callback, "callback", "function",
+        )?);
     }
     let index = index.expect("a callable callback is an argument");
     let context = arg(c, args, 2);
     let mut rest = rest.to_vec();
     let frame = trace_frame(c, receiver, function, context, this, &[])?;
     let wrapper_data = c.record_rooted(false, &WRAPPED_CALLBACK, &[frame, callback])?;
-    rest[index] = c.host_function_named_with_data(crate::host::shared_vm::operation!("diagnosticsTraceWrappedCallback"), "wrappedCallback", wrapper_data)?;
+    rest[index] = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("diagnosticsTraceWrappedCallback"),
+        "wrappedCallback",
+        wrapper_data,
+    )?;
     let rest = c.array_rooted(&rest)?;
     put(c, frame, "arguments", rest)?;
-    run_traced(c, frame, crate::host::shared_vm::operation!("diagnosticsTraceCallbackBody"))
+    run_traced(
+        c,
+        frame,
+        crate::host::shared_vm::operation!("diagnosticsTraceCallbackBody"),
+    )
 }
 
 /// `traceCallback`'s body: the call, with the wrapped callback.
@@ -961,7 +1281,11 @@ pub(crate) fn trace_callback_body(c: &mut Context<'_>, _: RootId, _: &[RootId]) 
 
 /// `wrappedCallback(err, res)`: the error event or `context.result`, then the callback inside
 /// `asyncStart.runStores`, `asyncEnd` published however it completes.
-pub(crate) fn trace_wrapped_callback(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn trace_wrapped_callback(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Outcome {
     let data = c.host_function_data()?;
     let frame = get(c, data, "frame")?;
     let callback = get(c, data, "callback")?;
@@ -974,8 +1298,16 @@ pub(crate) fn trace_wrapped_callback(c: &mut Context<'_>, receiver: RootId, args
         put(c, context, "result", result)?;
     }
     let arguments = c.array_rooted(args)?;
-    let call = c.record_rooted(false, &CALLBACK_CALL, &[frame, callback, receiver, arguments])?;
-    let body = c.host_function_named_with_data(crate::host::shared_vm::operation!("diagnosticsTraceCallbackContinue"), "", call)?;
+    let call = c.record_rooted(
+        false,
+        &CALLBACK_CALL,
+        &[frame, callback, receiver, arguments],
+    )?;
+    let body = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("diagnosticsTraceCallbackContinue"),
+        "",
+        call,
+    )?;
     let async_start = get(c, frame, "asyncStart")?;
     let context = get(c, frame, "context")?;
     call_method(c, async_start, "runStores", &[context, body])?;
@@ -995,4 +1327,10 @@ pub(crate) fn trace_callback_continue(c: &mut Context<'_>, _: RootId, _: &[RootI
     outcome
 }
 
-crate::host::startup_snapshot::host_snap_struct!(SharedDiagnosticsState { channels, identified, next_ordinal, api, module });
+crate::host::startup_snapshot::host_snap_struct!(SharedDiagnosticsState {
+    channels,
+    identified,
+    next_ordinal,
+    api,
+    module
+});

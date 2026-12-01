@@ -1,9 +1,7 @@
 //! WHATWG TextEncoder over the runtime's UTF-16 strings and byte views.
 
 use crate::modules::js::Context;
-use quench_runtime::{
-    BuiltinBrand, DescriptorFields, RootId, RootedError, ValueType,
-};
+use quench_runtime::{BuiltinBrand, DescriptorFields, RootId, RootedError, ValueType};
 
 /// The constructor and its methods carry the same unforgeable instance key.
 pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -16,7 +14,14 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 brand,
             )?;
             let prototype = c.get_named_property_rooted(constructor, "prototype")?;
-            c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
+            c.define_named_data_property_rooted(
+                constructor,
+                "prototype",
+                prototype,
+                false,
+                false,
+                false,
+            )?;
             install_members(c, prototype, brand)?;
             install_symbols(c, prototype, brand)?;
             Ok(constructor)
@@ -25,15 +30,37 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// The `encoding` getter and the encode methods.
-fn install_members(c: &mut Context<'_>, prototype: RootId, brand: RootId) -> Result<(), RootedError> {
-    let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("textEncoderEncoding"), "get encoding", brand)?;
+fn install_members(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    brand: RootId,
+) -> Result<(), RootedError> {
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("textEncoderEncoding"),
+        "get encoding",
+        brand,
+    )?;
     let key = c.string_rooted("encoding");
     c.define_property_fields_rooted(
         prototype,
         key,
-        DescriptorFields { get: Some(getter), enumerable: Some(true), configurable: Some(true), ..Default::default() },
+        DescriptorFields {
+            get: Some(getter),
+            enumerable: Some(true),
+            configurable: Some(true),
+            ..Default::default()
+        },
     )?;
-    for (name, callback) in [("encode", crate::host::shared_vm::operation!("textEncoderEncode")), ("encodeInto", crate::host::shared_vm::operation!("textEncoderEncodeInto"))] {
+    for (name, callback) in [
+        (
+            "encode",
+            crate::host::shared_vm::operation!("textEncoderEncode"),
+        ),
+        (
+            "encodeInto",
+            crate::host::shared_vm::operation!("textEncoderEncodeInto"),
+        ),
+    ] {
         let function = c.host_function_named_with_data(callback, name, brand)?;
         c.define_named_data_property_rooted(prototype, name, function, true, true, true)?;
     }
@@ -41,7 +68,11 @@ fn install_members(c: &mut Context<'_>, prototype: RootId, brand: RootId) -> Res
 }
 
 /// The custom inspection and `Symbol.toStringTag`.
-fn install_symbols(c: &mut Context<'_>, prototype: RootId, brand: RootId) -> Result<(), RootedError> {
+fn install_symbols(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    brand: RootId,
+) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let symbol = c.get_named_property_rooted(global, "Symbol")?;
     let tag = c.get_named_property_rooted(symbol, "toStringTag")?;
@@ -155,7 +186,11 @@ pub(crate) fn encode_into(
     if c.value_type_rooted(source) != Some(ValueType::String) {
         let error = super::util_shared_vm::argument_type_error(c, source, "src", "string")?;
         if let Some(exception) = error.exception {
-            super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_TYPE)?;
+            super::node_errors_shared_vm::hide_type_error(
+                c,
+                exception,
+                crate::modules::codes::INVALID_ARG_TYPE,
+            )?;
         }
         return Err(error);
     }
@@ -210,7 +245,10 @@ pub(crate) fn inspect(
 /// prototype chain holds, as Node's inspection names a class; TextEncoder past the chain.
 fn inspected_constructor(c: &mut Context<'_>, object: RootId) -> Result<RootId, RootedError> {
     let mut prototype = object;
-    while !c.rooted_value(prototype).is_some_and(|value| value.is_null()) {
+    while !c
+        .rooted_value(prototype)
+        .is_some_and(|value| value.is_null())
+    {
         if let Some(constructor) = own_named_constructor(c, prototype)? {
             return Ok(constructor);
         }
@@ -219,9 +257,15 @@ fn inspected_constructor(c: &mut Context<'_>, object: RootId) -> Result<RootId, 
     constructor(c)
 }
 
-fn own_named_constructor(c: &mut Context<'_>, object: RootId) -> Result<Option<RootId>, RootedError> {
+fn own_named_constructor(
+    c: &mut Context<'_>,
+    object: RootId,
+) -> Result<Option<RootId>, RootedError> {
     let key = c.string_rooted("constructor");
-    let Some(value) = c.own_property_fields_rooted(object, key)?.and_then(|fields| fields.value) else {
+    let Some(value) = c
+        .own_property_fields_rooted(object, key)?
+        .and_then(|fields| fields.value)
+    else {
         return Ok(None);
     };
     if !c.is_callable_rooted(value)? {

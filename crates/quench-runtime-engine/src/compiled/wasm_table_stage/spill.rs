@@ -5,16 +5,24 @@ use super::*;
 impl Emitter<'_, '_> {
     /// A stack slot of `words` words.
     pub(super) fn words_slot(&mut self, words: usize) -> ir::StackSlot {
-        self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            (words * WORD) as u32,
-            WORD.trailing_zeros() as u8,
-        ))
+        self.body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                (words * WORD) as u32,
+                WORD.trailing_zeros() as u8,
+            ))
     }
 
     /// The word `offset` words from `address`.
     pub(super) fn load_word_at(&mut self, address: ir::Value, offset: usize) -> ir::Value {
-        self.load_word(Width::I64, MemFlagsData::trusted(), address, (offset * WORD) as i32)
+        self.load_word(
+            Width::I64,
+            MemFlagsData::trusted(),
+            address,
+            (offset * WORD) as i32,
+        )
     }
 
     /// Stores the call window's arguments, a word each, in a slot with one word more for the
@@ -64,18 +72,30 @@ impl Emitter<'_, '_> {
             CONTEXT_CALL_REFERENCE
         };
         let context = self.body.core.context;
-        let target = self.entry_target(crate::compiled::slow_paths::EngineEntry::WasmTableCallOut, invariant(), context, offset);
+        let target = self.entry_target(
+            crate::compiled::slow_paths::EngineEntry::WasmTableCallOut,
+            invariant(),
+            context,
+            offset,
+        );
         let table = self.constant(Width::I64, i64::from(table));
         let signature_index = self.constant(Width::I64, i64::from(signature_index));
         let site = self.constant(Width::I64, site as i64);
         let roots = self.root();
-        let status = self.call_words(target, &[context, table, row, signature_index, site, args, out]);
+        let status = self.call_words(
+            target,
+            &[context, table, row, signature_index, site, args, out],
+        );
         self.unroot(roots);
         status
     }
 
     /// The bits of the call's result that `out` holds: 0 where the signature has none.
-    pub(super) fn result_bits(&mut self, signature: &quench_runtime::WasmSignature, out: ir::Value) -> ir::Value {
+    pub(super) fn result_bits(
+        &mut self,
+        signature: &quench_runtime::WasmSignature,
+        out: ir::Value,
+    ) -> ir::Value {
         if signature.results.is_empty() {
             return self.constant(Width::I64, 0);
         }

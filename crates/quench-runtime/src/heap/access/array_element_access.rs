@@ -12,7 +12,10 @@ impl Heap {
     ) -> Option<&mut ArrayObject> {
         let record_id = value.direct_array_index()?;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-        Some(unsafe { self.array_records.get_live_mut_storing(record_id, stored, &self.properties) })
+        Some(unsafe {
+            self.array_records
+                .get_live_mut_storing(record_id, stored, &self.properties)
+        })
     }
 
     /// `record_array_store_mut` for a store the write barrier passes without logging, else
@@ -34,7 +37,11 @@ impl Heap {
 
     /// `array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
-    pub(crate) fn array_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut ArrayObject> {
+    pub(crate) fn array_store_mut(
+        &mut self,
+        value: Value,
+        stored: Value,
+    ) -> Option<&mut ArrayObject> {
         if value.direct_array_index().is_some() {
             return self.record_array_store_mut(value, stored);
         }
@@ -117,11 +124,16 @@ impl Heap {
     /// reference, so the store needs no barrier.
     #[inline(always)]
     pub(crate) fn push_double_element(&mut self, array: Value, value: Value) -> bool {
-        let Some(record_id) = array.direct_array_index() else { return false };
+        let Some(record_id) = array.direct_array_index() else {
+            return false;
+        };
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number
         // writes no reference.
         let object = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        if !object.elements().is_double() && (value.is_tagged() || object.elements().capacity() != 0 && !object.elements().holds_only_int32()) {
+        if !object.elements().is_double()
+            && (value.is_tagged()
+                || object.elements().capacity() != 0 && !object.elements().holds_only_int32())
+        {
             return false;
         }
         let mut grown = 0;
@@ -141,7 +153,10 @@ impl Heap {
         if self.push_double_element(array, value) {
             return Some(());
         }
-        let elements = self.record_array_store_mut(array, value)?.elements_mut().make_mut();
+        let elements = self
+            .record_array_store_mut(array, value)?
+            .elements_mut()
+            .make_mut();
         let capacity = elements.capacity();
         elements.push(value);
         let grown = elements.capacity() - capacity;

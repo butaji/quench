@@ -60,10 +60,16 @@ impl TierCensus {
             .iter()
             .zip(&self.0)
             .map(|(name, row)| {
-                format!("\"{name}\":{{\"units\":{},\"entries\":{},\"instructions\":{}}}", row.units, row.entries, row.instructions)
+                format!(
+                    "\"{name}\":{{\"units\":{},\"entries\":{},\"instructions\":{}}}",
+                    row.units, row.entries, row.instructions
+                )
             })
             .collect();
-        format!("{{\"kind\":\"quench-tier-census\",\"instructions_are\":\"static-size-of-entered-units\",\"tiers\":{{{}}}}}", tiers.join(","))
+        format!(
+            "{{\"kind\":\"quench-tier-census\",\"instructions_are\":\"static-size-of-entered-units\",\"tiers\":{{{}}}}}",
+            tiers.join(",")
+        )
     }
 }
 
@@ -86,10 +92,24 @@ impl ProgramStore {
             census.record(Tier::NumericFunction, counters.numeric_entries, size);
             census.record(Tier::NativeFunction, counters.native_entries, size);
         }
-        for (program, entry) in self.programs.iter().enumerate().filter_map(|(program, entry)| Some((program as u32, entry.as_ref()?))) {
-            for function in (0..u32::MAX).map_while(|function| entry.residual.function_get(function as usize).map(|_| function)) {
+        for (program, entry) in self
+            .programs
+            .iter()
+            .enumerate()
+            .filter_map(|(program, entry)| Some((program as u32, entry.as_ref()?)))
+        {
+            for function in (0..u32::MAX).map_while(|function| {
+                entry
+                    .residual
+                    .function_get(function as usize)
+                    .map(|_| function)
+            }) {
                 if let Some(view) = entry.views_in_lane.derived(function) {
-                    census.record(Tier::UjitLaneBody, view.tier().body_stats.runs(), self.function_size(program, function));
+                    census.record(
+                        Tier::UjitLaneBody,
+                        view.tier().body_stats.runs(),
+                        self.function_size(program, function),
+                    );
                     for site in view.osr_diagnostics().sites {
                         let span = u64::from(site.backedge_pc.saturating_sub(site.header_pc)) + 1;
                         census.record(Tier::InterpreterLoop, site.lane_backedge_count, span);
@@ -99,7 +119,14 @@ impl ProgramStore {
             }
         }
         let (regions, instructions, entries) = crate::vm::engine_calls::census();
-        census.set(Tier::BjitRegion, Row { units: regions, entries, instructions });
+        census.set(
+            Tier::BjitRegion,
+            Row {
+                units: regions,
+                entries,
+                instructions,
+            },
+        );
         census
     }
 }
@@ -122,6 +149,10 @@ mod tests {
     fn render_names_every_tier() {
         let line = TierCensus::default().render();
         assert!(line.starts_with("{\"kind\":\"quench-tier-census\""));
-        assert!(Tier::NAMES.iter().all(|name| line.contains(&format!("\"{name}\":{{\"units\":0"))));
+        assert!(
+            Tier::NAMES
+                .iter()
+                .all(|name| line.contains(&format!("\"{name}\":{{\"units\":0")))
+        );
     }
 }

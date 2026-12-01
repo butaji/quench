@@ -148,9 +148,7 @@ impl Vm {
             WasmValue::F32(value) => WasmHostValue::F32(value),
             WasmValue::F64(value) => WasmHostValue::F64(value),
             WasmValue::V128(value) => WasmHostValue::V128(value),
-            WasmValue::FuncRef(value)
-            | WasmValue::ExternRef(value)
-            | WasmValue::GcRef(value) => {
+            WasmValue::FuncRef(value) | WasmValue::ExternRef(value) | WasmValue::GcRef(value) => {
                 let root = (!value.is_null()).then(|| self.root(value));
                 roots.extend(root);
                 wasm_host_reference(ty, root)
@@ -179,9 +177,9 @@ impl Vm {
             [] => Value::UNDEFINED,
             [value] => *value,
             _ => self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(Value::NULL),
-                    values,
-                )),
+                Self::empty_object(Value::NULL),
+                values,
+            )),
         })
     }
 

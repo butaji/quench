@@ -2,15 +2,15 @@
 //! `getCurves()`.
 
 use super::errors::{self, CryptoError};
-use super::{attach, construct_if_called, define_methods, with_native, Class, Members, Native};
-use crate::modules::js::{arg, get, put, Context, Outcome};
+use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_native};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, Outcome, arg, get, put};
 use openssl::bn::{BigNum, BigNumContext, BigNumRef};
 use openssl::ec::{EcGroup, EcKey, EcPoint, PointConversionForm};
 use openssl::nid::Nid;
 use openssl::pkey::Private;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use quench_runtime::{RootId, RootedError};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{CStr, c_char, c_int};
 
 /// The generator a DiffieHellman uses when none is given.
 const DEFAULT_GENERATOR: u32 = 2;
@@ -77,12 +77,18 @@ pub(crate) fn ecdh_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId
     Ok(c.undefined())
 }
 
-fn ecdh<R>(c: &mut Context<'_>, this: RootId, f: impl FnOnce(&mut Ecdh) -> R) -> Result<R, RootedError> {
+fn ecdh<R>(
+    c: &mut Context<'_>,
+    this: RootId,
+    f: impl FnOnce(&mut Ecdh) -> R,
+) -> Result<R, RootedError> {
     let result = with_native(c, this, |native| match native {
         Native::Ecdh(state) => Some(f(state)),
         _ => None,
     })?;
-    result.flatten().ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    result
+        .flatten()
+        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
 }
 
 fn public_point(group: &EcGroup, bytes: &[u8]) -> Option<EcPoint> {
@@ -93,7 +99,9 @@ fn public_point(group: &EcGroup, bytes: &[u8]) -> Option<EcPoint> {
 
 /// `ecdh.generateKeys([encoding[, format]])`.
 pub(crate) fn ecdh_generate_keys(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let generated = ecdh(c, this, |state| EcKey::generate(&state.group).map(|key| state.key = Some(key)))?;
+    let generated = ecdh(c, this, |state| {
+        EcKey::generate(&state.group).map(|key| state.key = Some(key))
+    })?;
     generated.map_err(|stack| errors::openssl(c, stack))?;
     ecdh_get_public_key(c, this, args)
 }
@@ -105,11 +113,16 @@ pub(crate) fn ecdh_get_public_key(c: &mut Context<'_>, this: RootId, args: &[Roo
     let bytes = ecdh(c, this, |state| {
         let key = state.key.as_ref()?;
         let mut context = BigNumContext::new().ok()?;
-        key.public_key().to_bytes(&state.group, form, &mut context).ok()
+        key.public_key()
+            .to_bytes(&state.group, form, &mut context)
+            .ok()
     })?;
     match bytes {
         Some(bytes) => encode(c, bytes, encoding),
-        None => Err(errors::throw(c, CryptoError::OperationFailed("Failed to get ECDH public key"))),
+        None => Err(errors::throw(
+            c,
+            CryptoError::OperationFailed("Failed to get ECDH public key"),
+        )),
     }
 }
 
@@ -123,7 +136,10 @@ pub(crate) fn ecdh_get_private_key(c: &mut Context<'_>, this: RootId, args: &[Ro
     })?;
     match bytes {
         Some(bytes) => encode(c, bytes, encoding),
-        None => Err(errors::throw(c, CryptoError::OperationFailed("Failed to get ECDH private key"))),
+        None => Err(errors::throw(
+            c,
+            CryptoError::OperationFailed("Failed to get ECDH private key"),
+        )),
     }
 }
 
@@ -141,14 +157,19 @@ pub(crate) fn ecdh_set_private_key(c: &mut Context<'_>, this: RootId, args: &[Ro
             return None;
         }
         let mut public = EcPoint::new(&state.group).ok()?;
-        public.mul_generator2(&state.group, &private, &mut context).ok()?;
+        public
+            .mul_generator2(&state.group, &private, &mut context)
+            .ok()?;
         let key = EcKey::from_private_components(&state.group, &private, &public).ok()?;
         key.check_key().ok()?;
         state.key = Some(key);
         Some(())
     })?;
     if set.is_none() {
-        return Err(errors::throw(c, CryptoError::InvalidKeyType("Private key is not valid for specified curve.")));
+        return Err(errors::throw(
+            c,
+            CryptoError::InvalidKeyType("Private key is not valid for specified curve."),
+        ));
     }
     Ok(this)
 }
@@ -160,7 +181,9 @@ pub(crate) fn ecdh_set_public_key(c: &mut Context<'_>, this: RootId, args: &[Roo
     let set = ecdh(c, this, |state| {
         let point = public_point(&state.group, &bytes)?;
         let key = match &state.key {
-            Some(key) => EcKey::from_private_components(&state.group, key.private_key(), &point).ok()?,
+            Some(key) => {
+                EcKey::from_private_components(&state.group, key.private_key(), &point).ok()?
+            }
             None => {
                 let zero = BigNum::new().ok()?;
                 EcKey::from_private_components(&state.group, &zero, &point).ok()?
@@ -170,7 +193,10 @@ pub(crate) fn ecdh_set_public_key(c: &mut Context<'_>, this: RootId, args: &[Roo
         Some(())
     })?;
     if set.is_none() {
-        return Err(errors::throw(c, CryptoError::OperationFailed("Failed to convert Buffer to EC_POINT")));
+        return Err(errors::throw(
+            c,
+            CryptoError::OperationFailed("Failed to convert Buffer to EC_POINT"),
+        ));
     }
     Ok(this)
 }
@@ -182,13 +208,17 @@ fn ec_secret(group: &EcGroup, private: &BigNumRef, peer: &[u8]) -> Option<Vec<u8
     let mut product = EcPoint::new(group).ok()?;
     product.mul2(group, &point, private, &mut context).ok()?;
     let (mut x, mut y) = (BigNum::new().ok()?, BigNum::new().ok()?);
-    product.affine_coordinates(group, &mut x, &mut y, &mut context).ok()?;
-    x.to_vec_padded(group.degree().div_ceil(u8::BITS) as i32).ok()
+    product
+        .affine_coordinates(group, &mut x, &mut y, &mut context)
+        .ok()?;
+    x.to_vec_padded(group.degree().div_ceil(u8::BITS) as i32)
+        .ok()
 }
 
 /// `ecdh.computeSecret(otherPublicKey[, inputEncoding][, outputEncoding])`.
 pub(crate) fn ecdh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (key, input_encoding, output_encoding) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (key, input_encoding, output_encoding) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let peer = super::binary_like(c, key, "key", input_encoding)?;
     let secret = ecdh(c, this, |state| {
         let key = state.key.as_ref()?;
@@ -202,7 +232,13 @@ pub(crate) fn ecdh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[Roo
 
 /// `ECDH.convertKey(key, curve[, inputEncoding[, outputEncoding[, format]]])`.
 pub(crate) fn ecdh_convert_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (key, curve, input_encoding, output_encoding, format) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3), arg(c, args, 4));
+    let (key, curve, input_encoding, output_encoding, format) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+        arg(c, args, 4),
+    );
     let name = super::string_argument(c, curve, "curve")?;
     let bytes = super::binary_like(c, key, "key", input_encoding)?;
     let form = point_format(c, format)?;
@@ -215,7 +251,10 @@ pub(crate) fn ecdh_convert_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     });
     match converted {
         Some(bytes) => encode(c, bytes, output_encoding),
-        None => Err(errors::throw(c, CryptoError::OperationFailed("Failed to convert Buffer to EC_POINT"))),
+        None => Err(errors::throw(
+            c,
+            CryptoError::OperationFailed("Failed to convert Buffer to EC_POINT"),
+        )),
     }
 }
 
@@ -236,13 +275,23 @@ impl DiffieHellman {
         let mut codes: c_int = 0;
         // SAFETY: DH_check reads the parameters of a live DH and writes its flags to `codes`.
         unsafe { openssl_sys::DH_check(foreign_types::ForeignType::as_ptr(&check), &mut codes) };
-        Ok(Self { prime, generator, public: None, private: None, verify_error: codes })
+        Ok(Self {
+            prime,
+            generator,
+            public: None,
+            private: None,
+            verify_error: codes,
+        })
     }
 
     fn generate(&mut self) -> Result<(), openssl::error::ErrorStack> {
         let mut context = BigNumContext::new()?;
         if self.private.is_none() {
-            let parameters = openssl::dh::Dh::from_pqg(self.prime.to_owned()?, None, self.generator.to_owned()?)?;
+            let parameters = openssl::dh::Dh::from_pqg(
+                self.prime.to_owned()?,
+                None,
+                self.generator.to_owned()?,
+            )?;
             let key = parameters.generate_key()?;
             self.private = Some(key.private_key().to_owned()?);
         }
@@ -260,12 +309,21 @@ impl DiffieHellman {
 }
 
 fn dh_group(name: &str) -> Option<BigNum> {
-    let known = matches!(name, "modp1" | "modp2" | "modp5" | "modp14" | "modp15" | "modp16" | "modp17" | "modp18");
-    known.then(|| crate::modules::crypto_asymmetric_generate::standard_group(name).ok()).flatten()
+    let known = matches!(
+        name,
+        "modp1" | "modp2" | "modp5" | "modp14" | "modp15" | "modp16" | "modp17" | "modp18"
+    );
+    known
+        .then(|| crate::modules::crypto_asymmetric_generate::standard_group(name).ok())
+        .flatten()
 }
 
 /// A `sizeOrKey`/`generator` argument's bytes (a string under `encoding`).
-fn group_bytes(c: &mut Context<'_>, value: RootId, encoding: RootId) -> Result<Vec<u8>, RootedError> {
+fn group_bytes(
+    c: &mut Context<'_>,
+    value: RootId,
+    encoding: RootId,
+) -> Result<Vec<u8>, RootedError> {
     if super::is_string(c, value) {
         return super::string_bytes(c, value, encoding);
     }
@@ -273,29 +331,56 @@ fn group_bytes(c: &mut Context<'_>, value: RootId, encoding: RootId) -> Result<V
 }
 
 fn number_or_bytes(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
-    Ok(c.rooted_value(value).and_then(|value| value.as_number()).is_some()
+    Ok(c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .is_some()
         || super::is_string(c, value)
         || super::buffer_bytes(c, value).is_some())
 }
 
-const GROUP_ARGUMENT_TYPES: &str = "one of type number or string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView";
+const GROUP_ARGUMENT_TYPES: &str =
+    "one of type number or string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView";
 
 /// `new DiffieHellman(sizeOrKey[, keyEncoding][, generator][, generatorEncoding])`.
-pub(crate) fn diffie_hellman_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn diffie_hellman_constructor(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     if let Some(instance) = construct_if_called(c, this, Class::DiffieHellman, args)? {
         return Ok(instance);
     }
-    let (size_or_key, mut key_encoding, mut generator, mut generator_encoding) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (size_or_key, mut key_encoding, mut generator, mut generator_encoding) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     if !number_or_bytes(c, size_or_key)? {
-        return Err(errors::invalid_type(c, size_or_key, "sizeOrKey", GROUP_ARGUMENT_TYPES));
+        return Err(errors::invalid_type(
+            c,
+            size_or_key,
+            "sizeOrKey",
+            GROUP_ARGUMENT_TYPES,
+        ));
     }
-    let size = c.rooted_value(size_or_key).and_then(|value| value.as_number());
+    let size = c
+        .rooted_value(size_or_key)
+        .and_then(|value| value.as_number());
     if size.is_some() {
-        super::integer_argument(c, size_or_key, "sizeOrKey", i32::MIN as f64, i32::MAX as f64)?;
+        super::integer_argument(
+            c,
+            size_or_key,
+            "sizeOrKey",
+            i32::MIN as f64,
+            i32::MAX as f64,
+        )?;
     }
     if c.truthy_rooted(key_encoding)? {
         let name = c.string_text(key_encoding)?;
-        let encoding = name.as_deref().is_some_and(|name| name == "buffer" || super::canonical_encoding(name).is_some());
+        let encoding = name
+            .as_deref()
+            .is_some_and(|name| name == "buffer" || super::canonical_encoding(name).is_some());
         if !encoding {
             generator_encoding = generator;
             generator = key_encoding;
@@ -304,22 +389,38 @@ pub(crate) fn diffie_hellman_constructor(c: &mut Context<'_>, this: RootId, args
     }
     let generator = if !c.truthy_rooted(generator)? {
         BigNum::from_u32(DEFAULT_GENERATOR).map_err(|stack| errors::openssl(c, stack))?
-    } else if let Some(number) = c.rooted_value(generator).and_then(|value| value.as_number()) {
+    } else if let Some(number) = c
+        .rooted_value(generator)
+        .and_then(|value| value.as_number())
+    {
         super::integer_argument(c, generator, "generator", i32::MIN as f64, i32::MAX as f64)?;
         BigNum::from_u32(number as u32).map_err(|stack| errors::openssl(c, stack))?
     } else if number_or_bytes(c, generator)? {
         let bytes = group_bytes(c, generator, generator_encoding)?;
         BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack))?
     } else {
-        return Err(errors::invalid_type(c, generator, "generator", GROUP_ARGUMENT_TYPES));
+        return Err(errors::invalid_type(
+            c,
+            generator,
+            "generator",
+            GROUP_ARGUMENT_TYPES,
+        ));
     };
     let prime = match size {
         Some(bits) => {
             // A negative size reaches OpenSSL as no bits, which it rejects as too small.
             let bits = if bits < 0.0 { 0 } else { bits as u32 };
-            let generator_word = generator.to_dec_str().ok().and_then(|text| text.parse().ok()).unwrap_or(DEFAULT_GENERATOR);
-            let parameters = openssl::dh::Dh::generate_params(bits, generator_word).map_err(|stack| errors::openssl(c, stack))?;
-            parameters.prime_p().to_owned().map_err(|stack| errors::openssl(c, stack))?
+            let generator_word = generator
+                .to_dec_str()
+                .ok()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(DEFAULT_GENERATOR);
+            let parameters = openssl::dh::Dh::generate_params(bits, generator_word)
+                .map_err(|stack| errors::openssl(c, stack))?;
+            parameters
+                .prime_p()
+                .to_owned()
+                .map_err(|stack| errors::openssl(c, stack))?
         }
         None => {
             let bytes = group_bytes(c, size_or_key, key_encoding)?;
@@ -339,7 +440,11 @@ fn install_diffie_hellman(c: &mut Context<'_>, this: RootId, state: DiffieHellma
 }
 
 /// `new DiffieHellmanGroup(name)`.
-pub(crate) fn diffie_hellman_group_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn diffie_hellman_group_constructor(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     if let Some(instance) = construct_if_called(c, this, Class::DiffieHellmanGroup, args)? {
         return Ok(instance);
     }
@@ -348,17 +453,24 @@ pub(crate) fn diffie_hellman_group_constructor(c: &mut Context<'_>, this: RootId
     let Some(prime) = dh_group(&name) else {
         return Err(errors::throw(c, CryptoError::UnknownDhGroup));
     };
-    let generator = BigNum::from_u32(DEFAULT_GENERATOR).map_err(|stack| errors::openssl(c, stack))?;
+    let generator =
+        BigNum::from_u32(DEFAULT_GENERATOR).map_err(|stack| errors::openssl(c, stack))?;
     let state = DiffieHellman::new(prime, generator).map_err(|stack| errors::openssl(c, stack))?;
     install_diffie_hellman(c, this, state)
 }
 
-fn dh<R>(c: &mut Context<'_>, this: RootId, f: impl FnOnce(&mut DiffieHellman) -> R) -> Result<R, RootedError> {
+fn dh<R>(
+    c: &mut Context<'_>,
+    this: RootId,
+    f: impl FnOnce(&mut DiffieHellman) -> R,
+) -> Result<R, RootedError> {
     let result = with_native(c, this, |native| match native {
         Native::DiffieHellman(state) => Some(f(state)),
         _ => None,
     })?;
-    result.flatten().ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    result
+        .flatten()
+        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
 }
 
 /// `dh.generateKeys([encoding])`.
@@ -397,9 +509,14 @@ impl Field {
 
 fn dh_field(c: &mut Context<'_>, this: RootId, args: &[RootId], field: Field) -> Outcome {
     let encoding = arg(c, args, 0);
-    match dh(c, this, |state| field.value(state).map(|value| value.to_vec()))? {
+    match dh(c, this, |state| {
+        field.value(state).map(|value| value.to_vec())
+    })? {
         Some(bytes) => encode(c, bytes, encoding),
-        None => Err(errors::throw(c, CryptoError::InvalidStateMessage(field.missing()))),
+        None => Err(errors::throw(
+            c,
+            CryptoError::InvalidStateMessage(field.missing()),
+        )),
     }
 }
 
@@ -427,7 +544,13 @@ fn dh_set(c: &mut Context<'_>, this: RootId, args: &[RootId], private: bool) -> 
     let (key, encoding) = (arg(c, args, 0), arg(c, args, 1));
     let bytes = super::binary_like(c, key, "key", encoding)?;
     let value = BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack))?;
-    dh(c, this, |state| if private { state.private = Some(value) } else { state.public = Some(value) })?;
+    dh(c, this, |state| {
+        if private {
+            state.private = Some(value)
+        } else {
+            state.public = Some(value)
+        }
+    })?;
     Ok(this)
 }
 
@@ -450,7 +573,8 @@ enum PeerError {
 
 /// `dh.computeSecret(otherPublicKey[, inputEncoding][, outputEncoding])`.
 pub(crate) fn dh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (key, input_encoding, output_encoding) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (key, input_encoding, output_encoding) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let peer = super::binary_like(c, key, "key", input_encoding)?;
     let secret = dh(c, this, |state| -> Result<Option<Vec<u8>>, PeerError> {
         let Some(private) = &state.private else {
@@ -459,7 +583,9 @@ pub(crate) fn dh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootI
         let peer = BigNum::from_slice(&peer).map_err(|_| PeerError::Invalid)?;
         let one = BigNum::from_u32(1).map_err(|_| PeerError::Invalid)?;
         let mut limit = BigNum::new().map_err(|_| PeerError::Invalid)?;
-        limit.checked_sub(&state.prime, &one).map_err(|_| PeerError::Invalid)?;
+        limit
+            .checked_sub(&state.prime, &one)
+            .map_err(|_| PeerError::Invalid)?;
         if peer <= one {
             return Err(PeerError::TooSmall);
         }
@@ -468,55 +594,158 @@ pub(crate) fn dh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootI
         }
         let mut context = BigNumContext::new().map_err(|_| PeerError::Invalid)?;
         let mut secret = BigNum::new().map_err(|_| PeerError::Invalid)?;
-        secret.mod_exp(&peer, private, &state.prime, &mut context).map_err(|_| PeerError::Invalid)?;
-        secret.to_vec_padded(state.width()).map(Some).map_err(|_| PeerError::Invalid)
+        secret
+            .mod_exp(&peer, private, &state.prime, &mut context)
+            .map_err(|_| PeerError::Invalid)?;
+        secret
+            .to_vec_padded(state.width())
+            .map(Some)
+            .map_err(|_| PeerError::Invalid)
     })?;
     match secret {
         Ok(Some(secret)) => encode(c, secret, output_encoding),
-        Ok(None) => Err(errors::throw(c, CryptoError::InvalidStateMessage("No private key - did you forget to generate one?"))),
-        Err(PeerError::TooSmall) => Err(errors::throw(c, CryptoError::InvalidKeyLengthMessage("Supplied key is too small"))),
-        Err(PeerError::TooLarge) => Err(errors::throw(c, CryptoError::InvalidKeyType("Unspecified validation error"))),
-        Err(PeerError::Invalid) => Err(errors::throw(c, CryptoError::InvalidKeyType("Invalid key"))),
+        Ok(None) => Err(errors::throw(
+            c,
+            CryptoError::InvalidStateMessage("No private key - did you forget to generate one?"),
+        )),
+        Err(PeerError::TooSmall) => Err(errors::throw(
+            c,
+            CryptoError::InvalidKeyLengthMessage("Supplied key is too small"),
+        )),
+        Err(PeerError::TooLarge) => Err(errors::throw(
+            c,
+            CryptoError::InvalidKeyType("Unspecified validation error"),
+        )),
+        Err(PeerError::Invalid) => {
+            Err(errors::throw(c, CryptoError::InvalidKeyType("Invalid key")))
+        }
     }
 }
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
     let shared = [
-        ("generateKeys", marked_operation!("cryptoDhGenerateKeys"), "dhGenerateKeys"),
-        ("computeSecret", marked_operation!("cryptoDhComputeSecret"), "dhComputeSecret"),
-        ("getPrime", marked_operation!("cryptoDhGetPrime"), "dhGetPrime"),
-        ("getGenerator", marked_operation!("cryptoDhGetGenerator"), "dhGetGenerator"),
-        ("getPublicKey", marked_operation!("cryptoDhGetPublicKey"), "dhGetPublicKey"),
-        ("getPrivateKey", marked_operation!("cryptoDhGetPrivateKey"), "dhGetPrivateKey"),
+        (
+            "generateKeys",
+            marked_operation!("cryptoDhGenerateKeys"),
+            "dhGenerateKeys",
+        ),
+        (
+            "computeSecret",
+            marked_operation!("cryptoDhComputeSecret"),
+            "dhComputeSecret",
+        ),
+        (
+            "getPrime",
+            marked_operation!("cryptoDhGetPrime"),
+            "dhGetPrime",
+        ),
+        (
+            "getGenerator",
+            marked_operation!("cryptoDhGetGenerator"),
+            "dhGetGenerator",
+        ),
+        (
+            "getPublicKey",
+            marked_operation!("cryptoDhGetPublicKey"),
+            "dhGetPublicKey",
+        ),
+        (
+            "getPrivateKey",
+            marked_operation!("cryptoDhGetPrivateKey"),
+            "dhGetPrivateKey",
+        ),
     ];
-    let diffie_hellman = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoDiffieHellmanConstructor"), "DiffieHellman")?;
+    let diffie_hellman = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoDiffieHellmanConstructor"),
+        "DiffieHellman",
+    )?;
     let prototype = get(c, diffie_hellman, "prototype")?;
     define_named_methods(c, prototype, &shared)?;
-    define_methods(c, prototype, &[("setPublicKey", crate::host::shared_vm::marked_operation!("cryptoDhSetPublicKey")), ("setPrivateKey", crate::host::shared_vm::marked_operation!("cryptoDhSetPrivateKey"))], Members::Assigned)?;
-    let group = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoDiffieHellmanGroupConstructor"), "DiffieHellmanGroup")?;
+    define_methods(
+        c,
+        prototype,
+        &[
+            (
+                "setPublicKey",
+                crate::host::shared_vm::marked_operation!("cryptoDhSetPublicKey"),
+            ),
+            (
+                "setPrivateKey",
+                crate::host::shared_vm::marked_operation!("cryptoDhSetPrivateKey"),
+            ),
+        ],
+        Members::Assigned,
+    )?;
+    let group = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoDiffieHellmanGroupConstructor"),
+        "DiffieHellmanGroup",
+    )?;
     let prototype = get(c, group, "prototype")?;
     define_named_methods(c, prototype, &shared)?;
-    let ecdh = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoEcdhConstructor"), "ECDH")?;
+    let ecdh = c.host_constructor_named(
+        crate::host::shared_vm::operation!("cryptoEcdhConstructor"),
+        "ECDH",
+    )?;
     let prototype = get(c, ecdh, "prototype")?;
     define_named_methods(
         c,
         prototype,
         &[
-            ("computeSecret", marked_operation!("cryptoEcdhComputeSecret"), "dhComputeSecret"),
-            ("setPrivateKey", marked_operation!("cryptoEcdhSetPrivateKey"), "setPrivateKey"),
-            ("setPublicKey", marked_operation!("cryptoEcdhSetPublicKey"), "setPublicKey"),
-            ("getPrivateKey", marked_operation!("cryptoEcdhGetPrivateKey"), "dhGetPrivateKey"),
-            ("generateKeys", marked_operation!("cryptoEcdhGenerateKeys"), "generateKeys"),
-            ("getPublicKey", marked_operation!("cryptoEcdhGetPublicKey"), "getPublicKey"),
+            (
+                "computeSecret",
+                marked_operation!("cryptoEcdhComputeSecret"),
+                "dhComputeSecret",
+            ),
+            (
+                "setPrivateKey",
+                marked_operation!("cryptoEcdhSetPrivateKey"),
+                "setPrivateKey",
+            ),
+            (
+                "setPublicKey",
+                marked_operation!("cryptoEcdhSetPublicKey"),
+                "setPublicKey",
+            ),
+            (
+                "getPrivateKey",
+                marked_operation!("cryptoEcdhGetPrivateKey"),
+                "dhGetPrivateKey",
+            ),
+            (
+                "generateKeys",
+                marked_operation!("cryptoEcdhGenerateKeys"),
+                "generateKeys",
+            ),
+            (
+                "getPublicKey",
+                marked_operation!("cryptoEcdhGetPublicKey"),
+                "getPublicKey",
+            ),
         ],
     )?;
-    define_methods(c, ecdh, &[("convertKey", crate::host::shared_vm::marked_operation!("cryptoEcdhConvertKey"))], Members::Assigned)?;
-    Ok(vec![(Class::DiffieHellman, diffie_hellman), (Class::DiffieHellmanGroup, group), (Class::Ecdh, ecdh)])
+    define_methods(
+        c,
+        ecdh,
+        &[(
+            "convertKey",
+            crate::host::shared_vm::marked_operation!("cryptoEcdhConvertKey"),
+        )],
+        Members::Assigned,
+    )?;
+    Ok(vec![
+        (Class::DiffieHellman, diffie_hellman),
+        (Class::DiffieHellmanGroup, group),
+        (Class::Ecdh, ecdh),
+    ])
 }
 
 /// Prototype methods Node shares between classes under their first owner's name:
 /// `(member, host operation, function name)`.
-fn define_named_methods(c: &mut Context<'_>, target: RootId, methods: &[(&str, MarkedOperation, &str)]) -> Result<(), RootedError> {
+fn define_named_methods(
+    c: &mut Context<'_>,
+    target: RootId,
+    methods: &[(&str, MarkedOperation, &str)],
+) -> Result<(), RootedError> {
     for &(member, operation, name) in methods {
         let function = c.host_function_named(operation.id(), name)?;
         put(c, target, member, function)?;
@@ -539,7 +768,11 @@ pub(crate) fn create_diffie_hellman(c: &mut Context<'_>, _: RootId, args: &[Root
 }
 
 /// `crypto.createDiffieHellmanGroup(name)` and `crypto.getDiffieHellman(name)`.
-pub(crate) fn create_diffie_hellman_group(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn create_diffie_hellman_group(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Outcome {
     let constructor = super::class(c, Class::DiffieHellmanGroup)?;
     let name = arg(c, args, 0);
     c.construct_rooted(constructor, constructor, &[name])
@@ -557,30 +790,52 @@ pub(crate) fn stateless(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
         let value = get(c, options, name)?;
         match super::keys::key_object_key(c, value)? {
             Some(key) => keys.push(key),
-            None => return Err(errors::invalid_value(c, value, &format!("options.{name}"), "is invalid")),
+            None => {
+                return Err(errors::invalid_value(
+                    c,
+                    value,
+                    &format!("options.{name}"),
+                    "is invalid",
+                ));
+            }
         }
     }
     let (private, public) = (keys[0].clone(), keys[1].clone());
     if private.type_name() != "private" {
-        return Err(errors::throw(c, CryptoError::InvalidKeyObjectType(private.type_name(), "private")));
+        return Err(errors::throw(
+            c,
+            CryptoError::InvalidKeyObjectType(private.type_name(), "private"),
+        ));
     }
     if public.type_name() == "secret" {
-        return Err(errors::throw(c, CryptoError::InvalidKeyObjectType(public.type_name(), "public or private")));
+        return Err(errors::throw(
+            c,
+            CryptoError::InvalidKeyObjectType(public.type_name(), "public or private"),
+        ));
     }
     let (Some(private), Some(public)) = (private.asymmetric(), public.asymmetric()) else {
         return Err(RootedError::host("asymmetric keys expected"));
     };
-    let types = (private.key_type().unwrap_or_default(), public.key_type().unwrap_or_default());
+    let types = (
+        private.key_type().unwrap_or_default(),
+        public.key_type().unwrap_or_default(),
+    );
     if types.0 != types.1 || !DH_KEY_TYPES.contains(&types.0) {
         let pair = format!("{} and {}", types.0, types.1);
-        return Err(errors::throw(c, CryptoError::IncompatibleKey("key types for Diffie-Hellman", &pair)));
+        return Err(errors::throw(
+            c,
+            CryptoError::IncompatibleKey("key types for Diffie-Hellman", &pair),
+        ));
     }
     let secret = derive(private, public).map_err(|stack| errors::openssl(c, stack))?;
     super::buffer(c, secret)
 }
 
 /// `EVP_PKEY_derive` of a private key and a peer's public key.
-pub(crate) fn derive(private: &crate::modules::crypto_asymmetric::OwnedKey, public: &crate::modules::crypto_asymmetric::OwnedKey) -> Result<Vec<u8>, openssl::error::ErrorStack> {
+pub(crate) fn derive(
+    private: &crate::modules::crypto_asymmetric::OwnedKey,
+    public: &crate::modules::crypto_asymmetric::OwnedKey,
+) -> Result<Vec<u8>, openssl::error::ErrorStack> {
     let Some(key) = private.private_ref() else {
         return Err(openssl::error::ErrorStack::get());
     };
@@ -593,14 +848,23 @@ pub(crate) fn derive(private: &crate::modules::crypto_asymmetric::OwnedKey, publ
 pub(crate) fn get_curves(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     // SAFETY: a null buffer asks only for the count; the second call fills `count` entries.
     let count = unsafe { EC_get_builtin_curves(std::ptr::null_mut(), 0) };
-    let mut curves: Vec<BuiltinCurve> = (0..count).map(|_| BuiltinCurve { nid: 0, comment: std::ptr::null() }).collect();
+    let mut curves: Vec<BuiltinCurve> = (0..count)
+        .map(|_| BuiltinCurve {
+            nid: 0,
+            comment: std::ptr::null(),
+        })
+        .collect();
     unsafe { EC_get_builtin_curves(curves.as_mut_ptr(), count) };
     let mut names: Vec<String> = curves
         .iter()
         .filter_map(|curve| {
             // SAFETY: OBJ_nid2sn returns a static name or null.
             let name = unsafe { openssl_sys::OBJ_nid2sn(curve.nid) };
-            (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned())
+            (!name.is_null()).then(|| {
+                unsafe { CStr::from_ptr(name) }
+                    .to_string_lossy()
+                    .into_owned()
+            })
         })
         .collect();
     names.sort_unstable();

@@ -6,7 +6,8 @@ use super::{ControlFlowLayout, Function, Instr, WideInstruction};
 /// `Function::widened` of a packed instruction not yet validated: `None` where its wide index
 /// is past the wide table.
 pub(super) fn instruction_at(function: &Function, packed: Instr) -> Option<WideInstruction> {
-    (!packed.is_wide() || packed.wide_index() < function.wide.len()).then(|| function.widened(packed))
+    (!packed.is_wide() || packed.wide_index() < function.wide.len())
+        .then(|| function.widened(packed))
 }
 
 /// Whether every edge into `pc` is the fall-through of the instruction at `pc - 1`: no jump,
@@ -16,16 +17,25 @@ pub fn entered_only_by_fallthrough(function: &Function, pc: usize) -> bool {
     let Some(previous) = pc.checked_sub(1) else {
         return false;
     };
-    if function.handlers.iter().any(|handler| handler.target as usize == pc) {
+    if function
+        .handlers
+        .iter()
+        .any(|handler| handler.target as usize == pc)
+    {
         return false;
     }
-    !function.instructions().enumerate().any(|(at, instruction)| {
-        at != previous && {
-            let mut enters = false;
-            for_each_instruction_successor(at, instruction, |successor| enters |= successor == pc);
-            enters
-        }
-    })
+    !function
+        .instructions()
+        .enumerate()
+        .any(|(at, instruction)| {
+            at != previous && {
+                let mut enters = false;
+                for_each_instruction_successor(at, instruction, |successor| {
+                    enters |= successor == pc
+                });
+                enters
+            }
+        })
 }
 
 /// The PCs of a branch table's `Jump` entries: its cases, then the default.
@@ -39,7 +49,11 @@ pub fn branch_table_entries(
 /// The jump target of an instruction whose layout may continue there (`Jump`,
 /// `ConditionalJump`); `None` for every other layout, branch tables included.
 pub fn jump_edge(instruction: WideInstruction) -> Option<usize> {
-    instruction.op().control_flow_layout().jumps().then(|| instruction.jump_target() as usize)
+    instruction
+        .op()
+        .control_flow_layout()
+        .jumps()
+        .then(|| instruction.jump_target() as usize)
 }
 
 /// Whether control may continue from `pc` to `pc + 1` by an ordinary successor.
@@ -62,9 +76,7 @@ pub fn for_each_instruction_successor(
             successor(pc + 1);
             successor(instruction.jump_target() as usize);
         }
-        ControlFlowLayout::BranchTable => {
-            branch_table_entries(pc, instruction).for_each(successor)
-        }
+        ControlFlowLayout::BranchTable => branch_table_entries(pc, instruction).for_each(successor),
         ControlFlowLayout::Terminal => {}
         ControlFlowLayout::Call | ControlFlowLayout::Fallthrough
             if instruction.returns_from_frame() => {}
@@ -73,7 +85,10 @@ pub fn for_each_instruction_successor(
 }
 
 /// The PCs of `instructions` control reaches from `starts` by ordinary successors.
-pub fn reachable_from(instructions: &[WideInstruction], starts: impl IntoIterator<Item = usize>) -> crate::bitset::BitSet {
+pub fn reachable_from(
+    instructions: &[WideInstruction],
+    starts: impl IntoIterator<Item = usize>,
+) -> crate::bitset::BitSet {
     let mut reached = crate::bitset::BitSet::new(instructions.len());
     let mut pending: Vec<usize> = starts.into_iter().collect();
     while let Some(pc) = pending.pop() {
@@ -119,7 +134,11 @@ pub(super) fn is_bounded(function: &Function) -> bool {
                     else {
                         return false;
                     };
-                    if !entry_instruction.op().traits().has(super::Traits::UNCONDITIONAL_JUMP) {
+                    if !entry_instruction
+                        .op()
+                        .traits()
+                        .has(super::Traits::UNCONDITIONAL_JUMP)
+                    {
                         return false;
                     }
                     work.push(entry);
@@ -202,12 +221,19 @@ impl Successors {
     /// Refills this table with the successors of `function`'s code as it stands, as `of_code`
     /// computes them, reusing the table's buffers.
     pub(crate) fn refill(&mut self, function: &Function) {
-        self.fill(function, function.code.len(), |pc| function.instruction_at(pc));
+        self.fill(function, function.code.len(), |pc| {
+            function.instruction_at(pc)
+        });
     }
 
     /// Clears the table and writes the successors of the `length` instructions `instruction`
     /// gives, normally or through a handler covering them (`Handler::for_each_covering`).
-    fn fill(&mut self, function: &Function, length: usize, instruction: impl Fn(usize) -> WideInstruction) {
+    fn fill(
+        &mut self,
+        function: &Function,
+        length: usize,
+        instruction: impl Fn(usize) -> WideInstruction,
+    ) {
         let handlers = &function.handlers;
         self.starts.clear();
         self.targets.clear();
@@ -221,7 +247,9 @@ impl Successors {
                 self.targets.push(pc_index(target));
                 self.edges.push(edge);
             };
-            for_each_instruction_successor(pc, instruction(pc), |target| push(target, ControlEdge::Normal));
+            for_each_instruction_successor(pc, instruction(pc), |target| {
+                push(target, ControlEdge::Normal)
+            });
             for &index in covering {
                 handler_successors(&handlers[index], &mut push);
             }
@@ -234,7 +262,11 @@ impl Successors {
     /// successors, renumbered, without decoding the code again.
     pub(crate) fn relocated(&self, map: &[usize]) -> Self {
         let kept = map.last().copied().unwrap_or_default();
-        let mut table = Self { starts: Vec::with_capacity(kept + 1), targets: Vec::with_capacity(self.targets.len()), edges: Vec::with_capacity(self.edges.len()) };
+        let mut table = Self {
+            starts: Vec::with_capacity(kept + 1),
+            targets: Vec::with_capacity(self.targets.len()),
+            edges: Vec::with_capacity(self.edges.len()),
+        };
         for pc in (0..map.len() - 1).filter(|&pc| map[pc] != map[pc + 1]) {
             table.starts.push(pc_index(table.targets.len()));
             for (target, edge) in self.at(pc) {
@@ -256,7 +288,10 @@ impl Successors {
     /// The successors of the instruction at `pc`, with how control reaches each.
     pub(crate) fn at(&self, pc: usize) -> impl Iterator<Item = (usize, ControlEdge)> + '_ {
         let range = self.starts[pc] as usize..self.starts[pc + 1] as usize;
-        self.targets[range.clone()].iter().map(|&target| target as usize).zip(self.edges[range].iter().copied())
+        self.targets[range.clone()]
+            .iter()
+            .map(|&target| target as usize)
+            .zip(self.edges[range].iter().copied())
     }
 
     /// Where each pc's successors begin in `targets`, with one entry past the last pc.
@@ -311,7 +346,10 @@ impl Function {
     pub(crate) fn backward_transfers(&self) -> Vec<(usize, usize)> {
         // The jumps are the body's back edges, listed by source; the handler edges below are the
         // transfers `back_edges` does not cover.
-        let mut transfers: Vec<(usize, usize)> = self.back_edges().map(|(source, target)| (target, source)).collect();
+        let mut transfers: Vec<(usize, usize)> = self
+            .back_edges()
+            .map(|(source, target)| (target, source))
+            .collect();
         for handler in self.handlers.iter() {
             let last = handler.end.saturating_sub(1) as usize;
             for target in std::iter::once(handler.target).chain(handler.return_target) {
@@ -328,5 +366,7 @@ impl Function {
 /// `pc` must leave it for an instruction before it, by a transfer from at or after `pc` to at
 /// or before it, which `backward` (`Function::backward_transfers`) lists.
 pub fn may_repeat(backward: &[(usize, usize)], pc: usize) -> bool {
-    backward.iter().any(|&(target, source)| target <= pc && pc <= source)
+    backward
+        .iter()
+        .any(|&(target, source)| target <= pc && pc <= source)
 }

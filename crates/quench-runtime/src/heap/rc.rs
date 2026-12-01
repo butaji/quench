@@ -46,7 +46,9 @@ fn locate_string_or_v128(value: Value) -> Option<(RecordSpaceId, RecordId)> {
             None => (RecordSpaceId::String, id),
         })
     } else {
-        value.direct_v128_index().map(|id| (RecordSpaceId::V128, id))
+        value
+            .direct_v128_index()
+            .map(|id| (RecordSpaceId::V128, id))
     }
 }
 
@@ -118,17 +120,61 @@ const RC_FULL_FLOOR: usize = 16 * 1024;
 /// Runs `$body` once for each record space, mutably, with its value constructor.
 macro_rules! for_each_space_mut {
     ($heap:expr, |$space:ident, $handle:ident| $body:expr) => {{
-        { let $space = &mut $heap.object_records; let $handle: fn(RecordId) -> Value = Value::direct_object; $body }
-        { let $space = &mut $heap.array_records; let $handle: fn(RecordId) -> Value = Value::direct_array; $body }
-        { let $space = &mut $heap.function_records; let $handle: fn(RecordId) -> Value = Value::direct_function; $body }
-        { let $space = &mut $heap.promise_records; let $handle: fn(RecordId) -> Value = Value::direct_promise; $body }
-        { let $space = &mut $heap.await_records; let $handle: fn(RecordId) -> Value = Value::direct_await; $body }
-        { let $space = &mut $heap.iterator_records; let $handle: fn(RecordId) -> Value = Value::direct_iterator; $body }
-        { let $space = &mut $heap.collection_records; let $handle: fn(RecordId) -> Value = Value::direct_collection; $body }
-        { let $space = &mut $heap.string_records; let $handle: fn(RecordId) -> Value = Value::direct_string; $body }
-        { let $space = &mut $heap.small_strings; let $handle: fn(RecordId) -> Value = small_strings::small_string_value; $body }
-        { let $space = &mut $heap.v128_records; let $handle: fn(RecordId) -> Value = Value::direct_v128; $body }
-        { let $space = &mut $heap.wasm_gc_records; let $handle: fn(RecordId) -> Value = Value::direct_wasm_gc; $body }
+        {
+            let $space = &mut $heap.object_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_object;
+            $body
+        }
+        {
+            let $space = &mut $heap.array_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_array;
+            $body
+        }
+        {
+            let $space = &mut $heap.function_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_function;
+            $body
+        }
+        {
+            let $space = &mut $heap.promise_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_promise;
+            $body
+        }
+        {
+            let $space = &mut $heap.await_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_await;
+            $body
+        }
+        {
+            let $space = &mut $heap.iterator_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_iterator;
+            $body
+        }
+        {
+            let $space = &mut $heap.collection_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_collection;
+            $body
+        }
+        {
+            let $space = &mut $heap.string_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_string;
+            $body
+        }
+        {
+            let $space = &mut $heap.small_strings;
+            let $handle: fn(RecordId) -> Value = small_strings::small_string_value;
+            $body
+        }
+        {
+            let $space = &mut $heap.v128_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_v128;
+            $body
+        }
+        {
+            let $space = &mut $heap.wasm_gc_records;
+            let $handle: fn(RecordId) -> Value = Value::direct_wasm_gc;
+            $body
+        }
     }};
 }
 
@@ -190,7 +236,10 @@ impl Heap {
         unsafe {
             if let Some(id) = value.direct_string_index() {
                 match small_strings::small_string_local(id) {
-                    Some(local) => self.small_strings.get_live(local).for_each_text(|part| out.push(Value::direct_string(part))),
+                    Some(local) => self
+                        .small_strings
+                        .get_live(local)
+                        .for_each_text(|part| out.push(Value::direct_string(part))),
                     None => {
                         if let Some(parts) = self.string_records.get_live(id).parts() {
                             parts.for_each_text(|part| out.push(Value::direct_string(part)));
@@ -224,11 +273,16 @@ impl Heap {
 
     /// Whether record `value` is old: marked between collections.
     fn rc_is_old(&self, value: Value) -> bool {
-        locate(value).is_some_and(|(family, id)| with_space!(self, family, |space| space.is_marked(id)))
+        locate(value)
+            .is_some_and(|(family, id)| with_space!(self, family, |space| space.is_marked(id)))
     }
 
     /// Increments the counts of the record children of each of `owners`.
-    fn rc_increment_children(&self, owners: impl IntoIterator<Item = Value>, children: &mut Vec<Value>) {
+    fn rc_increment_children(
+        &self,
+        owners: impl IntoIterator<Item = Value>,
+        children: &mut Vec<Value>,
+    ) {
         for owner in owners {
             self.rc_children(owner, children);
             for child in children.drain(..) {
@@ -264,7 +318,8 @@ impl Heap {
         }
         self.rc_trace[RC_TRACE_CANDIDATES] = candidates.len() as u64;
         self.rc_trace[RC_TRACE_CARRIED] = carried.len() as u64;
-        self.rc_trace[RC_TRACE_CASCADE_MICROS] = started.elapsed().as_micros() as u64 - self.rc_trace[RC_TRACE_INCREMENT_MICROS];
+        self.rc_trace[RC_TRACE_CASCADE_MICROS] =
+            started.elapsed().as_micros() as u64 - self.rc_trace[RC_TRACE_INCREMENT_MICROS];
         self.rc_zero = carried;
         let started = std::time::Instant::now();
         if !candidates.is_empty() {
@@ -290,7 +345,11 @@ impl Heap {
     /// The cascade of `rc_pre_mark`: frees the records of `zero` whose counts reach 0, and each
     /// candidate it finds, decrementing its children in turn. Returns the records it carries to
     /// the next epoch and the candidates.
-    fn rc_cascade(&mut self, mut zero: Vec<Value>, children: &mut Vec<Value>) -> (Vec<Value>, Vec<Value>) {
+    fn rc_cascade(
+        &mut self,
+        mut zero: Vec<Value>,
+        children: &mut Vec<Value>,
+    ) -> (Vec<Value>, Vec<Value>) {
         let mut carried = Vec::new();
         let mut candidates = Vec::new();
         // The cascade reads dead records, long out of cache: it takes them from the stack
@@ -313,7 +372,13 @@ impl Heap {
                     carried.append(&mut zero);
                     break 'cascade;
                 }
-                self.cascade_value(batch[index], &mut zero, &mut carried, &mut candidates, children);
+                self.cascade_value(
+                    batch[index],
+                    &mut zero,
+                    &mut carried,
+                    &mut candidates,
+                    children,
+                );
             }
             batch.clear();
         }
@@ -331,8 +396,12 @@ impl Heap {
         candidates: &mut Vec<Value>,
         children: &mut Vec<Value>,
     ) {
-        let Some((family, id)) = locate(value) else { return };
-        if !with_space!(self, family, |space| space.is_live(id) && space.rc_count(id) == 0) {
+        let Some((family, id)) = locate(value) else {
+            return;
+        };
+        if !with_space!(self, family, |space| space.is_live(id)
+            && space.rc_count(id) == 0)
+        {
             return;
         }
         if !with_space_mut!(self, family, |space| space.rc_unmark(id)) {
@@ -372,9 +441,14 @@ impl Heap {
                 &mut last_proto,
             );
             match cell {
-                Cell::WeakMap { entries, .. } => held.extend(entries.iter().flat_map(|(key, value)| [key, value])),
+                Cell::WeakMap { entries, .. } => {
+                    held.extend(entries.iter().flat_map(|(key, value)| [key, value]))
+                }
                 Cell::WeakSet { entries, .. } => held.extend(entries.iter()),
-                Cell::WeakRef { target: Some(target), .. } => held.push(target.value),
+                Cell::WeakRef {
+                    target: Some(target),
+                    ..
+                } => held.push(target.value),
                 _ => {}
             }
             work.extend(held.drain(..).filter(unmarked));
@@ -408,12 +482,16 @@ impl Heap {
         let candidates = std::mem::take(&mut self.rc_candidates);
         self.rc_trace[RC_TRACE_COUNTED] = (counted + survivors.len()) as u64;
         if crate::trace::Channel::Gc.on() {
-            self.rc_trace[RC_TRACE_YOUNG_CANDIDATES] = candidates.iter().filter(|&&value| !self.rc_is_old(value)).count() as u64;
+            self.rc_trace[RC_TRACE_YOUNG_CANDIDATES] = candidates
+                .iter()
+                .filter(|&&value| !self.rc_is_old(value))
+                .count() as u64;
         }
         // Every survivor has counted its children now; those left at 0, re-marked candidates
         // among them (aged), are found a word of counts at a time.
         let mut zero = std::mem::take(&mut self.rc_zero);
-        for_each_space_mut!(self, |space, handle| space.rc_zero_survivors(|id| zero.push(handle(id))));
+        for_each_space_mut!(self, |space, handle| space
+            .rc_zero_survivors(|id| zero.push(handle(id))));
         self.rc_zero = zero;
     }
 
@@ -424,7 +502,8 @@ impl Heap {
         pacing::NextCollection {
             threshold: pacing.young_budget(live),
             full: live > RC_FULL_GROWTH * self.live_after_full.max(RC_FULL_FLOOR)
-                || crate::trace::Dev::RcVerify.on() && self.collections % RC_VERIFY_FULL_PERIOD == RC_VERIFY_FULL_PERIOD - 1,
+                || crate::trace::Dev::RcVerify.on()
+                    && self.collections % RC_VERIFY_FULL_PERIOD == RC_VERIFY_FULL_PERIOD - 1,
         }
     }
 

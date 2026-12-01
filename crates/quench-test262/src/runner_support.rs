@@ -62,7 +62,9 @@ pub fn negative(outcome: TestOutcome, metadata: &TestMetadata) -> TestOutcome {
         TestOutcome::Pass => TestOutcome::Fail {
             reason: format!("expected {expected_type} but execution completed"),
         },
-        TestOutcome::Fail { reason } if expected_failure(&reason, metadata, expected_type) => TestOutcome::Pass,
+        TestOutcome::Fail { reason } if expected_failure(&reason, metadata, expected_type) => {
+            TestOutcome::Pass
+        }
         TestOutcome::Fail { reason } => TestOutcome::Fail {
             reason: format!("expected {expected_type}, got {reason}"),
         },
@@ -71,17 +73,35 @@ pub fn negative(outcome: TestOutcome, metadata: &TestMetadata) -> TestOutcome {
 
 fn expected_failure(reason: &str, metadata: &TestMetadata, expected_type: &str) -> bool {
     if reason.starts_with("quench resolution SyntaxError:") {
-        return expected_type == "SyntaxError" && matches!(metadata.negative_phase.as_deref(), None | Some("resolution"));
+        return expected_type == "SyntaxError"
+            && matches!(
+                metadata.negative_phase.as_deref(),
+                None | Some("resolution")
+            );
     }
     let early = reason.strip_prefix("quench runtime SyntaxError:");
-    let runtime = ["quench runtime: ", "quench runtime jobs: ", "quench runtime async: "]
-        .iter().find_map(|prefix| reason.strip_prefix(prefix));
+    let runtime = [
+        "quench runtime: ",
+        "quench runtime jobs: ",
+        "quench runtime async: ",
+    ]
+    .iter()
+    .find_map(|prefix| reason.strip_prefix(prefix));
     if early.is_some() {
-        return expected_type == "SyntaxError" && matches!(metadata.negative_phase.as_deref(), None | Some("parse" | "early"));
+        return expected_type == "SyntaxError"
+            && matches!(
+                metadata.negative_phase.as_deref(),
+                None | Some("parse" | "early")
+            );
     }
-    if runtime.is_some() && matches!(metadata.negative_phase.as_deref(), Some("parse" | "early")) { return false; }
+    if runtime.is_some() && matches!(metadata.negative_phase.as_deref(), Some("parse" | "early")) {
+        return false;
+    }
     let error = runtime.unwrap_or(reason).trim_start();
-    error == expected_type || error.strip_prefix(expected_type).is_some_and(|rest| rest.starts_with(':'))
+    error == expected_type
+        || error
+            .strip_prefix(expected_type)
+            .is_some_and(|rest| rest.starts_with(':'))
 }
 
 pub fn outcome(result: Result<(), String>) -> TestOutcome {
@@ -92,11 +112,21 @@ pub fn outcome(result: Result<(), String>) -> TestOutcome {
 pub fn script_source(source: &str, strict: bool) -> std::borrow::Cow<'_, str> {
     if strict {
         let prefix = if source.starts_with("#!") {
-            source.char_indices().find(|(_, ch)| oxc_syntax::line_terminator::is_line_terminator(*ch))
+            source
+                .char_indices()
+                .find(|(_, ch)| oxc_syntax::line_terminator::is_line_terminator(*ch))
                 .map_or(source.len(), |(index, ch)| index + ch.len_utf8())
-        } else { 0 };
-        std::borrow::Cow::Owned(format!("{}\n\"use strict\";\n{}", &source[..prefix], &source[prefix..]))
-    } else { std::borrow::Cow::Borrowed(source) }
+        } else {
+            0
+        };
+        std::borrow::Cow::Owned(format!(
+            "{}\n\"use strict\";\n{}",
+            &source[..prefix],
+            &source[prefix..]
+        ))
+    } else {
+        std::borrow::Cow::Borrowed(source)
+    }
 }
 
 /// Runner threads: `TEST262_JOBS` when positive, else the host's available parallelism.
@@ -115,11 +145,17 @@ pub fn required_timeout_ms() -> Result<u64, String> {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|timeout_ms| *timeout_ms > 0)
-        .ok_or_else(|| "TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds".into())
+        .ok_or_else(|| {
+            "TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds".into()
+        })
 }
 
 /// The files whose path below `base` contains any of `filters`; all of them when there are none.
-pub fn select_files(files: Vec<PathBuf>, base: &std::path::Path, filters: &[String]) -> Vec<PathBuf> {
+pub fn select_files(
+    files: Vec<PathBuf>,
+    base: &std::path::Path,
+    filters: &[String],
+) -> Vec<PathBuf> {
     if filters.is_empty() {
         return files;
     }
@@ -141,19 +177,57 @@ mod tests {
 
     #[test]
     fn negative_errors_require_exact_type_and_phase() {
-        let metadata = TestMetadata::parse("/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/").unwrap();
-        assert!(expected_failure("quench runtime SyntaxError: invalid token", &metadata, "SyntaxError"));
-        assert!(!expected_failure("quench runtime: SyntaxError: thrown at runtime", &metadata, "SyntaxError"));
-        assert!(!expected_failure("backend failed at /SyntaxError/example.js", &metadata, "SyntaxError"));
-        assert!(!expected_failure("quench runtime: TypeError: mentions SyntaxError", &metadata, "SyntaxError"));
+        let metadata =
+            TestMetadata::parse("/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/")
+                .unwrap();
+        assert!(expected_failure(
+            "quench runtime SyntaxError: invalid token",
+            &metadata,
+            "SyntaxError"
+        ));
+        assert!(!expected_failure(
+            "quench runtime: SyntaxError: thrown at runtime",
+            &metadata,
+            "SyntaxError"
+        ));
+        assert!(!expected_failure(
+            "backend failed at /SyntaxError/example.js",
+            &metadata,
+            "SyntaxError"
+        ));
+        assert!(!expected_failure(
+            "quench runtime: TypeError: mentions SyntaxError",
+            &metadata,
+            "SyntaxError"
+        ));
         let mut runtime = metadata;
         runtime.negative_phase = Some("runtime".into());
-        assert!(expected_failure("quench runtime: SyntaxError: thrown at runtime", &runtime, "SyntaxError"));
-        assert!(!expected_failure("quench runtime SyntaxError: invalid token", &runtime, "SyntaxError"));
-        assert!(!expected_failure("quench resolution SyntaxError: invalid dependency", &runtime, "SyntaxError"));
+        assert!(expected_failure(
+            "quench runtime: SyntaxError: thrown at runtime",
+            &runtime,
+            "SyntaxError"
+        ));
+        assert!(!expected_failure(
+            "quench runtime SyntaxError: invalid token",
+            &runtime,
+            "SyntaxError"
+        ));
+        assert!(!expected_failure(
+            "quench resolution SyntaxError: invalid dependency",
+            &runtime,
+            "SyntaxError"
+        ));
         runtime.negative_phase = Some("resolution".into());
-        assert!(expected_failure("quench resolution SyntaxError: invalid dependency", &runtime, "SyntaxError"));
+        assert!(expected_failure(
+            "quench resolution SyntaxError: invalid dependency",
+            &runtime,
+            "SyntaxError"
+        ));
         runtime.negative_phase = Some("parse".into());
-        assert!(!expected_failure("quench resolution SyntaxError: invalid dependency", &runtime, "SyntaxError"));
+        assert!(!expected_failure(
+            "quench resolution SyntaxError: invalid dependency",
+            &runtime,
+            "SyntaxError"
+        ));
     }
 }

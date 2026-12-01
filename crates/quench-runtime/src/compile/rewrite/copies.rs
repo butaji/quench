@@ -27,10 +27,21 @@ pub(super) fn forward_move_sources(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    if !function.code.iter().any(|instruction| instruction.op() == MOVE) {
+    if !function
+        .code
+        .iter()
+        .any(|instruction| instruction.op() == MOVE)
+    {
         return false;
     }
-    let Some(mut analysis) = CodeLiveness::of(current, function, methods, field_sites, superinstructions, scratch) else {
+    let Some(mut analysis) = CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+    ) else {
         return false;
     };
     let scope = Scope::of(function);
@@ -45,18 +56,44 @@ pub(super) fn forward_move_sources(
         if rewritten_readers.contains(pc) {
             continue;
         }
-        let uses = |instruction: WideInstruction| liveness::uses(instruction, methods, field_sites, superinstructions);
-        let definitions = |instruction: WideInstruction| liveness::definitions(instruction, superinstructions);
-        let Some(forwarding) = scan_move(function, &analysis, &scope, pc, (&uses, &definitions), &mut readers) else {
+        let uses = |instruction: WideInstruction| {
+            liveness::uses(instruction, methods, field_sites, superinstructions)
+        };
+        let definitions =
+            |instruction: WideInstruction| liveness::definitions(instruction, superinstructions);
+        let Some(forwarding) = scan_move(
+            function,
+            &analysis,
+            &scope,
+            pc,
+            (&uses, &definitions),
+            &mut readers,
+        ) else {
             continue;
         };
-        apply_forwarding(function, &mut analysis, pc, &forwarding, &readers, &mut rewritten_readers, &mut changed);
+        apply_forwarding(
+            function,
+            &mut analysis,
+            pc,
+            &forwarding,
+            &readers,
+            &mut rewritten_readers,
+            &mut changed,
+        );
     }
     scratch.readers = readers;
     scratch.rewritten_readers = rewritten_readers;
     changed.sort_unstable();
     changed.dedup();
-    let rewrote = hand_on(analysis, &changed, function, methods, field_sites, superinstructions, current);
+    let rewrote = hand_on(
+        analysis,
+        &changed,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        current,
+    );
     scratch.changed = changed;
     rewrote
 }
@@ -106,12 +143,21 @@ struct Scope {
 
 impl Scope {
     fn of(function: &BcFunction) -> Self {
-        let parameters = function.local_registers.iter()
+        let parameters = function
+            .local_registers
+            .iter()
             .filter(|entry| entry.local < function.params)
-            .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register));
+            .fold(RegisterSet::default(), |mask, entry| {
+                mask | register_bit(entry.register)
+            });
         Self {
-            protected: protected_positions(&function.code, &function.wide, &function.handlers,
-                function.parameter_end_pc, &function.binding_sites),
+            protected: protected_positions(
+                &function.code,
+                &function.wide,
+                &function.handlers,
+                function.parameter_end_pc,
+                &function.binding_sites,
+            ),
             parameters,
         }
     }
@@ -123,8 +169,10 @@ impl Scope {
     /// (`a + i` then reads the loop's `i`). Only a parameter's register is reflected
     /// (`f.arguments`).
     fn forwards(&self, mov: Instr) -> bool {
-        mov.op() == MOVE && !mov.is_wide()
-            && register_bit(mov.result_register()) & self.parameters == 0 && mov.register_b() != mov.result_register()
+        mov.op() == MOVE
+            && !mov.is_wide()
+            && register_bit(mov.result_register()) & self.parameters == 0
+            && mov.register_b() != mov.result_register()
     }
 }
 
@@ -140,13 +188,18 @@ impl CodeLiveness {
         self.successors
             .at(pc)
             .filter(|&(_, edge)| edge == crate::bytecode::ControlEdge::Handler)
-            .fold(RegisterSet::default(), |live, (target, _)| live | self.live.get(target).copied().unwrap_or_default())
+            .fold(RegisterSet::default(), |live, (target, _)| {
+                live | self.live.get(target).copied().unwrap_or_default()
+            })
     }
 }
 
 /// The read and write masks of an instruction, taken of its widened form: a packed wide
 /// instruction is only a reference into the function's wide table (`BcFunction::widened`).
-type Masks<'m> = (&'m dyn Fn(WideInstruction) -> RegisterSet, &'m dyn Fn(WideInstruction) -> RegisterSet);
+type Masks<'m> = (
+    &'m dyn Fn(WideInstruction) -> RegisterSet,
+    &'m dyn Fn(WideInstruction) -> RegisterSet,
+);
 
 /// What forwarding one `Move` does: its source, and whether its destination is dead once the
 /// scan ends. The readers its value reaches, each rewritten to read the source, are in the
@@ -186,7 +239,9 @@ fn scan_move(
     // a parameter's source forwards to its first live reader only.
     let parameter_source = source_bit & scope.parameters != 0;
     let dead_before = |at: usize| analysis.live[at] & destination_bit == 0;
-    let dead_after = |at: usize| liveness::live_out(&analysis.successors, &analysis.live, at) & destination_bit == 0;
+    let dead_after = |at: usize| {
+        liveness::live_out(&analysis.successors, &analysis.live, at) & destination_bit == 0
+    };
     readers.clear();
     let mut live_seen = 0;
     let mut dead = false;
@@ -212,12 +267,19 @@ fn scan_move(
         let widened = function.widened(instruction);
         let (read, written) = (uses(widened), definitions(widened));
         if read & destination_bit != 0 {
-            let Some(rewritten) = forward_read(instruction, destination, source, (uses, definitions)) else {
+            let Some(rewritten) =
+                forward_read(instruction, destination, source, (uses, definitions))
+            else {
                 break;
             };
             readers.push((at, rewritten));
         }
-        if !function.widened(instruction).op().control_flow_layout().only_falls_through() {
+        if !function
+            .widened(instruction)
+            .op()
+            .control_flow_layout()
+            .only_falls_through()
+        {
             dead = dead_after(at);
             break;
         }
@@ -230,21 +292,29 @@ fn scan_move(
             break;
         }
     }
-    Some(Forwarding { source: source_bit, dead })
+    Some(Forwarding {
+        source: source_bit,
+        dead,
+    })
 }
 
 /// `instruction` with its reads of `destination` moved to `source`, when that is one rewrite of
 /// single-register fields: `None` for a wide instruction, a window or a register pair, or when
 /// the rewritten read and definition masks are not exactly the original ones with that change.
-fn forward_read(instruction: Instr, destination: Register, source: Register, (uses, definitions): Masks<'_>)
-    -> Option<Instr> {
+fn forward_read(
+    instruction: Instr,
+    destination: Register,
+    source: Register,
+    (uses, definitions): Masks<'_>,
+) -> Option<Instr> {
     if instruction.is_wide() || reads_window(instruction.op()) {
         return None;
     }
     let rewritten = substitute_register_read(instruction, destination, source)?;
     let (original, changed) = (instruction.as_wide(), rewritten.as_wide());
     let expected = (uses(original) & !register_bit(destination)) | register_bit(source);
-    (uses(changed) == expected && definitions(changed) == definitions(original)).then_some(rewritten)
+    (uses(changed) == expected && definitions(changed) == definitions(original))
+        .then_some(rewritten)
 }
 
 /// Whether `op` reads a register window or a register pair, which no single register replaces.
@@ -256,7 +326,10 @@ fn reads_window(op: Op) -> bool {
             | ImmediateLayout::CallWindowWithEvalFlags
             | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
             | ImmediateLayout::RegisterPair
-    ) || InstructionField::ALL
-        .iter()
-        .any(|&field| matches!(op.field_layout(field), FieldLayout::RegisterWindowBase | FieldLayout::ConstructArguments))
+    ) || InstructionField::ALL.iter().any(|&field| {
+        matches!(
+            op.field_layout(field),
+            FieldLayout::RegisterWindowBase | FieldLayout::ConstructArguments
+        )
+    })
 }

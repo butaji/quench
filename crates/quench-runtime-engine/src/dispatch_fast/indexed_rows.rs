@@ -6,7 +6,12 @@ use super::*;
 /// gives for the site's next read (`Vm::site_keyed_own_read`). Out of line: the site's hits
 /// skip it.
 #[inline(never)]
-pub(super) fn site_keyed_get_in_lane(vm: &mut Vm, ip: Ip, base: Value, key: Value) -> Option<Value> {
+pub(super) fn site_keyed_get_in_lane(
+    vm: &mut Vm,
+    ip: Ip,
+    base: Value,
+    key: Value,
+) -> Option<Value> {
     let value = vm.plain_keyed_get(base, key)?;
     vm.record_site_keyed_read(ip.addr(), base, key);
     Some(value)
@@ -14,7 +19,12 @@ pub(super) fn site_keyed_get_in_lane(vm: &mut Vm, ip: Ip, base: Value, key: Valu
 
 /// An element whose lane `read` allocates: a one-unit string (`Vm::string_element`) or a BigInt (`Vm::bigint_typed_element`).
 #[inline(never)]
-pub(super) fn allocated_element_in_lane(vm: &mut Vm, base: Value, key: Value, read: fn(&mut Vm, Value, Value) -> Option<Value>) -> Option<Value> {
+pub(super) fn allocated_element_in_lane(
+    vm: &mut Vm,
+    base: Value,
+    key: Value,
+    read: fn(&mut Vm, Value, Value) -> Option<Value>,
+) -> Option<Value> {
     let value = read(vm, base, key)?;
     note_allocation(vm);
     Some(value)
@@ -81,7 +91,10 @@ pub(super) fn row_typed_element(ip: Ip, vm: &mut Vm, base: Value, key: Value) ->
 /// `kind` names: the record's immediate holds the native kind's index, which the row's view
 /// proof reads (`LaneFrame::kept_view`). A kind with no native element keeps the record.
 pub(super) fn requicken_typed(ip: Ip, read: bool, kind: Option<TypedArrayKind>) {
-    let Some(index) = kind.and_then(quench_runtime::staged::typed_elements::native_kind_index) else { return };
+    let Some(index) = kind.and_then(quench_runtime::staged::typed_elements::native_kind_index)
+    else {
+        return;
+    };
     // SAFETY: `ip` is a live element record of the view; an element record's operand holds no
     // loop site or call target, so its immediate is free for the kind.
     unsafe { (*ip.cast_mut()).operand.imm = index };
@@ -113,9 +126,18 @@ pub(super) fn index_getter_activation_in_lane(
 /// store made in place (`in_place_in_lane`), strict as its record or function is.
 #[cold]
 #[inline(never)]
-pub(super) fn row_set_index_activation(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Resumed {
+pub(super) fn row_set_index_activation(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> Resumed {
     let vm = unsafe { vm(cx) };
-    let Some(function) = vm.lane_stack.top_frame().map(|activation| activation.function()) else {
+    let Some(function) = vm
+        .lane_stack
+        .top_frame()
+        .map(|activation| activation.function())
+    else {
         return Resumed::Exit(exit(ip));
     };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
@@ -128,7 +150,9 @@ pub(super) fn row_set_index_activation(cx: *mut LaneContext, r: Registers, ip: I
     }
     let strict = body.strict || instruction.boolean_flag().unwrap_or(false);
     let (object, key, value) = (r.get(i.b), r.get(i.c), r.get(i.a));
-    if let Err(next) = unwound_in_place(cx, ip, |vm, code| vm.set_index_mode(code, object, key, value, strict)) {
+    if let Err(next) = unwound_in_place(cx, ip, |vm, code| {
+        vm.set_index_mode(code, object, key, value, strict)
+    }) {
         return Resumed::Exit(next);
     }
     // Guest code the store ran made the activations frames, whose registers these are.
@@ -142,7 +166,13 @@ pub(super) fn row_set_index_activation(cx: *mut LaneContext, r: Registers, ip: I
 /// Out of line, as every store a lane handler makes through calls whose stack temporaries
 /// escape: the handler's frame then holds none.
 #[inline(never)]
-pub(super) fn row_index_write(context: *mut (), ip: Ip, object: Value, key: Value, value: Value) -> bool {
+pub(super) fn row_index_write(
+    context: *mut (),
+    ip: Ip,
+    object: Value,
+    key: Value,
+    value: Value,
+) -> bool {
     let vm = unsafe { vm(context.cast::<LaneContext>()) };
     if !vm.try_fill_record_hole(object, key, value)
         && !vm.site_symbol_set(ip.addr(), object, key, value)
@@ -152,7 +182,9 @@ pub(super) fn row_index_write(context: *mut (), ip: Ip, object: Value, key: Valu
         && !vm.try_site_symbol_set(ip.addr(), object, key, value)
         && !vm.try_host_private_symbol_set(object, key, value)
         && !row_typed_store(ip, vm, object, key, value)
-        && !vm.array_index_key(key).is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
+        && !vm
+            .array_index_key(key)
+            .is_some_and(|index| vm.typed_array_set_bigint(object, index as usize, value))
         && !vm.try_plain_string_key_set(object, key, value)
         && !key
             .as_int()
@@ -168,7 +200,13 @@ pub(super) fn row_index_write(context: *mut (), ip: Ip, object: Value, key: Valu
 
 /// A store of a number at an index of a typed array, which none of the array and symbol
 /// paths before it serve: the site then stores through its typed element row (`TYPED_KIND_SITES`).
-pub(super) fn row_typed_store(ip: Ip, vm: &mut Vm, object: Value, key: Value, value: Value) -> bool {
+pub(super) fn row_typed_store(
+    ip: Ip,
+    vm: &mut Vm,
+    object: Value,
+    key: Value,
+    value: Value,
+) -> bool {
     let stored = vm
         .array_index_key(key)
         .is_some_and(|index| vm.typed_array_set_number(object, index as usize, value));

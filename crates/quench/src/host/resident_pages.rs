@@ -47,7 +47,11 @@ pub fn phase_peak(phase: &str) {
     }
     let status = std::fs::read_to_string(STATUS_PATH).unwrap_or_default();
     let field = |name: &str| {
-        status.lines().find_map(|line| line.strip_prefix(name)).map_or("?", str::trim).to_owned()
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(name))
+            .map_or("?", str::trim)
+            .to_owned()
     };
     /// When the first phase was reported: each later one reports its time since.
     static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -79,8 +83,13 @@ pub fn phase_peak(phase: &str) {
     let bytes = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: the kernel writes at most `bytes` to the correctly sized output.
     let written = unsafe {
-        libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0,
-            info.as_mut_ptr().cast(), bytes)
+        libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDTASKINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            bytes,
+        )
     };
     if written != bytes {
         eprintln!("quench: rss phase {phase:<20} unavailable");
@@ -88,8 +97,10 @@ pub fn phase_peak(phase: &str) {
     }
     // SAFETY: the API returned the complete initialized structure.
     let info = unsafe { info.assume_init() };
-    eprintln!("quench: rss phase {phase:<20} resident_bytes {} cumulative_faults {} cumulative_pageins {}",
-        info.pti_resident_size, info.pti_faults, info.pti_pageins);
+    eprintln!(
+        "quench: rss phase {phase:<20} resident_bytes {} cumulative_faults {} cumulative_pageins {}",
+        info.pti_resident_size, info.pti_faults, info.pti_pageins
+    );
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -128,7 +139,10 @@ static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// 5.3 -> 4.1 ms, minor faults 2,300 -> 1,256, max RSS 3.4 -> 4.8 MB).
 pub fn hold_read_only_pages(work: u64) {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    HELD_UNTIL.store(quench_runtime::clock::now_work().saturating_add(work), std::sync::atomic::Ordering::Relaxed);
+    HELD_UNTIL.store(
+        quench_runtime::clock::now_work().saturating_add(work),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let _ = work;
 }
@@ -149,7 +163,11 @@ pub fn hold_read_only_pages(work: u64) {
 fn end_adopted_hold() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     let until = HELD_UNTIL.load(Relaxed);
-    until != u64::MAX && quench_runtime::clock::now_work() < until && HELD_UNTIL.compare_exchange(until, 0, Relaxed, Relaxed).is_ok()
+    until != u64::MAX
+        && quench_runtime::clock::now_work() < until
+        && HELD_UNTIL
+            .compare_exchange(until, 0, Relaxed, Relaxed)
+            .is_ok()
 }
 
 /// Discards the pages of `kind`'s segments: clean file pages, which the next touch reads back.
@@ -223,9 +241,14 @@ fn release_read_only_pages_weighed(weighed: bool) {
     if held() {
         return;
     }
-    LAST_RELEASE_WORK.store(quench_runtime::clock::now_work(), std::sync::atomic::Ordering::Relaxed);
+    LAST_RELEASE_WORK.store(
+        quench_runtime::clock::now_work(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     RELEASED_ONCE.store(true, std::sync::atomic::Ordering::Relaxed);
-    NEW_HIGH.collections_since_release.store(0, std::sync::atomic::Ordering::Relaxed);
+    NEW_HIGH
+        .collections_since_release
+        .store(0, std::sync::atomic::Ordering::Relaxed);
     if weighed && !file_pages_weigh() {
         return;
     }
@@ -320,7 +343,10 @@ const REFAULT_BASELINE_COLLECTION: usize = 2;
 impl NewHigh {
     fn release_due(&self) -> bool {
         use std::sync::atomic::Ordering::Relaxed;
-        let (Some(resident), Some(file)) = (resident_statm_bytes(STATM_RESIDENT_FIELD), resident_file_bytes()) else {
+        let (Some(resident), Some(file)) = (
+            resident_statm_bytes(STATM_RESIDENT_FIELD),
+            resident_file_bytes(),
+        ) else {
             return false;
         };
         // A collection boundary.
@@ -359,7 +385,9 @@ mod tracked;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use tracked::{Arena, TRACKED_MAPPINGS};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use tracked::{map_read_only_file, release_read_record, release_tracked_bytes, unmap_tracked_mapping};
+pub use tracked::{
+    map_read_only_file, release_read_record, release_tracked_bytes, unmap_tracked_mapping,
+};
 
 /// Releases the read-only pages and, besides them, the clean pages of the read-only data
 /// mappings, for a compilation's phase boundaries: a small program's peak is its entry
@@ -400,7 +428,8 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
     match phase {
         // The entry's analysis and code generation release whatever the pace says
         // (`EntryCompile`); other compilations' analyses run on the parser's pages.
-        quench_runtime::CompilePhase::Analysis => {
+        quench_runtime::CompilePhase::Analysis =>
+        {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             if EntryCompile::Analysis.advance() {
                 release_read_only_code_and_data();
@@ -410,7 +439,8 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
         quench_runtime::CompilePhase::Encoding => {
             release_once_per_interval(CompileRelease::Encoding, release_read_only_code_and_data)
         }
-        quench_runtime::CompilePhase::NativeCodeBegin => {
+        quench_runtime::CompilePhase::NativeCodeBegin =>
+        {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             if end_adopted_hold() {
                 release_segments(ReleasedSegment::ExecutableData);
@@ -433,7 +463,10 @@ fn at_code_generation() {
     if EntryCompile::CodeGeneration.advance() {
         return release_read_only_code_and_data();
     }
-    release_once_per_interval(CompileRelease::CodeGeneration, release_read_only_code_and_data)
+    release_once_per_interval(
+        CompileRelease::CodeGeneration,
+        release_read_only_code_and_data,
+    )
 }
 
 /// The release before a kept program loads (`Host::kept_compiled_program`), at most once per
@@ -468,7 +501,10 @@ enum CompileRelease {
 }
 
 impl CompileRelease {
-    #[cfg_attr(not(all(target_os = "linux", target_arch = "x86_64")), allow(dead_code))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_arch = "x86_64")),
+        allow(dead_code)
+    )]
     const COUNT: usize = 3;
 }
 
@@ -500,7 +536,9 @@ fn resident_file_bytes() -> Option<usize> {
 fn resident_statm_bytes(field: usize) -> Option<usize> {
     use std::os::unix::fs::FileExt;
     static STATM: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
-    let file = STATM.get_or_init(|| std::fs::File::open(STATM_PATH).ok()).as_ref()?;
+    let file = STATM
+        .get_or_init(|| std::fs::File::open(STATM_PATH).ok())
+        .as_ref()?;
     let mut text = [0; STATM_BYTES];
     let length = file.read_at(&mut text, 0).ok()?;
     let pages = std::str::from_utf8(&text[..length])
@@ -525,7 +563,10 @@ const FILE_PAGES_RELEASE_SHARE_DIVISOR: usize = 4;
 /// (`FILE_PAGES_RELEASE_SHARE_DIVISOR`); `true` when either count cannot be read.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn file_pages_weigh() -> bool {
-    match (resident_file_bytes(), resident_statm_bytes(STATM_RESIDENT_FIELD)) {
+    match (
+        resident_file_bytes(),
+        resident_statm_bytes(STATM_RESIDENT_FIELD),
+    ) {
         (Some(file), Some(resident)) => file * FILE_PAGES_RELEASE_SHARE_DIVISOR >= resident,
         _ => true,
     }
@@ -565,7 +606,10 @@ pub fn release_before_entry_compile() {
     phase_peak("start-up");
     release_read_only_code_and_data();
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    ENTRY_COMPILE.store(EntryCompile::Analysis as u8, std::sync::atomic::Ordering::Relaxed);
+    ENTRY_COMPILE.store(
+        EntryCompile::Analysis as u8,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// The main entry is compiled: the parser's and compiler's pages leave.
@@ -573,7 +617,6 @@ pub fn release_after_entry_compile() {
     release_read_only_code_and_data();
     release_main_text_at_phase_boundary();
 }
-
 
 /// Retire the previous phase's resident main-image translations. Code needed by
 /// the next phase refaults at the same addresses from the same backing object.
@@ -613,14 +656,19 @@ impl EntryCompile {
             Self::Done => (&[], Self::Done),
         };
         let ordering = std::sync::atomic::Ordering::Relaxed;
-        due.iter().any(|&open| ENTRY_COMPILE.compare_exchange(open as u8, next as u8, ordering, ordering).is_ok())
+        due.iter().any(|&open| {
+            ENTRY_COMPILE
+                .compare_exchange(open as u8, next as u8, ordering, ordering)
+                .is_ok()
+        })
     }
 }
 
 /// The entry compilation's state (`EntryCompile`), opened before it starts
 /// (`release_before_entry_compile`).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static ENTRY_COMPILE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(EntryCompile::Done as u8);
+static ENTRY_COMPILE: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(EntryCompile::Done as u8);
 
 /// The work clock (`quench_runtime::clock::now_work`) at the last release of the read-only pages.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -639,7 +687,8 @@ fn released_within_pace() -> bool {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn released_within(interval: u64) -> bool {
     let last = LAST_RELEASE_WORK.load(std::sync::atomic::Ordering::Relaxed);
-    RELEASED_ONCE.load(std::sync::atomic::Ordering::Relaxed) && quench_runtime::clock::now_work().saturating_sub(last) < interval
+    RELEASED_ONCE.load(std::sync::atomic::Ordering::Relaxed)
+        && quench_runtime::clock::now_work().saturating_sub(last) < interval
 }
 
 /// Whether the read-only pages have left once.
@@ -691,8 +740,12 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
     ) -> libc::c_int {
         // SAFETY: the loader passes a valid record for each object, and `found` is the pair
         // below for the duration of the call.
-        let (info, (kind, segments)) =
-            unsafe { (&*info, &mut *found.cast::<(ReleasedSegment, Vec<(usize, usize)>)>()) };
+        let (info, (kind, segments)) = unsafe {
+            (
+                &*info,
+                &mut *found.cast::<(ReleasedSegment, Vec<(usize, usize)>)>(),
+            )
+        };
         // SAFETY: a non-null name is a NUL-terminated string the loader owns.
         let first = (!info.dlpi_name.is_null()).then(|| unsafe { *info.dlpi_name });
         let executable = first == Some(0);
@@ -709,7 +762,11 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
             let start = info.dlpi_addr as usize + header.p_vaddr as usize;
             let end = start + header.p_memsz as usize;
             // The loader protects a RELRO range's whole pages only (`_dl_protect_relro`).
-            let end = if relro { end - end % page } else { end.next_multiple_of(page) };
+            let end = if relro {
+                end - end % page
+            } else {
+                end.next_multiple_of(page)
+            };
             (wanted && end > start - start % page).then_some((start - start % page, end))
         }));
         0
@@ -725,7 +782,12 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
 /// Whether the program header `header` of an object is a segment `kind` releases: the object is
 /// the executable (`executable`) or a library (`library`).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn segment_is_released(kind: ReleasedSegment, executable: bool, library: bool, header: &libc::Elf64_Phdr) -> bool {
+fn segment_is_released(
+    kind: ReleasedSegment,
+    executable: bool,
+    library: bool,
+    header: &libc::Elf64_Phdr,
+) -> bool {
     let code = header.p_flags & libc::PF_X != 0;
     let read_only = header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W == 0;
     let relro = header.p_type == libc::PT_GNU_RELRO;
@@ -761,7 +823,9 @@ fn role_admits(kind: ReleasedSegment, executable: bool, library: bool, code: boo
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn unwritten_relro_pages() -> &'static [(usize, usize)] {
     static PAGES: std::sync::OnceLock<Vec<(usize, usize)>> = std::sync::OnceLock::new();
-    PAGES.get_or_init(|| executable_relro().map_or_else(Vec::new, |(start, end)| file_page_runs(start, end)))
+    PAGES.get_or_init(|| {
+        executable_relro().map_or_else(Vec::new, |(start, end)| file_page_runs(start, end))
+    })
 }
 
 /// The process's own page map: one little-endian entry per virtual page.
@@ -790,12 +854,18 @@ fn file_page_runs(start: usize, end: usize) -> Vec<(usize, usize)> {
     let page = page_size();
     let mut entries = vec![0; (end - start) / page * PAGEMAP_ENTRY_BYTES];
     let offset = (start / page * PAGEMAP_ENTRY_BYTES) as u64;
-    let read = std::fs::File::open(PAGEMAP_PATH).and_then(|map| map.read_exact_at(&mut entries, offset));
+    let read =
+        std::fs::File::open(PAGEMAP_PATH).and_then(|map| map.read_exact_at(&mut entries, offset));
     if read.is_err() {
         return Vec::new();
     }
     let mut runs: Vec<(usize, usize)> = Vec::new();
-    for (index, entry) in entries.as_chunks::<PAGEMAP_ENTRY_BYTES>().0.iter().enumerate() {
+    for (index, entry) in entries
+        .as_chunks::<PAGEMAP_ENTRY_BYTES>()
+        .0
+        .iter()
+        .enumerate()
+    {
         let entry = u64::from_le_bytes(*entry);
         let private = entry & PAGEMAP_SWAPPED != 0
             || entry & (PAGEMAP_PRESENT | PAGEMAP_FILE) == PAGEMAP_PRESENT;
@@ -831,11 +901,14 @@ fn executable_relro() -> Option<(usize, usize)> {
         // SAFETY: `dlpi_phdr` points at `dlpi_phnum` program headers.
         let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
         let page = page_size();
-        *found = headers.iter().find(|header| header.p_type == libc::PT_GNU_RELRO).map(|header| {
-            let start = info.dlpi_addr as usize + header.p_vaddr as usize;
-            let end = start + header.p_memsz as usize;
-            (start.next_multiple_of(page), end - end % page)
-        });
+        *found = headers
+            .iter()
+            .find(|header| header.p_type == libc::PT_GNU_RELRO)
+            .map(|header| {
+                let start = info.dlpi_addr as usize + header.p_vaddr as usize;
+                let end = start + header.p_memsz as usize;
+                (start.next_multiple_of(page), end - end % page)
+            });
         // The executable is the first object; the walk stops at it.
         1
     }
@@ -961,7 +1034,12 @@ fn register_touched_pages_only(start: usize, length: usize) {
     if fd == NO_FD {
         return;
     }
-    let mut range = UffdioRegister { start: start as u64, len: length as u64, mode: UFFDIO_REGISTER_MODE_WP, ioctls: 0 };
+    let mut range = UffdioRegister {
+        start: start as u64,
+        len: length as u64,
+        mode: UFFDIO_REGISTER_MODE_WP,
+        ioctls: 0,
+    };
     // SAFETY: the ioctl reads and writes only `range`; a failed registration leaves the
     // mapping with fault-around.
     unsafe {
@@ -975,7 +1053,16 @@ pub fn map_touched_pages_only() {}
 #[cfg(all(unix, not(all(target_os = "linux", target_arch = "x86_64"))))]
 pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
     // SAFETY: a fresh read-only private mapping of an open file.
-    let address = unsafe { libc::mmap(std::ptr::null_mut(), length, libc::PROT_READ, libc::MAP_PRIVATE, fd, 0) };
+    let address = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            length,
+            libc::PROT_READ,
+            libc::MAP_PRIVATE,
+            fd,
+            0,
+        )
+    };
     (address != libc::MAP_FAILED).then_some(address as usize)
 }
 
@@ -1015,8 +1102,11 @@ mod tests {
         use std::io::Write;
         let page = super::page_size();
         let pages = 3;
-        let path = std::env::temp_dir().join(format!("quench-file-page-runs-{}", std::process::id()));
-        std::fs::File::create(&path).and_then(|mut file| file.write_all(&vec![1; page * pages])).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("quench-file-page-runs-{}", std::process::id()));
+        std::fs::File::create(&path)
+            .and_then(|mut file| file.write_all(&vec![1; page * pages]))
+            .unwrap();
         let file = std::fs::File::open(&path).unwrap();
         // SAFETY: a fresh private mapping of the file, unmapped below.
         let start = unsafe {
@@ -1043,7 +1133,10 @@ mod tests {
             libc::munmap(start as *mut libc::c_void, page * pages);
         }
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(runs, [(start, start + page), (start + 2 * page, start + 3 * page)]);
+        assert_eq!(
+            runs,
+            [(start, start + page), (start + 2 * page, start + 3 * page)]
+        );
     }
 }
 
@@ -1096,5 +1189,3 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
         release_free_heap_pages();
     }
 }
-
-

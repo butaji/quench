@@ -134,10 +134,17 @@ fn buffer_prototype_keys_match_node() {
     let probe = "const p = Object.getPrototypeOf(globalThis.__first());
       console.log(JSON.stringify(Reflect.ownKeys(p).map(k => [String(k), Object.getOwnPropertyDescriptor(p, k)]).map(([k, d]) => [k, 'value' in d, d.enumerable, d.configurable, d.writable])));";
     let eager = directory.path().join("eager.cjs");
-    std::fs::write(&eager, format!("globalThis.__first = () => Buffer.alloc(1);\n{probe}")).unwrap();
+    std::fs::write(
+        &eager,
+        format!("globalThis.__first = () => Buffer.alloc(1);\n{probe}"),
+    )
+    .unwrap();
     let lazy = directory.path().join("lazy.cjs");
     std::fs::write(&lazy, format!("globalThis.__first = () => require('fs').readFileSync(__dirname + '/small.bin');\n{probe}")).unwrap();
     let eager = run_quench(&eager, &[]);
-    assert!(eager.contains("readBigUInt64LE") && eager.contains("nodejs.util.inspect.custom"), "{eager}");
+    assert!(
+        eager.contains("readBigUInt64LE") && eager.contains("nodejs.util.inspect.custom"),
+        "{eager}"
+    );
     assert_eq!(run_quench(&lazy, &[]), eager);
 }

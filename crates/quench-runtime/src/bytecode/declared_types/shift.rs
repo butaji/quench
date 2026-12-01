@@ -31,7 +31,11 @@ impl DeclaredTypes {
     /// Shifts the function ids and positions of the locals, members, parameters and docs.
     fn shift_members(&mut self, delta: u32) {
         let at = |position: &mut u32| *position = position.wrapping_add(delta);
-        let at_function = |function: &mut u32| if *function != TOP_LEVEL { *function = function.wrapping_add(delta) };
+        let at_function = |function: &mut u32| {
+            if *function != TOP_LEVEL {
+                *function = function.wrapping_add(delta)
+            }
+        };
         for local in &mut self.locals {
             at_function(&mut local.function);
         }
@@ -54,5 +58,4 @@ impl DeclaredTypes {
             at_function(&mut member.function);
         }
     }
-
 }

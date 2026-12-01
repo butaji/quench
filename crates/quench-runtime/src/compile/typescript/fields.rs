@@ -5,15 +5,23 @@
 use oxc_ast::ast::*;
 use oxc_ast_visit::{Visit, walk};
 
+use super::{DECLARED_ANY, TypeNames, declared_language_in, element_languages};
 use crate::bytecode::DeclaredTypes;
 use crate::typed_ir::language_bit;
-use super::{DECLARED_ANY, TypeNames, declared_language_in, element_languages};
 
 /// Record each annotated instance and static field of every class in `program`, and each
 /// annotated parameter property of a constructor (an instance field named by its parameter).
 /// Run before admission, so the modifiers and signature-only members are still in place.
-pub(super) fn collect<'a>(program: &Program<'a>, names: &TypeNames<'_>, declarations: &mut DeclaredTypes) {
-    Collect { declarations, names }.visit_program(program);
+pub(super) fn collect<'a>(
+    program: &Program<'a>,
+    names: &TypeNames<'_>,
+    declarations: &mut DeclaredTypes,
+) {
+    Collect {
+        declarations,
+        names,
+    }
+    .visit_program(program);
 }
 
 struct Collect<'d> {
@@ -92,22 +100,31 @@ fn instance_member<'p>(element: &'p ClassElement<'_>) -> FieldMember<'p> {
     match element {
         ClassElement::PropertyDefinition(property) => property_member(property),
         ClassElement::AccessorProperty(accessor) => {
-            if accessor.r#static || accessor.r#type == AccessorPropertyType::TSAbstractAccessorProperty {
+            if accessor.r#static
+                || accessor.r#type == AccessorPropertyType::TSAbstractAccessorProperty
+            {
                 FieldMember::Skip
             } else {
                 FieldMember::End
             }
         }
-        ClassElement::MethodDefinition(_) | ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => FieldMember::Skip,
+        ClassElement::MethodDefinition(_)
+        | ClassElement::StaticBlock(_)
+        | ClassElement::TSIndexSignature(_) => FieldMember::Skip,
     }
 }
 
 /// The layout role of a property definition.
 fn property_member<'p>(property: &'p PropertyDefinition<'_>) -> FieldMember<'p> {
-    if property.r#static || property.declare || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition {
+    if property.r#static
+        || property.declare
+        || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition
+    {
         return FieldMember::Skip;
     }
-    let PropertyKey::StaticIdentifier(identifier) = &property.key else { return FieldMember::End };
+    let PropertyKey::StaticIdentifier(identifier) = &property.key else {
+        return FieldMember::End;
+    };
     if property.computed || property.value.is_some() || identifier.name.as_str() == "__proto__" {
         return FieldMember::End;
     }
@@ -119,8 +136,15 @@ fn is_decorated_member(element: &ClassElement<'_>) -> bool {
     match element {
         ClassElement::PropertyDefinition(property) => !property.decorators.is_empty(),
         ClassElement::AccessorProperty(accessor) => !accessor.decorators.is_empty(),
-        ClassElement::MethodDefinition(method) => !method.decorators.is_empty()
-            || method.value.params.items.iter().any(|parameter| !parameter.decorators.is_empty()),
+        ClassElement::MethodDefinition(method) => {
+            !method.decorators.is_empty()
+                || method
+                    .value
+                    .params
+                    .items
+                    .iter()
+                    .any(|parameter| !parameter.decorators.is_empty())
+        }
         _ => false,
     }
 }
@@ -131,18 +155,31 @@ impl Collect<'_> {
     /// have no name the object model reads, the last two have no run-time slot of their own.
     /// An optional field admits `undefined`.
     fn property(&mut self, class_start: u32, property: &PropertyDefinition<'_>) {
-        if property.computed || property.declare || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition {
+        if property.computed
+            || property.declare
+            || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition
+        {
             return;
         }
-        let PropertyKey::StaticIdentifier(identifier) = &property.key else { return };
-        let Some(annotation) = &property.type_annotation else { return };
+        let PropertyKey::StaticIdentifier(identifier) = &property.key else {
+            return;
+        };
+        let Some(annotation) = &property.type_annotation else {
+            return;
+        };
         let mut languages = declared_language_in(&annotation.type_annotation, self.names);
         let elements = element_languages(&annotation.type_annotation, self.names);
         if property.optional {
             languages |= language_bit(crate::ValueType::Undefined);
         }
         if languages != DECLARED_ANY || elements != DECLARED_ANY {
-            self.declarations.declare_field(class_start, identifier.name.as_str(), languages, elements, property.r#static);
+            self.declarations.declare_field(
+                class_start,
+                identifier.name.as_str(),
+                languages,
+                elements,
+                property.r#static,
+            );
         }
     }
 
@@ -152,11 +189,22 @@ impl Collect<'_> {
         if parameter.accessibility.is_none() && !parameter.readonly && !parameter.r#override {
             return;
         }
-        let (Some(name), Some(annotation)) = (parameter.pattern.get_identifier_name(), &parameter.type_annotation) else { return };
+        let (Some(name), Some(annotation)) = (
+            parameter.pattern.get_identifier_name(),
+            &parameter.type_annotation,
+        ) else {
+            return;
+        };
         let languages = declared_language_in(&annotation.type_annotation, self.names);
         let elements = element_languages(&annotation.type_annotation, self.names);
         if languages != DECLARED_ANY || elements != DECLARED_ANY {
-            self.declarations.declare_field(class_start, &name.to_string(), languages, elements, false);
+            self.declarations.declare_field(
+                class_start,
+                &name.to_string(),
+                languages,
+                elements,
+                false,
+            );
         }
     }
 }
@@ -170,19 +218,30 @@ mod tests {
         let program = Engine::specialize_typescript(source, "fields.cts").unwrap();
         let bytes: crate::KeptBytes = std::rc::Rc::new(program.encode_trusted());
         let program = crate::ResidualProgram::decode_trusted(bytes).unwrap();
-        let declared = program.declared_types.as_deref().expect("a typed program keeps its declarations");
-        declared.fields.iter().map(|field| (field.name.to_string(), field.languages, field.is_static)).collect()
+        let declared = program
+            .declared_types
+            .as_deref()
+            .expect("a typed program keeps its declarations");
+        declared
+            .fields
+            .iter()
+            .map(|field| (field.name.to_string(), field.languages, field.is_static))
+            .collect()
     }
 
     #[test]
     fn class_fields_and_parameter_properties_are_declared_types() {
-        let source = "class P { x: number; y: string | undefined; constructor(public z: boolean) {} }";
+        let source =
+            "class P { x: number; y: string | undefined; constructor(public z: boolean) {} }";
         let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        assert_eq!(fields_of(source), [
-            ("x".to_string(), bit(V::Number), false),
-            ("y".to_string(), bit(V::String) | bit(V::Undefined), false),
-            ("z".to_string(), bit(V::Boolean), false),
-        ]);
+        assert_eq!(
+            fields_of(source),
+            [
+                ("x".to_string(), bit(V::Number), false),
+                ("y".to_string(), bit(V::String) | bit(V::Undefined), false),
+                ("z".to_string(), bit(V::Boolean), false),
+            ]
+        );
     }
 
     #[test]
@@ -191,8 +250,14 @@ mod tests {
         let program = Engine::specialize_typescript(source, "elements.cts").unwrap();
         let declared: &DeclaredTypes = program.declared_types.as_deref().unwrap();
         let p = source.find("class P").unwrap() as u32;
-        assert_eq!(declared.declared_field_elements(p, "v"), Some(crate::typed_ir::Languages::of(V::Number).bits()));
-        assert_eq!(declared.declared_field_elements(p, "w"), Some(crate::typed_ir::Languages::of(V::String).bits()));
+        assert_eq!(
+            declared.declared_field_elements(p, "v"),
+            Some(crate::typed_ir::Languages::of(V::Number).bits())
+        );
+        assert_eq!(
+            declared.declared_field_elements(p, "w"),
+            Some(crate::typed_ir::Languages::of(V::String).bits())
+        );
         assert_eq!(declared.declared_field(p, "v"), None);
     }
 
@@ -203,8 +268,14 @@ mod tests {
         let declared: &DeclaredTypes = program.declared_types.as_deref().unwrap();
         let p = source.find("class P").unwrap() as u32;
         let q = source.find("class Q").unwrap() as u32;
-        assert_eq!(declared.declared_field(p, "x"), Some(crate::typed_ir::Languages::of(V::Number).bits()));
-        assert_eq!(declared.declared_field(q, "x"), Some(crate::typed_ir::Languages::of(V::String).bits()));
+        assert_eq!(
+            declared.declared_field(p, "x"),
+            Some(crate::typed_ir::Languages::of(V::Number).bits())
+        );
+        assert_eq!(
+            declared.declared_field(q, "x"),
+            Some(crate::typed_ir::Languages::of(V::String).bits())
+        );
         assert_eq!(declared.declared_field(p, "s"), None);
         assert_eq!(declared.declared_field(p, "missing"), None);
     }

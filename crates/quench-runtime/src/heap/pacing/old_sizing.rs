@@ -71,14 +71,18 @@ impl OldGenerationSizing {
 
     /// The growth ratio now: the old growth and allocation cap of `GenerationalPacing`.
     pub(super) fn growth(&self, state: &OldGenerationState) -> Ratio {
-        let eighths = self.widest_eighths.saturating_sub(state.tightened).max(self.tightest_eighths);
+        let eighths = self
+            .widest_eighths
+            .saturating_sub(state.tightened)
+            .max(self.tightest_eighths);
         Ratio::new(eighths as usize, GROWTH_DENOMINATOR)
     }
 
     /// The headroom between full collections while most young allocations survive: a share
     /// of what the last full collection kept (`GenerationalPacing::plan`).
     pub(super) fn headroom(&self, state: &OldGenerationState) -> Ratio {
-        let eighths = (self.headroom_tightest_eighths + state.headroom_widened).min(self.headroom_widest_eighths);
+        let eighths = (self.headroom_tightest_eighths + state.headroom_widened)
+            .min(self.headroom_widest_eighths);
         Ratio::new(eighths as usize, GROWTH_DENOMINATOR)
     }
 
@@ -89,7 +93,13 @@ impl OldGenerationSizing {
     /// the full collection costs `WORK_GC_PER_LIVE` per live weight it kept (`live_weight`) and
     /// the mutator `WORK_MUTATOR_PER_ALLOCATED` per weight allocated since the previous full
     /// collection (`allocated`), so the same program makes the same decisions on any host.
-    pub(super) fn after_collection(&self, full: bool, state: &mut OldGenerationState, allocated: usize, live_weight: usize) {
+    pub(super) fn after_collection(
+        &self,
+        full: bool,
+        state: &mut OldGenerationState,
+        allocated: usize,
+        live_weight: usize,
+    ) {
         if !full {
             return;
         }
@@ -99,18 +109,25 @@ impl OldGenerationSizing {
             return;
         }
         let full = live_weight.saturating_mul(WORK_GC_PER_LIVE);
-        let cycle = allocated.saturating_mul(WORK_MUTATOR_PER_ALLOCATED).saturating_add(full);
+        let cycle = allocated
+            .saturating_mul(WORK_MUTATOR_PER_ALLOCATED)
+            .saturating_add(full);
         let range = self.widest_eighths.saturating_sub(self.tightest_eighths);
         if full >= self.widen_from.of(cycle) {
             state.tightened = state.tightened.saturating_sub(1);
         } else if full < self.tighten_below.of(cycle) {
             state.tightened = (state.tightened + 1).min(range);
         }
-        let headroom_range = self.headroom_widest_eighths.saturating_sub(self.headroom_tightest_eighths);
+        let headroom_range = self
+            .headroom_widest_eighths
+            .saturating_sub(self.headroom_tightest_eighths);
         if full >= self.headroom_widen_from.of(cycle) {
-            state.headroom_widened = (state.headroom_widened + self.headroom_step_eighths).min(headroom_range);
+            state.headroom_widened =
+                (state.headroom_widened + self.headroom_step_eighths).min(headroom_range);
         } else if full < self.headroom_tighten_below.of(cycle) {
-            state.headroom_widened = state.headroom_widened.saturating_sub(self.headroom_step_eighths);
+            state.headroom_widened = state
+                .headroom_widened
+                .saturating_sub(self.headroom_step_eighths);
         }
     }
 }
@@ -222,7 +239,11 @@ mod tests {
         let mut state = OldGenerationState::default();
         assert_eq!(SIZING.growth(&state), Ratio::new(8, 8));
         SIZING.after_collection(false, &mut state, 0, 0);
-        assert_eq!(SIZING.growth(&state), Ratio::new(8, 8), "a minor collection moves nothing");
+        assert_eq!(
+            SIZING.growth(&state),
+            Ratio::new(8, 8),
+            "a minor collection moves nothing"
+        );
         for _ in 0..8 {
             full_taking(&mut state, 1000);
         }
@@ -236,11 +257,19 @@ mod tests {
         let mut state = OldGenerationState::default();
         assert_eq!(SIZING.headroom(&state), Ratio::new(12, 8));
         full_taking(&mut state, 1000);
-        assert_eq!(SIZING.headroom(&state), Ratio::new(12, 8), "cheap collections keep the tightest headroom");
+        assert_eq!(
+            SIZING.headroom(&state),
+            Ratio::new(12, 8),
+            "cheap collections keep the tightest headroom"
+        );
         for _ in 0..4 {
             full_taking(&mut state, 2);
         }
-        assert_eq!(SIZING.headroom(&state), Ratio::new(24, 8), "costly ones widen to the bound");
+        assert_eq!(
+            SIZING.headroom(&state),
+            Ratio::new(24, 8),
+            "costly ones widen to the bound"
+        );
         full_taking(&mut state, 1000);
         assert_eq!(SIZING.headroom(&state), Ratio::new(20, 8));
     }

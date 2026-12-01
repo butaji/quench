@@ -81,13 +81,21 @@ impl Heap {
                 object(value);
                 work.extend([*target, *handler]);
             }
-            Cell::WasmGlobal { header, bits, ty, .. } => {
+            Cell::WasmGlobal {
+                header, bits, ty, ..
+            } => {
                 object(&header.object);
-                work.extend((WasmStorage::of(*ty) == WasmStorage::Handle).then(|| Value::from_bits(*bits)));
+                work.extend(
+                    (WasmStorage::of(*ty) == WasmStorage::Handle).then(|| Value::from_bits(*bits)),
+                );
             }
             Cell::BindingReference { environment, .. } => work.push(*environment),
             Cell::WasmElements(elements) => work.extend(elements.iter().copied()),
-            Cell::WasmTable { object: value, elements, .. } => {
+            Cell::WasmTable {
+                object: value,
+                elements,
+                ..
+            } => {
                 object(value);
                 work.extend(elements.iter().copied());
             }
@@ -120,7 +128,9 @@ impl Heap {
                 target: crate::heap::WasmHostTarget::Host(_),
                 ..
             }
-            | Cell::WasmBits64(_) | Cell::WasmInstance(_) | Cell::WasmV128(_) => {}
+            | Cell::WasmBits64(_)
+            | Cell::WasmInstance(_)
+            | Cell::WasmV128(_) => {}
             Cell::WasmHostFunction {
                 target: crate::heap::WasmHostTarget::Js(target),
                 ..
@@ -132,7 +142,10 @@ impl Heap {
                 work.push(target.function);
                 work.push(target.view_environment);
             }
-            Cell::WasmObject { object: value, slot } => {
+            Cell::WasmObject {
+                object: value,
+                slot,
+            } => {
                 object(value);
                 if let crate::heap::WasmObjectSlot::Instance { exports } = slot {
                     work.push(*exports);
@@ -271,7 +284,9 @@ impl Heap {
                 | Cell::WasmExtern(_)
                 | Cell::AccessorPair { .. }
                 | Cell::WasmTag { .. } => 0,
-                Cell::Promise(promise) => size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(),
+                Cell::Promise(promise) => {
+                    size_of::<PromiseCell>() + promise.record.reaction_heap_bytes()
+                }
                 Cell::WasmException { payload, .. } => payload.capacity() * size_of::<Value>(),
                 Cell::WasmHostFunction { target, signature } => {
                     size_of::<crate::WasmSignature>()

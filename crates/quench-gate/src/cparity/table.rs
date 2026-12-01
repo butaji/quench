@@ -61,7 +61,9 @@ impl Tally {
     fn add(&mut self, settled: Settled, what: &str, value: u32) {
         match settled {
             Settled::Held => {}
-            Settled::Grew { limit } => self.failures.push(format!("{what}: {value} exceeds its ceiling {limit}")),
+            Settled::Grew { limit } => self
+                .failures
+                .push(format!("{what}: {value} exceeds its ceiling {limit}")),
             Settled::Lowered => self.lowered += 1,
             Settled::Recorded => self.recorded += 1,
             Settled::Unrecorded => self.unrecorded += 1,
@@ -94,16 +96,32 @@ impl Row {
         }
         let limits: Vec<Option<u32>> = fields
             .iter()
-            .map(|field| if *field == UNRECORDED { Ok(None) } else { field.parse().map(Some).map_err(|_| format!("`{field}` is not a number")) })
+            .map(|field| {
+                if *field == UNRECORDED {
+                    Ok(None)
+                } else {
+                    field
+                        .parse()
+                        .map(Some)
+                        .map_err(|_| format!("`{field}` is not a number"))
+                }
+            })
             .collect::<Result<_, _>>()?;
-        limits.try_into().map(Self::Limits).map_err(|_| format!("a row needs {FIELD_COUNT} fields"))
+        limits
+            .try_into()
+            .map(Self::Limits)
+            .map_err(|_| format!("a row needs {FIELD_COUNT} fields"))
     }
 
     fn render(&self) -> String {
         match self {
             Self::Loopless => LOOPLESS.to_owned(),
             Self::Kernel => KERNEL.to_owned(),
-            Self::Limits(limits) => limits.iter().map(|limit| limit.map_or_else(|| UNRECORDED.to_owned(), |limit| limit.to_string())).collect::<Vec<_>>().join(" "),
+            Self::Limits(limits) => limits
+                .iter()
+                .map(|limit| limit.map_or_else(|| UNRECORDED.to_owned(), |limit| limit.to_string()))
+                .collect::<Vec<_>>()
+                .join(" "),
         }
     }
 
@@ -125,10 +143,18 @@ impl Row {
                 *self = Self::first(measured);
                 tally.recorded += 1;
             }
-            (Self::Kernel, Measured::Code(_)) => tally.failures.push(format!("{what}: its kernel's loop is compiled now; record its ceilings")),
-            (Self::Limits(_), Measured::Kernel) => tally.failures.push(format!("{what}: the interpreter's kernel runs its loop now; record that")),
-            (Self::Kernel, Measured::Nothing) => tally.failures.push(format!("{what}: no kernel and no compiled code ran its hot loop")),
-            (Self::Limits(_), Measured::Nothing) => tally.failures.push(format!("{what}: no hot loop was compiled, but its ceilings are recorded")),
+            (Self::Kernel, Measured::Code(_)) => tally.failures.push(format!(
+                "{what}: its kernel's loop is compiled now; record its ceilings"
+            )),
+            (Self::Limits(_), Measured::Kernel) => tally.failures.push(format!(
+                "{what}: the interpreter's kernel runs its loop now; record that"
+            )),
+            (Self::Kernel, Measured::Nothing) => tally.failures.push(format!(
+                "{what}: no kernel and no compiled code ran its hot loop"
+            )),
+            (Self::Limits(_), Measured::Nothing) => tally.failures.push(format!(
+                "{what}: no hot loop was compiled, but its ceilings are recorded"
+            )),
             (Self::Limits(limits), Measured::Code(fields)) => {
                 for ((limit, value), name) in limits.iter_mut().zip(fields).zip(field_names()) {
                     let settled = settle_field(limit, value, record);
@@ -142,12 +168,17 @@ impl Row {
 impl Table {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut rows = BTreeMap::new();
-        for line in text.lines().map(|line| line.split(COMMENT).next().unwrap_or_default().trim()).filter(|line| !line.is_empty()) {
+        for line in text
+            .lines()
+            .map(|line| line.split(COMMENT).next().unwrap_or_default().trim())
+            .filter(|line| !line.is_empty())
+        {
             let fields: Vec<&str> = line.split_whitespace().collect();
             let [kernel, tier, values @ ..] = fields.as_slice() else {
                 return Err(format!("short ratchet line `{line}`"));
             };
-            let row = Row::parse(values).map_err(|error| format!("ratchet line `{line}`: {error}"))?;
+            let row =
+                Row::parse(values).map_err(|error| format!("ratchet line `{line}`: {error}"))?;
             rows.insert((kernel.to_string(), tier.to_string()), row);
         }
         Ok(Self(rows))
@@ -166,7 +197,14 @@ impl Table {
     }
 
     /// Settles a kernel's measurement on a tier against its row.
-    pub fn settle(&mut self, kernel: &str, tier: &str, measured: Measured, record: bool, tally: &mut Tally) {
+    pub fn settle(
+        &mut self,
+        kernel: &str,
+        tier: &str,
+        measured: Measured,
+        record: bool,
+        tally: &mut Tally,
+    ) {
         let what = format!("{kernel} {tier}");
         match self.0.entry((kernel.to_owned(), tier.to_owned())) {
             Entry::Occupied(mut row) => row.get_mut().settle(&what, measured, record, tally),
@@ -183,13 +221,18 @@ impl Table {
 mod tests {
     use super::*;
 
-    const TEXT: &str = "# header\nsum u-jit 7 - - - - - - -  # seeded\nfib u-jit none\ndot b-jit kernel\n";
+    const TEXT: &str =
+        "# header\nsum u-jit 7 - - - - - - -  # seeded\nfib u-jit none\ndot b-jit kernel\n";
 
     #[test]
     fn a_table_round_trips_and_keeps_unrecorded_fields() {
         let table = Table::parse(TEXT).expect("parses");
         let rendered = table.render();
-        assert!(rendered.contains("sum u-jit 7 - - - - - - -\n") && rendered.contains("fib u-jit none\n") && rendered.contains("dot b-jit kernel\n"));
+        assert!(
+            rendered.contains("sum u-jit 7 - - - - - - -\n")
+                && rendered.contains("fib u-jit none\n")
+                && rendered.contains("dot b-jit kernel\n")
+        );
         assert_eq!(Table::parse(&rendered).expect("parses").0, table.0);
     }
 
@@ -197,11 +240,29 @@ mod tests {
     fn growth_fails_improvement_lowers_and_new_fields_wait_for_a_record() {
         let mut table = Table::parse(TEXT).expect("parses");
         let mut tally = Tally::default();
-        table.settle("sum", "u-jit", Measured::Code([8, 0, 0, 0, 0, 0, 0, 0]), false, &mut tally);
-        assert_eq!((tally.failures.len(), tally.unrecorded), (1, FIELD_COUNT - 1));
+        table.settle(
+            "sum",
+            "u-jit",
+            Measured::Code([8, 0, 0, 0, 0, 0, 0, 0]),
+            false,
+            &mut tally,
+        );
+        assert_eq!(
+            (tally.failures.len(), tally.unrecorded),
+            (1, FIELD_COUNT - 1)
+        );
         let mut tally = Tally::default();
-        table.settle("sum", "u-jit", Measured::Code([5, 0, 0, 0, 0, 0, 0, 0]), true, &mut tally);
-        assert_eq!((tally.failures.len(), tally.lowered, tally.recorded), (0, 1, FIELD_COUNT - 1));
+        table.settle(
+            "sum",
+            "u-jit",
+            Measured::Code([5, 0, 0, 0, 0, 0, 0, 0]),
+            true,
+            &mut tally,
+        );
+        assert_eq!(
+            (tally.failures.len(), tally.lowered, tally.recorded),
+            (0, 1, FIELD_COUNT - 1)
+        );
         assert!(table.render().contains("sum u-jit 5 0 0 0 0 0 0 0\n"));
     }
 
@@ -222,10 +283,22 @@ mod tests {
         table.settle("dot", "b-jit", Measured::Kernel, false, &mut tally);
         assert!(tally.failures.is_empty());
         table.settle("dot", "b-jit", Measured::Nothing, false, &mut tally);
-        table.settle("dot", "b-jit", Measured::Code([9, 0, 0, 0, 0, 0, 0, 0]), false, &mut tally);
+        table.settle(
+            "dot",
+            "b-jit",
+            Measured::Code([9, 0, 0, 0, 0, 0, 0, 0]),
+            false,
+            &mut tally,
+        );
         table.settle("sum", "u-jit", Measured::Kernel, false, &mut tally);
         assert_eq!(tally.failures.len(), 3);
-        table.settle("dot", "b-jit", Measured::Code([9, 0, 0, 0, 0, 0, 0, 0]), true, &mut tally);
+        table.settle(
+            "dot",
+            "b-jit",
+            Measured::Code([9, 0, 0, 0, 0, 0, 0, 0]),
+            true,
+            &mut tally,
+        );
         assert!(table.render().contains("dot b-jit 9 0 0 0 0 0 0 0\n"));
     }
 }

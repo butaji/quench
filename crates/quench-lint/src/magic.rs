@@ -30,7 +30,9 @@ struct Literals(usize);
 fn is_identity(literal: &syn::Lit) -> bool {
     match literal {
         syn::Lit::Int(int) => int.base10_parse::<u128>().is_ok_and(|value| value <= 1),
-        syn::Lit::Float(float) => float.base10_parse::<f64>().is_ok_and(|value| value == 0.0 || value == 1.0),
+        syn::Lit::Float(float) => float
+            .base10_parse::<f64>()
+            .is_ok_and(|value| value == 0.0 || value == 1.0),
         _ => true,
     }
 }

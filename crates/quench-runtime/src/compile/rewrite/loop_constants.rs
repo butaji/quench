@@ -14,7 +14,7 @@
 //! past it and do not.
 use super::*;
 use crate::bitset::BitSet;
-use crate::bytecode::{Handler, Operand, Register, REGISTER_MASK};
+use crate::bytecode::{Handler, Operand, REGISTER_MASK, Register};
 use std::collections::BTreeMap;
 
 const LOAD_CONST: Op = the_op(Traits::CONSTANT_LOAD);
@@ -47,7 +47,12 @@ struct Tables<'a, M: liveness::MethodArguments + ?Sized> {
 
 impl<M: liveness::MethodArguments + ?Sized> Tables<'_, M> {
     fn uses(&self, instruction: WideInstruction) -> RegisterSet {
-        liveness::uses(instruction, self.methods, self.fields, self.superinstructions)
+        liveness::uses(
+            instruction,
+            self.methods,
+            self.fields,
+            self.superinstructions,
+        )
     }
 
     fn definitions(&self, instruction: WideInstruction) -> RegisterSet {
@@ -66,15 +71,28 @@ pub(in crate::compile) fn hoist_loop_constants<M: liveness::MethodArguments + ?S
 ) -> bool {
     let usable = usable_loops(function);
     let in_loop_load = function.code.iter().enumerate().any(|(pc, instruction)| {
-        instruction.op() == LOAD_CONST && !instruction.is_wide() && usable.iter().any(|lp| lp.contains(pc))
+        instruction.op() == LOAD_CONST
+            && !instruction.is_wide()
+            && usable.iter().any(|lp| lp.contains(pc))
     });
     if !in_loop_load || function.registers >= liveness::ROOT_MAP_REGISTERS {
         return false;
     }
-    let Some(analysis) = CodeLiveness::of(&mut None, function, methods, field_sites, superinstructions, scratch) else {
+    let Some(analysis) = CodeLiveness::of(
+        &mut None,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+    ) else {
         return false;
     };
-    let tables = Tables { methods, fields: field_sites, superinstructions };
+    let tables = Tables {
+        methods,
+        fields: field_sites,
+        superinstructions,
+    };
     let mut hoister = Hoister::new(function, analysis, usable);
     for pc in 0..function.code.len() {
         hoister.try_hoist(function, pc, &tables);
@@ -85,7 +103,10 @@ pub(in crate::compile) fn hoist_loop_constants<M: liveness::MethodArguments + ?S
 /// The loops whose heads only their own code enters, innermost first. A loop is excluded when a
 /// jump from outside it targets one of its pcs, or a handler or return target lies in it.
 fn usable_loops(function: &BcFunction) -> Vec<Loop> {
-    let mut loops: Vec<Loop> = function.back_edges().map(|(tail, head)| Loop { head, tail }).collect();
+    let mut loops: Vec<Loop> = function
+        .back_edges()
+        .map(|(tail, head)| Loop { head, tail })
+        .collect();
     loops.sort_unstable_by_key(|lp| (lp.tail - lp.head, lp.head));
     let jumps: Vec<(usize, usize)> = function
         .instructions()
@@ -106,7 +127,9 @@ fn usable_loops(function: &BcFunction) -> Vec<Loop> {
         .into_iter()
         .filter(|&lp| {
             !entries.iter().any(|&entry| lp.contains(entry))
-                && jumps.iter().all(|&(source, target)| !lp.contains(target) || lp.contains(source))
+                && jumps
+                    .iter()
+                    .all(|&(source, target)| !lp.contains(target) || lp.contains(source))
         })
         .collect()
 }
@@ -139,7 +162,9 @@ impl Hoister {
             .local_registers
             .iter()
             .filter(|entry| entry.local < function.params)
-            .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register));
+            .fold(RegisterSet::default(), |mask, entry| {
+                mask | register_bit(entry.register)
+            });
         Self {
             base: function.registers,
             usable,
@@ -154,9 +179,19 @@ impl Hoister {
     }
 
     /// Hoists the load at `pc`, when it is a load a loop can hoist.
-    fn try_hoist<M: liveness::MethodArguments + ?Sized>(&mut self, function: &mut BcFunction, pc: usize, tables: &Tables<'_, M>) {
+    fn try_hoist<M: liveness::MethodArguments + ?Sized>(
+        &mut self,
+        function: &mut BcFunction,
+        pc: usize,
+        tables: &Tables<'_, M>,
+    ) {
         let packed = function.code[pc];
-        if self.touched.contains(pc) || self.handled.contains(pc) || packed.op() != LOAD_CONST || packed.is_wide() || packed.result_flags() != 0 {
+        if self.touched.contains(pc)
+            || self.handled.contains(pc)
+            || packed.op() != LOAD_CONST
+            || packed.is_wide()
+            || packed.result_flags() != 0
+        {
             return;
         }
         let destination = packed.result_register();
@@ -164,7 +199,13 @@ impl Hoister {
         if destination >= self.base || !(register_bit(destination) & self.parameters).is_empty() {
             return;
         }
-        let Some(head) = self.usable.iter().copied().find(|lp| lp.contains(pc)).map(|lp| lp.head) else {
+        let Some(head) = self
+            .usable
+            .iter()
+            .copied()
+            .find(|lp| lp.contains(pc))
+            .map(|lp| lp.head)
+        else {
             return;
         };
         let constant = packed.constant_index() as u32;
@@ -196,7 +237,15 @@ impl Hoister {
     }
 
     /// Drops the load at `pc` and points its readers at `register`, which preheader `head` loads.
-    fn commit(&mut self, function: &mut BcFunction, pc: usize, head: usize, constant: u32, register: Register, rewrites: Vec<(usize, Instr)>) {
+    fn commit(
+        &mut self,
+        function: &mut BcFunction,
+        pc: usize,
+        head: usize,
+        constant: u32,
+        register: Register,
+        rewrites: Vec<(usize, Instr)>,
+    ) {
         function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
         self.touched.insert(pc);
         for (at, rewritten) in rewrites {
@@ -227,7 +276,9 @@ impl Hoister {
 /// The registers a hoisted constant may take: liveness covers the first `ROOT_MAP_REGISTERS`, and
 /// an operand names registers up to the packed domain's bound.
 fn register_limit() -> usize {
-    liveness::ROOT_MAP_REGISTERS.min(REGISTER_MASK + 1).min(Operand::PAYLOAD_MASK + 1) as usize
+    liveness::ROOT_MAP_REGISTERS
+        .min(REGISTER_MASK + 1)
+        .min(Operand::PAYLOAD_MASK + 1) as usize
 }
 
 /// The reads one hoisted load supplies, walked over the code from the load.
@@ -248,11 +299,18 @@ impl Walk<'_> {
 
     /// The rewrites that move every read the load at `load` supplies onto the hoisted register,
     /// or `None` when one cannot move or another value reaches a read the load would supply.
-    fn run<M: liveness::MethodArguments + ?Sized>(&self, load: usize, tables: &Tables<'_, M>) -> Option<Vec<(usize, Instr)>> {
+    fn run<M: liveness::MethodArguments + ?Sized>(
+        &self,
+        load: usize,
+        tables: &Tables<'_, M>,
+    ) -> Option<Vec<(usize, Instr)>> {
         let mut rewrites = Vec::new();
         let mut at = load + 1;
         for _ in 0..WALK_LIMIT {
-            if at >= self.function.code.len() || self.touched.contains(at) || self.handled.contains(at) {
+            if at >= self.function.code.len()
+                || self.touched.contains(at)
+                || self.handled.contains(at)
+            {
                 return None;
             }
             // Nothing from here reads the register before writing it: the value is dead.
@@ -277,7 +335,11 @@ impl Walk<'_> {
 
     /// The rewrite of the instruction at `at`, if it reads the register, and whether control falls
     /// on past it with the register still live.
-    fn visit<M: liveness::MethodArguments + ?Sized>(&self, at: usize, tables: &Tables<'_, M>) -> Option<(Option<(usize, Instr)>, bool)> {
+    fn visit<M: liveness::MethodArguments + ?Sized>(
+        &self,
+        at: usize,
+        tables: &Tables<'_, M>,
+    ) -> Option<(Option<(usize, Instr)>, bool)> {
         let packed = self.function.code[at];
         let instruction = self.function.widened(packed);
         let (read, written) = (tables.uses(instruction), tables.definitions(instruction));
@@ -294,7 +356,9 @@ impl Walk<'_> {
             return Some((rewrite, true));
         }
         // A branch: the value may still be read along one of its targets.
-        if !(liveness::live_out(&self.analysis.successors, &self.analysis.live, at) & bit).is_empty() {
+        if !(liveness::live_out(&self.analysis.successors, &self.analysis.live, at) & bit)
+            .is_empty()
+        {
             return None;
         }
         Some((rewrite, false))
@@ -315,19 +379,28 @@ impl Walk<'_> {
         let rewritten = substitute_register_read(packed, self.destination, self.hoisted)?;
         let expected = (read & !self.bit()) | register_bit(self.hoisted);
         let after = rewritten.as_wide();
-        (tables.uses(after) == expected && tables.definitions(after) == written).then_some(rewritten)
+        (tables.uses(after) == expected && tables.definitions(after) == written)
+            .then_some(rewritten)
     }
 }
 
 /// Rebuilds `function`'s code with each head's preheader placed before the head, relocating the
 /// jumps, handlers and positions. Jumps to a head land past its preheader.
-fn place_preheaders(function: &mut BcFunction, preheaders: &Preheaders, scratch: &mut CompileScratch) {
+fn place_preheaders(
+    function: &mut BcFunction,
+    preheaders: &Preheaders,
+    scratch: &mut CompileScratch,
+) {
     let old = std::mem::take(&mut function.code);
-    let mut code = scratch.code_buffer(old.len() + preheaders.values().map(Vec::len).sum::<usize>());
+    let mut code =
+        scratch.code_buffer(old.len() + preheaders.values().map(Vec::len).sum::<usize>());
     let map = scratch.remap(old.len());
     for (pc, &packed) in old.iter().enumerate() {
         for &(constant, register) in preheaders.get(&pc).into_iter().flatten() {
-            code.push(pack(WideInstruction::new(LOAD_CONST, register, 0, 0, constant), &mut function.wide));
+            code.push(pack(
+                WideInstruction::new(LOAD_CONST, register, 0, 0, constant),
+                &mut function.wide,
+            ));
         }
         map[pc] = code.len();
         code.push(packed);
@@ -349,7 +422,14 @@ fn place_preheaders(function: &mut BcFunction, preheaders: &Preheaders, scratch:
 
 /// `instruction` in packed form, spilling it to the wide table when the packed domain cannot hold it.
 fn pack(instruction: WideInstruction, wide: &mut Vec<WideInstruction>) -> Instr {
-    Instr::try_new(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm()).unwrap_or_else(|| {
+    Instr::try_new(
+        instruction.op(),
+        instruction.a(),
+        instruction.b(),
+        instruction.c(),
+        instruction.imm(),
+    )
+    .unwrap_or_else(|| {
         wide.push(instruction);
         Instr::wide(wide.len() - 1).expect("wide table index fits the packed domain")
     })

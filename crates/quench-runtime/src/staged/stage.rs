@@ -41,8 +41,14 @@ impl<W> Passed<'_, W> {
 /// `fill_window` as one store per register of the window: the prefix, the arguments the window
 /// holds room for, then `undefined`.
 #[inline(always)]
-pub fn fill_by_rows<S: Stage + ?Sized>(stage: &mut S, top: S::Word, undefined: S::Word, prefix: &[u64],
-    passed: Passed<'_, S::Word>, registers: u16) {
+pub fn fill_by_rows<S: Stage + ?Sized>(
+    stage: &mut S,
+    top: S::Word,
+    undefined: S::Word,
+    prefix: &[u64],
+    passed: Passed<'_, S::Word>,
+    registers: u16,
+) {
     let mut next = 0_u16;
     for bits in prefix.iter().take(usize::from(registers)) {
         let value = stage.constant(*bits);
@@ -51,14 +57,25 @@ pub fn fill_by_rows<S: Stage + ?Sized>(stage: &mut S, top: S::Word, undefined: S
     }
     for index in 0..passed.count().min(usize::from(registers - next)) {
         let value = match passed {
-            Passed::Window { arguments, .. } => stage.load_u64(Region::Frame.mutable(), arguments, word_offset(index as u16)),
-            Passed::List { file, registers } => stage.load_u64(Region::Frame.mutable(), file, word_offset(registers[index])),
+            Passed::Window { arguments, .. } => stage.load_u64(
+                Region::Frame.mutable(),
+                arguments,
+                word_offset(index as u16),
+            ),
+            Passed::List { file, registers } => {
+                stage.load_u64(Region::Frame.mutable(), file, word_offset(registers[index]))
+            }
         };
         stage.store_u64(Region::Frame.mutable(), top, word_offset(next), value);
         next += 1;
     }
     for register in next..registers {
-        stage.store_u64(Region::Frame.mutable(), top, word_offset(register), undefined);
+        stage.store_u64(
+            Region::Frame.mutable(),
+            top,
+            word_offset(register),
+            undefined,
+        );
     }
 }
 
@@ -92,7 +109,9 @@ pub trait Stage: crate::projection::Sealed {
     /// A shape id operand as this stage's `Imm`: a site operand (`site`), but in an ahead image's
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
-    fn shape_site(&mut self, shape: u32) -> Self::Imm { self.site(u64::from(shape)) }
+    fn shape_site(&mut self, shape: u32) -> Self::Imm {
+        self.site(u64::from(shape))
+    }
     /// A word of an ahead image's link (`ImageWord`) for holder guard key `key`, as this stage's
     /// `Imm`: the symbol the image's loader resolves. Only an ahead image's lowering, the
     /// Cranelift stage, is handed an op that names one (`ic::IcOp::HolderConstant`).
@@ -212,13 +231,23 @@ pub trait Stage: crate::projection::Sealed {
     /// without a barrier log: no slot representation observes the write, and the record is not
     /// one the barrier logs for this value. The one place the store barrier's layout is read;
     /// a stage without that layout answers no, and the store leaves at its miss.
-    fn store_gate(&mut self, space: StagedRecordSpace, record_id: Self::Word, value: Self::Word) -> Self::Cond;
+    fn store_gate(
+        &mut self,
+        space: StagedRecordSpace,
+        record_id: Self::Word,
+        value: Self::Word,
+    ) -> Self::Cond;
     /// `store_gate` of a store whose value the slot's type already holds (a store arm's proof,
     /// `property_write::arm_store`): it widens no slot representation, so slot observation has
     /// nothing to see and only the barrier's log is asked. A stage that cannot tell the two
     /// apart answers `store_gate`.
     #[inline(always)]
-    fn held_store_gate(&mut self, space: StagedRecordSpace, record_id: Self::Word, value: Self::Word) -> Self::Cond {
+    fn held_store_gate(
+        &mut self,
+        space: StagedRecordSpace,
+        record_id: Self::Word,
+        value: Self::Word,
+    ) -> Self::Cond {
         self.store_gate(space, record_id, value)
     }
     /// Whether a store of a value the frame proved immediate needs no barrier log: such a store
@@ -252,50 +281,109 @@ pub trait Stage: crate::projection::Sealed {
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
     fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
     /// The word `then` computes where `cond` holds, else `otherwise`'s.
-    fn choose(&mut self, cond: Self::Cond, then: impl FnOnce(&mut Self) -> Self::Word,
-        otherwise: impl FnOnce(&mut Self) -> Self::Word) -> Self::Word;
+    fn choose(
+        &mut self,
+        cond: Self::Cond,
+        then: impl FnOnce(&mut Self) -> Self::Word,
+        otherwise: impl FnOnce(&mut Self) -> Self::Word,
+    ) -> Self::Word;
     /// Runs `then` where `cond` holds, else `cold` (the rare path), for their effects alone: no word joins them.
     /// A specializer lays `cold` out of line; the interpreter takes one as a plain `if`.
     #[inline(always)]
-    fn effect_if(&mut self, cond: Self::Cond, then: impl FnOnce(&mut Self), cold: impl FnOnce(&mut Self)) {
-        self.choose(cond, #[inline(always)] |stage| { then(stage); stage.constant(0) }, #[inline(always)] |stage| { cold(stage); stage.constant(0) });
+    fn effect_if(
+        &mut self,
+        cond: Self::Cond,
+        then: impl FnOnce(&mut Self),
+        cold: impl FnOnce(&mut Self),
+    ) {
+        self.choose(
+            cond,
+            #[inline(always)]
+            |stage| {
+                then(stage);
+                stage.constant(0)
+            },
+            #[inline(always)]
+            |stage| {
+                cold(stage);
+                stage.constant(0)
+            },
+        );
     }
     /// `effect_if` on two conditions where the second is computed only past the first: `then` runs where `first`
     /// holds and then `second` does, else `cold`, which a specializer lays out once, out of line.
     #[inline(always)]
-    fn effect_if_both(&mut self, first: Self::Cond, second: impl FnOnce(&mut Self) -> Self::Cond, then: impl FnOnce(&mut Self),
-        cold: impl FnOnce(&mut Self)) {
+    fn effect_if_both(
+        &mut self,
+        first: Self::Cond,
+        second: impl FnOnce(&mut Self) -> Self::Cond,
+        then: impl FnOnce(&mut Self),
+        cold: impl FnOnce(&mut Self),
+    ) {
         // Where the stage knows the first condition (the interpreter's and the stencils' words), the second is
         // computed only past it; a specializer overrides this with a branch to one cold block.
         let both = match self.known(first) {
             Some(false) => first,
             Some(true) => second(self),
-            None => { let second = second(self); self.all(first, second) }
+            None => {
+                let second = second(self);
+                self.all(first, second)
+            }
         };
         self.effect_if(both, then, cold);
     }
     /// A do-while over `N` loop-carried words, from `init`: `body` runs on the state and returns whether the loop
     /// goes on and the next state; the loop returns the state it last computed. The body is emitted once: a
     /// specializer's loop is a block whose parameters are the state, the interpreter's a Rust loop.
-    fn loop_words<const N: usize>(&mut self, init: [Self::Word; N],
-        body: impl FnMut(&mut Self, [Self::Word; N]) -> (Self::Cond, [Self::Word; N])) -> [Self::Word; N];
+    fn loop_words<const N: usize>(
+        &mut self,
+        init: [Self::Word; N],
+        body: impl FnMut(&mut Self, [Self::Word; N]) -> (Self::Cond, [Self::Word; N]),
+    ) -> [Self::Word; N];
     /// `choose` whose arms may leave: each runs only on its own path, and a `None` from the taken
     /// arm (a guard inside it that failed) leaves the whole. The interpreter takes one arm as a
     /// plain `if`; a specializer's guard inside an arm is a branch to its miss block, so the arm's
     /// own cold path costs nothing on the other.
     #[inline(always)]
-    fn choose_leaving(&mut self, cond: Self::Cond, then: impl FnOnce(&mut Self) -> Option<Self::Word>,
-        otherwise: impl FnOnce(&mut Self) -> Option<Self::Word>) -> Option<Self::Word> {
+    fn choose_leaving(
+        &mut self,
+        cond: Self::Cond,
+        then: impl FnOnce(&mut Self) -> Option<Self::Word>,
+        otherwise: impl FnOnce(&mut Self) -> Option<Self::Word>,
+    ) -> Option<Self::Word> {
         let left = std::cell::Cell::new(false);
-        let word = self.choose(cond, #[inline(always)] |stage| then(stage).unwrap_or_else(#[inline(always)] || { left.set(true); stage.constant(0) }),
-            #[inline(always)] |stage| otherwise(stage).unwrap_or_else(#[inline(always)] || { left.set(true); stage.constant(0) }));
+        let word = self.choose(
+            cond,
+            #[inline(always)]
+            |stage| {
+                then(stage).unwrap_or_else(
+                    #[inline(always)]
+                    || {
+                        left.set(true);
+                        stage.constant(0)
+                    },
+                )
+            },
+            #[inline(always)]
+            |stage| {
+                otherwise(stage).unwrap_or_else(
+                    #[inline(always)]
+                    || {
+                        left.set(true);
+                        stage.constant(0)
+                    },
+                )
+            },
+        );
         (!left.get()).then_some(word)
     }
     /// Continues where `cond` holds; `None` where it does not, so nothing runs past it.
     fn guard(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()>;
     /// `guard` on a status the code already holds (a callee's end), which dispatches and
     /// speculates nothing: a forced-deopt switch has nothing to force here.
-    fn guard_status(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()> { self.guard(cond, miss) }
+    fn guard_status(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()> {
+        self.guard(cond, miss)
+    }
     /// `cond`'s value where this stage knows it: the interpreter always does, a specializer
     /// never does for a value read from the heap.
     fn known(&self, cond: Self::Cond) -> Option<bool>;
@@ -306,8 +394,14 @@ pub trait Stage: crate::projection::Sealed {
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A
     /// stage with a tuned fill runs it instead (`Concrete`).
     #[inline(always)]
-    fn fill_window(&mut self, top: Self::Word, undefined: Self::Word, prefix: &[u64], passed: Passed<'_, Self::Word>,
-        registers: u16) {
+    fn fill_window(
+        &mut self,
+        top: Self::Word,
+        undefined: Self::Word,
+        prefix: &[u64],
+        passed: Passed<'_, Self::Word>,
+        registers: u16,
+    ) {
         fill_by_rows(self, top, undefined, prefix, passed, registers);
     }
 
@@ -315,51 +409,89 @@ pub trait Stage: crate::projection::Sealed {
     /// `text`, and whether one does: a span primitive (`spans`). A stage with a tuned search runs it
     /// instead of the rows (`Concrete`).
     #[inline(always)]
-    fn find_span(&mut self, text: super::spans::UnitSpan<Self::Word>, needle: super::spans::UnitSpan<Self::Word>,
-        from: Self::Word) -> (Self::Cond, Self::Word) where Self: Sized {
+    fn find_span(
+        &mut self,
+        text: super::spans::UnitSpan<Self::Word>,
+        needle: super::spans::UnitSpan<Self::Word>,
+        from: Self::Word,
+    ) -> (Self::Cond, Self::Word)
+    where
+        Self: Sized,
+    {
         super::spans::find_by_rows(self, text, needle, from)
     }
 
     /// The last index at or before `from` (clamped to the last start that fits) where `needle` occurs
     /// in `text`, and whether one does: a span primitive (`spans`).
     #[inline(always)]
-    fn rfind_span(&mut self, text: super::spans::UnitSpan<Self::Word>, needle: super::spans::UnitSpan<Self::Word>,
-        from: Self::Word) -> (Self::Cond, Self::Word) where Self: Sized {
+    fn rfind_span(
+        &mut self,
+        text: super::spans::UnitSpan<Self::Word>,
+        needle: super::spans::UnitSpan<Self::Word>,
+        from: Self::Word,
+    ) -> (Self::Cond, Self::Word)
+    where
+        Self: Sized,
+    {
         super::spans::rfind_by_rows(self, text, needle, from)
     }
 
     /// Whether `needle`'s units are `text`'s from `start`, which the caller proves leaves room for
     /// them: a span primitive (`spans`).
     #[inline(always)]
-    fn span_equal_at(&mut self, text: super::spans::UnitSpan<Self::Word>, needle: super::spans::UnitSpan<Self::Word>,
-        start: Self::Word) -> Self::Cond where Self: Sized {
+    fn span_equal_at(
+        &mut self,
+        text: super::spans::UnitSpan<Self::Word>,
+        needle: super::spans::UnitSpan<Self::Word>,
+        start: Self::Word,
+    ) -> Self::Cond
+    where
+        Self: Sized,
+    {
         super::spans::equal_at_by_rows(self, text, needle, start)
     }
 
     /// The `length` units at `source` written to `target`, of one width (two bytes a unit where
     /// `wide`), the runs apart: a span primitive (`spans`).
     #[inline(always)]
-    fn copy_span(&mut self, wide: bool, target: Self::Word, source: Self::Word, length: Self::Word) where Self: Sized {
+    fn copy_span(&mut self, wide: bool, target: Self::Word, source: Self::Word, length: Self::Word)
+    where
+        Self: Sized,
+    {
         super::spans::copy_by_rows(self, wide, target, source, length);
     }
 
     /// `unit` written to each of the `length` units at `target`: a span primitive (`spans`).
     #[inline(always)]
-    fn fill_span(&mut self, wide: bool, target: Self::Word, unit: Self::Word, length: Self::Word) where Self: Sized {
+    fn fill_span(&mut self, wide: bool, target: Self::Word, unit: Self::Word, length: Self::Word)
+    where
+        Self: Sized,
+    {
         super::spans::fill_by_rows(self, wide, target, unit, length);
     }
 
     /// The ASCII case map (upper or lower) of the `length` bytes at `source` written to `target`:
     /// a span primitive (`spans`).
     #[inline(always)]
-    fn case_span(&mut self, target: Self::Word, source: Self::Word, length: Self::Word, upper: bool) where Self: Sized {
+    fn case_span(&mut self, target: Self::Word, source: Self::Word, length: Self::Word, upper: bool)
+    where
+        Self: Sized,
+    {
         super::spans::case_by_rows(self, target, source, length, upper);
     }
 
     /// Whether the ASCII case map (upper or lower) changes any of the `length` bytes at `source`:
     /// a span primitive (`spans`).
     #[inline(always)]
-    fn case_changes_span(&mut self, source: Self::Word, length: Self::Word, upper: bool) -> Self::Cond where Self: Sized {
+    fn case_changes_span(
+        &mut self,
+        source: Self::Word,
+        length: Self::Word,
+        upper: bool,
+    ) -> Self::Cond
+    where
+        Self: Sized,
+    {
         super::spans::case_changes_by_rows(self, source, length, upper)
     }
 
@@ -370,8 +502,16 @@ pub trait Stage: crate::projection::Sealed {
     /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
     /// specializer emits it; a stage that knows its words loops.
     #[inline(always)]
-    fn walk_prototypes(&mut self, records: Self::Word, object: Self::Word, target: Self::Word, max_depth: u32)
-        -> (Self::Cond, Self::Cond) where Self: Sized {
+    fn walk_prototypes(
+        &mut self,
+        records: Self::Word,
+        object: Self::Word,
+        target: Self::Word,
+        max_depth: u32,
+    ) -> (Self::Cond, Self::Cond)
+    where
+        Self: Sized,
+    {
         super::object::walk_prototypes(self, records, object, target, max_depth)
     }
 }
@@ -385,7 +525,6 @@ pub enum Table {
     /// times eight. Entries never change once written.
     Layouts,
 }
-
 
 /// The words an ahead image's loader resolves for a prototype method read, by its holder guard
 /// key (`ic::IcOp::HolderConstant`): proven when the image links, retired by the prototype-value

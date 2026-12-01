@@ -5,17 +5,32 @@
 //! `Overflow::Wrap` with no overflow test (V8's word32 truncation). A fact of the code alone, read by
 //! every tier that lowers it, over whatever instructions it lowers (its own or with calls unfolded).
 
-use crate::bytecode::{for_each_instruction_successor, Op, WideInstruction};
+use crate::bytecode::{Op, WideInstruction, for_each_instruction_successor};
 use crate::vm::operations::{NumberArithmetic, NumberBitwise};
 
 /// Per instruction of `code`, whether it is an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
 pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
-    let mut truncated: Vec<bool> = code.iter().map(|instruction| integral(*instruction)).collect();
-    let uses: Vec<Vec<usize>> = (0..code.len()).map(|pc| if truncated[pc] { uses(code, pc) } else { Vec::new() }).collect();
+    let mut truncated: Vec<bool> = code
+        .iter()
+        .map(|instruction| integral(*instruction))
+        .collect();
+    let uses: Vec<Vec<usize>> = (0..code.len())
+        .map(|pc| {
+            if truncated[pc] {
+                uses(code, pc)
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
     loop {
         let mut changed = false;
         for pc in 0..code.len() {
-            if truncated[pc] && !uses[pc].iter().all(|at| truncates(code[*at]) || truncated[*at]) {
+            if truncated[pc]
+                && !uses[pc]
+                    .iter()
+                    .all(|at| truncates(code[*at]) || truncated[*at])
+            {
                 truncated[pc] = false;
                 changed = true;
             }
@@ -28,13 +43,16 @@ pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
 
 /// Whether `instruction` is a plain `+`, `-` or `*` of two operands.
 fn integral(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Binary && instruction.result_flags() == 0
-        && NumberArithmetic::from_operator(instruction.binary_operator()).is_some_and(|operation| operation != NumberArithmetic::Divide)
+    instruction.op() == Op::Binary
+        && instruction.result_flags() == 0
+        && NumberArithmetic::from_operator(instruction.binary_operator())
+            .is_some_and(|operation| operation != NumberArithmetic::Divide)
 }
 
 /// Whether `instruction` applies ToInt32 (or ToUint32, equal modulo 2^32) to each operand it reads: a bitwise operator.
 fn truncates(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Binary && NumberBitwise::from_operator(instruction.binary_operator()).is_some()
+    instruction.op() == Op::Binary
+        && NumberBitwise::from_operator(instruction.binary_operator()).is_some()
 }
 
 /// The instructions that read the value the instruction at `pc` defines: every reader on a path from it
@@ -51,7 +69,10 @@ fn uses(code: &[WideInstruction], pc: usize) -> Vec<usize> {
         if crate::bytecode::used_registers(instruction).contains(&register) {
             found.push(at);
         }
-        if instruction.written_registers().any(|written| written == register) {
+        if instruction
+            .written_registers()
+            .any(|written| written == register)
+        {
             continue;
         }
         for_each_instruction_successor(at, instruction, |next| work.push(next));

@@ -1,18 +1,19 @@
+use super::liveness::{RegisterSet, register_bit};
 use super::*;
 use crate::bytecode::{
-    ControlFlowLayout, FieldLayout, ImmediateRole, InstructionField, Superinstruction, Traits, WideInstruction,
-    negated_jump, op_table, row_ops, strict_variant, the_op, widen, OPCODE_COUNT,
+    ControlFlowLayout, FieldLayout, ImmediateRole, InstructionField, OPCODE_COUNT,
+    Superinstruction, Traits, WideInstruction, negated_jump, op_table, row_ops, strict_variant,
+    the_op, widen,
 };
-use super::liveness::{RegisterSet, register_bit};
 mod copies;
 use copies::forward_move_sources;
-mod loop_constants;
 mod coalesce;
+mod loop_constants;
 mod once;
-use once::{rewrite_super_window, rewrite_once};
-use coalesce::{coalesce_distant_producer_moves};
-pub(super) use loop_constants::hoist_loop_constants;
 pub(super) use crate::bytecode::OpSet;
+use coalesce::coalesce_distant_producer_moves;
+pub(super) use loop_constants::hoist_loop_constants;
+use once::{rewrite_once, rewrite_super_window};
 
 /// The one op each role names, derived from the catalog. The rewriter spells its ops by role,
 /// never by name: `NOP` is the filler of removed instructions, `MOVE` the register copy.
@@ -176,13 +177,34 @@ pub(super) fn apply(
     }
     // Each pass hands the liveness of the code it leaves unchanged to the next.
     let mut liveness = None;
-    if coalesce_distant_producer_moves(function, methods, field_sites.as_slice(), superinstructions.as_slice(), &mut liveness, scratch) {
+    if coalesce_distant_producer_moves(
+        function,
+        methods,
+        field_sites.as_slice(),
+        superinstructions.as_slice(),
+        &mut liveness,
+        scratch,
+    ) {
         changed_passes += 1;
     }
-    if forward_move_sources(function, methods, field_sites.as_slice(), superinstructions.as_slice(), &mut liveness, scratch) {
+    if forward_move_sources(
+        function,
+        methods,
+        field_sites.as_slice(),
+        superinstructions.as_slice(),
+        &mut liveness,
+        scratch,
+    ) {
         changed_passes += 1;
     }
-    if rewrite_once(function, methods, field_sites, superinstructions.as_slice(), &mut liveness, scratch) {
+    if rewrite_once(
+        function,
+        methods,
+        field_sites,
+        superinstructions.as_slice(),
+        &mut liveness,
+        scratch,
+    ) {
         changed_passes += 1;
     }
     if let Some(facts) = liveness {
@@ -210,9 +232,30 @@ pub(super) fn coalesce_promoted_moves(
 ) {
     // The `Nop`s the passes leave in place are dropped by the one compaction `lower_settled` ends with.
     let mut liveness = None;
-    coalesce_distant_producer_moves(function, methods, field_sites, superinstructions, &mut liveness, scratch);
-    forward_move_sources(function, methods, field_sites, superinstructions, &mut liveness, scratch);
-    remove_dead_moves(function, methods, field_sites, superinstructions, &mut liveness, scratch);
+    coalesce_distant_producer_moves(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        &mut liveness,
+        scratch,
+    );
+    forward_move_sources(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        &mut liveness,
+        scratch,
+    );
+    remove_dead_moves(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        &mut liveness,
+        scratch,
+    );
     if let Some(facts) = liveness {
         facts.recycle(scratch);
     }
@@ -231,12 +274,24 @@ fn remove_dead_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let removable = |i: Instr| i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0;
-    if !function.code.iter().any(|&instruction| removable(instruction)) {
+    let removable = |i: Instr| {
+        i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0
+    };
+    if !function
+        .code
+        .iter()
+        .any(|&instruction| removable(instruction))
+    {
         return false;
     }
-    let Some(analysis) = CodeLiveness::of(current, function, methods, field_sites, superinstructions, scratch)
-    else {
+    let Some(analysis) = CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+    ) else {
         return false;
     };
     let protected = function_protected_positions(function);
@@ -256,7 +311,15 @@ fn remove_dead_moves(
         function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
         changed.push(pc);
     }
-    hand_on(analysis, &changed, function, methods, field_sites, superinstructions, current)
+    hand_on(
+        analysis,
+        &changed,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        current,
+    )
 }
 
 /// The registers that hold a parameter's value, which a dead move must not clobber.
@@ -265,7 +328,9 @@ fn parameter_register_set(function: &BcFunction) -> RegisterSet {
         .local_registers
         .iter()
         .filter(|entry| entry.local < function.params)
-        .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register))
+        .fold(RegisterSet::default(), |mask, entry| {
+            mask | register_bit(entry.register)
+        })
 }
 
 /// Hands `analysis` on to the next pass after the instructions at `changed` were rewritten in
@@ -290,8 +355,16 @@ fn hand_on(
 /// Drops every `Nop`, relocating jumps, handlers and source positions onto the instruction
 /// that followed it. The per-pc live sets, when given, are compacted with the same map: a `Nop`
 /// passes its successor's live set through, so a dropped entry loses nothing.
-pub(super) fn remove_nops(function: &mut BcFunction, live: &mut Option<Vec<RegisterSet>>, scratch: &mut CompileScratch) {
-    if !function.code.iter().any(|instruction| instruction.op() == NOP) {
+pub(super) fn remove_nops(
+    function: &mut BcFunction,
+    live: &mut Option<Vec<RegisterSet>>,
+    scratch: &mut CompileScratch,
+) {
+    if !function
+        .code
+        .iter()
+        .any(|instruction| instruction.op() == NOP)
+    {
         return;
     }
     let old = std::mem::take(&mut function.code);
@@ -376,7 +449,13 @@ impl CodeLiveness {
             }
             None => {
                 let mut transfers = std::mem::take(&mut scratch.transfers);
-                if !liveness::buffers::transfers_into(function, methods, field_sites, superinstructions, &mut transfers) {
+                if !liveness::buffers::transfers_into(
+                    function,
+                    methods,
+                    field_sites,
+                    superinstructions,
+                    &mut transfers,
+                ) {
                     scratch.recycle_transfers(transfers);
                     return None;
                 }
@@ -386,7 +465,11 @@ impl CodeLiveness {
         let mut successors = std::mem::take(&mut scratch.successors);
         successors.refill(function);
         let live = liveness::analyze_wide_with(function, &transfers, &successors, scratch);
-        Some(Self { transfers, live, successors })
+        Some(Self {
+            transfers,
+            live,
+            successors,
+        })
     }
 
     /// Keeps this analysis's tables as the buffers of the next one.
@@ -432,7 +515,14 @@ impl CodeLiveness {
         superinstructions: &[Superinstruction],
     ) -> CodeFacts {
         let mut transfers = self.transfers;
-        update_transfers(&mut transfers, changed, function, methods, field_sites, superinstructions);
+        update_transfers(
+            &mut transfers,
+            changed,
+            function,
+            methods,
+            field_sites,
+            superinstructions,
+        );
         CodeFacts::Transfers(transfers)
     }
 }
@@ -513,7 +603,6 @@ fn invert_branches_over_jumps(function: &mut BcFunction) {
     }
 }
 
-
 /// The producer a `Move` at `target` of a register in `pair` coalesces with: the nearest
 /// instruction before it that reads or writes either register, when everything from it to
 /// the move is one basic block (no instruction after it is a jump target or handler boundary,
@@ -530,7 +619,8 @@ fn block_producer(
             return None;
         }
         let instruction = function.widened(function.code[pc]);
-        if !instruction.op().control_flow_layout().only_falls_through() || instruction.returns_from_frame()
+        if !instruction.op().control_flow_layout().only_falls_through()
+            || instruction.returns_from_frame()
         {
             return None;
         }
@@ -590,15 +680,25 @@ pub(super) fn return_through_shared_returns(function: &mut BcFunction) {
         let Some(producer_pc) = (0..pc).rev().find(|&at| function.code[at].op() != NOP) else {
             continue;
         };
-        let (producer, next) = (function.instruction_at(producer_pc), function.instruction_at(pc));
-        if !fuses(producer.op(), RETURN, |recipe| matches!(recipe, Recipe::ReturnResult))
-            || producer.result_flags() != 0
+        let (producer, next) = (
+            function.instruction_at(producer_pc),
+            function.instruction_at(pc),
+        );
+        if !fuses(producer.op(), RETURN, |recipe| {
+            matches!(recipe, Recipe::ReturnResult)
+        }) || producer.result_flags() != 0
             || producer.result_register() != next.register_a()
         {
             continue;
         }
-        let boundaries = boundaries
-            .get_or_insert_with(|| region_boundaries(function.code.len(), &function.handlers, function.parameter_end_pc, &[]));
+        let boundaries = boundaries.get_or_insert_with(|| {
+            region_boundaries(
+                function.code.len(),
+                &function.handlers,
+                function.parameter_end_pc,
+                &[],
+            )
+        });
         if (producer_pc + 1..=pc).any(|at| boundaries.contains(at)) {
             continue;
         }
@@ -640,15 +740,24 @@ pub(super) const fn plain_producer(op: Op) -> bool {
     const fn other_field_plain(layout: FieldLayout) -> bool {
         !matches!(
             layout,
-            FieldLayout::ResultRegister | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister
-                | FieldLayout::OptionalRegister | FieldLayout::RegisterWindowBase | FieldLayout::RegisterCount
+            FieldLayout::ResultRegister
+                | FieldLayout::WriteRegister
+                | FieldLayout::ReadWriteRegister
+                | FieldLayout::OptionalRegister
+                | FieldLayout::RegisterWindowBase
+                | FieldLayout::RegisterCount
         )
     }
-    matches!(op.field_layout(InstructionField::A), FieldLayout::ResultRegister)
-        && other_field_plain(op.field_layout(InstructionField::B))
+    matches!(
+        op.field_layout(InstructionField::A),
+        FieldLayout::ResultRegister
+    ) && other_field_plain(op.field_layout(InstructionField::B))
         && other_field_plain(op.field_layout(InstructionField::C))
         && !op.result_layout().reads_result_register()
-        && matches!(op.control_flow_layout(), ControlFlowLayout::Fallthrough | ControlFlowLayout::Call)
+        && matches!(
+            op.control_flow_layout(),
+            ControlFlowLayout::Fallthrough | ControlFlowLayout::Call
+        )
         && !op.traits().has(Traits::REGISTER_COPY)
         && !op.traits().has(Traits::SUSPENDS)
 }
@@ -661,7 +770,10 @@ const PLAIN_PRODUCERS: OpSet = row_ops!(op => plain_producer(op));
 /// count, so they are not constant producers.
 const fn constant_producer(op: Op) -> bool {
     matches!(op.immediate_role(), ImmediateRole::ConstantIndex)
-        && matches!(op.field_layout(InstructionField::A), FieldLayout::ResultRegister)
+        && matches!(
+            op.field_layout(InstructionField::A),
+            FieldLayout::ResultRegister
+        )
         && matches!(op.field_layout(InstructionField::B), FieldLayout::Unused)
         && matches!(op.field_layout(InstructionField::C), FieldLayout::Unused)
 }
@@ -676,7 +788,8 @@ const CONSTANT_LEFT_SITES: OpSet = row_ops!(op =>
         && matches!(op.field_layout(InstructionField::C), FieldLayout::Operand));
 
 /// Ops whose C field is an `Operand` slot, which `ConstantRight` rewrites.
-const CONSTANT_RIGHT_SITES: OpSet = row_ops!(op => matches!(op.field_layout(InstructionField::C), FieldLayout::Operand));
+const CONSTANT_RIGHT_SITES: OpSet =
+    row_ops!(op => matches!(op.field_layout(InstructionField::C), FieldLayout::Operand));
 
 /// Ops whose row reads a local into its result: a `ResultRegister` with a `NumericLocalTarget`
 /// in B (`LoadLocal` and `LoadLocalPlain`). `LoadEnvLocal` reads an environment slot and has no
@@ -712,7 +825,8 @@ const THIS_FIELD_SINKS: OpSet = row_ops!(op => op.traits().has(Traits::THIS_FIEL
 /// Ops whose result may carry a numeric local target (`ResultLayout::allows_numeric_local`):
 /// the arithmetic rows `Binary`, `NumericAdd`, `NumericMultiply`. Their store-compaction rules
 /// use it as the first op.
-pub(super) const NUMERIC_LOCAL_PRODUCERS: OpSet = row_ops!(op => op.result_layout().allows_numeric_local());
+pub(super) const NUMERIC_LOCAL_PRODUCERS: OpSet =
+    row_ops!(op => op.result_layout().allows_numeric_local());
 
 /// Ops whose B and C are both `NumericIndexOperand` slots: the element read `GetIndex`, which
 /// takes two local operands as indices.
@@ -739,12 +853,20 @@ fn rules_for(first: Op, second: Op) -> &'static [Recipe] {
 fn return_rules(first: Op) -> &'static [Recipe] {
     // An op whose row declares a returnable result completes its function itself when a
     // `Return` of that result follows it.
-    if first.result_layout().allows_return() { &[Recipe::ReturnResult] } else { &[] }
+    if first.result_layout().allows_return() {
+        &[Recipe::ReturnResult]
+    } else {
+        &[]
+    }
 }
 
 /// The recipes of `first` followed by a `Move`.
 fn move_rules(first: Op) -> &'static [Recipe] {
-    if PLAIN_PRODUCERS[first as usize] { &[Recipe::ProducerMove] } else { &[] }
+    if PLAIN_PRODUCERS[first as usize] {
+        &[Recipe::ProducerMove]
+    } else {
+        &[]
+    }
 }
 
 /// The recipes of a constant producer followed by a constant's operand site.
@@ -786,7 +908,8 @@ fn fuses(first: Op, second: Op, recipe: impl Fn(Recipe) -> bool) -> bool {
 /// producer read its new destination. The pass refuses a producer that reads either register,
 /// so no row here reads the register it writes.
 fn coalesces_at_a_distance(op: Op) -> bool {
-    fuses(op, MOVE, |recipe| matches!(recipe, Recipe::ProducerMove)) || op.traits().has(Traits::DISTANT_PRODUCER)
+    fuses(op, MOVE, |recipe| matches!(recipe, Recipe::ProducerMove))
+        || op.traits().has(Traits::DISTANT_PRODUCER)
 }
 
 struct SuperRule {
@@ -794,11 +917,9 @@ struct SuperRule {
     fuse: fn(&[Instr], &mut SiteTable<'_, Superinstruction>) -> Option<Instr>,
 }
 
-
 /// No superinstruction rules: a fused record would carry a second meaning for its parts, so
 /// `MakeConstArray`, `Binary` and `MakeObject2` run as their own generated rows.
 const SUPER_RULES: &[SuperRule] = &[];
-
 
 /// The pcs of `code`'s instructions that are not `Nop`s, in order.
 pub(super) fn live_positions(code: &[Instr]) -> Vec<usize> {
@@ -813,12 +934,20 @@ pub(super) fn next_live(code: &[Instr], pc: usize) -> Option<usize> {
 
 /// How many of `code`'s instructions are not `Nop`s: the count the code would have compacted.
 pub(super) fn live_count(code: &[Instr]) -> usize {
-    code.iter().filter(|instruction| instruction.op() != NOP).count()
+    code.iter()
+        .filter(|instruction| instruction.op() != NOP)
+        .count()
 }
 
 /// `protected_positions` of `function` as it stands.
 fn function_protected_positions(function: &BcFunction) -> crate::bitset::BitSet {
-    protected_positions(&function.code, &function.wide, &function.handlers, function.parameter_end_pc, &function.binding_sites)
+    protected_positions(
+        &function.code,
+        &function.wide,
+        &function.handlers,
+        function.parameter_end_pc,
+        &function.binding_sites,
+    )
 }
 
 pub(super) fn protected_positions(
@@ -837,7 +966,6 @@ pub(super) fn protected_positions(
     }
     protected
 }
-
 
 /// Positions that open or close a handler or parameter region, or resume a binding site.
 fn region_boundaries(
@@ -866,7 +994,6 @@ fn region_boundaries(
     protected
 }
 
-
 fn apply_rule(
     recipe: Recipe,
     first: Instr,
@@ -879,16 +1006,21 @@ fn apply_rule(
     let replacement = apply_recipe(recipe, first, second, field_sites)?;
     let replacement = sound_replacement(first, second, replacement)?;
     if matches!(recipe, Recipe::GetSetThis)
-        && let Some(crate::bytecode::FieldLookup::Site(index)) = replacement.field_lookup() {
-            // The source offset in effect at a pc, found by the table's own lookup rather than a
-            // decoded copy of the whole table.
-            let at = |pc: usize| u32::try_from(pc).ok().and_then(|pc| source_positions.at(pc));
-            let site = &mut field_sites[index];
-            if site.sources[0] == FieldSite::NO_SOURCE {
-                site.sources[0] = FieldSite::source_word(at(pc));
-            }
-            site.sources[2] = FieldSite::source_word(at(second_pc));
+        && let Some(crate::bytecode::FieldLookup::Site(index)) = replacement.field_lookup()
+    {
+        // The source offset in effect at a pc, found by the table's own lookup rather than a
+        // decoded copy of the whole table.
+        let at = |pc: usize| {
+            u32::try_from(pc)
+                .ok()
+                .and_then(|pc| source_positions.at(pc))
+        };
+        let site = &mut field_sites[index];
+        if site.sources[0] == FieldSite::NO_SOURCE {
+            site.sources[0] = FieldSite::source_word(at(pc));
         }
+        site.sources[2] = FieldSite::source_word(at(second_pc));
+    }
     Some(replacement)
 }
 
@@ -964,7 +1096,8 @@ fn relocated_source_positions(
 ) -> crate::bytecode::SourcePositionsBuilder {
     let mut survivors = surviving_positions(source_positions, old_code, map);
     // Relocation keeps or drops entries, so the old coding bounds the new one's.
-    let mut relocated = crate::bytecode::SourcePositionsBuilder::with_capacity(source_positions.coded_len());
+    let mut relocated =
+        crate::bytecode::SourcePositionsBuilder::with_capacity(source_positions.coded_len());
     let mut origin_pc = 0;
     let mut effective = None;
     let mut previous_location = None;
@@ -1012,14 +1145,22 @@ fn effective_entry_at(
     anchor: usize,
     mut effective: Option<crate::bytecode::SourceOffset>,
 ) -> Option<crate::bytecode::SourceOffset> {
-    while survivors.peek().is_some_and(|position| position.pc as usize <= anchor) {
+    while survivors
+        .peek()
+        .is_some_and(|position| position.pc as usize <= anchor)
+    {
         effective = survivors.next();
     }
     effective
 }
 
 /// The first old instruction from `origin_pc` on that survives and does not map before `new_pc`.
-fn first_origin_from(mut origin_pc: usize, new_pc: usize, old_code: &[Instr], map: &[usize]) -> usize {
+fn first_origin_from(
+    mut origin_pc: usize,
+    new_pc: usize,
+    old_code: &[Instr],
+    map: &[usize],
+) -> usize {
     while origin_pc < old_code.len()
         && (!source_instruction_survives(origin_pc, old_code, map) || map[origin_pc] < new_pc)
     {
@@ -1030,8 +1171,14 @@ fn first_origin_from(mut origin_pc: usize, new_pc: usize, old_code: &[Instr], ma
 
 /// Whether an entry at `location` repeats the previous kept one, so it is dropped. Call anchors
 /// are observable even when their location matches a preceding Move that a later pass may remove.
-fn repeats_unobservably(previous_location: Option<u32>, location: u32, anchor: Instr, wide: &[WideInstruction]) -> bool {
-    previous_location == Some(location) && widen(anchor, wide).op().control_flow_layout() != ControlFlowLayout::Call
+fn repeats_unobservably(
+    previous_location: Option<u32>,
+    location: u32,
+    anchor: Instr,
+    wide: &[WideInstruction],
+) -> bool {
+    previous_location == Some(location)
+        && widen(anchor, wide).op().control_flow_layout() != ControlFlowLayout::Call
 }
 
 fn source_instruction_survives(old_pc: usize, old_code: &[Instr], map: &[usize]) -> bool {
@@ -1045,8 +1192,13 @@ mod tests {
     #[test]
     fn conditional_local_field_copy_keeps_valid_native_metadata() {
         let cases = [
-            ("value", "const factory = () => ({model:42}); function Copy() { const result = factory(); if (result === null) {} this.model = result.model; } if (new Copy().model !== 42) throw Error('field copy failed');"),
-            ("effects", r#"
+            (
+                "value",
+                "const factory = () => ({model:42}); function Copy() { const result = factory(); if (result === null) {} this.model = result.model; } if (new Copy().model !== 42) throw Error('field copy failed');",
+            ),
+            (
+                "effects",
+                r#"
                 const events = [], poison = {};
                 let fail = false;
                 const factory = () => ({get model() { events.push('get'); if (fail) throw poison; return 42; }});
@@ -1055,7 +1207,8 @@ mod tests {
                 new Copy(); fail = true;
                 try { new Copy(); throw Error('missing getter error'); } catch (error) { if (error !== poison) throw error; }
                 if (events.join('|') !== 'get|set:42|get') throw Error('field copy reordered effects');
-            "#),
+            "#,
+            ),
         ];
         for (name, source) in cases {
             for generic in [false, true] {
@@ -1063,13 +1216,20 @@ mod tests {
                     crate::Engine::specialize_unspecialized(source, "local-field-copy.js")
                 } else {
                     crate::Engine::specialize(source, "local-field-copy.js")
-                }.unwrap();
+                }
+                .unwrap();
                 assert!(program.validate().is_ok(), "{:?}", program.field_sites);
-                let path = std::env::temp_dir().join(format!("quench-local-field-copy-{}-{name}-{generic}", std::process::id()));
+                let path = std::env::temp_dir().join(format!(
+                    "quench-local-field-copy-{}-{name}-{generic}",
+                    std::process::id()
+                ));
                 program.write_binary(&path).unwrap();
                 let program = crate::ResidualProgram::read_binary(&path).unwrap();
                 std::fs::remove_file(path).unwrap();
-                for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+                for mode in [
+                    crate::ExecutionMode::Interpreted,
+                    crate::ExecutionMode::Compiled,
+                ] {
                     let mut runtime = crate::Runtime::new(crate::SystemHost);
                     runtime.set_execution_mode(mode);
                     runtime.execute(&program).unwrap();
@@ -1091,7 +1251,9 @@ mod tests {
         // them lie past what a packed field base holds; a field read of one (`hasOwn.call`)
         // must keep its load (Node oracle: no error).
         let bindings = (0..3000)
-            .map(|index| format!("var c{index} = {index}; function f{index}() {{ return c{index}; }}\n"))
+            .map(|index| {
+                format!("var c{index} = {index}; function f{index}() {{ return c{index}; }}\n")
+            })
             .collect::<String>();
         let source = format!(
             r#"(function () {{ 'use strict';
@@ -1102,7 +1264,9 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
 }})();"#
         );
         let program = crate::Engine::specialize(&source, "local-field-wide.js").unwrap();
-        crate::Runtime::new(crate::SystemHost).execute(&program).unwrap();
+        crate::Runtime::new(crate::SystemHost)
+            .execute(&program)
+            .unwrap();
     }
 
     #[test]
@@ -1144,7 +1308,14 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
             Instr::new(Op::Move, 5, 3, 0, 0),
             Instr::new(Op::Return, 5, 0, 0, 0),
         ];
-        assert!(!coalesce_distant_producer_moves(function, &[] as &[MethodSiteSpec], &[], &[], &mut None, &mut CompileScratch::default()));
+        assert!(!coalesce_distant_producer_moves(
+            function,
+            &[] as &[MethodSiteSpec],
+            &[],
+            &[],
+            &mut None,
+            &mut CompileScratch::default()
+        ));
         assert_eq!(function.code[0].result_register(), 3);
         assert_eq!(function.code[2].op(), Op::Move);
     }
@@ -1169,8 +1340,24 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
             assert!(apply_recipe(recipe, load, binary, &mut SiteTable::default()).is_none());
         }
         let boundary = Instr::new(Op::LoadConst, 0, 0, 0, index - 1);
-        assert!(apply_recipe(Recipe::ConstantLeft, boundary, left, &mut SiteTable::default()).is_some());
-        assert!(apply_recipe(Recipe::ConstantRight, boundary, right, &mut SiteTable::default()).is_some());
+        assert!(
+            apply_recipe(
+                Recipe::ConstantLeft,
+                boundary,
+                left,
+                &mut SiteTable::default()
+            )
+            .is_some()
+        );
+        assert!(
+            apply_recipe(
+                Recipe::ConstantRight,
+                boundary,
+                right,
+                &mut SiteTable::default()
+            )
+            .is_some()
+        );
     }
 
     #[test]
@@ -1190,7 +1377,13 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
             6,
         );
         let branch = Instr::new(Op::JumpFalse, 7, 0, 0, 41);
-        let fused = apply_recipe(Recipe::BinaryJumpFalse, binary, branch, &mut SiteTable::default()).unwrap();
+        let fused = apply_recipe(
+            Recipe::BinaryJumpFalse,
+            binary,
+            branch,
+            &mut SiteTable::default(),
+        )
+        .unwrap();
         assert_eq!(fused.op(), Op::JumpBinaryFalse);
         assert_eq!(
             (fused.a(), fused.b(), fused.c(), fused.imm()),
@@ -1198,7 +1391,15 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
         );
 
         let other = Instr::new(Op::JumpFalse, 8, 0, 0, 41);
-        assert!(apply_recipe(Recipe::BinaryJumpFalse, binary, other, &mut SiteTable::default()).is_none());
+        assert!(
+            apply_recipe(
+                Recipe::BinaryJumpFalse,
+                binary,
+                other,
+                &mut SiteTable::default()
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -1262,7 +1463,14 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
                 register,
             })
             .collect();
-        while coalesce_distant_producer_moves(function, &[] as &[MethodSiteSpec], &[], &[], &mut None, &mut CompileScratch::default()) {}
+        while coalesce_distant_producer_moves(
+            function,
+            &[] as &[MethodSiteSpec],
+            &[],
+            &[],
+            &mut None,
+            &mut CompileScratch::default(),
+        ) {}
         function
             .code
             .iter()
@@ -1368,7 +1576,14 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
         let function = &mut program.functions[0];
         function.code = code;
         function.registers = registers;
-        rewrite_once(function, &[] as &[MethodSiteSpec], &mut SiteTable::default(), &[], &mut None, &mut CompileScratch::default());
+        rewrite_once(
+            function,
+            &[] as &[MethodSiteSpec],
+            &mut SiteTable::default(),
+            &[],
+            &mut None,
+            &mut CompileScratch::default(),
+        );
         remove_nops(function, &mut None, &mut CompileScratch::default());
         std::mem::take(&mut function.code)
     }
@@ -1453,43 +1668,88 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
         assert_eq!(JUMP, Op::Jump);
         assert_eq!(JUMP_BINARY_FALSE, Op::JumpBinaryFalse);
         assert_eq!(SUPER_CONST_ARRAY_OBJECT2, Op::SuperConstArrayObject2);
-        assert_eq!(CONST_ARRAY_OBJECT2, [Op::MakeConstArray, Op::Binary, Op::Binary, Op::MakeObject2]);
+        assert_eq!(
+            CONST_ARRAY_OBJECT2,
+            [Op::MakeConstArray, Op::Binary, Op::Binary, Op::MakeObject2]
+        );
         assert_eq!(NEGATED_JUMPS[Op::JumpTrue as usize], Some(Op::JumpFalse));
         assert_eq!(NEGATED_JUMPS[Op::JumpFalse as usize], Some(Op::JumpTrue));
         assert_eq!(NEGATED_JUMPS[Op::Jump as usize], None);
-        assert_eq!(STRICT_VARIANTS[Op::SetField as usize], Some(Op::SetFieldStrict));
-        assert_eq!(STRICT_VARIANTS[Op::SetThisField as usize], Some(Op::SetThisFieldStrict));
+        assert_eq!(
+            STRICT_VARIANTS[Op::SetField as usize],
+            Some(Op::SetFieldStrict)
+        );
+        assert_eq!(
+            STRICT_VARIANTS[Op::SetThisField as usize],
+            Some(Op::SetThisFieldStrict)
+        );
         assert_eq!(STRICT_VARIANTS[Op::Move as usize], None);
     }
 
     #[test]
     fn derived_rules_follow_row_properties_in_recipe_order() {
-        let recipes = |first: Op, second: Op| rules_for(first, second).iter().copied().collect::<Vec<_>>();
+        let recipes =
+            |first: Op, second: Op| rules_for(first, second).iter().copied().collect::<Vec<_>>();
         // A constant producer fuses into any op with operand B and C slots, left before right.
-        for second in [Op::Binary, Op::NumericAdd, Op::NumericMultiply, Op::JumpBinaryFalse] {
-            assert!(matches!(recipes(Op::LoadConst, second).as_slice(), [Recipe::ConstantLeft, Recipe::ConstantRight]));
+        for second in [
+            Op::Binary,
+            Op::NumericAdd,
+            Op::NumericMultiply,
+            Op::JumpBinaryFalse,
+        ] {
+            assert!(matches!(
+                recipes(Op::LoadConst, second).as_slice(),
+                [Recipe::ConstantLeft, Recipe::ConstantRight]
+            ));
         }
         // A `GetIndex` has index operands, not operands, so no constant reaches it.
         assert!(recipes(Op::LoadConst, Op::GetIndex).is_empty());
-        assert!(matches!(recipes(Op::LoadLocal, Op::GetField).as_slice(), [Recipe::LocalField]));
-        assert!(matches!(recipes(Op::LoadLocalPlain, Op::GetField).as_slice(), [Recipe::LocalField]));
+        assert!(matches!(
+            recipes(Op::LoadLocal, Op::GetField).as_slice(),
+            [Recipe::LocalField]
+        ));
+        assert!(matches!(
+            recipes(Op::LoadLocalPlain, Op::GetField).as_slice(),
+            [Recipe::LocalField]
+        ));
         assert!(recipes(Op::LoadEnvLocal, Op::GetField).is_empty());
-        assert!(matches!(recipes(Op::Binary, Op::Move).as_slice(), [Recipe::ProducerMove]));
-        assert!(matches!(recipes(Op::Binary, Op::Return).as_slice(), [Recipe::ReturnResult]));
+        assert!(matches!(
+            recipes(Op::Binary, Op::Move).as_slice(),
+            [Recipe::ProducerMove]
+        ));
+        assert!(matches!(
+            recipes(Op::Binary, Op::Return).as_slice(),
+            [Recipe::ReturnResult]
+        ));
         // A frame local store fuses into a frame local load of the same slot, plain or not. Env stores and
         // env loads name another slot space, so they keep their pair.
-        assert!(matches!(recipes(Op::StoreLocal, Op::LoadLocal).as_slice(), [Recipe::StoreLoadLocal]));
-        assert!(matches!(recipes(Op::StoreLocalPlain, Op::LoadLocalPlain).as_slice(), [Recipe::StoreLoadLocal]));
-        assert!(matches!(recipes(Op::StoreLocal, Op::LoadLocalPlain).as_slice(), [Recipe::StoreLoadLocal]));
+        assert!(matches!(
+            recipes(Op::StoreLocal, Op::LoadLocal).as_slice(),
+            [Recipe::StoreLoadLocal]
+        ));
+        assert!(matches!(
+            recipes(Op::StoreLocalPlain, Op::LoadLocalPlain).as_slice(),
+            [Recipe::StoreLoadLocal]
+        ));
+        assert!(matches!(
+            recipes(Op::StoreLocal, Op::LoadLocalPlain).as_slice(),
+            [Recipe::StoreLoadLocal]
+        ));
         assert!(recipes(Op::StoreEnvLocal, Op::LoadLocal).is_empty());
         assert!(recipes(Op::StoreLocal, Op::LoadEnvLocal).is_empty());
         // A binary result fuses into a false jump only: `JumpTrue` jumps on the other test, and the
         // arithmetic rows name their operator in another immediate role.
-        assert!(matches!(recipes(Op::Binary, Op::JumpFalse).as_slice(), [Recipe::BinaryJumpFalse]));
+        assert!(matches!(
+            recipes(Op::Binary, Op::JumpFalse).as_slice(),
+            [Recipe::BinaryJumpFalse]
+        ));
         assert!(recipes(Op::Binary, Op::JumpTrue).is_empty());
         assert!(recipes(Op::NumericAdd, Op::JumpFalse).is_empty());
         // A field read's result fuses into a `this` write's sink. `SetThisFieldStrict` is untagged.
-        assert!(matches!(recipes(Op::GetField, Op::SetThisField).as_slice(), [Recipe::GetSetThis]));
+        assert!(matches!(
+            recipes(Op::GetField, Op::SetThisField).as_slice(),
+            [Recipe::GetSetThis]
+        ));
         assert!(recipes(Op::GetField, Op::SetThisFieldStrict).is_empty());
         assert!(recipes(Op::Binary, Op::SetThisField).is_empty());
         // An untagged first op keeps its pair with a local load.
@@ -1557,9 +1817,12 @@ if (Object.keys(side).join() !== 'A,B' || f1() !== 1) throw Error('field read');
         assert_eq!(positions.last().unwrap().pc, 2);
         let second = [load, Instr::new(Op::Nop, 0, 0, 0, 0), call];
         relocate_source_positions(2, &mut positions, &second, &wide, &[0, 1, 1, 2]);
-        assert_eq!(positions.iter().collect::<Vec<_>>(), vec![
-            SourceOffset { pc: 0, offset: 73 },
-            SourceOffset { pc: 1, offset: 68 },
-        ]);
+        assert_eq!(
+            positions.iter().collect::<Vec<_>>(),
+            vec![
+                SourceOffset { pc: 0, offset: 73 },
+                SourceOffset { pc: 1, offset: 68 },
+            ]
+        );
     }
 }

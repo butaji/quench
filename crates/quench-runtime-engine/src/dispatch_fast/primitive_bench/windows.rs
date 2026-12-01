@@ -19,9 +19,17 @@ const ARGUMENTS: [Value; 4] = [Value::TRUE, Value::FALSE, Value::NULL, Value::UN
 /// # Safety
 /// `registers` has room for `fill_room::<BLOCK>(count)` values, none of them live.
 #[inline(always)]
-unsafe fn fill_rounded_window<const BLOCK: usize>(registers: *mut Value, count: usize, initial: Value) {
+unsafe fn fill_rounded_window<const BLOCK: usize>(
+    registers: *mut Value,
+    count: usize,
+    initial: Value,
+) {
     // SAFETY: the room holds at least one block.
-    unsafe { registers.cast::<[Value; BLOCK]>().write_unaligned([initial; BLOCK]) };
+    unsafe {
+        registers
+            .cast::<[Value; BLOCK]>()
+            .write_unaligned([initial; BLOCK])
+    };
     for block in 1..count.div_ceil(BLOCK) {
         // SAFETY: the block ends within the room the caller provides.
         unsafe {
@@ -41,7 +49,9 @@ struct Exact;
 // Retained186's source loop, which LLVM lowers to a pattern-fill library call.
 struct ElementLoop;
 impl WindowFill for ElementLoop {
-    fn extent(width: usize) -> usize { width }
+    fn extent(width: usize) -> usize {
+        width
+    }
     unsafe fn fill(destination: *mut Value, width: usize, initial: Value) {
         for index in 0..width {
             // SAFETY: the comparison control has the same logical range contract.
@@ -51,13 +61,17 @@ impl WindowFill for ElementLoop {
 }
 struct Rounded<const BLOCK: usize>;
 impl WindowFill for Exact {
-    fn extent(width: usize) -> usize { width }
+    fn extent(width: usize) -> usize {
+        width
+    }
     unsafe fn fill(destination: *mut Value, width: usize, initial: Value) {
         unsafe { fill_window(destination, width, initial) };
     }
 }
 impl<const BLOCK: usize> WindowFill for Rounded<BLOCK> {
-    fn extent(width: usize) -> usize { fill_room::<BLOCK>(width) }
+    fn extent(width: usize) -> usize {
+        fill_room::<BLOCK>(width)
+    }
     unsafe fn fill(destination: *mut Value, width: usize, initial: Value) {
         unsafe { fill_rounded_window::<BLOCK>(destination, width, initial) };
     }
@@ -85,7 +99,11 @@ pub fn window<F: WindowFill>(b: &mut Bencher, width: usize, argc: u16) {
     });
     for slots in storage.chunks_exact(stride) {
         assert_eq!(&slots[..usize::from(argc)], &ARGUMENTS[..usize::from(argc)]);
-        assert!(slots[usize::from(argc)..F::extent(width)].iter().all(|v| *v == Value::UNDEFINED));
+        assert!(
+            slots[usize::from(argc)..F::extent(width)]
+                .iter()
+                .all(|v| *v == Value::UNDEFINED)
+        );
         assert!(slots[F::extent(width)..].iter().all(|v| *v == CANARY));
     }
 }
@@ -143,7 +161,12 @@ fn primitive_window_fill_bounds_and_argument_prefix() {
             }
         }
     }
-    for initial in [Value::UNDEFINED, Value::TRUE, Value::integer(0), Value::integer(17)] {
+    for initial in [
+        Value::UNDEFINED,
+        Value::TRUE,
+        Value::integer(0),
+        Value::integer(17),
+    ] {
         check::<Exact>(initial);
         check::<ElementLoop>(initial);
         check::<Rounded<SMALL_BLOCK>>(initial);
@@ -157,16 +180,26 @@ fn primitive_window_fill_preserves_unaligned_storage_contract() {
     for width in 0..=LARGE_BLOCK * 2 {
         let bytes = width * size_of::<Value>();
         let mut storage = vec![BYTE_CANARY; bytes + align_of::<Value>() + 1];
-        let offset = if storage.as_ptr().addr().is_multiple_of(align_of::<Value>()) { 1 } else { 0 };
+        let offset = if storage.as_ptr().addr().is_multiple_of(align_of::<Value>()) {
+            1
+        } else {
+            0
+        };
         let initial = Value::integer(17);
         // SAFETY: the byte allocation holds exactly the logical extent at this deliberately
         // unaligned address. Values are only written/read through unaligned raw operations.
         unsafe {
             let target = storage.as_mut_ptr().add(offset).cast::<Value>();
             fill_window(target, width, initial);
-            for index in 0..width { assert_eq!(target.add(index).read_unaligned(), initial); }
+            for index in 0..width {
+                assert_eq!(target.add(index).read_unaligned(), initial);
+            }
         }
         assert!(storage[..offset].iter().all(|byte| *byte == BYTE_CANARY));
-        assert!(storage[offset + bytes..].iter().all(|byte| *byte == BYTE_CANARY));
+        assert!(
+            storage[offset + bytes..]
+                .iter()
+                .all(|byte| *byte == BYTE_CANARY)
+        );
     }
 }

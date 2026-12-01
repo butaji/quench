@@ -2,37 +2,61 @@
 
 use super::*;
 use quench_runtime::compile::liveness::{RegisterMasks, register_in};
-use quench_runtime::wasm::simd::SimdKernel;
 use quench_runtime::vm::engine_types::RegionLoop;
+use quench_runtime::wasm::simd::SimdKernel;
 
 #[derive(Clone, Copy)]
 enum Admitted {
     /// A SIMD operator: its row where it yields a vector; the kernel plans the bank and the
     /// operands, and an i32 result is computed by `Step::Lanes`.
-    Simd { kernel: &'static SimdKernel, lane: u8, row: Row },
-    Shuffle { row: Row },
-    Move { row: Row },
+    Simd {
+        kernel: &'static SimdKernel,
+        lane: u8,
+        row: Row,
+    },
+    Shuffle {
+        row: Row,
+    },
+    Move {
+        row: Row,
+    },
     Constant(Value),
     VectorConstant(u128),
-    I32 { operator: I32BinaryOperator, immediate: Option<i32>, row: Row },
-    Address { row: Row },
+    I32 {
+        operator: I32BinaryOperator,
+        immediate: Option<i32>,
+        row: Row,
+    },
+    Address {
+        row: Row,
+    },
     Load,
     Store,
 }
 
 /// The vector and i32 types a region step reads and writes.
 fn admitted_type(ty: quench_runtime::WasmType) -> bool {
-    matches!(ty, quench_runtime::WasmType::V128 | quench_runtime::WasmType::I32)
+    matches!(
+        ty,
+        quench_runtime::WasmType::V128 | quench_runtime::WasmType::I32
+    )
 }
 
 /// The staged operation `instruction` denotes, decoded with the run's constants: its constant
 /// operands index `constants` as the lane's own do.
 pub(super) fn decode_row(instruction: WideInstruction, constants: &[Value]) -> Option<Row> {
-    let constant_at = |index: usize| constants.get(index).map(|&value| staged::Constant::untyped(value));
+    let constant_at = |index: usize| {
+        constants
+            .get(index)
+            .map(|&value| staged::Constant::untyped(value))
+    };
     let constant_at: &dyn Fn(usize) -> Option<staged::Constant> = &constant_at;
     staged::Operation::decode(
         instruction,
-        staged::DecodeContext { constant_at: Some(constant_at), ..staged::DecodeContext::EMPTY },
+        staged::DecodeContext {
+            constant_at: Some(constant_at),
+            ..staged::DecodeContext::EMPTY
+        },
     )
 }
 
@@ -45,11 +69,19 @@ fn admit(
 ) -> Option<Admitted> {
     let op = instruction.op();
     if let Some(operator) = I32BinaryOperator::from_register_op(op) {
-        return Some(Admitted::I32 { operator, immediate: None, row: decode_row(instruction, constants)? });
+        return Some(Admitted::I32 {
+            operator,
+            immediate: None,
+            row: decode_row(instruction, constants)?,
+        });
     }
     if let Some(operator) = I32BinaryOperator::from_immediate_op(op) {
         let immediate = Some(instruction.imm() as i32);
-        return Some(Admitted::I32 { operator, immediate, row: decode_row(instruction, constants)? });
+        return Some(Admitted::I32 {
+            operator,
+            immediate,
+            row: decode_row(instruction, constants)?,
+        });
     }
     if staged::wasm_simd(op) {
         return admit_simd(instruction, constants);
@@ -57,10 +89,14 @@ fn admit(
     if staged::wasm_simd_shuffle(op) {
         // The lane indices are a v128 constant: the row reads them from the heap.
         heap.v128(instruction_constant(instruction, constants)?)?;
-        return Some(Admitted::Shuffle { row: decode_row(instruction, constants)? });
+        return Some(Admitted::Shuffle {
+            row: decode_row(instruction, constants)?,
+        });
     }
     if staged::copies_register(op) {
-        return Some(Admitted::Move { row: decode_row(instruction, constants)? });
+        return Some(Admitted::Move {
+            row: decode_row(instruction, constants)?,
+        });
     }
     if staged::loads_constant(op) {
         return admit_constant(instruction, constants, heap);
@@ -77,7 +113,11 @@ fn admit_simd(instruction: WideInstruction, constants: &[Value]) -> Option<Admit
     {
         return None;
     }
-    Some(Admitted::Simd { kernel, lane, row: decode_row(instruction, constants)? })
+    Some(Admitted::Simd {
+        kernel,
+        lane,
+        row: decode_row(instruction, constants)?,
+    })
 }
 
 /// The constant an instruction names, when it has one in `constants`.
@@ -99,10 +139,16 @@ fn admit_constant(
 }
 
 /// A v128 memory access on the memory register: an address, or a v128 load or store.
-fn admit_memory(instruction: WideInstruction, constants: &[Value], memory: Option<u16>) -> Option<Admitted> {
+fn admit_memory(
+    instruction: WideInstruction,
+    constants: &[Value],
+    memory: Option<u16>,
+) -> Option<Admitted> {
     let op = instruction.op();
     if staged::wasm_memory_address(op) && Some(instruction.c()) == memory {
-        Some(Admitted::Address { row: decode_row(instruction, constants)? })
+        Some(Admitted::Address {
+            row: decode_row(instruction, constants)?,
+        })
     } else if staged::wasm_memory_load(op)
         && Some(instruction.b()) == memory
         && MemoryLoad::from_tag(instruction.imm()) == Some(MemoryLoad::V128Load)
@@ -144,8 +190,11 @@ impl Builder<'_> {
     /// Write the pending constants of `registers` to their slots.
     fn settle(&mut self, registers: RegisterSet) {
         let settled = self.pending & registers;
-        for register in (0..BANK_REGISTERS as u16).filter(|&register| register_in(settled, usize::from(register))) {
-            let value = self.constants[usize::from(register)].expect("a pending register holds a constant");
+        for register in (0..BANK_REGISTERS as u16)
+            .filter(|&register| register_in(settled, usize::from(register)))
+        {
+            let value =
+                self.constants[usize::from(register)].expect("a pending register holds a constant");
             self.steps.push(Step::Constant { a: register, value });
         }
         self.pending &= !settled;
@@ -158,16 +207,22 @@ impl Builder<'_> {
         let live = self.live.get(pc).unwrap_or(RegisterSet::MAX);
         self.settle(live);
         let boxed = self.bank & live;
-        let registers =
-            (0..BANK_REGISTERS as u16).filter(|&register| register_in(boxed, usize::from(register)));
+        let registers = (0..BANK_REGISTERS as u16)
+            .filter(|&register| register_in(boxed, usize::from(register)));
         if let Some(last) = self.last_leave
-            && self.spills[last.start as usize..last.end as usize].iter().copied().eq(registers.clone())
+            && self.spills[last.start as usize..last.end as usize]
+                .iter()
+                .copied()
+                .eq(registers.clone())
         {
             return last;
         }
         let start = self.spills.len() as u32;
         self.spills.extend(registers);
-        let leave = Leave { start, end: self.spills.len() as u32 };
+        let leave = Leave {
+            start,
+            end: self.spills.len() as u32,
+        };
         self.last_leave = Some(leave);
         leave
     }
@@ -187,7 +242,9 @@ impl Builder<'_> {
             ),
         };
         let left = jump.a();
-        let in_bank = |register: u16| usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register));
+        let in_bank = |register: u16| {
+            usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register))
+        };
         let right_in_bank = matches!(right, I32Right::Register(register) if in_bank(register));
         if jump.jump_target() as usize != start
             || in_bank(left)
@@ -200,17 +257,31 @@ impl Builder<'_> {
         self.settle(self.pending);
         let start = self.spills.len() as u32;
         let bank = self.bank;
-        self.spills.extend((0..BANK_REGISTERS as u16).filter(|&register| register_in(bank, usize::from(register))));
-        let carried = Leave { start, end: self.spills.len() as u32 };
+        self.spills.extend(
+            (0..BANK_REGISTERS as u16).filter(|&register| register_in(bank, usize::from(register))),
+        );
+        let carried = Leave {
+            start,
+            end: self.spills.len() as u32,
+        };
         self.last_leave = None;
-        Some(RegionLoop { comparison, left, right, carried })
+        Some(RegionLoop {
+            comparison,
+            left,
+            right,
+            carried,
+        })
     }
 
     /// Read `register` as a vector: enter it into the bank first.
     fn vector(&mut self, pc: usize, register: u16) {
         if !register_in(self.bank, usize::from(register)) {
             let leave = self.leave(pc);
-            self.steps.push(Step::Unbox { register, at: self.at(pc), leave });
+            self.steps.push(Step::Unbox {
+                register,
+                at: self.at(pc),
+                leave,
+            });
             self.bank |= RegisterSet::bit(usize::from(register));
             self.unboxed |= RegisterSet::bit(usize::from(register));
         }
@@ -241,13 +312,20 @@ impl Builder<'_> {
     /// Add the staged row `row` of the record at `pc`, which leaves with `leave` boxed.
     fn row(&mut self, pc: usize, row: Row, leave: Leave) {
         self.rows.push(row);
-        self.steps.push(Step::Row { op: self.rows.len() as u32 - 1, at: self.at(pc), leave });
+        self.steps.push(Step::Row {
+            op: self.rows.len() as u32 - 1,
+            at: self.at(pc),
+            leave,
+        });
     }
 
     /// Add the instruction at `pc`; `None` ends the run before it, having added nothing.
     fn add(&mut self, pc: usize, instruction: WideInstruction, admitted: Admitted) -> Option<()> {
         let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-        if [a, b, c].into_iter().any(|register| usize::from(register) >= BANK_REGISTERS) {
+        if [a, b, c]
+            .into_iter()
+            .any(|register| usize::from(register) >= BANK_REGISTERS)
+        {
             return None;
         }
         if self.reads_boxed_scalar(admitted, b, c) {
@@ -271,7 +349,11 @@ impl Builder<'_> {
                 self.steps.push(Step::VectorConstant { a, bits });
                 self.write(a, true, None);
             }
-            Admitted::I32 { operator, immediate, row } => self.add_i32(pc, a, b, c, operator, immediate, row),
+            Admitted::I32 {
+                operator,
+                immediate,
+                row,
+            } => self.add_i32(pc, a, b, c, operator, immediate, row),
             Admitted::Address { row } => {
                 self.scalar(b);
                 let leave = self.leave(pc);
@@ -281,14 +363,24 @@ impl Builder<'_> {
             Admitted::Load => {
                 self.scalar(c);
                 let leave = self.leave(pc);
-                self.steps.push(Step::Load { a, address: c, at: self.at(pc), leave });
+                self.steps.push(Step::Load {
+                    a,
+                    address: c,
+                    at: self.at(pc),
+                    leave,
+                });
                 self.write(a, true, None);
             }
             Admitted::Store => {
                 self.scalar(c);
                 self.vector(pc, a);
                 let leave = self.leave(pc);
-                self.steps.push(Step::Store { value: a, address: c, at: self.at(pc), leave });
+                self.steps.push(Step::Store {
+                    value: a,
+                    address: c,
+                    at: self.at(pc),
+                    leave,
+                });
             }
         }
         Some(())
@@ -299,14 +391,21 @@ impl Builder<'_> {
     fn reads_boxed_scalar(&self, admitted: Admitted, b: u16, c: u16) -> bool {
         // A scalar read of a register the bank holds would need it boxed mid-run.
         let scalar_reads: &[u16] = match admitted {
-            Admitted::Simd { kernel, .. } => match (is_vector(kernel.left), kernel.right.map(is_vector)) {
-                (false, Some(false)) => &[b, c],
-                (false, _) => &[b],
-                (true, Some(false)) => &[c],
-                (true, _) => &[],
-            },
-            Admitted::I32 { immediate: None, .. } => &[b, c],
-            Admitted::I32 { immediate: Some(_), .. } | Admitted::Address { .. } => &[b],
+            Admitted::Simd { kernel, .. } => {
+                match (is_vector(kernel.left), kernel.right.map(is_vector)) {
+                    (false, Some(false)) => &[b, c],
+                    (false, _) => &[b],
+                    (true, Some(false)) => &[c],
+                    (true, _) => &[],
+                }
+            }
+            Admitted::I32 {
+                immediate: None, ..
+            } => &[b, c],
+            Admitted::I32 {
+                immediate: Some(_), ..
+            }
+            | Admitted::Address { .. } => &[b],
             Admitted::Load | Admitted::Store => &[c],
             _ => &[],
         };
@@ -314,7 +413,16 @@ impl Builder<'_> {
     }
 
     /// A SIMD operator: a vector result is a row in the bank, else a lane step reads its operands.
-    fn add_simd(&mut self, pc: usize, a: u16, b: u16, c: u16, kernel: &'static SimdKernel, lane: u8, row: Row) {
+    fn add_simd(
+        &mut self,
+        pc: usize,
+        a: u16,
+        b: u16,
+        c: u16,
+        kernel: &'static SimdKernel,
+        lane: u8,
+        row: Row,
+    ) {
         let result = kernel.result_type(lane);
         for (register, ty) in [(b, Some(kernel.left)), (c, kernel.right)] {
             match ty {
@@ -327,9 +435,21 @@ impl Builder<'_> {
             let leave = self.leave(pc);
             self.row(pc, row, leave);
         } else {
-            let place = |register, ty| if is_vector(ty) { Place::Bank(register) } else { Place::I32(register) };
+            let place = |register, ty| {
+                if is_vector(ty) {
+                    Place::Bank(register)
+                } else {
+                    Place::I32(register)
+                }
+            };
             let c = kernel.right.map(|ty| place(c, ty));
-            self.steps.push(Step::Lanes { kernel, lane, a, b: place(b, kernel.left), c });
+            self.steps.push(Step::Lanes {
+                kernel,
+                lane,
+                a,
+                b: place(b, kernel.left),
+                c,
+            });
         }
         self.write(a, is_vector(result), None);
     }
@@ -354,7 +474,16 @@ impl Builder<'_> {
     }
 
     /// An i32 operator: its operands are scalars, and only a division can leave the run.
-    fn add_i32(&mut self, pc: usize, a: u16, b: u16, c: u16, operator: I32BinaryOperator, immediate: Option<i32>, row: Row) {
+    fn add_i32(
+        &mut self,
+        pc: usize,
+        a: u16,
+        b: u16,
+        c: u16,
+        operator: I32BinaryOperator,
+        immediate: Option<i32>,
+        row: Row,
+    ) {
         self.scalar(b);
         if immediate.is_none() {
             self.scalar(c);
@@ -401,8 +530,16 @@ fn admitted_run_end(
 }
 
 /// The region a builder that admitted `pc..end` makes, with its loop and leave.
-fn region_of(mut builder: Builder<'_>, decoded: &[WideInstruction], pc: usize, end: usize, produced: &[Option<u16>]) -> VectorRegion {
-    let looping = decoded.get(end).and_then(|&jump| builder.closing_loop(jump, pc));
+fn region_of(
+    mut builder: Builder<'_>,
+    decoded: &[WideInstruction],
+    pc: usize,
+    end: usize,
+    produced: &[Option<u16>],
+) -> VectorRegion {
+    let looping = decoded
+        .get(end)
+        .and_then(|&jump| builder.closing_loop(jump, pc));
     let leave = builder.leave(end);
     let acc = produced[end - 1].unwrap_or(NO_ACCUMULATOR);
     VectorRegion {
@@ -456,7 +593,16 @@ pub(crate) fn vector_regions(
     let mut pc = 0;
     while pc < decoded.len() {
         let mut builder = Builder::new(live, pc);
-        let end = admitted_run_end(&mut builder, decoded, constants, heap, memory_register, jump_targets, exits, pc);
+        let end = admitted_run_end(
+            &mut builder,
+            decoded,
+            constants,
+            heap,
+            memory_register,
+            jump_targets,
+            exits,
+            pc,
+        );
         if builder.vectors >= REGION_MIN_VECTORS {
             regions.push(region_of(builder, decoded, pc, end, produced));
         }

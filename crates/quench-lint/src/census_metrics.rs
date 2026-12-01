@@ -10,7 +10,10 @@ use crate::catalog::{self, is_punct};
 use crate::shape::is_test;
 
 const OPCODE_OWNERS: &[&str] = &["Op", "Class"];
-const OPCODE_CATALOG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../quench-runtime/src/bytecode/op_catalog.rs"));
+const OPCODE_CATALOG: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../quench-runtime/src/bytecode/op_catalog.rs"
+));
 const PREDICATE_TABLE_MACRO: &str = "op_predicates";
 const OPCODE_RECEIVERS: &[&str] = &["op", "opcode"];
 const OPCODE_ACCESSOR: &str = "op";
@@ -36,7 +39,11 @@ pub fn module_items(items: &[Item]) -> Vec<&Item> {
         .iter()
         .flat_map(|item| match item {
             Item::Mod(module) if is_test(&module.attrs) => Vec::new(),
-            Item::Mod(module) => module.content.iter().flat_map(|(_, inner)| module_items(inner)).collect(),
+            Item::Mod(module) => module
+                .content
+                .iter()
+                .flat_map(|(_, inner)| module_items(inner))
+                .collect(),
             other => vec![other],
         })
         .collect()
@@ -47,7 +54,10 @@ fn owned_variant(path: &syn::Path, owners: &[&str]) -> Option<String> {
     let mut segments = path.segments.iter().rev();
     let variant = segments.next()?;
     let owner = segments.next()?;
-    owners.iter().any(|name| owner.ident == name).then(|| variant.ident.to_string())
+    owners
+        .iter()
+        .any(|name| owner.ident == name)
+        .then(|| variant.ident.to_string())
 }
 
 /// Match arms whose pattern names a variant of `owners`, and the distinct variants named.
@@ -59,7 +69,11 @@ struct Arms<'a> {
 
 impl<'a> Arms<'a> {
     fn new(owners: &'a [&'a str]) -> Self {
-        Self { owners, arms: 0, variants: BTreeSet::new() }
+        Self {
+            owners,
+            arms: 0,
+            variants: BTreeSet::new(),
+        }
     }
 }
 
@@ -94,49 +108,82 @@ pub fn opcode_variants(file: &syn::File) -> usize {
 
 /// The opcodes the catalog gives a staged operation: the rows that declare a `staged` decoder.
 pub fn staged_opcodes(file: &syn::File) -> usize {
-    catalog::table(file).iter().filter(|row| row.declares(catalog::STAGED)).count()
+    catalog::table(file)
+        .iter()
+        .filter(|row| row.declares(catalog::STAGED))
+        .count()
 }
 
 /// Non-empty lines that are not `#` comments.
 /// Guards a staged row takes in its own body (`.guard(` and `choose_leaving(` calls): each re-checks what a carried
 /// fact (`staged::proof`) could prove once (TOD-2417).
 pub fn staged_rechecks(text: &str) -> usize {
-    text.lines().filter(|line| !line.trim_start().starts_with("//"))
-        .map(|line| line.matches(".guard(").count() + line.matches("choose_leaving(").count()).sum()
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(|line| line.matches(".guard(").count() + line.matches("choose_leaving(").count())
+        .sum()
 }
 
 /// Places the u-jit lowers by hand (`object_slots::emit(` stages and `emit_js_guard(` tests it builds itself) instead
 /// of running a staged row: each is a second lowering of a semantics the staged rows define once (TOD-2417).
 pub fn hand_lowerings(text: &str) -> usize {
-    text.lines().filter(|line| !line.trim_start().starts_with("//"))
-        .map(|line| line.matches("object_slots::emit(").count() + line.matches("emit_js_guard(").count()).sum()
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .map(|line| {
+            line.matches("object_slots::emit(").count() + line.matches("emit_js_guard(").count()
+        })
+        .sum()
 }
 
 fn code_lines(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().filter(|line| !line.trim_start().starts_with("//"))
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
 }
 
 /// Second rows for one fact: staged functions named for the fact they assume (`_within`, `_proved`, `_known`).
 pub fn variant_rows(text: &str) -> usize {
     const SUFFIXES: [&str; 3] = ["_within", "_proved", "_known"];
-    code_lines(text).filter_map(|line| line.split("fn ").nth(1)?.split(['<', '(']).next())
-        .filter(|name| SUFFIXES.iter().any(|suffix| name.ends_with(suffix))).count()
+    code_lines(text)
+        .filter_map(|line| line.split("fn ").nth(1)?.split(['<', '(']).next())
+        .filter(|name| SUFFIXES.iter().any(|suffix| name.ends_with(suffix)))
+        .count()
 }
 
 /// Calls from staged rows into helpers no tier specializes.
 pub fn opaque_helper_calls(text: &str) -> usize {
     const OPAQUE: [&str; 4] = [".vm_step(", ".call_out(", ".call_helper(", ".call_native("];
-    code_lines(text).map(|line| OPAQUE.iter().map(|call| line.matches(call).count()).sum::<usize>()).sum()
+    code_lines(text)
+        .map(|line| {
+            OPAQUE
+                .iter()
+                .map(|call| line.matches(call).count())
+                .sum::<usize>()
+        })
+        .sum()
 }
 
 /// Hand-written raw memory lines in the stencils, Wasm and RegExp included (both still lack a staged form).
 pub fn bjit_stencil_lines(text: &str) -> usize {
-    const RAW: [&str; 8] = ["read_volatile", "write_volatile", ".read()", ".write(", "ptr::read", "ptr::write", "as *const", "as *mut"];
-    code_lines(text).filter(|line| RAW.iter().any(|raw| line.contains(raw))).count()
+    const RAW: [&str; 8] = [
+        "read_volatile",
+        "write_volatile",
+        ".read()",
+        ".write(",
+        "ptr::read",
+        "ptr::write",
+        "as *const",
+        "as *mut",
+    ];
+    code_lines(text)
+        .filter(|line| RAW.iter().any(|raw| line.contains(raw)))
+        .count()
 }
 
 pub fn text_lines(text: &str) -> usize {
-    text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(COMMENT_PREFIX)).count()
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with(COMMENT_PREFIX))
+        .count()
 }
 
 /// The counts of a `... token count` debt file (`staged/derivation_debt.txt`, `staged/fixpoint_debt.txt`):
@@ -158,19 +205,33 @@ pub fn debt_total(text: &str) -> usize {
 /// `JsDenotation:X` tokens, a tier file that names an opcode or an opcode family outside its staged row.
 pub fn opcode_name_debt(text: &str) -> usize {
     debt_counts(text, |line| {
-        line.split(' ').nth(1).is_some_and(|token| ["op:", "Class:", "JsDenotation:"].iter().any(|tag| token.starts_with(tag)))
+        line.split(' ').nth(1).is_some_and(|token| {
+            ["op:", "Class:", "JsDenotation:"]
+                .iter()
+                .any(|tag| token.starts_with(tag))
+        })
     })
 }
 
 /// The listed fallbacks of one kind (`crates/quench-tier-corpus/fallbacks.txt`, lines `kind operation (reason)`).
 fn fallbacks_of(text: &str, kind: &str) -> usize {
-    text.lines().filter(|line| line.split_once(' ').is_some_and(|(first, _)| first == kind)).count()
+    text.lines()
+        .filter(|line| line.split_once(' ').is_some_and(|(first, _)| first == kind))
+        .count()
 }
 
-pub fn fallback_jit_rejects(text: &str) -> usize { fallbacks_of(text, "jit-reject") }
-pub fn fallback_helper_calls(text: &str) -> usize { fallbacks_of(text, "helper-call") }
-pub fn fallback_deopts(text: &str) -> usize { fallbacks_of(text, "deopt") }
-pub fn fallback_opaque_natives(text: &str) -> usize { fallbacks_of(text, "opaque-native") }
+pub fn fallback_jit_rejects(text: &str) -> usize {
+    fallbacks_of(text, "jit-reject")
+}
+pub fn fallback_helper_calls(text: &str) -> usize {
+    fallbacks_of(text, "helper-call")
+}
+pub fn fallback_deopts(text: &str) -> usize {
+    fallbacks_of(text, "deopt")
+}
+pub fn fallback_opaque_natives(text: &str) -> usize {
+    fallbacks_of(text, "opaque-native")
+}
 
 /// What the tier crates still take of the runtime's internals: Value words made from raw bits, outside
 /// comments, and the heap names `tier_surface` re-exports. The heap module and `Vm::heap` are
@@ -179,22 +240,40 @@ pub fn fallback_opaque_natives(text: &str) -> usize { fallbacks_of(text, "opaque
 /// the tiers keep.
 pub fn runtime_internals(text: &str) -> usize {
     const REACHES: [&str; 1] = ["Value::from_bits("];
-    let reaches: usize = text.lines().map(str::trim).filter(|line| !line.starts_with("//"))
-        .map(|line| REACHES.iter().map(|reach| line.matches(reach).count()).sum::<usize>()).sum();
+    let reaches: usize = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with("//"))
+        .map(|line| {
+            REACHES
+                .iter()
+                .map(|reach| line.matches(reach).count())
+                .sum::<usize>()
+        })
+        .sum();
     reaches + surface_names(text)
 }
 
 /// The heap items a `pub use crate::heap::...;` re-exports (`quench_runtime::tier_surface`): each is an
 /// internal the tiers can still name, so the counter falls only when an item leaves the surface.
 fn surface_names(text: &str) -> usize {
-    let code: String = text.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-    code.match_indices("pub use crate::heap::").map(|(at, _)| {
-        let statement = &code[at..code[at..].find(';').map_or(code.len(), |end| at + end)];
-        match (statement.find('{'), statement.rfind('}')) {
-            (Some(open), Some(close)) => statement[open + 1..close].split(',').filter(|name| !name.trim().is_empty()).count(),
-            _ => 1,
-        }
-    }).sum()
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    code.match_indices("pub use crate::heap::")
+        .map(|(at, _)| {
+            let statement = &code[at..code[at..].find(';').map_or(code.len(), |end| at + end)];
+            match (statement.find('{'), statement.rfind('}')) {
+                (Some(open), Some(close)) => statement[open + 1..close]
+                    .split(',')
+                    .filter(|name| !name.trim().is_empty())
+                    .count(),
+                _ => 1,
+            }
+        })
+        .sum()
 }
 
 /// The opcode-identity predicates the catalog generates (`is_load_capture`, ...): the left of each
@@ -204,7 +283,9 @@ fn catalog_predicates() -> &'static BTreeSet<String> {
     NAMES.get_or_init(|| {
         let catalog = syn::parse_file(OPCODE_CATALOG).expect("the opcode catalog parses");
         let tables = catalog.items.iter().filter_map(|item| match item {
-            Item::Macro(call) if call.mac.path.is_ident(PREDICATE_TABLE_MACRO) => Some(&call.mac.tokens),
+            Item::Macro(call) if call.mac.path.is_ident(PREDICATE_TABLE_MACRO) => {
+                Some(&call.mac.tokens)
+            }
             _ => None,
         });
         tables.flat_map(predicate_names).collect()
@@ -215,7 +296,9 @@ fn catalog_predicates() -> &'static BTreeSet<String> {
 fn predicate_names(tokens: &TokenStream) -> Vec<String> {
     let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
     (0..trees.len())
-        .filter(|&at| is_punct(trees.get(at + 1), '=') && (at == 0 || is_punct(trees.get(at - 1), ',')))
+        .filter(|&at| {
+            is_punct(trees.get(at + 1), '=') && (at == 0 || is_punct(trees.get(at - 1), ','))
+        })
         .filter_map(|at| match &trees[at] {
             TokenTree::Ident(name) => Some(name.to_string()),
             _ => None,
@@ -242,7 +325,9 @@ struct Predicates {
 impl<'ast> Visit<'ast> for Predicates {
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         self.calls += usize::from(
-            call.args.is_empty() && catalog_predicates().contains(&call.method.to_string()) && opcode_receiver(&call.receiver),
+            call.args.is_empty()
+                && catalog_predicates().contains(&call.method.to_string())
+                && opcode_receiver(&call.receiver),
         );
         syn::visit::visit_expr_method_call(self, call);
     }
@@ -268,10 +353,12 @@ pub fn opcode_arms(file: &syn::File) -> usize {
 pub fn frame_structs(file: &syn::File) -> usize {
     module_items(&file.items)
         .into_iter()
-        .filter(|item| matches!(item, Item::Struct(found) if {
-            let name = found.ident.to_string();
-            name.ends_with(FRAME_SUFFIX) || FRAME_NAMES.contains(&name.as_str())
-        }))
+        .filter(|item| {
+            matches!(item, Item::Struct(found) if {
+                let name = found.ident.to_string();
+                name.ends_with(FRAME_SUFFIX) || FRAME_NAMES.contains(&name.as_str())
+            })
+        })
         .count()
 }
 
@@ -281,7 +368,11 @@ pub fn exit_mechanisms(file: &syn::File) -> usize {
         .into_iter()
         .map(|item| match item {
             Item::Enum(found) if found.ident == LANE_EXIT => found.variants.len(),
-            Item::Const(found) => usize::from(EXIT_SUFFIXES.iter().any(|suffix| found.ident.to_string().ends_with(suffix))),
+            Item::Const(found) => usize::from(
+                EXIT_SUFFIXES
+                    .iter()
+                    .any(|suffix| found.ident.to_string().ends_with(suffix)),
+            ),
             _ => 0,
         })
         .sum()
@@ -336,7 +427,9 @@ pub fn decoder_classes(file: &syn::File) -> usize {
     let mut arms = Arms::new(CLASS_OWNER);
     for item in module_items(&file.items) {
         if let Item::Fn(found) = item
-            && DECODER_ROW_FUNCTIONS.iter().any(|name| found.sig.ident == name)
+            && DECODER_ROW_FUNCTIONS
+                .iter()
+                .any(|name| found.sig.ident == name)
         {
             arms.visit_item_fn(found);
         }
@@ -349,7 +442,12 @@ struct UntaggedFlags(usize);
 impl<'ast> Visit<'ast> for UntaggedFlags {
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if let syn::Expr::Path(callee) = &*call.func {
-            let names: Vec<String> = callee.path.segments.iter().map(|segment| segment.ident.to_string()).collect();
+            let names: Vec<String> = callee
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect();
             self.0 += usize::from(names.ends_with(&UNTAGGED_FLAGS.map(String::from)));
         }
         syn::visit::visit_expr_call(self, call);
@@ -375,10 +473,12 @@ pub fn untagged_memory_accesses(file: &syn::File) -> usize {
 pub fn fact_homes(file: &syn::File) -> usize {
     module_items(&file.items)
         .into_iter()
-        .filter(|item| matches!(item, Item::Struct(found) if {
-            let name = found.ident.to_string();
-            FACT_HOME_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
-        }))
+        .filter(|item| {
+            matches!(item, Item::Struct(found) if {
+                let name = found.ident.to_string();
+                FACT_HOME_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+            })
+        })
         .count()
 }
 
@@ -391,7 +491,12 @@ pub fn epoch_fields(file: &syn::File) -> usize {
             Item::Struct(found) => found
                 .fields
                 .iter()
-                .filter(|field| field.ident.as_ref().is_some_and(|name| name.to_string().ends_with(EPOCH_SUFFIX)))
+                .filter(|field| {
+                    field
+                        .ident
+                        .as_ref()
+                        .is_some_and(|name| name.to_string().ends_with(EPOCH_SUFFIX))
+                })
                 .count(),
             _ => 0,
         })
@@ -423,7 +528,10 @@ fn count_calls<'ast>(file: &'ast syn::File, matches: impl FnMut(&'ast syn::Expr)
 /// `.call_value(..)` calls: Rust re-entering guest code through a nested run instead of
 /// returning a continuation to the lane (P2).
 pub fn guest_reentries(file: &syn::File) -> usize {
-    count_calls(file, |expr| matches!(expr, syn::Expr::MethodCall(call) if call.method == GUEST_REENTRY))
+    count_calls(
+        file,
+        |expr| matches!(expr, syn::Expr::MethodCall(call) if call.method == GUEST_REENTRY),
+    )
 }
 
 /// `Instant::now()` calls: policy read from wall time instead of the work clock (P7).

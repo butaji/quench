@@ -13,9 +13,9 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use quench_runtime::ValueType;
 use quench_runtime::bytecode::Function;
 use quench_runtime::typed_ir::language_bit;
-use quench_runtime::ValueType;
 
 /// A Number (an int32 or a binary64 word): proved exactly by the u-jit and by representation in the b-jit.
 pub(crate) const NUMBER: u16 = language_bit(ValueType::Number);
@@ -42,17 +42,20 @@ pub(crate) const OBJECT_PLAIN: u16 = quench_runtime::staged::value::language::OB
 
 /// The one set of declared language types a tier checks at entry: the union of every member some
 /// tier's entry code tests. Both tiers read this set, through their own masks below.
-pub(crate) const DECLARED_CHECKED: u16 = NUMBER | BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
+pub(crate) const DECLARED_CHECKED: u16 =
+    NUMBER | BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
 
 /// The members of `DECLARED_CHECKED` the u-jit's entry conformance (`lane_region.rs`, `conform_language`)
 /// tests exactly: the immediates, the direct object, array, plain and function families, and a string. A
 /// Number is not in it: the u-jit proves a Number set through its own exact Number path, not a tag test.
-pub(crate) const LANE_TESTED: u16 = BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
+pub(crate) const LANE_TESTED: u16 =
+    BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
 
 /// The members of `DECLARED_CHECKED` the b-jit's entry test decides with a tag (`Heap::Declared`,
 /// `staged::value::tag_languages`): a Number, the immediates, the direct object, array, plain, function
 /// and string families.
-pub(crate) const BASE_TESTED: u16 = NUMBER | BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
+pub(crate) const BASE_TESTED: u16 =
+    NUMBER | BOOLEAN | NULL | UNDEFINED | OBJECT | FUNCTION | STRING | ARRAY | OBJECT_PLAIN;
 
 /// The entry check a declared parameter type gives: the one derivation of which parameters a function's
 /// entry checks and what each check is. Both tiers read it and map each kind to their own test, or to no
@@ -93,7 +96,10 @@ impl EntryCheck {
 /// (`Function::declared_parameters`). Derived from the declared bits on each use, never stored: a tier
 /// reads it once per lowering, and a parameter the unit writes is listed too (the tier drops it there).
 pub(crate) fn entry_checks(function: &Function) -> impl Iterator<Item = (usize, EntryCheck)> + '_ {
-    function.declared_parameters().iter().enumerate()
+    function
+        .declared_parameters()
+        .iter()
+        .enumerate()
         .filter_map(|(index, declared)| Some((index, EntryCheck::of(*declared)?)))
 }
 
@@ -108,7 +114,10 @@ mod tests {
         assert_eq!(EntryCheck::of(STRING), Some(EntryCheck::String));
         assert_eq!(EntryCheck::of(ARRAY), Some(EntryCheck::Array));
         assert_eq!(EntryCheck::of(OBJECT_PLAIN), Some(EntryCheck::PlainObject));
-        assert_eq!(EntryCheck::of(STRING | UNDEFINED), Some(EntryCheck::Languages(STRING | UNDEFINED)));
+        assert_eq!(
+            EntryCheck::of(STRING | UNDEFINED),
+            Some(EntryCheck::Languages(STRING | UNDEFINED))
+        );
         assert_eq!(EntryCheck::of(0), None);
         assert_eq!(EntryCheck::of(ANY_LANGUAGES), None);
     }

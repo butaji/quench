@@ -2,10 +2,12 @@
 //! `tls.Server` whose connections become `ServerHttp2Session`s, falling back to HTTP/1 for
 //! TLS clients that negotiate it when `allowHTTP1` is set.
 
-use super::{class, closure, get_slot, put_slot, Class, Slot};
+use super::{Class, Slot, class, closure, get_slot, put_slot};
 use crate::modules::host_members::{captured, constructor, current, members};
-use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
-use crate::modules::stream_shared_vm::{emit, on, once, put_bool, put_number, remove_listener, truthy_member};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::stream_shared_vm::{
+    emit, on, once, put_bool, put_number, remove_listener, truthy_member,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's default `unknownProtocolTimeout`, in milliseconds.
@@ -21,35 +23,39 @@ const UNKNOWN_PROTOCOL_RESPONSE: &str = "HTTP/1.0 403 Forbidden\r\nContent-Type:
 /// The status `captureRejections` answers a failed request with.
 const STATUS_INTERNAL_SERVER_ERROR: f64 = 500.0;
 
-members!(Member, "http2Server", [
-    Construct,
-    SecureConstruct,
-    SetTimeout,
-    UpdateSettings,
-    SecureClose,
-    Close,
-    CloseIdleConnections,
-    AsyncDispose,
-    /// The `close` callback settling `[Symbol.asyncDispose]()`'s promise.
-    Disposed,
-    CaptureRejection,
-    /// `connectionListener(socket)`.
-    Connection,
-    /// `setupCompat(ev)`, then `onServerStream` bound to the compatibility classes.
-    SetupCompat,
-    ServerStream,
-    /// The session listeners forwarding to the server.
-    SessionStream,
-    SessionError,
-    SessionTimeout,
-    /// `onErrorSecureServerSession(err, socket)`.
-    TlsClientError,
-    /// The unknown-protocol socket timeout and its clearing on `close`.
-    UnknownProtocolTimeout,
-    ClearUnknownProtocolTimeout,
-    /// The default `shouldUpgradeCallback` of an `allowHTTP1` server.
-    ShouldUpgrade,
-]);
+members!(
+    Member,
+    "http2Server",
+    [
+        Construct,
+        SecureConstruct,
+        SetTimeout,
+        UpdateSettings,
+        SecureClose,
+        Close,
+        CloseIdleConnections,
+        AsyncDispose,
+        /// The `close` callback settling `[Symbol.asyncDispose]()`'s promise.
+        Disposed,
+        CaptureRejection,
+        /// `connectionListener(socket)`.
+        Connection,
+        /// `setupCompat(ev)`, then `onServerStream` bound to the compatibility classes.
+        SetupCompat,
+        ServerStream,
+        /// The session listeners forwarding to the server.
+        SessionStream,
+        SessionError,
+        SessionTimeout,
+        /// `onErrorSecureServerSession(err, socket)`.
+        TlsClientError,
+        /// The unknown-protocol socket timeout and its clearing on `close`.
+        UnknownProtocolTimeout,
+        ClearUnknownProtocolTimeout,
+        /// The default `shouldUpgradeCallback` of an `allowHTTP1` server.
+        ShouldUpgrade,
+    ]
+);
 
 pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
     let net = crate::host::shared_vm::commonjs::net_module(c)?;
@@ -57,19 +63,29 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
     let server = constructor(c, Member::Construct, "Http2Server")?;
     crate::modules::stream_shared_vm::inherit(c, server, net_server)?;
     let prototype = get(c, server, "prototype")?;
-    super::class_methods(c, prototype, &[
-        ("setTimeout", Member::SetTimeout),
-        ("updateSettings", Member::UpdateSettings),
-        ("close", Member::Close),
-    ])?;
-    let dispose = crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.asyncDispose")?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("setTimeout", Member::SetTimeout),
+            ("updateSettings", Member::UpdateSettings),
+            ("close", Member::Close),
+        ],
+    )?;
+    let dispose =
+        crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.asyncDispose")?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let async_dispose = get(c, symbol, "asyncDispose")?;
-    let dispose = if is_undefined(c, async_dispose) { dispose } else { async_dispose };
+    let dispose = if is_undefined(c, async_dispose) {
+        dispose
+    } else {
+        async_dispose
+    };
     let disposer = closure(c, Member::AsyncDispose, &[])?;
     c.define_data_property_rooted(prototype, dispose, disposer, true, false, true)?;
-    let capture = crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
+    let capture =
+        crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
     let rejection = closure(c, Member::CaptureRejection, &[])?;
     c.define_data_property_rooted(prototype, capture, rejection, true, false, true)?;
     super::set_class(c, Class::Http2Server, server)?;
@@ -79,12 +95,16 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
     let secure = constructor(c, Member::SecureConstruct, "Http2SecureServer")?;
     crate::modules::stream_shared_vm::inherit(c, secure, tls_server)?;
     let prototype = get(c, secure, "prototype")?;
-    super::class_methods(c, prototype, &[
-        ("setTimeout", Member::SetTimeout),
-        ("updateSettings", Member::UpdateSettings),
-        ("close", Member::SecureClose),
-        ("closeIdleConnections", Member::CloseIdleConnections),
-    ])?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("setTimeout", Member::SetTimeout),
+            ("updateSettings", Member::UpdateSettings),
+            ("close", Member::SecureClose),
+            ("closeIdleConnections", Member::CloseIdleConnections),
+        ],
+    )?;
     super::set_class(c, Class::Http2SecureServer, secure)?;
     let setup = closure(c, Member::SetupCompat, &[])?;
     super::set_class(c, Class::SetupCompat, setup)
@@ -293,7 +313,12 @@ fn allow_http1(c: &mut Context<'_>, server: RootId) -> Result<bool, RootedError>
 }
 
 /// The construction both server classes share after their base class.
-fn initialize(c: &mut Context<'_>, server: RootId, options: RootId, listener: RootId) -> Result<(), RootedError> {
+fn initialize(
+    c: &mut Context<'_>,
+    server: RootId,
+    options: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
     put_slot(c, server, Slot::Options, options)?;
     let global = c.global_root()?;
     let set = get(c, global, "Set")?;
@@ -309,16 +334,28 @@ fn initialize(c: &mut Context<'_>, server: RootId, options: RootId, listener: Ro
 }
 
 /// `validateSessionOptions(options)`, shared by servers and `connect`.
-pub(super) fn validate_session_options(c: &mut Context<'_>, options: RootId) -> Result<(), RootedError> {
+pub(super) fn validate_session_options(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<(), RootedError> {
     let remote = get(c, options, "remoteCustomSettings")?;
     if !is_undefined(c, remote) {
         if !c.is_array_rooted(remote)? {
-            return Err(crate::modules::util_shared_vm::argument_type_error(c, remote, "options.remoteCustomSettings", "Array")?);
+            return Err(crate::modules::util_shared_vm::argument_type_error(
+                c,
+                remote,
+                "options.remoteCustomSettings",
+                "Array",
+            )?);
         }
         let copy = call_method(c, remote, "slice", &[])?;
         put(c, options, "remoteCustomSettings", copy)?;
         if c.array_like_values_rooted(copy)?.len() > super::settings::MAX_ADDITIONAL_SETTINGS {
-            return Err(super::throw(c, super::faults::Fault::TooManyCustomSettings, &[]));
+            return Err(super::throw(
+                c,
+                super::faults::Fault::TooManyCustomSettings,
+                &[],
+            ));
         }
     }
     let strict = get(c, options, "strictSingleValueFields")?;
@@ -329,7 +366,13 @@ pub(super) fn validate_session_options(c: &mut Context<'_>, options: RootId) -> 
     }
     let window = get(c, options, "connectionWindowSize")?;
     if !is_undefined(c, window) {
-        super::validate_integer(c, window, "options.connectionWindowSize", MIN_CONNECTION_WINDOW_SIZE, MAX_WINDOW)?;
+        super::validate_integer(
+            c,
+            window,
+            "options.connectionWindowSize",
+            MIN_CONNECTION_WINDOW_SIZE,
+            MAX_WINDOW,
+        )?;
     }
     Ok(())
 }
@@ -337,7 +380,10 @@ pub(super) fn validate_session_options(c: &mut Context<'_>, options: RootId) -> 
 /// The 32-bit option counts `initializeOptions` validates.
 const UINT32_OPTIONS: [(&str, &str); 2] = [
     ("maxSessionInvalidFrames", "options.maxSessionInvalidFrames"),
-    ("maxSessionRejectedStreams", "options.maxSessionRejectedStreams"),
+    (
+        "maxSessionRejectedStreams",
+        "options.maxSessionRejectedStreams",
+    ),
 ];
 
 /// `initializeOptions(options)`.
@@ -357,21 +403,38 @@ pub(super) fn initialize_options(c: &mut Context<'_>, given: RootId) -> Outcome 
     }
     let timeout = get(c, options, "unknownProtocolTimeout")?;
     if is_undefined(c, timeout) {
-        put_number(c, options, "unknownProtocolTimeout", DEFAULT_UNKNOWN_PROTOCOL_TIMEOUT)?;
+        put_number(
+            c,
+            options,
+            "unknownProtocolTimeout",
+            DEFAULT_UNKNOWN_PROTOCOL_TIMEOUT,
+        )?;
     } else {
-        super::validate_integer(c, timeout, "options.unknownProtocolTimeout", 0.0, super::MAX_INT)?;
+        super::validate_integer(
+            c,
+            timeout,
+            "options.unknownProtocolTimeout",
+            0.0,
+            super::MAX_INT,
+        )?;
     }
     let given_http1 = get(c, options, "http1Options")?;
     let http1 = super::spread(c, given_http1)?;
     put(c, options, "http1Options", http1)?;
-    for (legacy, name) in [("Http1IncomingMessage", "IncomingMessage"), ("Http1ServerResponse", "ServerResponse")] {
+    for (legacy, name) in [
+        ("Http1IncomingMessage", "IncomingMessage"),
+        ("Http1ServerResponse", "ServerResponse"),
+    ] {
         let value = get(c, options, legacy)?;
         let current = get(c, http1, name)?;
         if !is_undefined(c, value) && is_nullish(c, current) {
             put(c, http1, name, value)?;
         }
     }
-    for (name, which) in [("Http2ServerRequest", Class::Http2ServerRequest), ("Http2ServerResponse", Class::Http2ServerResponse)] {
+    for (name, which) in [
+        ("Http2ServerRequest", Class::Http2ServerRequest),
+        ("Http2ServerResponse", Class::Http2ServerResponse),
+    ] {
         if !truthy_member(c, options, name)? {
             let default = class(c, which)?;
             put(c, options, name, default)?;
@@ -404,7 +467,11 @@ pub(super) fn tls_options(c: &mut Context<'_>, given: RootId, servername: Option
 /// `connectionListener(socket)`: `this` is the server.
 fn connection(c: &mut Context<'_>, server: RootId, socket: RootId) -> Result<(), RootedError> {
     let options = get_slot(c, server, Slot::Options)?;
-    let options = if c.is_object_rooted(options)? { options } else { c.object_rooted()? };
+    let options = if c.is_object_rooted(options)? {
+        options
+    } else {
+        c.object_rooted()?
+    };
     let alpn = get(c, socket, "alpnProtocol")?;
     let http1 = c.rooted_value(alpn).and_then(|value| value.as_bool()) == Some(false)
         || c.string_text(alpn)?.as_deref() == Some(ALPN_HTTP1);
@@ -417,7 +484,8 @@ fn connection(c: &mut Context<'_>, server: RootId, socket: RootId) -> Result<(),
             let fire = closure(c, Member::UnknownProtocolTimeout, &[socket])?;
             let delay = get(c, options, "unknownProtocolTimeout")?;
             let undefined = c.undefined();
-            let timer = crate::modules::timers_shared_vm::set_timeout(c, undefined, &[fire, delay])?;
+            let timer =
+                crate::modules::timers_shared_vm::set_timeout(c, undefined, &[fire, delay])?;
             call_method(c, timer, "unref", &[])?;
             let clear = closure(c, Member::ClearUnknownProtocolTimeout, &[timer])?;
             once(c, socket, "close", clear)?;
@@ -442,7 +510,11 @@ fn connection(c: &mut Context<'_>, server: RootId, socket: RootId) -> Result<(),
 }
 
 /// `Http2Server.prototype[EventEmitter.captureRejectionSymbol](err, event, ...args)`.
-fn capture_rejection(c: &mut Context<'_>, server: RootId, args: &[RootId]) -> Result<(), RootedError> {
+fn capture_rejection(
+    c: &mut Context<'_>,
+    server: RootId,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     let (error, event) = (at(0), at(1));
@@ -454,14 +526,21 @@ fn capture_rejection(c: &mut Context<'_>, server: RootId, args: &[RootId]) -> Re
                 call_method(c, stream, "destroy", &[error])?;
             } else {
                 let headers = c.object_rooted()?;
-                put_number(c, headers, super::headers::STATUS, STATUS_INTERNAL_SERVER_ERROR)?;
+                put_number(
+                    c,
+                    headers,
+                    super::headers::STATUS,
+                    STATUS_INTERNAL_SERVER_ERROR,
+                )?;
                 call_method(c, stream, "respond", &[headers])?;
                 call_method(c, stream, "end", &[])?;
             }
         }
         Some("request") => {
             let response = at(3);
-            if !truthy_member(c, response, "headersSent")? && !truthy_member(c, response, "finished")? {
+            if !truthy_member(c, response, "headersSent")?
+                && !truthy_member(c, response, "finished")?
+            {
                 let names = call_method(c, response, "getHeaderNames", &[])?;
                 for name in c.array_like_values_rooted(names)? {
                     call_method(c, response, "removeHeader", &[name])?;
@@ -478,7 +557,8 @@ fn capture_rejection(c: &mut Context<'_>, server: RootId, args: &[RootId]) -> Re
             let net = crate::host::shared_vm::commonjs::net_module(c)?;
             let net_server = get(c, net, "Server")?;
             let prototype = get(c, net_server, "prototype")?;
-            let capture = crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
+            let capture =
+                crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
             let base = c.get_property_rooted(prototype, capture)?;
             if c.is_callable_rooted(base)? {
                 c.call_rooted(base, server, args)?;

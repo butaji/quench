@@ -4,7 +4,6 @@ use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 pub(crate) mod iterator;
 
-
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let parent = shared
@@ -83,10 +82,7 @@ fn method(
     let method = get(context, object, name)?;
     context.call_rooted(method, object, &[])
 }
-fn is_enoent(
-    context: &mut NativeContext<'_>,
-    error: &RootedError,
-) -> Result<bool, RootedError> {
+fn is_enoent(context: &mut NativeContext<'_>, error: &RootedError) -> Result<bool, RootedError> {
     let Some(exception) = error.exception else {
         return Ok(false);
     };
@@ -424,10 +420,7 @@ fn watch_folder(
     }
     Ok(())
 }
-fn close_child(
-    context: &mut NativeContext<'_>,
-    record: RootId,
-) -> Result<(), RootedError> {
+fn close_child(context: &mut NativeContext<'_>, record: RootId) -> Result<(), RootedError> {
     let child = get(context, record, "watcher")?;
     if !is_nullish(context, child) {
         method(context, child, "close")?;

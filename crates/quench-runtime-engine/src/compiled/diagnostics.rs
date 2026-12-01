@@ -4,7 +4,12 @@ use super::*;
 
 /// With `QUENCH_TRACE=perf-map`, names each function's code (`kind-index`) in `/tmp/perf-PID.map`
 /// and writes the code to `/tmp/quench-jit-PID-BASE.bin` for disassembly at `BASE` (diagnostics).
-pub(super) fn write_perf_map(kind: &str, base: usize, bytes: &[u8], spans: &[(usize, usize, usize)]) {
+pub(super) fn write_perf_map(
+    kind: &str,
+    base: usize,
+    bytes: &[u8],
+    spans: &[(usize, usize, usize)],
+) {
     if !quench_runtime::trace::Channel::PerfMap.on() {
         return;
     }
@@ -44,7 +49,9 @@ pub(super) fn process_peak_rss_kib() -> i64 {
 /// compiled writes its machine code and its CLIF there (`dump_native_code`), for attaching
 /// instruction-level profiles to native code.
 pub(super) fn native_dump_directory() -> Option<&'static std::path::Path> {
-    quench_runtime::trace::Channel::JitDump.value().map(std::path::Path::new)
+    quench_runtime::trace::Channel::JitDump
+        .value()
+        .map(std::path::Path::new)
 }
 
 /// What a dumped piece of native code was compiled for: a loop region, named by its header's
@@ -52,16 +59,27 @@ pub(super) fn native_dump_directory() -> Option<&'static std::path::Path> {
 /// byte offset of its scalar entry (the per-call path the C-parity gate measures).
 #[derive(Clone, Copy)]
 pub(crate) enum DumpSite {
-    Loop { header: u32 },
-    Body { function: u32, scalar: Option<usize> },
+    Loop {
+        header: u32,
+    },
+    Body {
+        function: u32,
+        scalar: Option<usize>,
+    },
 }
 
 impl std::fmt::Display for DumpSite {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
             Self::Loop { header } => write!(out, "loop header={header}"),
-            Self::Body { function, scalar: None } => write!(out, "body function={function}"),
-            Self::Body { function, scalar: Some(at) } => write!(out, "body function={function} scalar={at}"),
+            Self::Body {
+                function,
+                scalar: None,
+            } => write!(out, "body function={function}"),
+            Self::Body {
+                function,
+                scalar: Some(at),
+            } => write!(out, "body function={function} scalar={at}"),
         }
     }
 }
@@ -69,30 +87,54 @@ impl std::fmt::Display for DumpSite {
 /// Writes compiled code's executable mapping as `code-<n>.bin` and its CLIF as `code-<n>.clif`
 /// into `directory`, numbered in compilation order, and reports what it was compiled for and
 /// where the mapping lives on stderr. A failed write leaves the run as it is.
-pub(super) fn dump_native_code(directory: &std::path::Path, site: DumpSite, code: &CodeMemory, clif: &str) {
+pub(super) fn dump_native_code(
+    directory: &std::path::Path,
+    site: DumpSite,
+    code: &CodeMemory,
+    clif: &str,
+) {
     // SAFETY: the mapping is `code.length` readable bytes while `code` lives.
     let bytes = unsafe { std::slice::from_raw_parts(code.pointer(), code.length()) };
     dump_native_bytes(directory, site, bytes, Some(code.pointer()), clif);
 }
 
 /// Publication is diagnostic data, not a reason to allocate executable memory.
-pub(super) fn dump_native_bytes(directory: &std::path::Path, site: DumpSite, bytes: &[u8], address: Option<*mut u8>, clif: &str) {
+pub(super) fn dump_native_bytes(
+    directory: &std::path::Path,
+    site: DumpSite,
+    bytes: &[u8],
+    address: Option<*mut u8>,
+    clif: &str,
+) {
     static COMPILED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let number = COMPILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let _ = std::fs::write(directory.join(format!("code-{number:03}.bin")), bytes);
     let _ = std::fs::write(directory.join(format!("code-{number:03}.clif")), clif);
     match address {
-        Some(address) => eprintln!("QUENCH_JS_JIT_DUMP code-{number:03} {site} address={address:p} bytes={}", bytes.len()),
-        None => eprintln!("QUENCH_JS_JIT_DUMP code-{number:03} {site} unpublished bytes={}", bytes.len()),
+        Some(address) => eprintln!(
+            "QUENCH_JS_JIT_DUMP code-{number:03} {site} address={address:p} bytes={}",
+            bytes.len()
+        ),
+        None => eprintln!(
+            "QUENCH_JS_JIT_DUMP code-{number:03} {site} unpublished bytes={}",
+            bytes.len()
+        ),
     }
 }
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn native_operation_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstruction) -> &'static str {
+pub(super) fn native_operation_fallback_kind(
+    vm: &Vm,
+    frame: usize,
+    instruction: WideInstruction,
+) -> &'static str {
     if meaning_compiled::is_jump_binary_false(instruction) {
         return branch_fallback_kind(vm, frame, instruction);
     }
     // merge: `is_capture_read` does not exist on the staged Operation; match the decoded LoadCapture instead.
-    if matches!(quench_runtime::staged::Operation::<u64, ()>::of(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
+    if matches!(
+        quench_runtime::staged::Operation::<u64, ()>::of(instruction),
+        Some(quench_runtime::staged::Operation::LoadCapture { .. })
+    ) {
         return capture_fallback_kind(vm, frame, instruction);
     }
     if !meaning_compiled::is_get_field(instruction) {
@@ -104,7 +146,10 @@ pub(super) fn native_operation_fallback_kind(vm: &Vm, frame: usize, instruction:
     if field_result_unsupported(instruction) {
         return "result-flags";
     }
-    let Some(FieldLookup::Atom { base, cache_site, .. }) = instruction.field_lookup() else {
+    let Some(FieldLookup::Atom {
+        base, cache_site, ..
+    }) = instruction.field_lookup()
+    else {
         return "nested";
     };
     let receiver = match field_receiver(vm, frame, base) {
@@ -115,8 +160,14 @@ pub(super) fn native_operation_fallback_kind(vm: &Vm, frame: usize, instruction:
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn branch_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstruction) -> &'static str {
-    let Some((strict, _))= quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()) else {
+pub(super) fn branch_fallback_kind(
+    vm: &Vm,
+    frame: usize,
+    instruction: WideInstruction,
+) -> &'static str {
+    let Some((strict, _)) =
+        quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field())
+    else {
         return "branch-relation";
     };
     let registers = &vm.frames[frame].registers;
@@ -131,7 +182,11 @@ pub(super) fn branch_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstr
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn branch_operand(registers: &[Value], constants: &[Value], operand: Operand) -> Option<Value> {
+pub(super) fn branch_operand(
+    registers: &[Value],
+    constants: &[Value],
+    operand: Operand,
+) -> Option<Value> {
     match operand.kind() {
         Some(OperandKind::Register) => registers.get(usize::from(operand.payload())).copied(),
         Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).copied(),
@@ -142,10 +197,18 @@ pub(super) fn branch_operand(registers: &[Value], constants: &[Value], operand: 
 #[cfg(feature = "profile-native-ops")]
 pub(super) fn branch_equality_kind(strict: bool, left: Value, right: Value) -> &'static str {
     if branch_has_nullish(left, right) {
-        return if strict { "branch-strict-nullish" } else { "branch-loose-nullish" };
+        return if strict {
+            "branch-strict-nullish"
+        } else {
+            "branch-loose-nullish"
+        };
     }
     if left.as_bool().is_some() || right.as_bool().is_some() {
-        return if strict { "branch-strict-boolean" } else { "branch-loose-boolean" };
+        return if strict {
+            "branch-strict-boolean"
+        } else {
+            "branch-loose-boolean"
+        };
     }
     if left.direct_object_index().is_some() || right.direct_object_index().is_some() {
         return "branch-direct-object";
@@ -159,7 +222,11 @@ pub(super) fn branch_has_nullish(left: Value, right: Value) -> bool {
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn capture_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstruction) -> &'static str {
+pub(super) fn capture_fallback_kind(
+    vm: &Vm,
+    frame: usize,
+    instruction: WideInstruction,
+) -> &'static str {
     if instruction.capture_depth() != 0 {
         return "capture-outer-depth";
     }
@@ -170,7 +237,10 @@ pub(super) fn capture_fallback_kind(vm: &Vm, frame: usize, instruction: WideInst
     let slots = unsafe { &*slots };
     match slots.state(usize::from(instruction.capture_slot())) {
         Some(quench_runtime::heap::EnvironmentSlotState::Owned(value)) if !value.is_deleted() => {
-            if vm.owned_capture(slots, root, instruction.capture_slot()).is_none() {
+            if vm
+                .owned_capture(slots, root, instruction.capture_slot())
+                .is_none()
+            {
                 "capture-root-projection"
             } else if root.is_some() {
                 "capture-root-owned"
@@ -186,13 +256,18 @@ pub(super) fn capture_fallback_kind(vm: &Vm, frame: usize, instruction: WideInst
 
 #[cfg(feature = "profile-native-ops")]
 pub(super) fn field_result_unsupported(instruction: WideInstruction) -> bool {
-    instruction.writes_current_this() || instruction.numeric_local_target().is_some()
+    instruction.writes_current_this()
+        || instruction.numeric_local_target().is_some()
         || !(instruction.result_flags() == 0
             || (instruction.returns_from_frame() && instruction.result_flags() == RETURN_REGISTER))
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn field_receiver(vm: &Vm, frame: usize, base: FieldBase) -> Result<Value, &'static str> {
+pub(super) fn field_receiver(
+    vm: &Vm,
+    frame: usize,
+    base: FieldBase,
+) -> Result<Value, &'static str> {
     if base == FieldBase::THIS {
         if !vm.frames[frame].fixed_this {
             return Err("uninitialized-this");
@@ -209,11 +284,18 @@ pub(super) fn field_receiver(vm: &Vm, frame: usize, base: FieldBase) -> Result<V
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn field_storage_fallback_kind(vm: &Vm, frame: usize, receiver: Value, cache_site: u16) -> &'static str {
+pub(super) fn field_storage_fallback_kind(
+    vm: &Vm,
+    frame: usize,
+    receiver: Value,
+    cache_site: u16,
+) -> &'static str {
     if receiver.direct_object_index().is_none() {
         return "non-direct-object";
     }
-    let Some(object) = vm.heap_reads().object(receiver) else { return "missing-object"; };
+    let Some(object) = vm.heap_reads().object(receiver) else {
+        return "missing-object";
+    };
     if object.inline_properties().is_some() {
         "inline-storage"
     } else if object.plain_storage_start().is_none() {
@@ -226,7 +308,11 @@ pub(super) fn field_storage_fallback_kind(vm: &Vm, frame: usize, receiver: Value
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn cached_field_fallback_kind(vm: &Vm, object: &quench_runtime::heap::cell::Object, cache: quench_runtime::vm::FieldCache) -> &'static str {
+pub(super) fn cached_field_fallback_kind(
+    vm: &Vm,
+    object: &quench_runtime::heap::cell::Object,
+    cache: quench_runtime::vm::FieldCache,
+) -> &'static str {
     if cache.holder != NO_FIELD_HOLDER {
         prototype_field_fallback_kind(vm, object, cache)
     } else if cache.receiver != object.exact_shape() {
@@ -237,7 +323,11 @@ pub(super) fn cached_field_fallback_kind(vm: &Vm, object: &quench_runtime::heap:
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn prototype_field_fallback_kind(vm: &Vm, object: &quench_runtime::heap::cell::Object, cache: quench_runtime::vm::FieldCache) -> &'static str {
+pub(super) fn prototype_field_fallback_kind(
+    vm: &Vm,
+    object: &quench_runtime::heap::cell::Object,
+    cache: quench_runtime::vm::FieldCache,
+) -> &'static str {
     if cache.receiver != object.exact_shape() {
         "prototype-receiver-shape-miss"
     } else if let Some(record) = object.proto_link().object_record_id() {
@@ -248,7 +338,10 @@ pub(super) fn prototype_field_fallback_kind(vm: &Vm, object: &quench_runtime::he
 }
 
 #[cfg(feature = "profile-native-ops")]
-pub(super) fn prototype_holder_fallback_kind(holder: &quench_runtime::heap::cell::Object, expected_shape: u32) -> &'static str {
+pub(super) fn prototype_holder_fallback_kind(
+    holder: &quench_runtime::heap::cell::Object,
+    expected_shape: u32,
+) -> &'static str {
     if holder.exact_shape() != expected_shape {
         "prototype-holder-shape-miss"
     } else if holder.inline_properties().is_some() {

@@ -30,7 +30,10 @@ pub(super) struct ConcatMemo(Box<[(u64, u64, u32); CONCAT_MEMO_ENTRIES]>, u64);
 
 impl Default for ConcatMemo {
     fn default() -> Self {
-        Self(Box::new([(u64::MAX, u64::MAX, 0); CONCAT_MEMO_ENTRIES]), u64::MAX)
+        Self(
+            Box::new([(u64::MAX, u64::MAX, 0); CONCAT_MEMO_ENTRIES]),
+            u64::MAX,
+        )
     }
 }
 
@@ -93,9 +96,16 @@ impl Vm {
 
     /// Writes the ASCII text of one `short_ascii_concat` operand onto `bytes`, `None` when the
     /// operand has none that fits.
-    fn write_short_ascii_operand(&self, bytes: &mut crate::number_to_string::Short, operand: Value) -> Option<()> {
+    fn write_short_ascii_operand(
+        &self,
+        bytes: &mut crate::number_to_string::Short,
+        operand: Value,
+    ) -> Option<()> {
         // A small string's text never fits (`string_of_parts`): no view is made of it.
-        if operand.direct_string_index().is_some_and(crate::heap::is_small_string) {
+        if operand
+            .direct_string_index()
+            .is_some_and(crate::heap::is_small_string)
+        {
             return None;
         }
         match self.heap.string(operand) {
@@ -103,7 +113,9 @@ impl Vm {
                 super::wtf16::Units::Ascii(text) => bytes.try_extend(text)?,
                 super::wtf16::Units::Latin1(_) | super::wtf16::Units::Wide(_) => return None,
             },
-            None if let Some(integer) = operand.as_int() => bytes.try_extend(itoa::Buffer::new().format(integer).as_bytes())?,
+            None if let Some(integer) = operand.as_int() => {
+                bytes.try_extend(itoa::Buffer::new().format(integer).as_bytes())?
+            }
             None => {
                 let mut number = crate::number_to_string::Short::new();
                 crate::number_to_string::write(operand.as_number()?, &mut number);
@@ -131,8 +143,12 @@ impl Vm {
         // The inline string is made first: its hash reads its padded words, and neither it
         // nor the hash scans the bytes for ASCII again.
         let inline = JsString::from_ascii_bytes(&bytes);
-        let hash = inline.inline_text_hash().expect("short ASCII text is held inline");
-        let atom = self.find_atom(wtf16::table_hash(hash), |atom| self.atom_units_equal_str(atom, text));
+        let hash = inline
+            .inline_text_hash()
+            .expect("short ASCII text is held inline");
+        let atom = self.find_atom(wtf16::table_hash(hash), |atom| {
+            self.atom_units_equal_str(atom, text)
+        });
         if let Some(string) = atom.and_then(|atom| self.heap.atom_string(atom, false)) {
             self.memoize_concat(left, right, string);
             return Some(string);
@@ -153,7 +169,11 @@ impl Vm {
         let text = left.concat(right);
         #[cfg(feature = "profile-aggregate")]
         {
-            self.profile.string_concat_shapes(operand_shapes.0, operand_shapes.1, text.profile_shape() != ROPE_PROFILE_SHAPE);
+            self.profile.string_concat_shapes(
+                operand_shapes.0,
+                operand_shapes.1,
+                text.profile_shape() != ROPE_PROFILE_SHAPE,
+            );
             self.profile.string_concat_size(text.len());
             self.profile.concat_cache(false);
         }
@@ -183,11 +203,20 @@ impl Vm {
     /// `UNARY_TO_STRING_PRIMITIVE` (or, for a `+` chain's operand, `UNARY_ADD_OPERAND_STRING`:
     /// the same, the object's ToPrimitive taken with the default hint) of `value`: itself
     /// where ToString of it runs no guest code and raises nothing, else that ToString, made now.
-    pub(super) fn string_primitive(&mut self, p: &ResidualProgram, operator: u32, value: Value) -> Result<Value, JsError> {
+    pub(super) fn string_primitive(
+        &mut self,
+        p: &ResidualProgram,
+        operator: u32,
+        value: Value,
+    ) -> Result<Value, JsError> {
         if self.converts_to_string_purely(value) {
             return Ok(value);
         }
-        let value = if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING { self.to_primitive(p, value, "default")? } else { value };
+        let value = if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING {
+            self.to_primitive(p, value, "default")?
+        } else {
+            value
+        };
         let text = self.coerce_js_string(p, value)?;
         Ok(self.heap.alloc_string(text))
     }
@@ -198,7 +227,11 @@ impl Vm {
     /// for any other parts. It is a small string (`Heap::alloc_small_string`), in a smaller
     /// record, while that space has room.
     #[inline(always)]
-    pub(super) fn string_of_parts(&mut self, count: usize, part: impl Fn(&Self, usize) -> Value) -> Option<Value> {
+    pub(super) fn string_of_parts(
+        &mut self,
+        count: usize,
+        part: impl Fn(&Self, usize) -> Value,
+    ) -> Option<Value> {
         use super::wtf16::{MAX_PARTS, MIN_PARTS, Parts};
         if !(MIN_PARTS..=MAX_PARTS).contains(&count) {
             return None;
@@ -223,9 +256,10 @@ impl Vm {
         }
         let small = crate::heap::SmallParts::new(ids, texts, number).or_else(|| match number {
             // A Number between two strings that is no int32: the pair as a template.
-            Some((value, 1)) if texts == TEMPLATE_TEXTS => {
-                self.heap.small_template(ids[0], ids[1]).map(|template| crate::heap::SmallParts::templated(template, value))
-            }
+            Some((value, 1)) if texts == TEMPLATE_TEXTS => self
+                .heap
+                .small_template(ids[0], ids[1])
+                .map(|template| crate::heap::SmallParts::templated(template, value)),
             _ => None,
         });
         if let Some(small) = small
@@ -266,10 +300,15 @@ impl Vm {
     /// `string_concat` of parts a string of parts does not take, where every part converts to a
     /// string without guest code (`converts_to_string_purely`); `None` for any other part or a
     /// result past the string length limit, which the general step makes or raises.
-    pub(super) fn pure_string_concat_apart(&mut self, p: &ResidualProgram, count: usize,
-        part: impl Fn(&Self, usize) -> Value + Copy) -> Option<Value> {
+    pub(super) fn pure_string_concat_apart(
+        &mut self,
+        p: &ResidualProgram,
+        count: usize,
+        part: impl Fn(&Self, usize) -> Value + Copy,
+    ) -> Option<Value> {
         // Each part is read once: the reads are pure, and both passes below use the values.
-        let mut values = smallvec::SmallVec::<[Value; STRING_CONCAT_INLINE_PARTS]>::with_capacity(count);
+        let mut values =
+            smallvec::SmallVec::<[Value; STRING_CONCAT_INLINE_PARTS]>::with_capacity(count);
         for index in 0..count {
             values.push(part(self, index));
         }
@@ -283,22 +322,37 @@ impl Vm {
         if let Some(text) = self.ascii_string_concat(values.len(), part) {
             return Some(self.heap.alloc_string(text));
         }
-        if !values.iter().all(|&value| self.converts_to_string_purely(value)) {
+        if !values
+            .iter()
+            .all(|&value| self.converts_to_string_purely(value))
+        {
             return None;
         }
         self.converted_string_concat(p, values.len(), part).ok()
     }
 
     /// `string_concat` that runs no guest code: a string of parts, or `pure_string_concat_apart`.
-    pub fn pure_string_concat(&mut self, p: &ResidualProgram, count: usize,
-        part: impl Fn(&Self, usize) -> Value + Copy) -> Option<Value> {
-        self.string_of_parts(count, part).or_else(|| self.pure_string_concat_apart(p, count, part))
+    pub fn pure_string_concat(
+        &mut self,
+        p: &ResidualProgram,
+        count: usize,
+        part: impl Fn(&Self, usize) -> Value + Copy,
+    ) -> Option<Value> {
+        self.string_of_parts(count, part)
+            .or_else(|| self.pure_string_concat_apart(p, count, part))
     }
 
     /// `StringConcat` of the register `window` of frame `f`.
-    pub(super) fn frame_string_concat(&mut self, p: &ResidualProgram, f: usize, window: crate::bytecode::RegisterWindow) -> Result<Value, JsError> {
+    pub(super) fn frame_string_concat(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        window: crate::bytecode::RegisterWindow,
+    ) -> Result<Value, JsError> {
         let start = usize::from(window.base);
-        self.string_concat(p, usize::from(window.count), |vm, part| vm.frames[f].registers[start + part])
+        self.string_concat(p, usize::from(window.count), |vm, part| {
+            vm.frames[f].registers[start + part]
+        })
     }
 
     /// `string_concat` of parts that are numbers, booleans, null, undefined and flat ASCII or
@@ -308,10 +362,15 @@ impl Vm {
     /// which case it is Latin-1 storage (`JsString::from_latin1_filled`). `None` for any other
     /// part, which `converted_string_concat` converts, or for a result past `STRING_CONCAT_MAX_BYTES`.
     #[inline(always)]
-    pub(super) fn ascii_string_concat(&self, count: usize, part: impl Fn(&Self, usize) -> Value) -> Option<JsString> {
+    pub(super) fn ascii_string_concat(
+        &self,
+        count: usize,
+        part: impl Fn(&Self, usize) -> Value,
+    ) -> Option<JsString> {
         // A Number part is formatted here once, and its text is written from this list.
-        let mut texts =
-            smallvec::SmallVec::<[Option<crate::number_to_string::Short>; STRING_CONCAT_INLINE_PARTS]>::with_capacity(count);
+        let mut texts = smallvec::SmallVec::<
+            [Option<crate::number_to_string::Short>; STRING_CONCAT_INLINE_PARTS],
+        >::with_capacity(count);
         let mut length = 0;
         let mut latin1 = false;
         for index in 0..count {
@@ -353,7 +412,14 @@ impl Vm {
     #[inline(always)]
     fn narrow_part_len(&self, value: Value) -> Option<(usize, bool)> {
         if let Some(boolean) = value.as_bool() {
-            return Some((if boolean { TRUE_TEXT.len() } else { FALSE_TEXT.len() }, false));
+            return Some((
+                if boolean {
+                    TRUE_TEXT.len()
+                } else {
+                    FALSE_TEXT.len()
+                },
+                false,
+            ));
         }
         if value.is_null() {
             return Some((NULL_TEXT.len(), false));
@@ -362,8 +428,12 @@ impl Vm {
             return Some((UNDEFINED_TEXT.len(), false));
         }
         match self.heap.flat_text(value)? {
-            crate::heap::FlatText::Record(super::wtf16::Units::Ascii(bytes)) => Some((bytes.len(), false)),
-            crate::heap::FlatText::Record(super::wtf16::Units::Latin1(bytes)) => Some((bytes.len(), !bytes.is_ascii())),
+            crate::heap::FlatText::Record(super::wtf16::Units::Ascii(bytes)) => {
+                Some((bytes.len(), false))
+            }
+            crate::heap::FlatText::Record(super::wtf16::Units::Latin1(bytes)) => {
+                Some((bytes.len(), !bytes.is_ascii()))
+            }
             crate::heap::FlatText::Record(super::wtf16::Units::Wide(_)) => None,
             crate::heap::FlatText::Small(small) => Some((small.as_bytes().len(), false)),
         }
@@ -373,7 +443,12 @@ impl Vm {
     /// the offset past it, one byte per unit. The part was measured by `narrow_part_len`, so it
     /// is flat ASCII or Latin-1 text.
     #[inline(always)]
-    fn write_narrow_part(&self, value: Value, out: &mut [std::mem::MaybeUninit<u8>], at: usize) -> usize {
+    fn write_narrow_part(
+        &self,
+        value: Value,
+        out: &mut [std::mem::MaybeUninit<u8>],
+        at: usize,
+    ) -> usize {
         if let Some(boolean) = value.as_bool() {
             return put_text(out, at, if boolean { TRUE_TEXT } else { FALSE_TEXT });
         }
@@ -384,7 +459,9 @@ impl Vm {
             return put_text(out, at, UNDEFINED_TEXT);
         }
         match self.heap.flat_text(value) {
-            Some(crate::heap::FlatText::Record(super::wtf16::Units::Ascii(bytes) | super::wtf16::Units::Latin1(bytes))) => put_text(out, at, bytes),
+            Some(crate::heap::FlatText::Record(
+                super::wtf16::Units::Ascii(bytes) | super::wtf16::Units::Latin1(bytes),
+            )) => put_text(out, at, bytes),
             Some(crate::heap::FlatText::Small(small)) => put_text(out, at, small.as_bytes()),
             _ => unreachable!("`narrow_part_len` measured this part as flat ASCII or Latin-1"),
         }
@@ -416,7 +493,8 @@ const STRING_CONCAT_MAX_BYTES: usize = 512;
 fn number_part_text(value: Value) -> Option<crate::number_to_string::Short> {
     if let Some(int) = value.as_int() {
         let mut text = crate::number_to_string::Short::new();
-        text.try_extend(itoa::Buffer::new().format(int).as_bytes()).expect("an int32's decimal text fits a Short");
+        text.try_extend(itoa::Buffer::new().format(int).as_bytes())
+            .expect("an int32's decimal text fits a Short");
         return Some(text);
     }
     value.as_number().map(number_text)
@@ -437,6 +515,12 @@ fn put_text(out: &mut [std::mem::MaybeUninit<u8>], at: usize, bytes: &[u8]) -> u
     // SAFETY: `target` has exactly `bytes.len()` slots, which `bytes` cannot overlap (it is a
     // borrow of the heap, a constant or a formatting buffer, never of `out`); `u8` and
     // `MaybeUninit<u8>` share a layout, so the copy initializes the slots.
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), target.as_mut_ptr().cast::<u8>(), bytes.len()) };
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            bytes.as_ptr(),
+            target.as_mut_ptr().cast::<u8>(),
+            bytes.len(),
+        )
+    };
     at + bytes.len()
 }

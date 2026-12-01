@@ -3,7 +3,11 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn assign_pattern(&mut self, target: &AssignmentTarget<'_>, value: Register) {
+    pub(in crate::compile::ast) fn assign_pattern(
+        &mut self,
+        target: &AssignmentTarget<'_>,
+        value: Register,
+    ) {
         if let Some(simple) = target.as_simple_assignment_target() {
             let reference = self.prepare_assignment_reference(simple);
             let reference = self.canonicalize_assignment_reference(reference, true);
@@ -11,7 +15,9 @@ impl FunctionCompiler<'_, '_> {
             return;
         }
         match target {
-            AssignmentTarget::ArrayAssignmentTarget(array) => self.assign_array_pattern(array, value, true),
+            AssignmentTarget::ArrayAssignmentTarget(array) => {
+                self.assign_array_pattern(array, value, true)
+            }
             AssignmentTarget::ObjectAssignmentTarget(object) => {
                 self.require_object_coercible(value);
                 let mut excluded = Vec::with_capacity(object.properties.len());
@@ -22,7 +28,9 @@ impl FunctionCompiler<'_, '_> {
                             let atom = self.owner.atom(property.binding.name.as_str());
                             let reference = self.prepare_assignment_name(atom);
                             excluded.push(
-                                self.literal(Constant::String(property.binding.name.as_str().into())),
+                                self.literal(Constant::String(
+                                    property.binding.name.as_str().into(),
+                                )),
                             );
                             let cache = self.owner.cache_site();
                             self.emit(
@@ -39,13 +47,18 @@ impl FunctionCompiler<'_, '_> {
                         }
                         AssignmentTargetProperty::AssignmentTargetPropertyProperty(property) => {
                             let Some((key, excluded_key)) = self.pattern_key(&property.name) else {
-                                self.owner.reject(property.span(), DESTRUCTURING_KEY_UNSUPPORTED);
+                                self.owner
+                                    .reject(property.span(), DESTRUCTURING_KEY_UNSUPPORTED);
                                 continue;
                             };
                             let reference = self.prepare_maybe_default_reference(&property.binding);
                             excluded.push(excluded_key);
                             self.read_pattern_key(selected, value, key);
-                            self.assign_maybe_default_prepared(&property.binding, selected, reference);
+                            self.assign_maybe_default_prepared(
+                                &property.binding,
+                                selected,
+                                reference,
+                            );
                         }
                     }
                 }
@@ -92,7 +105,11 @@ impl FunctionCompiler<'_, '_> {
         self.assign_maybe_default(element, value);
     }
 
-    pub(super) fn assign_maybe_default(&mut self, target: &AssignmentTargetMaybeDefault<'_>, value: Register) {
+    pub(super) fn assign_maybe_default(
+        &mut self,
+        target: &AssignmentTargetMaybeDefault<'_>,
+        value: Register,
+    ) {
         match target {
             AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(default) => {
                 let name =
@@ -173,20 +190,34 @@ impl FunctionCompiler<'_, '_> {
         self.patch(skip);
     }
 
-    pub(super) fn assignment_object_rest(&mut self, source: Register, excluded: &[Register]) -> Register {
+    pub(super) fn assignment_object_rest(
+        &mut self,
+        source: Register,
+        excluded: &[Register],
+    ) -> Register {
         self.emit_copy_data_properties(source, excluded)
     }
 
     /// An array pattern's assignment of `value`: its direct reads where `direct` and they apply
     /// (`direct_array_pattern`), else the iterator protocol.
-    pub(super) fn assign_array_pattern(&mut self, array: &ArrayAssignmentTarget<'_>, value: Register, direct: bool) {
-        let targets = if !direct || array.rest.is_some() || array.elements.is_empty() || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize { None } else {
+    pub(super) fn assign_array_pattern(
+        &mut self,
+        array: &ArrayAssignmentTarget<'_>,
+        value: Register,
+        direct: bool,
+    ) {
+        let targets = if !direct
+            || array.rest.is_some()
+            || array.elements.is_empty()
+            || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
+        {
+            None
+        } else {
             self.local_targets(&array.elements)
         };
         let direct = targets.map(|targets| self.direct_array_pattern(value, &targets, false));
         let iterator = self.binding_iterator(value);
-        let (protected_start, error_atom) =
-            self.begin_binding_iterator_protection(iterator);
+        let (protected_start, error_atom) = self.begin_binding_iterator_protection(iterator);
         for element in &array.elements {
             if let Some(element) = element {
                 self.assign_iterator_element(iterator, element);
@@ -217,23 +248,48 @@ impl FunctionCompiler<'_, '_> {
     /// pattern's iteration of the array the literal would make runs no guest code, so the stores take the
     /// values with no array made. Else the array is made of the values and the pattern runs as written.
     /// `None` where the assignment is not of that form.
-    pub(in crate::compile::ast) fn literal_array_pattern(&mut self, value: &AssignmentExpression<'_>) -> Option<Register> {
-        if value.operator != AssignmentOperator::Assign { return None; }
-        let AssignmentTarget::ArrayAssignmentTarget(array) = &value.left else { return None };
-        let Expression::ArrayExpression(literal) = &value.right else { return None };
-        if array.rest.is_some() || array.elements.is_empty() || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
-            || literal.elements.len() < array.elements.len() || literal.elements.len() > u16::MAX as usize {
+    pub(in crate::compile::ast) fn literal_array_pattern(
+        &mut self,
+        value: &AssignmentExpression<'_>,
+    ) -> Option<Register> {
+        if value.operator != AssignmentOperator::Assign {
+            return None;
+        }
+        let AssignmentTarget::ArrayAssignmentTarget(array) = &value.left else {
+            return None;
+        };
+        let Expression::ArrayExpression(literal) = &value.right else {
+            return None;
+        };
+        if array.rest.is_some()
+            || array.elements.is_empty()
+            || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
+            || literal.elements.len() < array.elements.len()
+            || literal.elements.len() > u16::MAX as usize
+        {
             return None;
         }
         let targets = self.local_targets(&array.elements)?;
-        let expressions = literal.elements.iter().map(ArrayExpressionElement::as_expression).collect::<Option<Vec<_>>>()?;
+        let expressions = literal
+            .elements
+            .iter()
+            .map(ArrayExpressionElement::as_expression)
+            .collect::<Option<Vec<_>>>()?;
         // Each value in a register of its own: a store may overwrite a local an element read (`[a, b] = [b, a]`).
         let values = self.evaluate_into_fresh_registers(&expressions);
         let fits = self.reg();
-        self.emit(Op::Unary, fits, values[0], 0, crate::bytecode::UNARY_FRESH_ARRAY_PATTERN);
+        self.emit(
+            Op::Unary,
+            fits,
+            values[0],
+            0,
+            crate::bytecode::UNARY_FRESH_ARRAY_PATTERN,
+        );
         let made = self.emit(Op::JumpFalse, fits, 0, 0, 0);
         for (target, value) in targets.iter().zip(&values) {
-            if let Some(atom) = *target { self.store_atom_with_initialization(atom, *value, false); }
+            if let Some(atom) = *target {
+                self.store_atom_with_initialization(atom, *value, false);
+            }
         }
         let done = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(made);
@@ -246,7 +302,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// The local each element of an array pattern stores to (`None` for an elision), when every
     /// element is an elision or a plain identifier that `stores_locally` accepts.
-    fn local_targets(&mut self, elements: &[Option<AssignmentTargetMaybeDefault<'_>>]) -> Option<Vec<Option<Atom>>> {
+    fn local_targets(
+        &mut self,
+        elements: &[Option<AssignmentTargetMaybeDefault<'_>>],
+    ) -> Option<Vec<Option<Atom>>> {
         elements
             .iter()
             .map(|element| match element {
@@ -289,9 +348,20 @@ impl FunctionCompiler<'_, '_> {
     /// to the iterator protocol the caller emits next. Every element is read before the first
     /// store, which may overwrite `value`'s register (`[a, b] = a`). Returns the jump past the
     /// protocol, for the caller to patch after it.
-    pub(super) fn direct_array_pattern(&mut self, value: Register, targets: &[Option<Atom>], initializing: bool) -> usize {
+    pub(super) fn direct_array_pattern(
+        &mut self,
+        value: Register,
+        targets: &[Option<Atom>],
+        initializing: bool,
+    ) -> usize {
         let fits = self.reg();
-        self.emit(Op::Unary, fits, value, 0, crate::bytecode::UNARY_ARRAY_PATTERN + targets.len() as u32 - 1);
+        self.emit(
+            Op::Unary,
+            fits,
+            value,
+            0,
+            crate::bytecode::UNARY_ARRAY_PATTERN + targets.len() as u32 - 1,
+        );
         let protocol = self.emit(Op::JumpFalse, fits, 0, 0, 0);
         let mut elements = Vec::with_capacity(targets.len());
         for (index, target) in targets.iter().enumerate() {

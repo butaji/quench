@@ -1,7 +1,7 @@
 //! Exit: `process.exitCode`, `process.exit`, the `exit` event and the environment's cleanup after it.
 
-use crate::modules::js::node_state;
 use super::*;
+use crate::modules::js::node_state;
 
 pub(super) fn install_exit_code(
     context: &mut NativeContext<'_>,
@@ -32,10 +32,7 @@ pub(crate) fn exit_code_get(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let code = node_state(context)
-        .borrow()
-        .process_control
-        .exit_code();
+    let code = node_state(context).borrow().process_control.exit_code();
     let value = match code {
         Some(code) => context.number(code as f64),
         None => context.undefined(),
@@ -220,7 +217,9 @@ fn emit_exit_event_inner(
     set_exit_property(context, process, "_exiting", exiting)?;
     let event = context.string_rooted("exit");
     call_process_method(context, process, "emit", &[event, code])?;
-    if matches!(origin, ExitEventOrigin::Natural) { crate::modules::napi::run_cleanup_hooks(context); }
+    if matches!(origin, ExitEventOrigin::Natural) {
+        crate::modules::napi::run_cleanup_hooks(context);
+    }
     Ok(context.undefined())
 }
 
@@ -268,7 +267,9 @@ fn invalid_exit_code_type(
     context: &mut NativeContext<'_>,
     value: RootId,
 ) -> Result<RootId, RootedError> {
-    Err(super::super::util_shared_vm::argument_type_error(context, value, "code", "number")?)
+    Err(super::super::util_shared_vm::argument_type_error(
+        context, value, "code", "number",
+    )?)
 }
 
 fn exit_code_range_error(
@@ -281,7 +282,9 @@ fn exit_code_range_error(
         "an integer".to_owned()
     };
     let value = context.number(number);
-    Err(super::super::util_shared_vm::out_of_range_error(context, "code", &range, value)?)
+    Err(super::super::util_shared_vm::out_of_range_error(
+        context, "code", &range, value,
+    )?)
 }
 
 pub(super) fn cleanup_environment(

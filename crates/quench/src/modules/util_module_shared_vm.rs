@@ -1,8 +1,8 @@
 //! `node:util` in Rust (lib/util.js): the module's exports over the native inspector
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
+use crate::modules::js::{Context, arg, define, functions, get, node_state};
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
-use crate::modules::js::{Context, arg, define, functions, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// The registry key of `util.promisify.custom`.
@@ -43,28 +43,110 @@ enum Predicate {
 }
 
 const PREDICATES: &[Predicate] = &[
-    Predicate::Legacy(Legacy { name: "isArray", code: "DEP0044", message: "The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.", test: LegacyTest::Array }),
-    Predicate::Legacy(Legacy { name: "isBoolean", code: "DEP0045", message: "The `util.isBoolean` API is deprecated.  Please use `typeof arg === \"boolean\"` instead.", test: LegacyTest::Boolean }),
-    Predicate::Legacy(Legacy { name: "isBuffer", code: "DEP0046", message: "The `util.isBuffer` API is deprecated. Please use `Buffer.isBuffer()` instead.", test: LegacyTest::Buffer }),
+    Predicate::Legacy(Legacy {
+        name: "isArray",
+        code: "DEP0044",
+        message: "The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.",
+        test: LegacyTest::Array,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isBoolean",
+        code: "DEP0045",
+        message: "The `util.isBoolean` API is deprecated.  Please use `typeof arg === \"boolean\"` instead.",
+        test: LegacyTest::Boolean,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isBuffer",
+        code: "DEP0046",
+        message: "The `util.isBuffer` API is deprecated. Please use `Buffer.isBuffer()` instead.",
+        test: LegacyTest::Buffer,
+    }),
     Predicate::DeepStrictEqual,
-    Predicate::Legacy(Legacy { name: "isNull", code: "DEP0050", message: "The `util.isNull` API is deprecated. Please use `arg === null` instead.", test: LegacyTest::Null }),
-    Predicate::Legacy(Legacy { name: "isNullOrUndefined", code: "DEP0051", message: "The `util.isNullOrUndefined` API is deprecated. Please use `arg === null || arg === undefined` instead.", test: LegacyTest::NullOrUndefined }),
-    Predicate::Legacy(Legacy { name: "isNumber", code: "DEP0052", message: "The `util.isNumber` API is deprecated. Please use `typeof arg === \"number\"` instead.", test: LegacyTest::Number }),
-    Predicate::Legacy(Legacy { name: "isString", code: "DEP0056", message: "The `util.isString` API is deprecated.  Please use `typeof arg === \"string\"` instead.", test: LegacyTest::String }),
-    Predicate::Legacy(Legacy { name: "isSymbol", code: "DEP0057", message: "The `util.isSymbol` API is deprecated.  Please use `arg === \"symbol\"` instead.", test: LegacyTest::Symbol }),
-    Predicate::Legacy(Legacy { name: "isUndefined", code: "DEP0058", message: "The `util.isUndefined` API is deprecated. Please use `arg === undefined` instead.", test: LegacyTest::Undefined }),
-    Predicate::Legacy(Legacy { name: "isRegExp", code: "DEP0055", message: "The `util.isRegExp` API is deprecated. Please use `arg instanceof RegExp` instead.", test: LegacyTest::RegExp }),
-    Predicate::Legacy(Legacy { name: "isObject", code: "DEP0053", message: "The `util.isObject` API is deprecated. Please use `arg !== null && typeof arg === \"object\"` instead.", test: LegacyTest::Object }),
-    Predicate::Legacy(Legacy { name: "isDate", code: "DEP0047", message: "The `util.isDate` API is deprecated.  Please use `arg instanceof Date` instead.", test: LegacyTest::Date }),
-    Predicate::Legacy(Legacy { name: "isError", code: "DEP0048", message: "The `util.isError` API is deprecated. Please use `ObjectPrototypeToString(e) === \"[object Error]\" || e instanceof Error` instead.", test: LegacyTest::Error }),
-    Predicate::Legacy(Legacy { name: "isFunction", code: "DEP0049", message: "The `util.isFunction` API is deprecated.  Please use `typeof arg === \"function\"` instead.", test: LegacyTest::Function }),
-    Predicate::Legacy(Legacy { name: "isPrimitive", code: "DEP0054", message: "The `util.isPrimitive` API is deprecated. Please use `arg === null || (typeof arg !== \"object\" && typeof arg !== \"function\")` instead.", test: LegacyTest::Primitive }),
+    Predicate::Legacy(Legacy {
+        name: "isNull",
+        code: "DEP0050",
+        message: "The `util.isNull` API is deprecated. Please use `arg === null` instead.",
+        test: LegacyTest::Null,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isNullOrUndefined",
+        code: "DEP0051",
+        message: "The `util.isNullOrUndefined` API is deprecated. Please use `arg === null || arg === undefined` instead.",
+        test: LegacyTest::NullOrUndefined,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isNumber",
+        code: "DEP0052",
+        message: "The `util.isNumber` API is deprecated. Please use `typeof arg === \"number\"` instead.",
+        test: LegacyTest::Number,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isString",
+        code: "DEP0056",
+        message: "The `util.isString` API is deprecated.  Please use `typeof arg === \"string\"` instead.",
+        test: LegacyTest::String,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isSymbol",
+        code: "DEP0057",
+        message: "The `util.isSymbol` API is deprecated.  Please use `arg === \"symbol\"` instead.",
+        test: LegacyTest::Symbol,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isUndefined",
+        code: "DEP0058",
+        message: "The `util.isUndefined` API is deprecated. Please use `arg === undefined` instead.",
+        test: LegacyTest::Undefined,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isRegExp",
+        code: "DEP0055",
+        message: "The `util.isRegExp` API is deprecated. Please use `arg instanceof RegExp` instead.",
+        test: LegacyTest::RegExp,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isObject",
+        code: "DEP0053",
+        message: "The `util.isObject` API is deprecated. Please use `arg !== null && typeof arg === \"object\"` instead.",
+        test: LegacyTest::Object,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isDate",
+        code: "DEP0047",
+        message: "The `util.isDate` API is deprecated.  Please use `arg instanceof Date` instead.",
+        test: LegacyTest::Date,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isError",
+        code: "DEP0048",
+        message: "The `util.isError` API is deprecated. Please use `ObjectPrototypeToString(e) === \"[object Error]\" || e instanceof Error` instead.",
+        test: LegacyTest::Error,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isFunction",
+        code: "DEP0049",
+        message: "The `util.isFunction` API is deprecated.  Please use `typeof arg === \"function\"` instead.",
+        test: LegacyTest::Function,
+    }),
+    Predicate::Legacy(Legacy {
+        name: "isPrimitive",
+        code: "DEP0054",
+        message: "The `util.isPrimitive` API is deprecated. Please use `arg === null || (typeof arg !== \"object\" && typeof arg !== \"function\")` instead.",
+        test: LegacyTest::Primitive,
+    }),
 ];
 
 /// `util._extend`'s and `util.log`'s deprecations.
-const EXTEND_DEPRECATION: (&str, &str) = ("DEP0060", "The `util._extend` API is deprecated. Please use Object.assign() instead.");
-const LOG_DEPRECATION: (&str, &str) = ("DEP0059", "The `util.log API is deprecated. Please use console.log() with a custom formatter or a third-party logger instead.");
-const GET_CALL_SITE_WARNING: &str = "The `util.getCallSite` API has been renamed to `util.getCallSites()`.";
+const EXTEND_DEPRECATION: (&str, &str) = (
+    "DEP0060",
+    "The `util._extend` API is deprecated. Please use Object.assign() instead.",
+);
+const LOG_DEPRECATION: (&str, &str) = (
+    "DEP0059",
+    "The `util.log API is deprecated. Please use console.log() with a custom formatter or a third-party logger instead.",
+);
+const GET_CALL_SITE_WARNING: &str =
+    "The `util.getCallSite` API has been renamed to `util.getCallSites()`.";
 
 /// `util.types`, in Node's key order.
 pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
@@ -80,7 +162,10 @@ pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
     ("isGeneratorObject", BuiltinBrand::GeneratorObject),
     ("isMap", BuiltinBrand::Map),
     ("isMapIterator", BuiltinBrand::MapIterator),
-    ("isModuleNamespaceObject", BuiltinBrand::ModuleNamespaceObject),
+    (
+        "isModuleNamespaceObject",
+        BuiltinBrand::ModuleNamespaceObject,
+    ),
     ("isNativeError", BuiltinBrand::NativeError),
     ("isNumberObject", BuiltinBrand::NumberObject),
     ("isPromise", BuiltinBrand::Promise),
@@ -118,11 +203,20 @@ pub(super) fn type_of(c: &Context<'_>, value: RootId) -> ValueType {
     c.value_type_rooted(value).unwrap_or(ValueType::Undefined)
 }
 
-fn function(c: &mut Context<'_>, operation_name: quench_runtime::HostFunctionId, name: &str) -> Result<RootId, RootedError> {
+fn function(
+    c: &mut Context<'_>,
+    operation_name: quench_runtime::HostFunctionId,
+    name: &str,
+) -> Result<RootId, RootedError> {
     c.host_function_named(operation_name, name)
 }
 
-fn function_with(c: &mut Context<'_>, operation_name: quench_runtime::HostFunctionId, name: &str, data: RootId) -> Result<RootId, RootedError> {
+fn function_with(
+    c: &mut Context<'_>,
+    operation_name: quench_runtime::HostFunctionId,
+    name: &str,
+    data: RootId,
+) -> Result<RootId, RootedError> {
     c.host_function_named_with_data(operation_name, name, data)
 }
 
@@ -137,7 +231,9 @@ fn validate_string(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(),
     if type_of(c, value) == ValueType::String {
         return Ok(());
     }
-    Err(super::util_shared_vm::argument_type_error(c, value, name, "string")?)
+    Err(super::util_shared_vm::argument_type_error(
+        c, value, name, "string",
+    )?)
 }
 
 /// The original values the formatter reads and the inspect tables, before the module.
@@ -156,7 +252,10 @@ pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedErr
     })?;
     let symbol_for = get(c, primordials, "symbolFor")?;
     let undefined = c.undefined();
-    for (name, key) in [("custom", inspect::INSPECT_CUSTOM), ("promisifyCustom", PROMISIFY_CUSTOM)] {
+    for (name, key) in [
+        ("custom", inspect::INSPECT_CUSTOM),
+        ("promisifyCustom", PROMISIFY_CUSTOM),
+    ] {
         let key = c.string_rooted(key);
         let symbol = c.call_rooted(symbol_for, undefined, &[key])?;
         define(c, primordials, name, symbol)?;
@@ -183,8 +282,18 @@ pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedErr
     }
     for &(alias, target) in inspect::COLOR_ALIASES {
         let target = c.string_rooted(target);
-        let getter = function_with(c, crate::host::shared_vm::operation!("utilColorAliasGet"), "get", target)?;
-        let setter = function_with(c, crate::host::shared_vm::operation!("utilColorAliasSet"), "set", target)?;
+        let getter = function_with(
+            c,
+            crate::host::shared_vm::operation!("utilColorAliasGet"),
+            "get",
+            target,
+        )?;
+        let setter = function_with(
+            c,
+            crate::host::shared_vm::operation!("utilColorAliasSet"),
+            "set",
+            target,
+        )?;
         let descriptor = c.null_object_rooted()?;
         define(c, descriptor, "get", getter)?;
         define(c, descriptor, "set", setter)?;
@@ -206,54 +315,142 @@ pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedErr
     define(c, primordials, "codesWarned", warned)?;
     let debug = c.null_object_rooted()?;
     define(c, primordials, "debugImpls", debug)?;
-    let inspect_function = function(c, crate::host::shared_vm::operation!("utilInspect"), "inspect")?;
+    let inspect_function = function(
+        c,
+        crate::host::shared_vm::operation!("utilInspect"),
+        "inspect",
+    )?;
     define(c, primordials, "inspect", inspect_function)?;
     Ok(primordials)
 }
 
 /// The exports of `node:util`, in Node's order, and the formatter identities it shares.
-pub(crate) fn build(c: &mut Context<'_>, primordials: RootId) -> Result<(RootId, RootId), RootedError> {
+pub(crate) fn build(
+    c: &mut Context<'_>,
+    primordials: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let module = c.object_rooted()?;
     let inspect_function = get(c, primordials, "inspect")?;
     decorate_inspect(c, inspect_function, primordials)?;
-    export_functions(c, module, &[("_errnoException", crate::host::shared_vm::operation!("utilErrnoException")), ("_exceptionWithHostPort", crate::host::shared_vm::operation!("utilExceptionWithHostPort"))])?;
-    let extend = function(c, crate::host::shared_vm::operation!("utilExtend"), "_extend")?;
+    export_functions(
+        c,
+        module,
+        &[
+            (
+                "_errnoException",
+                crate::host::shared_vm::operation!("utilErrnoException"),
+            ),
+            (
+                "_exceptionWithHostPort",
+                crate::host::shared_vm::operation!("utilExceptionWithHostPort"),
+            ),
+        ],
+    )?;
+    let extend = function(
+        c,
+        crate::host::shared_vm::operation!("utilExtend"),
+        "_extend",
+    )?;
     let extend = deprecated_export(c, extend, EXTEND_DEPRECATION)?;
     define(c, module, "_extend", extend)?;
     let callbackify = super::util_callbackify_shared_vm::function(c)?;
     define(c, module, "callbackify", callbackify)?;
-    let debuglog = function(c, crate::host::shared_vm::operation!("utilDebuglog"), "debuglog")?;
+    let debuglog = function(
+        c,
+        crate::host::shared_vm::operation!("utilDebuglog"),
+        "debuglog",
+    )?;
     define(c, module, "debug", debuglog)?;
     define(c, module, "debuglog", debuglog)?;
-    export_functions(c, module, &[("deprecate", crate::host::shared_vm::operation!("utilDeprecate")), ("format", crate::host::shared_vm::operation!("utilFormat"))])?;
+    export_functions(
+        c,
+        module,
+        &[
+            (
+                "deprecate",
+                crate::host::shared_vm::operation!("utilDeprecate"),
+            ),
+            ("format", crate::host::shared_vm::operation!("utilFormat")),
+        ],
+    )?;
     let style = super::util_style_shared_vm::function(c, inspect_function)?;
     define(c, module, "styleText", style)?;
-    export_functions(c, module, &[("formatWithOptions", crate::host::shared_vm::operation!("utilFormatWithOptions"))])?;
-    let get_call_site = function(c, crate::host::shared_vm::operation!("utilGetCallSite"), "deprecated")?;
+    export_functions(
+        c,
+        module,
+        &[(
+            "formatWithOptions",
+            crate::host::shared_vm::operation!("utilFormatWithOptions"),
+        )],
+    )?;
+    let get_call_site = function(
+        c,
+        crate::host::shared_vm::operation!("utilGetCallSite"),
+        "deprecated",
+    )?;
     define(c, module, "getCallSite", get_call_site)?;
-    export_functions(c, module, &[
-        ("getCallSites", crate::host::shared_vm::operation!("utilGetCallSitesPublic")),
-        ("getSystemErrorMap", crate::host::shared_vm::operation!("utilGetSystemErrorMap")),
-        ("getSystemErrorName", crate::host::shared_vm::operation!("utilGetSystemErrorName")),
-        ("getSystemErrorMessage", crate::host::shared_vm::operation!("utilGetSystemErrorMessage")),
-        ("inherits", crate::host::shared_vm::operation!("utilInherits")),
-    ])?;
+    export_functions(
+        c,
+        module,
+        &[
+            (
+                "getCallSites",
+                crate::host::shared_vm::operation!("utilGetCallSitesPublic"),
+            ),
+            (
+                "getSystemErrorMap",
+                crate::host::shared_vm::operation!("utilGetSystemErrorMap"),
+            ),
+            (
+                "getSystemErrorName",
+                crate::host::shared_vm::operation!("utilGetSystemErrorName"),
+            ),
+            (
+                "getSystemErrorMessage",
+                crate::host::shared_vm::operation!("utilGetSystemErrorMessage"),
+            ),
+            (
+                "inherits",
+                crate::host::shared_vm::operation!("utilInherits"),
+            ),
+        ],
+    )?;
     define(c, module, "inspect", inspect_function)?;
     export_predicates(c, module)?;
     let log = function(c, crate::host::shared_vm::operation!("utilLog"), "log")?;
     let log = deprecated_export(c, log, LOG_DEPRECATION)?;
     define(c, module, "log", log)?;
-    let promisify = function(c, crate::host::shared_vm::operation!("utilPromisify"), "promisify")?;
+    let promisify = function(
+        c,
+        crate::host::shared_vm::operation!("utilPromisify"),
+        "promisify",
+    )?;
     let custom = get(c, primordials, "promisifyCustom")?;
     define(c, promisify, "custom", custom)?;
     define(c, module, "promisify", promisify)?;
-    export_functions(c, module, &[
-        ("stripVTControlCharacters", crate::host::shared_vm::operation!("utilStripVTControlCharacters")),
-        ("toUSVString", crate::host::shared_vm::operation!("utilToUSVString")),
-        ("transferableAbortSignal", crate::host::shared_vm::operation!("utilTransferableAbortSignal")),
-        ("transferableAbortController", crate::host::shared_vm::operation!("utilTransferableAbortController")),
-        ("aborted", crate::host::shared_vm::operation!("utilAborted")),
-    ])?;
+    export_functions(
+        c,
+        module,
+        &[
+            (
+                "stripVTControlCharacters",
+                crate::host::shared_vm::operation!("utilStripVTControlCharacters"),
+            ),
+            (
+                "toUSVString",
+                crate::host::shared_vm::operation!("utilToUSVString"),
+            ),
+            (
+                "transferableAbortSignal",
+                crate::host::shared_vm::operation!("utilTransferableAbortSignal"),
+            ),
+            (
+                "transferableAbortController",
+                crate::host::shared_vm::operation!("utilTransferableAbortController"),
+            ),
+            ("aborted", crate::host::shared_vm::operation!("utilAborted")),
+        ],
+    )?;
     export_late(c, module)?;
     let formatters = c.null_object_rooted()?;
     for name in ["format", "formatWithOptions"] {
@@ -266,7 +463,11 @@ pub(crate) fn build(c: &mut Context<'_>, primordials: RootId) -> Result<(RootId,
 }
 
 /// Exports each operation's function under its export name, which is also its own name.
-fn export_functions(c: &mut Context<'_>, module: RootId, exports: &[(&str, quench_runtime::HostFunctionId)]) -> Result<(), RootedError> {
+fn export_functions(
+    c: &mut Context<'_>,
+    module: RootId,
+    exports: &[(&str, quench_runtime::HostFunctionId)],
+) -> Result<(), RootedError> {
     functions(c, module, exports)
 }
 
@@ -274,11 +475,23 @@ fn export_functions(c: &mut Context<'_>, module: RootId, exports: &[(&str, quenc
 fn export_predicates(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     for (index, predicate) in PREDICATES.iter().enumerate() {
         let Predicate::Legacy(legacy) = predicate else {
-            export_functions(c, module, &[("isDeepStrictEqual", crate::host::shared_vm::operation!("utilIsDeepStrictEqual"))])?;
+            export_functions(
+                c,
+                module,
+                &[(
+                    "isDeepStrictEqual",
+                    crate::host::shared_vm::operation!("utilIsDeepStrictEqual"),
+                )],
+            )?;
             continue;
         };
         let data = c.number(index as f64);
-        let test = function_with(c, crate::host::shared_vm::operation!("utilLegacyIs"), legacy.name, data)?;
+        let test = function_with(
+            c,
+            crate::host::shared_vm::operation!("utilLegacyIs"),
+            legacy.name,
+            data,
+        )?;
         let length = c.number(f64::from(legacy_length(legacy.test)));
         let key = c.string_rooted("length");
         c.define_data_property_rooted(test, key, length, false, false, true)?;
@@ -293,27 +506,58 @@ fn export_predicates(c: &mut Context<'_>, module: RootId) -> Result<(), RootedEr
 fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let types = types_object(c)?;
     define(c, module, "types", types)?;
-    export_functions(c, module, &[("parseEnv", crate::host::shared_vm::operation!("parseEnv"))])?;
+    export_functions(
+        c,
+        module,
+        &[("parseEnv", crate::host::shared_vm::operation!("parseEnv"))],
+    )?;
     let parse_args = super::util_parse_args_shared_vm::function(c)?;
     define(c, module, "parseArgs", parse_args)?;
     for name in ["TextDecoder", "TextEncoder"] {
         let name_value = c.string_rooted(name);
         let data = c.record_rooted(false, &["module", "name"], &[module, name_value])?;
-        let initializer = function_with(c, crate::host::shared_vm::operation!("utilGlobalExport"), "", data)?;
+        let initializer = function_with(
+            c,
+            crate::host::shared_vm::operation!("utilGlobalExport"),
+            "",
+            data,
+        )?;
         c.define_lazy_data_properties_rooted(module, &[name], true, initializer)?;
     }
     let (mime, params) = super::util_mime_shared_vm::classes(c)?;
     define(c, module, "MIMEType", mime)?;
     define(c, module, "MIMEParams", params)?;
-    export_functions(c, module, &[("diff", crate::host::shared_vm::operation!("utilDiff")), ("setTraceSigInt", crate::host::shared_vm::operation!("utilSetTraceSigInt"))])
+    export_functions(
+        c,
+        module,
+        &[
+            ("diff", crate::host::shared_vm::operation!("utilDiff")),
+            (
+                "setTraceSigInt",
+                crate::host::shared_vm::operation!("utilSetTraceSigInt"),
+            ),
+        ],
+    )
 }
 
 /// `inspect.custom`, `inspect.defaultOptions`, `inspect.colors` and `inspect.styles`.
-fn decorate_inspect(c: &mut Context<'_>, inspect_function: RootId, primordials: RootId) -> Result<(), RootedError> {
+fn decorate_inspect(
+    c: &mut Context<'_>,
+    inspect_function: RootId,
+    primordials: RootId,
+) -> Result<(), RootedError> {
     let custom = get(c, primordials, "custom")?;
     define(c, inspect_function, "custom", custom)?;
-    let getter = function(c, crate::host::shared_vm::operation!("utilInspectDefaultsGet"), "get")?;
-    let setter = function(c, crate::host::shared_vm::operation!("utilInspectDefaultsSet"), "set")?;
+    let getter = function(
+        c,
+        crate::host::shared_vm::operation!("utilInspectDefaultsGet"),
+        "get",
+    )?;
+    let setter = function(
+        c,
+        crate::host::shared_vm::operation!("utilInspectDefaultsSet"),
+        "set",
+    )?;
     let descriptor = c.null_object_rooted()?;
     define(c, descriptor, "get", getter)?;
     define(c, descriptor, "set", setter)?;
@@ -334,12 +578,22 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let types = c.object_rooted()?;
     for (index, &(name, _)) in TYPES.iter().enumerate() {
         let data = c.number(index as f64);
-        let predicate = function_with(c, crate::host::shared_vm::operation!("utilTypeCheck"), name, data)?;
+        let predicate = function_with(
+            c,
+            crate::host::shared_vm::operation!("utilTypeCheck"),
+            name,
+            data,
+        )?;
         define(c, types, name, predicate)?;
     }
     for &(name, class) in KEY_TYPES {
         let data = c.string_rooted(class);
-        let predicate = function_with(c, crate::host::shared_vm::operation!("utilKeyTypeCheck"), name, data)?;
+        let predicate = function_with(
+            c,
+            crate::host::shared_vm::operation!("utilKeyTypeCheck"),
+            name,
+            data,
+        )?;
         define(c, types, name, predicate)?;
     }
     Ok(types)
@@ -353,13 +607,21 @@ fn legacy_length(test: LegacyTest) -> u8 {
 }
 
 /// `deprecate(fn, message, code)` for a deprecated export of Node's own.
-pub(crate) fn deprecated_export(c: &mut Context<'_>, target: RootId, (code, message): (&str, &str)) -> Result<RootId, RootedError> {
+pub(crate) fn deprecated_export(
+    c: &mut Context<'_>,
+    target: RootId,
+    (code, message): (&str, &str),
+) -> Result<RootId, RootedError> {
     let message = c.string_rooted(message);
     let code = c.string_rooted(code);
     deprecated_wrapper(c, target, message, code)
 }
 
-pub(crate) fn types_check(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn types_check(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
     let value = arg(c, args, 0);
@@ -367,7 +629,11 @@ pub(crate) fn types_check(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
     Ok(c.boolean(matches))
 }
 
-pub(crate) fn key_type_check(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn key_type_check(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let class = c.to_string(data)?;
     let value = arg(c, args, 0);
@@ -376,26 +642,43 @@ pub(crate) fn key_type_check(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 }
 
 /// Whether `value` is an instance of the crypto key class `class` (`KeyObject` or `CryptoKey`).
-pub(crate) fn is_key_class(c: &mut Context<'_>, value: RootId, class: &str) -> Result<bool, RootedError> {
+pub(crate) fn is_key_class(
+    c: &mut Context<'_>,
+    value: RootId,
+    class: &str,
+) -> Result<bool, RootedError> {
     if !c.is_object_rooted(value)? {
         return Ok(false);
     }
     // A value is no key of a crypto module not yet built.
     #[cfg(quench_openssl_provider)]
     let constructor = {
-        use crate::modules::crypto_node::{built_class, Class};
-        built_class(c, if class == "KeyObject" { Class::KeyObject } else { Class::CryptoKey })
+        use crate::modules::crypto_node::{Class, built_class};
+        built_class(
+            c,
+            if class == "KeyObject" {
+                Class::KeyObject
+            } else {
+                Class::CryptoKey
+            },
+        )
     };
     #[cfg(not(quench_openssl_provider))]
     let constructor: Option<RootId> = None;
-    let Some(constructor) = constructor else { return Ok(false) };
+    let Some(constructor) = constructor else {
+        return Ok(false);
+    };
     if !c.is_callable_rooted(constructor)? {
         return Ok(false);
     }
     c.instance_of_rooted(value, constructor)
 }
 
-pub(crate) fn legacy_is(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn legacy_is(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
     let value = arg(c, args, 0);
@@ -442,15 +725,25 @@ pub(crate) fn sys_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// `inspect.defaultOptions` getter.
-pub(crate) fn inspect_defaults_get(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn inspect_defaults_get(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     inspect::primordial(c, "defaultOptions")
 }
 
 /// `inspect.defaultOptions = options`: `validateObject`, then `Object.assign`.
-pub(crate) fn inspect_defaults_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn inspect_defaults_set(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let options = arg(c, args, 0);
     if type_of(c, options) != ValueType::Object {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        )?);
     }
     let defaults = inspect::primordial(c, "defaultOptions")?;
     for key in c.enumerable_own_keys_rooted(options, true, true)? {
@@ -461,13 +754,21 @@ pub(crate) fn inspect_defaults_set(c: &mut Context<'_>, _: RootId, args: &[RootI
 }
 
 /// A color alias getter: `this[target]`.
-pub(crate) fn color_alias_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn color_alias_get(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = c.host_function_data()?;
     c.get_property_rooted(this, target)
 }
 
 /// A color alias setter: `this[target] = value`.
-pub(crate) fn color_alias_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn color_alias_set(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = c.host_function_data()?;
     let value = arg(c, args, 0);
     c.set_property_rooted(this, target, value, this)?;
@@ -475,17 +776,28 @@ pub(crate) fn color_alias_set(c: &mut Context<'_>, this: RootId, args: &[RootId]
 }
 
 /// `util.inherits(ctor, superCtor)`.
-pub(crate) fn inherits(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn inherits(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let constructor = arg(c, args, 0);
     let parent = arg(c, args, 1);
     for (value, name) in [(constructor, "ctor"), (parent, "superCtor")] {
         if type_of(c, value).is_nullish() {
-            return Err(super::util_shared_vm::argument_type_error(c, value, name, "function")?);
+            return Err(super::util_shared_vm::argument_type_error(
+                c, value, name, "function",
+            )?);
         }
     }
     let parent_prototype = get(c, parent, "prototype")?;
     if type_of(c, parent_prototype) == ValueType::Undefined {
-        return Err(super::util_shared_vm::argument_type_error(c, parent_prototype, "superCtor.prototype", "object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            parent_prototype,
+            "superCtor.prototype",
+            "object",
+        )?);
     }
     let key = c.string_rooted("super_");
     c.define_data_property_rooted(constructor, key, parent, true, false, true)?;
@@ -495,7 +807,11 @@ pub(crate) fn inherits(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 }
 
 /// `util._extend(target, source)`.
-pub(crate) fn extend(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn extend(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     let source = arg(c, args, 1);
     if !c.is_object_rooted(source)? || !c.truthy_rooted(source)? {
@@ -509,7 +825,11 @@ pub(crate) fn extend(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<
 }
 
 /// `util.deprecate(fn, msg, code)`.
-pub(crate) fn deprecate(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn deprecate(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     let message = arg(c, args, 1);
     let code = arg(c, args, 2);
@@ -519,12 +839,21 @@ pub(crate) fn deprecate(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     deprecated_wrapper(c, target, message, code)
 }
 
-pub(crate) fn deprecated_wrapper(c: &mut Context<'_>, target: RootId, message: RootId, code: RootId) -> Result<RootId, RootedError> {
+pub(crate) fn deprecated_wrapper(
+    c: &mut Context<'_>,
+    target: RootId,
+    message: RootId,
+    code: RootId,
+) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     for (name, value) in [("target", target), ("message", message), ("code", code)] {
         define(c, state, name, value)?;
     }
-    let wrapper = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("utilDeprecated"), "deprecated", state)?;
+    let wrapper = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("utilDeprecated"),
+        "deprecated",
+        state,
+    )?;
     define(c, state, "wrapper", wrapper)?;
     c.set_prototype_rooted(wrapper, target)?;
     let length = get(c, target, "length")?;
@@ -543,7 +872,11 @@ pub(crate) fn deprecated_wrapper(c: &mut Context<'_>, target: RootId, message: R
 }
 
 /// The deprecated wrapper: warns once, then calls or constructs the original.
-pub(crate) fn deprecated(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn deprecated(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let process = process(c)?;
     let silenced = get(c, process, "noDeprecation")?;
@@ -579,7 +912,12 @@ fn warn_deprecation(c: &mut Context<'_>, state: RootId) -> Result<(), RootedErro
 }
 
 /// One code history for util wrappers, legacy exports and crypto's implicit-length warning.
-pub(crate) fn emit_deprecation(c: &mut Context<'_>, message: RootId, code: RootId, wrapper: RootId) -> Result<(), RootedError> {
+pub(crate) fn emit_deprecation(
+    c: &mut Context<'_>,
+    message: RootId,
+    code: RootId,
+    wrapper: RootId,
+) -> Result<(), RootedError> {
     let codes = inspect::primordial(c, "codesWarned")?;
     let seen = c.get_property_rooted(codes, code)?;
     if c.truthy_rooted(seen)? {
@@ -595,7 +933,11 @@ pub(crate) fn emit_deprecation(c: &mut Context<'_>, message: RootId, code: RootI
 }
 
 /// `util.getCallSite`: warns that it was renamed, then is `getCallSites`.
-pub(crate) fn get_call_site(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_call_site(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = inspect::primordial(c, "codesWarned")?;
     let key = c.string_rooted("getCallSite");
     let warned = c.get_property_rooted(state, key)?;
@@ -617,7 +959,11 @@ const DEFAULT_CALL_SITE_FRAMES: f64 = 10.0;
 const MAX_CALL_SITE_FRAMES: f64 = 200.0;
 
 /// `util.getCallSites(frameCount, options)`.
-pub(crate) fn get_call_sites(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_call_sites(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut frames = arg(c, args, 0);
     let mut options = arg(c, args, 1);
     if type_of(c, frames) == ValueType::Object && type_of(c, options) == ValueType::Undefined {
@@ -625,7 +971,9 @@ pub(crate) fn get_call_sites(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
         frames = c.undefined();
     }
     if type_of(c, options) != ValueType::Undefined && type_of(c, options) != ValueType::Object {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        )?);
     }
     let count = if type_of(c, frames) == ValueType::Undefined {
         c.number(DEFAULT_CALL_SITE_FRAMES)
@@ -638,18 +986,34 @@ pub(crate) fn get_call_sites(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     super::util_shared_vm::call_sites(c, count, 0)
 }
 
-pub(crate) fn get_system_error_name(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_system_error_name(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let number = system_error_number(c, args)?;
-    Ok(c.string_rooted(&super::util_system_error_shared_vm::system_error_name(number)))
+    Ok(
+        c.string_rooted(&super::util_system_error_shared_vm::system_error_name(
+            number,
+        )),
+    )
 }
 
-pub(crate) fn get_system_error_message(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_system_error_message(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let number = system_error_number(c, args)?;
     let number = c.number(number);
     super::util_system_error_shared_vm::error_message(c, this, &[number])
 }
 
-pub(crate) fn get_system_error_map(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_system_error_map(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     super::util_system_error_shared_vm::error_map(c, this, args)
 }
 
@@ -657,21 +1021,31 @@ pub(crate) fn get_system_error_map(c: &mut Context<'_>, this: RootId, args: &[Ro
 fn system_error_number(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, RootedError> {
     let value = arg(c, args, 0);
     let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()) else {
-        return Err(super::util_shared_vm::argument_type_error(c, value, "err", "number")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, value, "err", "number",
+        )?);
     };
     if number >= 0.0 || number.fract() != 0.0 || number < -super::util_shared_vm::MAX_SAFE_INTEGER {
         let received = super::util_shared_vm::range_error_received(c, value)?;
         let error = c.range_error_rooted(&format!(
             "The value of \"err\" is out of range. It must be a negative integer. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
+        super::node_errors_shared_vm::decorate_range_error(
+            c,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(c.throw(error));
     }
     Ok(number)
 }
 
 /// `util._errnoException(err, syscall, original)`.
-pub(crate) fn errno_exception(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn errno_exception(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let errno = arg(c, args, 0);
     let syscall = arg(c, args, 1);
     let original = arg(c, args, 2);
@@ -691,7 +1065,11 @@ pub(crate) fn errno_exception(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 }
 
 /// `util._exceptionWithHostPort(err, syscall, address, port, additional)`.
-pub(crate) fn exception_with_host_port(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn exception_with_host_port(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let errno = arg(c, args, 0);
     let syscall = arg(c, args, 1);
     let address = arg(c, args, 2);
@@ -711,7 +1089,12 @@ pub(crate) fn exception_with_host_port(c: &mut Context<'_>, _: RootId, args: &[R
     let syscall_text = c.to_string(syscall)?;
     let error = c.error_rooted(&format!("{syscall_text} {code} {details}"))?;
     let code = c.string_rooted(&code);
-    for (name, value) in [("errno", errno), ("code", code), ("syscall", syscall), ("address", address)] {
+    for (name, value) in [
+        ("errno", errno),
+        ("code", code),
+        ("syscall", syscall),
+        ("address", address),
+    ] {
         c.assign_named_property_rooted(error, name, value)?;
     }
     if has_port {
@@ -721,11 +1104,17 @@ pub(crate) fn exception_with_host_port(c: &mut Context<'_>, _: RootId, args: &[R
 }
 
 fn number_positive(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).and_then(|value| value.as_number()).is_none_or(|number| number > 0.0)
+    c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .is_none_or(|number| number > 0.0)
 }
 
 /// `util.stripVTControlCharacters(str)`.
-pub(crate) fn strip_vt_control_characters(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn strip_vt_control_characters(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     validate_string(c, value, "str")?;
     let units = c.string_code_units(value)?.unwrap_or_default();
@@ -733,7 +1122,11 @@ pub(crate) fn strip_vt_control_characters(c: &mut Context<'_>, _: RootId, args: 
 }
 
 /// `util.toUSVString(string)`: lone surrogates become U+FFFD.
-pub(crate) fn to_usv_string(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_usv_string(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let units = c.to_string_code_units(value)?;
     let text = String::from_utf16_lossy(&units);
@@ -742,17 +1135,27 @@ pub(crate) fn to_usv_string(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 
 /// `setTraceSigInt(enable)`: the SIGINT trace hook has no native backend; the switch is
 /// validated as Node validates it.
-pub(crate) fn set_trace_sig_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_trace_sig_int(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let enable = arg(c, args, 0);
     if type_of(c, enable) != ValueType::Boolean {
-        return Err(super::util_shared_vm::argument_type_error(c, enable, "enable", "boolean")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, enable, "enable", "boolean",
+        )?);
     }
     Ok(c.undefined())
 }
 
 /// Each codec export initializes independently. TextEncoder shares its original constructor
 /// with the global even after a script replaces that public binding.
-pub(crate) fn global_export(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn global_export(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let module = get(c, data, "module")?;
     let name = get(c, data, "name")?;
@@ -768,7 +1171,11 @@ pub(crate) fn global_export(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Res
 }
 
 /// `util.promisify(original)`.
-pub(crate) fn promisify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn promisify(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let original = arg(c, args, 0);
     validate_function(c, original, "original")?;
     let custom_key = inspect::primordial(c, "promisifyCustom")?;
@@ -782,7 +1189,11 @@ pub(crate) fn promisify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     let names_key = inspect::primordial(c, "promisifyArgs")?;
     let names = c.get_property_rooted(original, names_key)?;
     let data = c.array_rooted(&[original, names])?;
-    let promisified = c.host_function_named_with_data(crate::host::shared_vm::operation!("utilPromisified"), "fn", data)?;
+    let promisified = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("utilPromisified"),
+        "fn",
+        data,
+    )?;
     let prototype = c.prototype_rooted(original)?;
     c.set_prototype_rooted(promisified, prototype)?;
     let descriptor = custom_descriptor(c, promisified)?;
@@ -808,24 +1219,37 @@ fn custom_descriptor(c: &mut Context<'_>, value: RootId) -> Result<RootId, Roote
 }
 
 /// The promisified function: calls the original with a settling callback appended.
-pub(crate) fn promisified(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn promisified(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let original = get(c, data, "0")?;
     let names = get(c, data, "1")?;
     let promise = c.pending_promise_rooted()?;
     let settle_data = c.array_rooted(&[promise, names])?;
-    let settle = c.host_function_with_data(crate::host::shared_vm::operation!("utilPromisifySettle"), settle_data)?;
+    let settle = c.host_function_with_data(
+        crate::host::shared_vm::operation!("utilPromisifySettle"),
+        settle_data,
+    )?;
     let mut arguments = args.to_vec();
     arguments.push(settle);
     if let Err(error) = c.call_rooted(original, this, &arguments) {
-        let Some(exception) = error.exception else { return Err(error) };
+        let Some(exception) = error.exception else {
+            return Err(error);
+        };
         c.reject_promise_rooted(promise, exception)?;
     }
     Ok(promise)
 }
 
 /// The promisified callback `(err, ...values)`.
-pub(crate) fn promisify_settle(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn promisify_settle(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let promise = get(c, data, "0")?;
     let names = get(c, data, "1")?;
@@ -856,10 +1280,15 @@ pub(crate) fn close_promise(c: &mut Context<'_>, target: RootId) -> Result<RootI
     let promise = c.pending_promise_rooted()?;
     let undefined = c.undefined();
     let data = c.array_rooted(&[promise, undefined])?;
-    let settle = c.host_function_with_data(crate::host::shared_vm::operation!("utilPromisifySettle"), data)?;
+    let settle = c.host_function_with_data(
+        crate::host::shared_vm::operation!("utilPromisifySettle"),
+        data,
+    )?;
     let close = get(c, target, "close")?;
     if let Err(error) = c.call_rooted(close, target, &[settle]) {
-        let Some(exception) = error.exception else { return Err(error) };
+        let Some(exception) = error.exception else {
+            return Err(error);
+        };
         c.reject_promise_rooted(promise, exception)?;
     }
     Ok(promise)
@@ -897,20 +1326,33 @@ pub(crate) fn log(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Roo
 }
 
 /// `util.transferableAbortSignal(signal)`.
-pub(crate) fn transferable_abort_signal(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn transferable_abort_signal(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let signal = arg(c, args, 0);
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
     let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
     let class = get(c, global, "AbortSignal")?;
     if !c.is_object_rooted(signal)? || !c.instance_of_rooted(signal, class)? {
-        return Err(super::util_shared_vm::argument_type_error(c, signal, "signal", "AbortSignal")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            signal,
+            "signal",
+            "AbortSignal",
+        )?);
     }
     Ok(signal)
 }
 
 /// `util.transferableAbortController()`.
-pub(crate) fn transferable_abort_controller(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn transferable_abort_controller(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
     let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
@@ -921,7 +1363,11 @@ pub(crate) fn transferable_abort_controller(c: &mut Context<'_>, _: RootId, _: &
 /// `util.aborted(signal, resource)` (lib/internal/abort_controller.js, an async function):
 /// a promise that resolves with the `abort` event once `signal` aborts, at once if it has;
 /// an invalid argument rejects it.
-pub(crate) fn aborted(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn aborted(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let promise = c.pending_promise_rooted()?;
     if let Err(error) = settle_aborted(c, promise, args) {
         let Some(exception) = error.exception else {
@@ -932,24 +1378,40 @@ pub(crate) fn aborted(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result
     Ok(promise)
 }
 
-fn settle_aborted(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Result<(), RootedError> {
+fn settle_aborted(
+    c: &mut Context<'_>,
+    promise: RootId,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     let signal = arg(c, args, 0);
     let resource = arg(c, args, 1);
-    if c.rooted_value(signal).is_some_and(|value| value.is_undefined()) {
-        return Err(super::util_shared_vm::argument_type_error(c, signal, "signal", "AbortSignal")?);
+    if c.rooted_value(signal)
+        .is_some_and(|value| value.is_undefined())
+    {
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            signal,
+            "signal",
+            "AbortSignal",
+        )?);
     }
     super::util_shared_vm::validate_abort_signal(c, signal, "signal")?;
     // `validateObject(resource, 'resource', kValidateObjectAllowObjects)`: arrays and
     // functions pass.
     if !c.is_object_rooted(resource)? && !c.is_callable_rooted(resource)? {
-        return Err(super::util_shared_vm::argument_type_error(c, resource, "resource", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, resource, "resource", "Object",
+        )?);
     }
     let is_aborted = get(c, signal, "aborted")?;
     if c.truthy_rooted(is_aborted)? {
         let undefined = c.undefined();
         return c.resolve_promise_rooted(promise, undefined).map(drop);
     }
-    let resolve = c.host_function_with_data(crate::host::shared_vm::operation!("utilAbortedResolve"), promise)?;
+    let resolve = c.host_function_with_data(
+        crate::host::shared_vm::operation!("utilAbortedResolve"),
+        promise,
+    )?;
     let api = node_state(c)
         .borrow()
         .event_targets_api
@@ -962,7 +1424,11 @@ fn settle_aborted(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Resu
     Ok(())
 }
 
-pub(crate) fn aborted_resolve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn aborted_resolve(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let promise = c.host_function_data()?;
     let event = arg(c, args, 0);
     c.resolve_promise_rooted(promise, event)?;

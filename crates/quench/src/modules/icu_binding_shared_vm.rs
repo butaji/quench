@@ -22,11 +22,23 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     let result = c.object_rooted()?;
     for (name, op) in [
-        ("getConverter", crate::host::shared_vm::operation!("icuGetConverter")),
+        (
+            "getConverter",
+            crate::host::shared_vm::operation!("icuGetConverter"),
+        ),
         ("decode", crate::host::shared_vm::operation!("icuDecode")),
-        ("getStringWidth", crate::host::shared_vm::operation!("icuStringWidth")),
-        ("transcode", crate::host::shared_vm::operation!("icuTranscode")),
-        ("icuErrName", crate::host::shared_vm::operation!("icuErrorName")),
+        (
+            "getStringWidth",
+            crate::host::shared_vm::operation!("icuStringWidth"),
+        ),
+        (
+            "transcode",
+            crate::host::shared_vm::operation!("icuTranscode"),
+        ),
+        (
+            "icuErrName",
+            crate::host::shared_vm::operation!("icuErrorName"),
+        ),
     ] {
         let f = c.host_function(op)?;
         let key = c.string_rooted("name");
@@ -109,7 +121,11 @@ pub(crate) fn decode(
     let handle = args[0];
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[1])? else {
         let e = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, e, crate::modules::codes::INVALID_ARG_TYPE)?;
+        super::node_errors_shared_vm::decorate_type_error(
+            c,
+            e,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
         return Err(c.throw(e));
     };
     let flags = c.to_number(args[2])? as u32;

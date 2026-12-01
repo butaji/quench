@@ -5,6 +5,7 @@
 //! group's arms its enum's variants. The GC group's sub-kinds (`gc.rs`) and the
 //! atomics, which have no step group, still match opcodes.
 
+use super::wasm_table::copy_length_type;
 use super::*;
 use crate::staged::ConcreteWasm;
 use crate::staged::machine::MachineStage as _;
@@ -12,18 +13,19 @@ use crate::staged::wasm::{Width, integer_binary};
 use crate::staged::wasm_atomic::Atomic;
 use crate::staged::wasm_call::Call;
 use crate::staged::wasm_exception::Exception;
-use crate::staged::wasm_flow::Flow;
 use crate::staged::wasm_float::{convert, float_binary};
+use crate::staged::wasm_flow::Flow;
 use crate::staged::wasm_instance::Instance;
-use crate::staged::wasm_memory_bytes::write_memory;
 use crate::staged::wasm_machine::ConcreteMemory;
-use crate::staged::wasm_memory::{Memory, fill as memory_fill_rule, pages as memory_pages_rule, scalar_address};
+use crate::staged::wasm_memory::{
+    Memory, fill as memory_fill_rule, pages as memory_pages_rule, scalar_address,
+};
+use crate::staged::wasm_memory_bytes::write_memory;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
 use crate::staged::wasm_simd::{Simd, WasmSimd as _};
 use crate::staged::wasm_simd_concrete::{ConcreteSimd, execute};
 use crate::staged::wasm_step::{Family, Step};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
-use super::wasm_table::copy_length_type;
 
 mod gc;
 mod numeric;
@@ -60,8 +62,12 @@ impl Vm {
             }
             Step::Instance(step) => self.wasm_instance_step(f, i, step),
             Step::Memory(step) => self.wasm_memory_step(f, i, step),
-            Step::Gc(_) | Step::Call(Call::IndirectTarget | Call::RefFunc) => self.wasm_gc_arm(f, i),
-            Step::Call(Call::Known | Call::Reference) => unreachable!("the general loop makes calls"),
+            Step::Gc(_) | Step::Call(Call::IndirectTarget | Call::RefFunc) => {
+                self.wasm_gc_arm(f, i)
+            }
+            Step::Call(Call::Known | Call::Reference) => {
+                unreachable!("the general loop makes calls")
+            }
             Step::Exception(step) => self.wasm_exception_step(f, i, step),
             Step::Atomic(Atomic::Fence) => {
                 crate::wasm::atomic::fence();
@@ -87,7 +93,12 @@ impl Vm {
 
     /// A linear-memory step (`Memory`): the access's width and sign, the size and grow, and the
     /// bulk fill and copy.
-    fn wasm_memory_step(&mut self, f: usize, i: WideInstruction, step: Memory) -> Result<(), JsError> {
+    fn wasm_memory_step(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        step: Memory,
+    ) -> Result<(), JsError> {
         match step {
             Memory::Load(access) => self.wasm_direct_load(f, i, access),
             Memory::Store(access) => self.wasm_direct_store(f, i, access),
@@ -97,7 +108,12 @@ impl Vm {
     }
 
     /// `memory.size` and `memory.grow`: the size in pages, before a growth where the memory grows.
-    fn wasm_memory_pages_step(&mut self, f: usize, i: WideInstruction, step: Memory) -> Result<(), JsError> {
+    fn wasm_memory_pages_step(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        step: Memory,
+    ) -> Result<(), JsError> {
         let memory = self.read(f, i.register_b());
         let index_type = self.wasm_memory_index_type(memory)?;
         let pages = match step {
@@ -117,7 +133,12 @@ impl Vm {
 
     /// `memory.fill` and `memory.copy`: the length's type follows the memories' index types, and
     /// the range checks run before any byte moves.
-    fn wasm_memory_bulk_step(&mut self, f: usize, i: WideInstruction, step: Memory) -> Result<(), JsError> {
+    fn wasm_memory_bulk_step(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        step: Memory,
+    ) -> Result<(), JsError> {
         let destination = self.read(f, i.register_a());
         let source = self.read(f, i.register_b());
         let (output, input) = i.register_pair();
@@ -127,7 +148,9 @@ impl Vm {
             Memory::Fill => {
                 let length = self.wasm_index_operand(self.read(f, i.register_c()), index_type)?;
                 let byte = u64::from(Self::wasm_u32_operand(source)?);
-                self.wasm_memory_bulk(destination, |stage| memory_fill_rule(stage, output, byte, length))
+                self.wasm_memory_bulk(destination, |stage| {
+                    memory_fill_rule(stage, output, byte, length)
+                })
             }
             _ => {
                 // A copy's source is a memory too: its index type is derived once, for both the
@@ -146,7 +169,8 @@ impl Vm {
     fn wasm_tagged_memory_load(&mut self, f: usize, i: WideInstruction) -> Result<(), JsError> {
         let memory = self.read(f, i.register_b());
         let address = self.wasm_i64_operand(self.read(f, i.register_c()))? as u64;
-        let operator = crate::wasm::memory::MemoryLoad::from_tag(i.imm()).expect("validated memory load");
+        let operator =
+            crate::wasm::memory::MemoryLoad::from_tag(i.imm()).expect("validated memory load");
         let value = operator
             .read(&self.wasm_memory_bytes(memory)?, address)
             .map_err(JsError::wasm_trap_error)?;
@@ -160,7 +184,8 @@ impl Vm {
     fn wasm_tagged_memory_store(&mut self, f: usize, i: WideInstruction) -> Result<(), JsError> {
         let memory = self.read(f, i.register_b());
         let address = self.wasm_i64_operand(self.read(f, i.register_c()))? as u64;
-        let operator = crate::wasm::memory::MemoryStore::from_tag(i.imm()).expect("validated memory store");
+        let operator =
+            crate::wasm::memory::MemoryStore::from_tag(i.imm()).expect("validated memory store");
         let value = self.decode_wasm_value(self.read(f, i.register_a()), operator.value_type())?;
         let mut bytes = self.wasm_memory_mut(memory)?;
         write_memory(&mut bytes, operator, address, value).map_err(JsError::wasm_trap_error)
@@ -189,7 +214,9 @@ impl Vm {
                 self.write(f, i.result_register(), Value::from_bits(chosen));
             }
             Flow::Table => *pc += self.branch_table_case(f, i),
-            Flow::Unreachable => return Err(JsError::wasm_trap_error(crate::WasmTrap::Unreachable)),
+            Flow::Unreachable => {
+                return Err(JsError::wasm_trap_error(crate::WasmTrap::Unreachable));
+            }
             Flow::Return => {
                 let word = self.read(f, i.register_a()).to_bits();
                 return Ok(StepResult::Return(self.encode_bits64(word)));
@@ -201,10 +228,17 @@ impl Vm {
 
     /// The vector steps (`Simd`): an operator on lanes, a shuffle, the effective address of a
     /// vector access, and its load and store.
-    fn wasm_simd_step(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, step: Simd) -> Result<(), JsError> {
+    fn wasm_simd_step(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        step: Simd,
+    ) -> Result<(), JsError> {
         match step {
             Simd::Operator { selector } => {
-                let (kernel, _) = crate::wasm::simd::SimdKernel::of(selector).expect("validated SIMD operator");
+                let (kernel, _) =
+                    crate::wasm::simd::SimdKernel::of(selector).expect("validated SIMD operator");
                 let left = self.decode_wasm_value(self.read(f, i.register_b()), kernel.left)?;
                 let right = kernel
                     .right
@@ -240,13 +274,21 @@ impl Vm {
 
     /// The effective address of an access: the 32-bit address in `b` plus the constant's static
     /// offset, as 64 bits; a sum that wraps traps. The memory is in `c`.
-    fn wasm_address_step(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction) -> Result<(), JsError> {
+    fn wasm_address_step(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+    ) -> Result<(), JsError> {
         let memory = self.read(f, i.register_c());
         let index = self.wasm_memory_index(memory, self.read(f, i.register_b()))?;
         let Constant::WasmBits64(offset) = p.constants[i.constant_index()] else {
-            return Err(JsError::validation("invalid Wasm memory offset constant".into()));
+            return Err(JsError::validation(
+                "invalid Wasm memory offset constant".into(),
+            ));
         };
-        let effective = scalar_address(&mut ConcreteWasm, index, offset).map_err(JsError::wasm_trap_error)?;
+        let effective =
+            scalar_address(&mut ConcreteWasm, index, offset).map_err(JsError::wasm_trap_error)?;
         let value = self.encode_wasm_value(crate::WasmValue::I64(effective as i64));
         self.write(f, i.result_register(), value);
         Ok(())
@@ -254,14 +296,21 @@ impl Vm {
 
     /// The exception steps (`Exception`): building one, a catch's tag test and payload read, and
     /// `throw_ref`.
-    fn wasm_exception_step(&mut self, f: usize, i: WideInstruction, step: Exception) -> Result<(), JsError> {
+    fn wasm_exception_step(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        step: Exception,
+    ) -> Result<(), JsError> {
         match step {
             Exception::New => {
-                let value = self.wasm_exception_from_window(i, |vm, register| vm.read(f, register))?;
+                let value =
+                    self.wasm_exception_from_window(i, |vm, register| vm.read(f, register))?;
                 self.write(f, i.result_register(), value);
             }
             Exception::Match => {
-                let (exception, expected) = (self.read(f, i.register_b()), self.read(f, i.register_c()));
+                let (exception, expected) =
+                    (self.read(f, i.register_b()), self.read(f, i.register_c()));
                 let matches = self.wasm_exception_matches(exception, expected)?;
                 self.write(f, i.result_register(), Value::integer(i32::from(matches)));
             }
@@ -338,7 +387,9 @@ impl Vm {
         let result = operator
             .apply(bytes, address, value, replacement)
             .map_err(JsError::wasm_trap_error)?;
-        Ok(result.map(|value| self.encode_wasm_value(value)).unwrap_or(Value::UNDEFINED))
+        Ok(result
+            .map(|value| self.encode_wasm_value(value))
+            .unwrap_or(Value::UNDEFINED))
     }
 
     /// The exception the window of `i` builds, its tag and payload read with `read`.
@@ -369,7 +420,9 @@ impl Vm {
         rule: impl FnOnce(&mut ConcreteMemory<'_>) -> Result<(), crate::WasmTrap>,
     ) -> Result<(), JsError> {
         let Some(Cell::WasmMemory { bytes, .. }) = self.heap.get(memory) else {
-            return Err(JsError::validation("invalid mutable Wasm memory binding".into()));
+            return Err(JsError::validation(
+                "invalid mutable Wasm memory binding".into(),
+            ));
         };
         let mut guard = bytes.lock();
         rule(&mut ConcreteMemory { memory: &mut guard }).map_err(JsError::wasm_trap_error)

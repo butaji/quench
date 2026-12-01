@@ -21,7 +21,10 @@ fn an_array_without_extras_keeps_its_backing_in_its_payload_word() {
     assert!(!array.has_extras());
     assert_eq!({ array.object.payload }, elements.as_ptr() as u64);
     assert_eq!(staged_header(&array), elements.as_ptr() as u64);
-    assert_eq!(array.properties().into_parts().0 & VALUE_VEC_START_BITS, EMPTY_POSITION);
+    assert_eq!(
+        array.properties().into_parts().0 & VALUE_VEC_START_BITS,
+        EMPTY_POSITION
+    );
     assert_eq!(array.plain_storage_start(), None);
     assert_eq!(elements.owner_count(), 2);
     let copy = array.clone();
@@ -59,7 +62,10 @@ fn extras_take_an_arrays_backing_with_them() {
     assert_eq!(staged_header(&array), array.elements().as_ptr() as u64);
     assert_eq!(elements.owner_count(), 2);
     // A new array of an array's object with extras takes the new backing in them.
-    let rebuilt = ArrayObject::new(Object::clone(&copy), ArrayElements::from_slice(&[Value::integer(5)]));
+    let rebuilt = ArrayObject::new(
+        Object::clone(&copy),
+        ArrayElements::from_slice(&[Value::integer(5)]),
+    );
     assert!(rebuilt.has_extras());
     assert_eq!(values(&rebuilt), [Value::integer(5)]);
     assert_eq!(elements.owner_count(), 2);
@@ -70,7 +76,10 @@ fn extras_take_an_arrays_backing_with_them() {
 #[test]
 fn array_records_round_trip_through_a_snapshot_with_and_without_extras() {
     for extras in [false, true] {
-        let mut array = ArrayObject::fresh(Value::NULL, ArrayElements::from_slice(&[Value::integer(6), Value::NULL]));
+        let mut array = ArrayObject::fresh(
+            Value::NULL,
+            ArrayElements::from_slice(&[Value::integer(6), Value::NULL]),
+        );
         if extras {
             array.mark_indexed_descriptors();
         }
@@ -83,6 +92,9 @@ fn array_records_round_trip_through_a_snapshot_with_and_without_extras() {
         assert_eq!(restored.has_indexed_descriptors(), extras);
         assert_eq!(values(&restored), [Value::integer(6), Value::NULL]);
         assert_eq!(restored.elements().owner_count(), 1);
-        assert_eq!(restored.properties().into_parts().0 & VALUE_VEC_START_BITS, EMPTY_POSITION);
+        assert_eq!(
+            restored.properties().into_parts().0 & VALUE_VEC_START_BITS,
+            EMPTY_POSITION
+        );
     }
 }

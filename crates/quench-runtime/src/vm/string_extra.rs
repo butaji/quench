@@ -16,8 +16,8 @@ const ESCAPE_LATIN1_MAX: u16 = 0xff;
 const ESCAPE_WIDE_MARKER: u16 = b'u' as u16;
 const ESCAPE_BYTE_HEX_DIGITS: usize = 2;
 const ESCAPE_WIDE_HEX_DIGITS: usize = 4;
-use crate::units::{DECIMAL_RADIX, HEXADECIMAL_RADIX};
 use super::number_parse::{radix_digit_run, radix_digits_value, split_sign, trim_leading_space};
+use crate::units::{DECIMAL_RADIX, HEXADECIMAL_RADIX};
 /// Bits one hex digit spells.
 const HEX_DIGIT_BITS: u32 = HEXADECIMAL_RADIX.ilog2();
 /// A URI escape is `%` and two hex digits.
@@ -35,7 +35,8 @@ fn hex_digit(unit: u16) -> Option<u8> {
 
 fn append_escape_hex(output: &mut String, value: u16, digit_count: usize) {
     for shift in (0..digit_count).rev() {
-        let digit = ((value >> (shift as u32 * HEX_DIGIT_BITS)) & u16::from(HEX_NIBBLE_MASK)) as usize;
+        let digit =
+            ((value >> (shift as u32 * HEX_DIGIT_BITS)) & u16::from(HEX_NIBBLE_MASK)) as usize;
         output.push(HEX_DIGITS[digit] as char);
     }
 }
@@ -68,12 +69,13 @@ pub(super) fn unescape(value: &super::wtf16::JsString) -> super::wtf16::JsString
     let mut index = 0;
     while index < units.len() {
         if units[index] == b'%' as u16
-            && let Some(escaped) = unescape_escape(units, index) {
-                let (unit, width) = escaped;
-                output.push(unit);
-                index += width;
-                continue;
-            }
+            && let Some(escaped) = unescape_escape(units, index)
+        {
+            let (unit, width) = escaped;
+            output.push(unit);
+            index += width;
+            continue;
+        }
         output.push(units[index]);
         index += 1;
     }
@@ -157,7 +159,12 @@ pub(super) fn decode_uri(
     let output = match units {
         super::wtf16::Units::Ascii(bytes) => {
             let mut output = Vec::with_capacity(bytes.len().div_ceil(URI_ESCAPE_LEN));
-            decode_uri_units(bytes.len(), |index| u16::from(bytes[index]), component, &mut output)?;
+            decode_uri_units(
+                bytes.len(),
+                |index| u16::from(bytes[index]),
+                component,
+                &mut output,
+            )?;
             output
         }
         _ => {
@@ -220,7 +227,10 @@ fn decode_uri_escape(
         return Ok(end);
     }
     let mut sequence = [0; UTF8_MAX_WIDTH];
-    for (byte, escape) in sequence[..width].iter_mut().zip(escapes.step_by(URI_ESCAPE_LEN)) {
+    for (byte, escape) in sequence[..width]
+        .iter_mut()
+        .zip(escapes.step_by(URI_ESCAPE_LEN))
+    {
         *byte = escaped_byte(escape).ok_or(MALFORMED_URI_MESSAGE)?;
     }
     // UTF-8 validity rejects overlong forms, surrogates and code points past U+10FFFF,
@@ -302,7 +312,8 @@ pub(super) fn radix_text(number: f64, radix: u32, buffer: &mut [u8; RADIX_TEXT_C
     let fraction = value - integer;
     // Half the distance to the next double, at least the least positive one.
     let delta = (HALF_FRACTION * (next_double(value) - value)).max(next_double(0.0));
-    let (fraction_len, carried) = write_fraction_digits(fraction, delta, radix, &mut buffer[RADIX_POINT + 1..]);
+    let (fraction_len, carried) =
+        write_fraction_digits(fraction, delta, radix, &mut buffer[RADIX_POINT + 1..]);
     if carried {
         integer += 1.0;
     }
@@ -319,7 +330,12 @@ pub(super) fn radix_text(number: f64, radix: u32, buffer: &mut [u8; RADIX_TEXT_C
 /// point down. A digit is written while the fraction still exceeds `delta`, the half gap to the
 /// next double, which scales with each digit. Answers the digit count, and whether a round-up
 /// carried through every digit into the integer part.
-fn write_fraction_digits(mut fraction: f64, mut delta: f64, radix: u32, digits: &mut [u8]) -> (usize, bool) {
+fn write_fraction_digits(
+    mut fraction: f64,
+    mut delta: f64,
+    radix: u32,
+    digits: &mut [u8],
+) -> (usize, bool) {
     let base = f64::from(radix);
     if fraction < delta {
         return (0, false);
@@ -419,7 +435,11 @@ pub(super) fn with_radix_text<T>(number: f64, radix: u32, use_text: impl FnOnce(
 }
 
 /// The radix-`radix` digits of `integer` (|integer| < 2^53), written backwards into `buffer`.
-fn integer_radix_text(integer: i64, radix: u32, buffer: &mut [u8; INTEGER_RADIX_CAPACITY]) -> &[u8] {
+fn integer_radix_text(
+    integer: i64,
+    radix: u32,
+    buffer: &mut [u8; INTEGER_RADIX_CAPACITY],
+) -> &[u8] {
     let base = u64::from(radix);
     let mut magnitude = integer.unsigned_abs();
     let mut start = buffer.len();

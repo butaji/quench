@@ -15,7 +15,7 @@ use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::{
     cell::{Cell, RefCell},
-    ffi::{c_char, c_void, CStr, CString},
+    ffi::{CStr, CString, c_char, c_void},
     sync::Arc,
 };
 
@@ -146,7 +146,8 @@ impl Env {
             weak_map_set: c.retain(set)?,
             weak_map_delete: c.retain(delete)?,
             instance_data: Cell::new(None),
-            cleanup_hooks: Default::default(), open_callback_scopes: Cell::new(0),
+            cleanup_hooks: Default::default(),
+            open_callback_scopes: Cell::new(0),
             external_memory: Cell::new(0),
             finalizers: RefCell::new(Vec::new()),
             events: work::new_events().map_err(RootedError::host)?,
@@ -155,8 +156,10 @@ impl Env {
         });
         let env = Box::into_raw(env);
         ENVS.with(|envs| envs.borrow_mut().push(env));
-        node_state(c).borrow_mut()
-            .poll_on(crate::host::node_host::PollSlot::Napi, |runtime, program, _| work::poll(runtime, program));
+        node_state(c).borrow_mut().poll_on(
+            crate::host::node_host::PollSlot::Napi,
+            |runtime, program, _| work::poll(runtime, program),
+        );
         Ok(env)
     }
 
@@ -363,7 +366,11 @@ pub(crate) fn dlopen(
             "{filename}: native addons need a dynamically linked quench; this build links \
              the C runtime statically, and the addon's libc would run beside it"
         );
-        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
+        return Err(errors::coded_error(
+            c,
+            crate::modules::codes::DLOPEN_FAILED,
+            &message,
+        ));
     }
     REGISTERED.with(|registered| registered.set(None));
     // SAFETY: loading a native library runs its constructors, which is the purpose of dlopen.
@@ -378,7 +385,11 @@ pub(crate) fn dlopen(
                 .to_string_lossy()
                 .into_owned()
         };
-        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
+        return Err(errors::coded_error(
+            c,
+            crate::modules::codes::DLOPEN_FAILED,
+            &message,
+        ));
     }
     let register = REGISTERED.with(Cell::take).or_else(|| {
         // SAFETY: dlsym on the live handle; the symbol is the documented registration entry.
@@ -388,7 +399,11 @@ pub(crate) fn dlopen(
     });
     let Some(register) = register else {
         let message = format!("Module did not self-register: '{filename}'.");
-        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
+        return Err(errors::coded_error(
+            c,
+            crate::modules::codes::DLOPEN_FAILED,
+            &message,
+        ));
     };
     let env = Env::new(c, &filename, declared_api_version(library))?;
     let returned = enter(c, env, |env| {
@@ -417,12 +432,15 @@ static EXPORTS: &[&[ExportedSymbol]] = &[
     work::EXPORTS,
 ];
 
-pub(crate) use functions::invoke;
 pub(crate) use cleanup::run_cleanup_hooks;
+pub(crate) use functions::invoke;
 pub(crate) use work::{drain, has_work, promise_executor};
 
 /// The linker interface derives from the same declarations as the C functions.
 /// Names are compiler-only; execution support retains just the address table.
 pub(crate) fn exported_symbol_names() -> impl Iterator<Item = &'static str> {
-    EXPORTS.iter().flat_map(|symbols| symbols.iter()).map(|symbol| symbol.name)
+    EXPORTS
+        .iter()
+        .flat_map(|symbols| symbols.iter())
+        .map(|symbol| symbol.name)
 }

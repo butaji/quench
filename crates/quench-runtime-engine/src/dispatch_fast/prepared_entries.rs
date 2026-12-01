@@ -40,7 +40,10 @@ pub(super) fn push_prepared_in_lane(
 #[inline(always)]
 pub(super) fn admits_callback(stack: &LaneStack, room: usize) -> bool {
     quench_runtime::staged::call_callback::concrete_admit_callback(
-        stack.activation_count() as u64, stack.activation_limit.get() as u64, stack.values.room() as u64, room as u64,
+        stack.activation_count() as u64,
+        stack.activation_limit.get() as u64,
+        stack.values.room() as u64,
+        room as u64,
     )
 }
 
@@ -48,7 +51,11 @@ pub(super) fn admits_callback(stack: &LaneStack, room: usize) -> bool {
 /// stack's top with `room`, whose address it answers for the entry to fill. `None`, which
 /// changes nothing, where the lane stack lacks room.
 #[inline(always)]
-pub(super) fn admit_prepared_in_lane(cx: *mut LaneContext, activation: &Activation, room: usize) -> Option<*mut Value> {
+pub(super) fn admit_prepared_in_lane(
+    cx: *mut LaneContext,
+    activation: &Activation,
+    room: usize,
+) -> Option<*mut Value> {
     let stack = &mut unsafe { vm(cx) }.lane_stack;
     if !admits_callback(stack, room) {
         return None;
@@ -64,7 +71,11 @@ pub(super) fn admit_prepared_in_lane(cx: *mut LaneContext, activation: &Activati
 
 /// `admit_prepared_in_lane` of a callback's plain header (`LaneStack::push_callback_header`).
 #[inline(always)]
-pub(super) fn admit_callback_header(cx: *mut LaneContext, header: &CallbackHeader, room: usize) -> Option<*mut Value> {
+pub(super) fn admit_callback_header(
+    cx: *mut LaneContext,
+    header: &CallbackHeader,
+    room: usize,
+) -> Option<*mut Value> {
     let stack = &mut unsafe { vm(cx) }.lane_stack;
     if !admits_callback(stack, room) {
         return None;
@@ -91,7 +102,9 @@ pub(super) unsafe fn enter_prepared_in_lane(
     // The callback family's window row (`staged::call_callback::fill_callback`).
     quench_runtime::staged::call_callback::fill_callback(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-        registers.expose_provenance() as u64, args.as_ptr().expose_provenance() as u64, entry.window(),
+        registers.expose_provenance() as u64,
+        args.as_ptr().expose_provenance() as u64,
+        entry.window(),
     );
     unsafe { enter_filled_in_lane(cx, entry, registers) }
 }
@@ -141,11 +154,15 @@ pub(super) unsafe fn reenter_prepared_values_in_lane<const N: usize>(
                 && Registers(registers).this() == entry.this
                 && Registers(registers).env() == entry.env
                 && Registers(registers).capture() == entry.capture
-                && vm(cx).lane_stack.top_frame().is_some_and(|frame| frame.window_ptr() == registers),
+                && vm(cx)
+                    .lane_stack
+                    .top_frame()
+                    .is_some_and(|frame| frame.window_ptr() == registers),
             "a returning activation's context is its own"
         );
         let vm = vm(cx);
-        vm.programs.record_js_jit_lane_entry(entry.program, entry.function);
+        vm.programs
+            .record_js_jit_lane_entry(entry.program, entry.function);
         // SAFETY: the program store keeps a derived view alive with its program.
         (*entry.view).start()
     }
@@ -165,7 +182,9 @@ pub(super) unsafe fn fill_prepared_values_in_lane<const N: usize>(
     // The callback family's window row of held words (`staged::call_callback::fill_callback_words`).
     quench_runtime::staged::call_callback::fill_callback_words(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-        registers.expose_provenance() as u64, values.map(Value::to_bits), entry.window(),
+        registers.expose_provenance() as u64,
+        values.map(Value::to_bits),
+        entry.window(),
     );
     registers
 }
@@ -181,16 +200,25 @@ pub(super) unsafe fn enter_filled_in_lane(
     registers: *mut Value,
 ) -> Ip {
     let vm = unsafe { vm(cx) };
-    unsafe { vm.lane_stack.values.set_top(registers.add(entry.size + lane_values::CONTEXT)) };
+    unsafe {
+        vm.lane_stack
+            .values
+            .set_top(registers.add(entry.size + lane_values::CONTEXT))
+    };
     install_entry_in_lane(cx, entry, registers);
-    vm.programs.record_js_jit_lane_entry(entry.program, entry.function);
+    vm.programs
+        .record_js_jit_lane_entry(entry.program, entry.function);
     // SAFETY: the program store keeps a derived view alive with its program.
     unsafe { (*entry.view).start() }
 }
 
 /// The context made `entry`'s callee's, running over the window at `registers`, wherever it lies.
 #[inline(always)]
-pub(super) fn install_entry_in_lane(cx: *mut LaneContext, entry: &PreparedEntry, registers: *mut Value) {
+pub(super) fn install_entry_in_lane(
+    cx: *mut LaneContext,
+    entry: &PreparedEntry,
+    registers: *mut Value,
+) {
     // SAFETY: the program store keeps a derived view alive with its program.
     unsafe {
         (*cx).registers = Registers(registers);
@@ -199,9 +227,15 @@ pub(super) fn install_entry_in_lane(cx: *mut LaneContext, entry: &PreparedEntry,
     // The callback family's context row (`staged::call_callback::install_callback`).
     let context = entry.context();
     // SAFETY: the running lane's context; the program store keeps the view alive.
-    note_lane_this(unsafe { vm(cx) }, Value::from_bits(context.this), || unsafe { (*entry.view).this_rows });
+    note_lane_this(
+        unsafe { vm(cx) },
+        Value::from_bits(context.this),
+        || unsafe { (*entry.view).this_rows },
+    );
     quench_runtime::staged::call_callback::install_callback(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()), registers.expose_provenance() as u64, context,
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        registers.expose_provenance() as u64,
+        context,
     );
 }
 
@@ -226,7 +260,11 @@ pub(super) unsafe fn enter_suspended_in_lane(
 
 /// Counts a leave of a lane body at a place its body had not named before on the field sites of
 /// the instruction there (`Vm::note_field_leave`): a place counts once per body.
-pub(super) fn note_leave_in_lane(cx: *mut LaneContext, function: u32, (inlined, pc): (Option<u32>, usize)) {
+pub(super) fn note_leave_in_lane(
+    cx: *mut LaneContext,
+    function: u32,
+    (inlined, pc): (Option<u32>, usize),
+) {
     let function = inlined.unwrap_or(function);
     // SAFETY: the running lane's VM and program.
     unsafe { vm(cx).note_field_leave(&*(*cx).code, function, pc) };

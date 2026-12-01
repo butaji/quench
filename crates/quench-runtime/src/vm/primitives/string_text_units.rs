@@ -4,9 +4,12 @@ use super::*;
 
 impl Vm {
     /// The receiver string, sharing its units rather than copying them.
-    pub(super) fn string_receiver_text(&self, value: Value) -> Result<super::super::wtf16::JsString, JsError> {
+    pub(super) fn string_receiver_text(
+        &self,
+        value: Value,
+    ) -> Result<super::super::wtf16::JsString, JsError> {
         match self.heap.get(value) {
-            _ if let Some(text) = self.heap.string(value)  => Ok(text.clone()),
+            _ if let Some(text) = self.heap.string(value) => Ok(text.clone()),
             _ => Err(JsError("string method receiver is not a string".into())),
         }
     }
@@ -25,12 +28,21 @@ impl Vm {
     /// ToString and the position's ToNumber run in that order, each possibly running guest code.
     /// The search itself is `staged::string_search::search` from the clamped position, as the in-place
     /// body makes it.
-    pub(super) fn string_search_general(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn string_search_general(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let Some(receiver) = self.heap.string(this).cloned() else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let search_value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let is_regexp_checked = matches!(native, Native::StringIncludes | Native::StringStartsWith | Native::StringEndsWith);
+        let is_regexp_checked = matches!(
+            native,
+            Native::StringIncludes | Native::StringStartsWith | Native::StringEndsWith
+        );
         if is_regexp_checked && self.regexp_is_regexp(p, search_value)? {
             return Err(self.type_error(p, "search string cannot be a RegExp".into()));
         }
@@ -41,12 +53,20 @@ impl Vm {
             _ => crate::staged::string_search::search_default(native, length),
         };
         let position = crate::staged::string_search::clamped_position(native, number, length);
-        Ok(crate::staged::string_search::search(native, receiver.units(), search.units(), position))
+        Ok(crate::staged::string_search::search(
+            native,
+            receiver.units(),
+            search.units(),
+            position,
+        ))
     }
 
     /// `String.fromCharCode` of Numbers, whose ToNumber runs no guest code; `None` when any
     /// argument is another value.
-    #[expect(clippy::wrong_self_convention, reason = "named for `String.fromCharCode`; allocates its result on the VM heap")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for `String.fromCharCode`; allocates its result on the VM heap"
+    )]
     pub fn from_char_code_numbers(&mut self, args: &[Value]) -> Option<Value> {
         // One code unit, as `fromCharCode(byte)` in a decode loop: its string with no list.
         if let [value] = args {
@@ -58,7 +78,11 @@ impl Vm {
         }
         let units = args
             .iter()
-            .map(|value| value.as_number().map(crate::staged::strings::from_char_code_unit))
+            .map(|value| {
+                value
+                    .as_number()
+                    .map(crate::staged::strings::from_char_code_unit)
+            })
             .collect::<Option<smallvec::SmallVec<[u16; 32]>>>()?;
         self.string_from_units(&units).ok()
     }
@@ -84,6 +108,7 @@ impl Vm {
     pub(in crate::vm) fn ascii_byte_string(&mut self, byte: u8) -> Value {
         // The byte's shared string once made (`Heap::alloc_unit_run`), with no string built
         // to find it.
-        self.heap.alloc_unit_run(super::super::wtf16::Units::Ascii(&[byte]))
+        self.heap
+            .alloc_unit_run(super::super::wtf16::Units::Ascii(&[byte]))
     }
 }

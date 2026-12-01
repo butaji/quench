@@ -52,11 +52,27 @@ pub struct Config {
 
 impl Config {
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(ROOT_DEPTH).map(Path::to_path_buf).ok_or("the gate crate lies outside its workspace")?;
-        let target = root.join(env::var_os(TARGET_VARIABLE).unwrap_or_else(|| DEFAULT_TARGET.into()));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(ROOT_DEPTH)
+            .map(Path::to_path_buf)
+            .ok_or("the gate crate lies outside its workspace")?;
+        let target =
+            root.join(env::var_os(TARGET_VARIABLE).unwrap_or_else(|| DEFAULT_TARGET.into()));
         let jobs = thread::available_parallelism().map_or(1, NonZeroUsize::get);
         let jetstream = root.join(DEFAULT_JETSTREAM);
-        let mut config = Self { jobs, quick: false, record: false, passed: false, only: None, strict: false, suites: false, root, target, jetstream };
+        let mut config = Self {
+            jobs,
+            quick: false,
+            record: false,
+            passed: false,
+            only: None,
+            strict: false,
+            suites: false,
+            root,
+            target,
+            jetstream,
+        };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             config.apply(&arg, &mut args)?;
@@ -73,10 +89,30 @@ impl Config {
             STRICT_FLAG => self.strict = true,
             SUITES_FLAG => self.suites = true,
             name if !name.starts_with('-') => self.only = Some(name.to_owned()),
-            ONLY_FLAG => self.only = Some(args.next().ok_or_else(|| format!("{ONLY_FLAG} needs a step name"))?),
-            JETSTREAM_FLAG => self.jetstream = self.root.join(args.next().ok_or_else(|| format!("{JETSTREAM_FLAG} needs a directory"))?),
-            JOBS_FLAG => self.jobs = args.next().and_then(|jobs| jobs.parse().ok()).filter(|jobs| *jobs > 0).ok_or_else(|| format!("{JOBS_FLAG} needs a positive number"))?,
-            other => return Err(format!("unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{JETSTREAM_FLAG} DIR]")),
+            ONLY_FLAG => {
+                self.only = Some(
+                    args.next()
+                        .ok_or_else(|| format!("{ONLY_FLAG} needs a step name"))?,
+                )
+            }
+            JETSTREAM_FLAG => {
+                self.jetstream = self.root.join(
+                    args.next()
+                        .ok_or_else(|| format!("{JETSTREAM_FLAG} needs a directory"))?,
+                )
+            }
+            JOBS_FLAG => {
+                self.jobs = args
+                    .next()
+                    .and_then(|jobs| jobs.parse().ok())
+                    .filter(|jobs| *jobs > 0)
+                    .ok_or_else(|| format!("{JOBS_FLAG} needs a positive number"))?
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{JETSTREAM_FLAG} DIR]"
+                ));
+            }
         }
         Ok(())
     }
@@ -96,7 +132,10 @@ impl Config {
         if path.exists() {
             return Ok(path);
         }
-        Err(format!("{} is not built: run the gate without --quick, or `cargo build --profile {PROFILE} --bin {name}`", path.display()))
+        Err(format!(
+            "{} is not built: run the gate without --quick, or `cargo build --profile {PROFILE} --bin {name}`",
+            path.display()
+        ))
     }
 
     /// A command that runs in the repository root.
@@ -114,7 +153,10 @@ impl Config {
     /// `cargo <subcommand> --profile <profile> -j<jobs>` in the repository root.
     pub fn cargo_in(&self, subcommand: &str, profile: &str) -> Command {
         let mut command = self.command("cargo");
-        command.arg(subcommand).args(["--profile", profile]).arg(format!("-j{}", self.jobs));
+        command
+            .arg(subcommand)
+            .args(["--profile", profile])
+            .arg(format!("-j{}", self.jobs));
         command
     }
 }

@@ -50,10 +50,7 @@ pub(crate) fn register(
         });
     Ok(())
 }
-pub(crate) fn owner(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-) -> Result<usize, RootedError> {
+pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<usize, RootedError> {
     if let Some(index) = find_owner(context, socket)? {
         return Ok(index);
     }

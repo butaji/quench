@@ -1,4 +1,3 @@
-
 /// `ShadowRealm.prototype.importValue`'s length: its specifier and export name.
 const IMPORT_VALUE_LENGTH: f64 = 2.0;
 use super::*;
@@ -29,12 +28,14 @@ impl Vm {
         constructor: Value,
         object_prototype: Value,
     ) -> Result<Value, JsError> {
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         for (name, native, length) in [
             ("evaluate", Native::ShadowRealmEvaluate, 1.0),
-            ("importValue", Native::ShadowRealmImportValue, IMPORT_VALUE_LENGTH),
+            (
+                "importValue",
+                Native::ShadowRealmImportValue,
+                IMPORT_VALUE_LENGTH,
+            ),
         ] {
             let method = self.native_with_realm(native, Value::NULL, global);
             self.set_builtin_function_name(method, name)?;
@@ -210,8 +211,9 @@ impl Vm {
         p: &ResidualProgram,
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let prototype =
-            self.prototype_from_new_target(p, new_target, |vm, p, realm| vm.realm_constructor_prototype(p, realm, "ShadowRealm", None))?;
+        let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
+            vm.realm_constructor_prototype(p, realm, "ShadowRealm", None)
+        })?;
         let prototype_root = self.heap.root(prototype);
         let caller_root = self.heap.root(self.realm.globals);
         let result = (|| {
@@ -245,7 +247,6 @@ impl Vm {
         self.heap.release_root(prototype_root);
         result
     }
-
 }
 
 /// The attributes of a builtin function's `length`: non-enumerable and configurable, writable

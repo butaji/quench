@@ -9,12 +9,19 @@ fn symbol_records_live_while_named_and_free_their_descriptions() {
         let kept = heap.alloc_symbol(SymbolData::public(Some("kept".to_owned())));
         let dead = heap.alloc_symbol(SymbolData::public(Some("dead".to_owned())));
         assert!(heap.is_symbol(kept) && heap.is_symbol(dead));
-        assert!(!heap.is_symbol(Value::heap(0)), "a legacy cell is never a symbol record");
+        assert!(
+            !heap.is_symbol(Value::heap(0)),
+            "a legacy cell is never a symbol record"
+        );
         collect_minor(heap, [kept]);
         assert!(heap.is_live(kept) && !heap.is_live(dead));
         heap.collect([kept]);
         assert!(heap.is_live(kept) && !heap.is_live(dead));
-        assert_eq!(heap.symbol_data(kept).and_then(|symbol| symbol.description.as_deref()), Some("kept"));
+        assert_eq!(
+            heap.symbol_data(kept)
+                .and_then(|symbol| symbol.description.as_deref()),
+            Some("kept")
+        );
         assert!(heap.symbol_data(dead).is_none());
     });
 }
@@ -62,7 +69,14 @@ fn a_full_collection_sweeping_strings_on_a_worker_matches_the_serial_sweep() {
 }
 
 /// One round of strings: a rope, parts and their texts, kept or dead by position.
-fn alloc_string_round(heap: &mut Heap, i: usize, shared: &JsString, wide: &JsString, kept: &mut Vec<Value>, dead: &mut Vec<Value>) {
+fn alloc_string_round(
+    heap: &mut Heap,
+    i: usize,
+    shared: &JsString,
+    wide: &JsString,
+    kept: &mut Vec<Value>,
+    dead: &mut Vec<Value>,
+) {
     use crate::vm::wtf16::Parts;
     let mut rope = JsString::from_str(&"r".repeat(1024));
     rope.push_js_string(shared);
@@ -76,17 +90,32 @@ fn alloc_string_round(heap: &mut Heap, i: usize, shared: &JsString, wide: &JsStr
     ];
     for (position, string) in strings.into_iter().enumerate() {
         let value = heap.alloc_string(string);
-        if (i + position) % 2 == 0 { kept.push(value) } else { dead.push(value) }
+        if (i + position) % 2 == 0 {
+            kept.push(value)
+        } else {
+            dead.push(value)
+        }
     }
     // Parts are ASCII strings (`Vm::string_of_parts`).
     let mut parts = Parts::EMPTY;
-    let (first, second) = (heap.alloc_string(JsString::from_str("part one")), heap.alloc_string(JsString::from_str(&"p".repeat(64))));
+    let (first, second) = (
+        heap.alloc_string(JsString::from_str("part one")),
+        heap.alloc_string(JsString::from_str(&"p".repeat(64))),
+    );
     kept.extend([first, second]);
-    let Some(HeapReference::StringRecord(first)) = first.heap_reference() else { unreachable!() };
-    let Some(HeapReference::StringRecord(second)) = second.heap_reference() else { unreachable!() };
+    let Some(HeapReference::StringRecord(first)) = first.heap_reference() else {
+        unreachable!()
+    };
+    let Some(HeapReference::StringRecord(second)) = second.heap_reference() else {
+        unreachable!()
+    };
     assert!(parts.push_text(first) && parts.push_text(second) && parts.push_number(i as f64));
     let value = heap.alloc_parts_string(parts);
-    if i % 3 == 0 { kept.push(value) } else { dead.push(value) }
+    if i % 3 == 0 {
+        kept.push(value)
+    } else {
+        dead.push(value)
+    }
 }
 
 /// The strings of 300 rounds swept by one full collection, on a worker or not: the live string
@@ -108,15 +137,26 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
     }
     let texts: Vec<String> = kept
         .iter()
-        .map(|&value| heap.string(value).map_or_else(String::new, JsString::to_host_owned))
+        .map(|&value| {
+            heap.string(value)
+                .map_or_else(String::new, JsString::to_host_owned)
+        })
         .collect();
     heap.collect_with_object_roots(kept.iter().copied(), |_, _, _, _, _| {}, None, None, true);
     assert!(kept.iter().all(|&value| heap.is_live(value)));
     assert!(dead.iter().all(|&value| !heap.is_live(value)));
-    assert!(dead.iter().all(|&value| heap.string_atom(value).is_none()), "a dead string's atom is forgotten");
+    assert!(
+        dead.iter().all(|&value| heap.string_atom(value).is_none()),
+        "a dead string's atom is forgotten"
+    );
     assert!(kept.iter().all(|&value| heap.string_atom(value).is_some()));
     for (&value, text) in kept.iter().zip(&texts) {
-        assert_eq!(&heap.string(value).map_or_else(String::new, JsString::to_host_owned), text);
+        assert_eq!(
+            &heap
+                .string(value)
+                .map_or_else(String::new, JsString::to_host_owned),
+            text
+        );
     }
     assert_eq!(shared.to_host_owned(), "s".repeat(200));
     (heap.string_records.live_count(), heap.payload_bytes)

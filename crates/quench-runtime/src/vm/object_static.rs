@@ -7,14 +7,13 @@ use super::*;
 mod for_in_keys;
 pub(super) use for_in_keys::ForInMemo;
 
-mod object_construction;
-mod prototype_methods;
 mod class_fields;
-mod property_definition;
 mod for_in_enumeration;
+mod object_construction;
+mod property_definition;
+mod prototype_methods;
 
 impl Vm {
-
     pub fn call_object_native(
         &mut self,
         p: &ResidualProgram,
@@ -88,7 +87,11 @@ impl Vm {
     }
 
     /// The `Object` call: a boxed value, or a new object for a nullish argument.
-    fn object_constructor_call(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn object_constructor_call(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         if value.is_null() || value.is_undefined() {
             Ok(self.object())
@@ -153,7 +156,11 @@ impl Vm {
 
     /// `Object.create` of the prototype argument, with the property descriptors of the second
     /// argument defined when it is given.
-    fn object_create_call(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn object_create_call(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let proto = args.first().copied().unwrap_or(Value::UNDEFINED);
         let Some(object) = self.object_create(proto) else {
             return Err(JsError("Object prototype is not an object".into()));
@@ -167,7 +174,11 @@ impl Vm {
     }
 
     /// `Object.hasOwn` of the target (nullish is an error) and the key argument.
-    fn object_has_own_call(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn object_has_own_call(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let target = args.first().copied().unwrap_or(Value::UNDEFINED);
         if target.is_null() || target.is_undefined() {
             return Err(self.type_error(p, "Object.hasOwn target is nullish".into()));

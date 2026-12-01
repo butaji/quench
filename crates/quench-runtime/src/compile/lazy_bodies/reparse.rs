@@ -2,7 +2,9 @@
 use super::{parse, stand_in};
 use crate::compile::first_call::{FreeNameCheck, FreeNames};
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{ArrowFunctionBody, ArrowFunctionExpression, Expression, Function, Program, Statement};
+use oxc_ast::ast::{
+    ArrowFunctionBody, ArrowFunctionExpression, Expression, Function, Program, Statement,
+};
 use oxc_span::SourceType;
 use rustc_hash::FxHashSet;
 
@@ -29,7 +31,9 @@ impl<'a> Reparsed<'a> {
     /// Where the body of the function, or of the arrow, parsed again starts.
     fn own_body_start(program: &Program<'a>) -> Option<u32> {
         use crate::compile::replay::{wrapped_arrow, wrapped_class_method, wrapped_object_method};
-        if let Some(function) = Self::function_of(program).or_else(|| wrapped_object_method(program)) {
+        if let Some(function) =
+            Self::function_of(program).or_else(|| wrapped_object_method(program))
+        {
             return function.body.as_ref().map(|body| body.span.start);
         }
         if let Some(method) = wrapped_class_method(program) {
@@ -47,10 +51,12 @@ impl<'a> Reparsed<'a> {
             Statement::FunctionDeclaration(function) => Some(function),
             Statement::ExpressionStatement(statement) => match &mut statement.expression {
                 Expression::FunctionExpression(function) => Some(function),
-                Expression::ParenthesizedExpression(parenthesized) => match &mut parenthesized.expression {
-                    Expression::FunctionExpression(function) => Some(function),
-                    _ => None,
-                },
+                Expression::ParenthesizedExpression(parenthesized) => {
+                    match &mut parenthesized.expression {
+                        Expression::FunctionExpression(function) => Some(function),
+                        _ => None,
+                    }
+                }
                 _ => None,
             },
             _ => None,
@@ -60,10 +66,12 @@ impl<'a> Reparsed<'a> {
     fn function_of<'p>(program: &'p Program<'a>) -> Option<&'p Function<'a>> {
         match program.body.first()? {
             Statement::FunctionDeclaration(function) => Some(function),
-            Statement::ExpressionStatement(statement) => match statement.expression.without_parentheses() {
-                Expression::FunctionExpression(function) => Some(function),
-                _ => None,
-            },
+            Statement::ExpressionStatement(statement) => {
+                match statement.expression.without_parentheses() {
+                    Expression::FunctionExpression(function) => Some(function),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -96,12 +104,30 @@ pub(in crate::compile) fn parse_chunk<'a>(
     let mut skim = |body: oxc_parser::SkimmedBody<'_>| names.borrow_mut().skim(body, text);
     // SAFETY: `skim` lives through the parse, which alone calls it.
     let skim = unsafe { oxc_parser::LazyBodySkim::new(&mut skim) };
-    parse(allocator, text, SourceType::script().with_typescript(typescript), Some(offset + 1), None, Some(skim), inherited_strict, false, crate::compile::annex_b_targets::Recognize::No, None, Some(declared))
+    parse(
+        allocator,
+        text,
+        SourceType::script().with_typescript(typescript),
+        Some(offset + 1),
+        None,
+        Some(skim),
+        inherited_strict,
+        false,
+        crate::compile::annex_b_targets::Recognize::No,
+        None,
+        Some(declared),
+    )
 }
 
 /// The bodies of `program`, a function's text parsed again at `offset`, which the load released
 /// (`starts`, in the program's text, `delta` past it) stand in, but the function's own.
-fn stand_in_recorded<'a>(allocator: &'a Allocator, program: &mut Program<'a>, starts: impl Iterator<Item = u32>, (offset, delta): (u32, u32), len: usize) {
+fn stand_in_recorded<'a>(
+    allocator: &'a Allocator,
+    program: &mut Program<'a>,
+    starts: impl Iterator<Item = u32>,
+    (offset, delta): (u32, u32),
+    len: usize,
+) {
     let own = Reparsed::own_body_start(program);
     let inside: FxHashSet<u32> = starts
         .map(|start| start.wrapping_sub(delta))
@@ -129,7 +155,11 @@ pub(in crate::compile) fn reparse<'a>(
         Nesting::Parse(found, direct) => {
             let from = delta.wrapping_add(offset + 1);
             if let Some(to) = from.checked_add((text.len() as u32).saturating_sub(offset + 1)) {
-                known.extend(found.ends_in(from..to).map(|(start, end)| (start.wrapping_sub(delta), end.wrapping_sub(delta))));
+                known.extend(
+                    found
+                        .ends_in(from..to)
+                        .map(|(start, end)| (start.wrapping_sub(delta), end.wrapping_sub(delta))),
+                );
             }
             (Some(FreeNameCheck::new(found, delta, direct)), None)
         }
@@ -144,20 +174,53 @@ pub(in crate::compile) fn reparse<'a>(
         }
         true
     };
-    let mut skim = |body: oxc_parser::SkimmedBody<'_>| names.borrow_mut().as_mut().is_some_and(|names| names.skim(body, text));
+    let mut skim = |body: oxc_parser::SkimmedBody<'_>| {
+        names
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|names| names.skim(body, text))
+    };
     // A direct eval's chunk skims the bodies inside it and checks none (`FreeNameCheck::checks`);
     // any other parse checks them, recognized where it can be, and skips the known ones unread.
     let checks = names.borrow().as_ref().is_none_or(FreeNameCheck::checks);
-    let skips = (checks && lazy_from.is_some() && !known.is_empty() && crate::trace::Dev::Recognize.value() != Some("noskip"))
-        // SAFETY: `skip` lives through the parse, which alone calls it.
-        .then(|| unsafe { oxc_parser::LazyBodySkip::new(&skip) });
+    let skips = (checks
+        && lazy_from.is_some()
+        && !known.is_empty()
+        && crate::trace::Dev::Recognize.value() != Some("noskip"))
+    // SAFETY: `skip` lives through the parse, which alone calls it.
+    .then(|| unsafe { oxc_parser::LazyBodySkip::new(&skip) });
     // SAFETY: `check` and `skim` live through the parse, which alone calls them.
-    let check = lazy_from.filter(|_| checks).map(|_| unsafe { oxc_parser::LazyBodyCheck::new(&mut check) });
-    let skim = lazy_from.filter(|_| !checks).map(|_| unsafe { oxc_parser::LazyBodySkim::new(&mut skim) });
-    let mut declared = crate::bytecode::DeclaredTypes { type_names: saved_names, ..Default::default() };
-    let mut parsed = parse(allocator, text, source_type, lazy_from, check, skim, false, false, crate::compile::annex_b_targets::Recognize::All, skips, Some(&mut declared));
+    let check = lazy_from
+        .filter(|_| checks)
+        .map(|_| unsafe { oxc_parser::LazyBodyCheck::new(&mut check) });
+    let skim = lazy_from
+        .filter(|_| !checks)
+        .map(|_| unsafe { oxc_parser::LazyBodySkim::new(&mut skim) });
+    let mut declared = crate::bytecode::DeclaredTypes {
+        type_names: saved_names,
+        ..Default::default()
+    };
+    let mut parsed = parse(
+        allocator,
+        text,
+        source_type,
+        lazy_from,
+        check,
+        skim,
+        false,
+        false,
+        crate::compile::annex_b_targets::Recognize::All,
+        skips,
+        Some(&mut declared),
+    );
     if let Some(starts) = recorded {
-        stand_in_recorded(allocator, &mut parsed.program, starts.iter().copied(), (offset, delta), text.len());
+        stand_in_recorded(
+            allocator,
+            &mut parsed.program,
+            starts.iter().copied(),
+            (offset, delta),
+            text.len(),
+        );
     }
     // The early checks passed before code generation (`BodyFacts::check`); the depth of the tree
     // is checked again here, where the function compiles.
@@ -168,9 +231,15 @@ pub(in crate::compile) fn reparse<'a>(
     if !parsed.diagnostics.is_empty() {
         return Err(ReparseFailure::Diagnostics);
     }
-    oxc_ast_visit::VisitMut::visit_program(&mut crate::compile::replay::ShiftSpans(delta), &mut parsed.program);
+    oxc_ast_visit::VisitMut::visit_program(
+        &mut crate::compile::replay::ShiftSpans(delta),
+        &mut parsed.program,
+    );
     declared.shift(delta);
-    Ok(Reparsed { program: parsed.program, declared })
+    Ok(Reparsed {
+        program: parsed.program,
+        declared,
+    })
 }
 
 /// Why a function's text does not parse again alone (`reparse`).

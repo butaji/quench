@@ -38,9 +38,11 @@ fn scalar_arguments_locals_and_calls_keep_exact_bits() {
 fn host_boundary_rejects_type_mismatches_and_i32_convenience_misuse() {
     let function = lower(r#"(module (func (export "f") (param i64) (result i64) local.get 0))"#);
     let mut runtime = Runtime::new(SystemHost);
-    assert!(runtime
-        .execute_wasm(&function, &[WasmValue::F64(0)])
-        .is_err());
+    assert!(
+        runtime
+            .execute_wasm(&function, &[WasmValue::F64(0)])
+            .is_err()
+    );
     assert!(runtime.execute_wasm(&function, &[]).is_err());
     assert!(runtime.execute_wasm_i32(&function, &[0]).is_err());
     assert_eq!(

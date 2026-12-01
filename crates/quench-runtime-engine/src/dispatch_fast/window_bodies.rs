@@ -1,9 +1,9 @@
 //! The locals a lane body's rows read, by where its function runs: the VM frame's, or the environment window
 //! of the lane activation (`activate_environment_in_lane`), whose locals follow its environment entries and whose
 //! environment-owned ones live in the storage its slots word names.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// What a body entered on a lane context reads of its function's locals.
 #[derive(Clone, Copy)]
@@ -43,7 +43,11 @@ pub(crate) enum LocalsOf {
 ///
 /// # Safety
 /// `cx` is null or a live `LaneContext`; `registers` is the live register file of the run.
-pub(crate) unsafe fn body_locals(cx: *mut (), registers: *mut Value, caller: LocalsOf) -> BodyLocals {
+pub(crate) unsafe fn body_locals(
+    cx: *mut (),
+    registers: *mut Value,
+    caller: LocalsOf,
+) -> BodyLocals {
     let cx = cx.cast::<LaneContext>();
     match caller {
         LocalsOf::Body => {
@@ -53,7 +57,11 @@ pub(crate) unsafe fn body_locals(cx: *mut (), registers: *mut Value, caller: Loc
             }
             // SAFETY: as above; `frame_locals` takes the context as it is.
             let (locals, count) = unsafe { frame_locals(cx.cast()) };
-            BodyLocals { locals, count, environment: quench_runtime::tier_surface::absent_environment_storage() }
+            BodyLocals {
+                locals,
+                count,
+                environment: quench_runtime::tier_surface::absent_environment_storage(),
+            }
         }
         // SAFETY: the caller's contract.
         LocalsOf::Osr => unsafe { osr_locals(cx, registers) },
@@ -66,7 +74,11 @@ pub(crate) unsafe fn body_locals(cx: *mut (), registers: *mut Value, caller: Loc
 /// As `body_locals`.
 unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals {
     let absent = quench_runtime::tier_surface::absent_environment_storage();
-    let none = BodyLocals { locals: std::ptr::null_mut(), count: 0, environment: absent };
+    let none = BodyLocals {
+        locals: std::ptr::null_mut(),
+        count: 0,
+        environment: absent,
+    };
     if cx.is_null() {
         return none;
     }
@@ -75,12 +87,16 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
     if let Some(activation) = vm.lane_stack.top_frame() {
         return match activation.script() {
             // SAFETY: as the caller's contract.
-            Some(script) if script.environment => unsafe { osr_window(code, registers, none, activation.function()) },
+            Some(script) if script.environment => unsafe {
+                osr_window(code, registers, none, activation.function())
+            },
             _ => none,
         };
     }
     // SAFETY: its frame is the running one.
-    let Some(frame) = vm.frames.get_mut(unsafe { (*cx).frame() }) else { return none };
+    let Some(frame) = vm.frames.get_mut(unsafe { (*cx).frame() }) else {
+        return none;
+    };
     let function = frame.function;
     match code.function_get(function as usize) {
         Some(body) if frame.locals.len() >= usize::from(body.locals) => BodyLocals {
@@ -99,12 +115,19 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
 ///
 /// # Safety
 /// As `osr_locals`: `registers` is the register file of the running activation.
-unsafe fn osr_window(code: &ResidualProgram, registers: *mut Value, none: BodyLocals, function: u32) -> BodyLocals {
+unsafe fn osr_window(
+    code: &ResidualProgram,
+    registers: *mut Value,
+    none: BodyLocals,
+    function: u32,
+) -> BodyLocals {
     code.function_get(function as usize)
         .filter(|body| body.locals != 0)
         // SAFETY: the activation's window follows its register file.
         .map_or(none, |body| BodyLocals {
-            locals: unsafe { registers.add(usize::from(body.registers) + usize::from(WINDOW_LOCALS)) },
+            locals: unsafe {
+                registers.add(usize::from(body.registers) + usize::from(WINDOW_LOCALS))
+            },
             count: usize::from(body.locals),
             environment: none.environment,
         })
@@ -122,7 +145,10 @@ unsafe fn activation_window(cx: *mut LaneContext) -> Option<BodyLocals> {
             return None;
         }
         let function = running_function_in_lane(cx);
-        let layout = (&*(*cx).views).get(function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view)?.environment_window?;
+        let layout = (&*(*cx).views)
+            .get(function as usize)
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)?
+            .environment_window?;
         let registers = (*(*cx).code).function(function as usize).registers;
         let entries = (*cx).registers.0.add(usize::from(registers));
         Some(BodyLocals {

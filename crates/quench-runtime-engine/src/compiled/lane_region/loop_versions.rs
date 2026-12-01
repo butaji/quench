@@ -20,14 +20,17 @@
 //! and a base is an int32 or an index word of `IntRange::EXACT`, so `base + counter * scale` stays
 //! within `i64` and the entry's arithmetic is exact.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::staged::Stage;
 
-#[path = "loop_versions/plan.rs"] pub(crate) mod plan;
-#[path = "loop_versions/hoists.rs"] pub(crate) mod hoists;
-#[path = "loop_versions/inductions.rs"] pub(crate) mod inductions;
+#[path = "loop_versions/hoists.rs"]
+pub(crate) mod hoists;
+#[path = "loop_versions/inductions.rs"]
+pub(crate) mod inductions;
+#[path = "loop_versions/plan.rs"]
+pub(crate) mod plan;
 pub(crate) use plan::{Nest, Resolved, Shape};
 
 /// A loop-invariant integer an index is made of, held as a 64-bit word on its checking loop's
@@ -44,10 +47,22 @@ pub(crate) enum Term {
 
 impl Term {
     /// The register the term reads on the loop's entering edge.
-    fn register(self) -> Option<Register> { if let Self::Register(register) = self { Some(register) } else { None } }
+    fn register(self) -> Option<Register> {
+        if let Self::Register(register) = self {
+            Some(register)
+        } else {
+            None
+        }
+    }
 
     /// The PC of the operation whose word the term is.
-    fn hoisted(self) -> Option<usize> { if let Self::Hoisted(pc) = self { Some(pc) } else { None } }
+    fn hoisted(self) -> Option<usize> {
+        if let Self::Hoisted(pc) = self {
+            Some(pc)
+        } else {
+            None
+        }
+    }
 }
 
 /// The indices an access reaches over its loop: `base + counter * scale` for the counter in
@@ -55,7 +70,12 @@ impl Term {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Reach {
     /// `base + counter * scale` for the counter in `low..bound`.
-    Counted { bound: Register, low: i64, base: Option<Term>, scale: Option<Term> },
+    Counted {
+        bound: Register,
+        low: i64,
+        base: Option<Term>,
+        scale: Option<Term>,
+    },
     /// Every index in `0..=ceiling`, whatever the loop does (a mask or a range of the index).
     Ranged { ceiling: i64 },
 }
@@ -133,12 +153,30 @@ impl Lowering<'_, '_> {
     fn version_loops(&mut self, state: &mut State, header: usize) {
         let mut compared: Vec<(ArraySource, Reach)> = Vec::new();
         let mut exit = None;
-        let versions: Vec<Version> = self.analysis.ranges.versioned().iter().copied().filter(|version| version.header == header).collect();
+        let versions: Vec<Version> = self
+            .analysis
+            .ranges
+            .versioned()
+            .iter()
+            .copied()
+            .filter(|version| version.header == header)
+            .collect();
         for version in versions {
             let access = self.inputs.unit.instructions[version.pc];
-            let base = if matches!(crate::compiled::performed(access), Some(quench_runtime::staged::Operation::ElementRead { .. })) { access.operand_b().register_index() } else { Some(access.register_b()) };
-            let array = self.loop_array(version.pc, base).expect("a versioned access indexes a hoisted array");
-            if compared.contains(&(array.source, version.reach)) { continue; }
+            let base = if matches!(
+                crate::compiled::performed(access),
+                Some(quench_runtime::staged::Operation::ElementRead { .. })
+            ) {
+                access.operand_b().register_index()
+            } else {
+                Some(access.register_b())
+            };
+            let array = self
+                .loop_array(version.pc, base)
+                .expect("a versioned access indexes a hoisted array");
+            if compared.contains(&(array.source, version.reach)) {
+                continue;
+            }
             compared.push((array.source, version.reach));
             let exit = *exit.get_or_insert_with(|| self.guard_exit(state, header as u32));
             self.check_reach(state, array, version.reach, exit);
@@ -156,14 +194,20 @@ impl Lowering<'_, '_> {
                 let ceiling = self.raw_const(Lane::I64, ceiling);
                 self.raw_compare(Relation::UnsignedLess, ceiling, length)
             }
-            Reach::Counted { bound, low, base, scale } => {
+            Reach::Counted {
+                bound,
+                low,
+                base,
+                scale,
+            } => {
                 let bound = self.entry_register(state, bound, exit);
                 let low = self.raw_const(Lane::I64, low);
                 let last = self.raw_binary_imm(Binary::Add, bound, -1);
                 let base = base.map(|term| self.entry_term(state, term, exit));
                 let scale = scale.map(|term| self.entry_term(state, term, exit));
                 let ends = [low, last].map(|counter| self.reach_at(counter, base, scale));
-                let inside = ends.map(|(index, _)| self.raw_compare(Relation::UnsignedLess, index, length));
+                let inside =
+                    ends.map(|(index, _)| self.raw_compare(Relation::UnsignedLess, index, length));
                 let mut within = self.raw_binary(Binary::And, inside[0], inside[1]);
                 for (_, scaled) in ends.into_iter().filter(|_| scale.is_some()) {
                     let exact = self.within_exact(scaled);
@@ -177,14 +221,30 @@ impl Lowering<'_, '_> {
     }
 
     /// `base + counter * scale` and `counter * scale`, in words.
-    fn reach_at(&mut self, counter: ir::Value, base: Option<ir::Value>, scale: Option<ir::Value>) -> (ir::Value, ir::Value) {
-        let scaled = match scale { Some(scale) => self.raw_binary(Binary::Mul, counter, scale), None => counter };
-        let index = match base { Some(base) => self.raw_binary(Binary::Add, base, scaled), None => scaled };
+    fn reach_at(
+        &mut self,
+        counter: ir::Value,
+        base: Option<ir::Value>,
+        scale: Option<ir::Value>,
+    ) -> (ir::Value, ir::Value) {
+        let scaled = match scale {
+            Some(scale) => self.raw_binary(Binary::Mul, counter, scale),
+            None => counter,
+        };
+        let index = match base {
+            Some(base) => self.raw_binary(Binary::Add, base, scaled),
+            None => scaled,
+        };
         (index, scaled)
     }
 
     /// `register`'s int32 as a signed 64-bit word, proved on the entering edge.
-    fn entry_register(&mut self, state: &mut State, register: Register, exit: ir::Block) -> ir::Value {
+    fn entry_register(
+        &mut self,
+        state: &mut State,
+        register: Register,
+        exit: ir::Block,
+    ) -> ir::Value {
         let int = self.int(state, register, exit);
         self.raw_unary(Unary::SignExtend(Lane::I64), int)
     }
@@ -195,7 +255,12 @@ impl Lowering<'_, '_> {
             Term::Register(register) => self.entry_register(state, register, exit),
             Term::Constant(value) => self.raw_const(Lane::I64, i64::from(value)),
             Term::Hoisted(pc) => {
-                let read = self.hoists.hoisted.get(&pc).copied().expect("an enclosing loop's entry evaluated the operation");
+                let read = self
+                    .hoists
+                    .hoisted
+                    .get(&pc)
+                    .copied()
+                    .expect("an enclosing loop's entry evaluated the operation");
                 self.builder.use_var(read.value)
             }
         }

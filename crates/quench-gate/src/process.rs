@@ -36,7 +36,10 @@ impl Finished {
 
 /// Runs `command` to completion.
 pub fn run(command: &mut Command) -> Result<Finished, String> {
-    command.output().map(Finished::from).map_err(|error| format!("cannot run {:?}: {error}", command.get_program()))
+    command
+        .output()
+        .map(Finished::from)
+        .map_err(|error| format!("cannot run {:?}: {error}", command.get_program()))
 }
 
 /// Runs `command` to completion, or kills it once `seconds` pass (`timeout -s KILL`), where a hung
@@ -46,11 +49,20 @@ const KILLED_EXIT: i32 = 137;
 
 pub fn run_within(command: &Command, seconds: u32) -> Result<Finished, String> {
     let mut bounded = Command::new("timeout");
-    bounded.arg("-s").arg("KILL").arg(seconds.to_string()).arg(command.get_program()).args(command.get_args());
+    bounded
+        .arg("-s")
+        .arg("KILL")
+        .arg(seconds.to_string())
+        .arg(command.get_program())
+        .args(command.get_args());
     for (key, value) in command.get_envs() {
         match value {
-            Some(value) => { bounded.env(key, value); }
-            None => { bounded.env_remove(key); }
+            Some(value) => {
+                bounded.env(key, value);
+            }
+            None => {
+                bounded.env_remove(key);
+            }
         }
     }
     if let Some(directory) = command.get_current_dir() {
@@ -60,7 +72,9 @@ pub fn run_within(command: &Command, seconds: u32) -> Result<Finished, String> {
     // `timeout` exits with `KILLED_EXIT` after its KILL; the report names the deadline.
     if finished.code == Some(KILLED_EXIT) {
         finished.success = false;
-        finished.stderr.push_str(&format!("\nkilled after {seconds} s\n"));
+        finished
+            .stderr
+            .push_str(&format!("\nkilled after {seconds} s\n"));
     }
     Ok(finished)
 }

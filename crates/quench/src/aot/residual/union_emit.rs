@@ -6,9 +6,12 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::rank_type;
-use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_layers::engine::closed;
-use quench_layers::engine::closed_code::{self as code, ir::{self, types}};
+use quench_layers::engine::closed_code::{
+    self as code,
+    ir::{self, types},
+};
+use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
 
 impl Emitter<'_, '_> {
@@ -16,19 +19,36 @@ impl Emitter<'_, '_> {
     pub(super) fn tag(&mut self, object: ir::Value, class: u32) {
         if self.module.analysis.is_tagged(class) {
             let word = code::constant(self.b, self.module.pointer, i64::from(class));
-            closed::field_write(self.b, object, sealed::Place::word(0, sealed::Held::Word), word);
+            closed::field_write(
+                self.b,
+                object,
+                sealed::Place::word(0, sealed::Held::Word),
+                word,
+            );
         }
     }
 
     /// A call of method `atom` of the union the receiver register holds: one direct call per class,
     /// picked by its class word, each with the receiver as `this`.
-    pub(super) fn dispatch(&mut self, pc: usize, state: &[Val], instruction: WideInstruction, atom: u32) -> Result<Held, String> {
+    pub(super) fn dispatch(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        atom: u32,
+    ) -> Result<Held, String> {
         let receiver = instruction.register_c();
         let targets = super::union::targets(&self.context(), state, pc, instruction, atom)?;
         let kind = kinds::register(state, receiver)?;
-        let Held::Pointer(object) = self.read(usize::from(receiver), &kind) else { return Err("a union in no pointer".into()) };
+        let Held::Pointer(object) = self.read(usize::from(receiver), &kind) else {
+            return Err("a union in no pointer".into());
+        };
         let returns = targets.iter().fold(Val::Unset, |kind, (_, function)| {
-            kind.join(&self.module.analysis.functions[*function as usize].as_ref().map_or(Val::Unset, |known| known.returns.clone()))
+            kind.join(
+                &self.module.analysis.functions[*function as usize]
+                    .as_ref()
+                    .map_or(Val::Unset, |known| known.returns.clone()),
+            )
         });
         let param = match (returns.rank(), returns.is_pointer(), &returns) {
             (Some(rank), ..) => Some(rank_type(rank)),
@@ -37,11 +57,18 @@ impl Emitter<'_, '_> {
             _ => None,
         };
         let merge = self.b.create_block();
-        if let Some(ty) = param { self.b.append_block_param(merge, ty); }
+        if let Some(ty) = param {
+            self.b.append_block_param(merge, ty);
+        }
         let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let window = instruction.call_window();
-        let (last, tested) = targets.split_last().ok_or("a union's method with no class")?;
-        let arms: Vec<(u32, ir::Block)> = tested.iter().map(|(class, _)| (*class, self.b.create_block())).collect();
+        let (last, tested) = targets
+            .split_last()
+            .ok_or("a union's method with no class")?;
+        let arms: Vec<(u32, ir::Block)> = tested
+            .iter()
+            .map(|(class, _)| (*class, self.b.create_block()))
+            .collect();
         let last_arm = self.b.create_block();
         code::dispatch(self.b, word, &arms, last_arm);
         for ((_, function), (_, arm)) in tested.iter().zip(&arms) {
@@ -61,7 +88,15 @@ impl Emitter<'_, '_> {
     }
 
     /// One class's arm of a dispatch: the direct call of `function`, its value as `returns` holds it, then on to `merge`.
-    fn arm(&mut self, state: &[Val], function: u32, object: ir::Value, window: RegisterWindow, returns: &Val, merge: ir::Block) -> Result<(), String> {
+    fn arm(
+        &mut self,
+        state: &[Val],
+        function: u32,
+        object: ir::Value,
+        window: RegisterWindow,
+        returns: &Val,
+        merge: ir::Block,
+    ) -> Result<(), String> {
         let held = self.call_function(state, function, Some(object), window)?;
         let value = match (held, returns.rank()) {
             (Held::Number(value, from), Some(rank)) => Some(self.widen(value, from, rank)),

@@ -28,7 +28,8 @@ impl Vm {
     /// `array_search_elements` as one slice of values, decoded into a new vector where the
     /// backing is narrow or double.
     pub(super) fn array_read_view(&self, this: Value) -> Option<std::borrow::Cow<'_, [Value]>> {
-        self.array_search_elements(this).map(crate::heap::ArrayElements::values_cow)
+        self.array_search_elements(this)
+            .map(crate::heap::ArrayElements::values_cow)
     }
 
     /// Searches `range` of `array` for `search`, from its end when `reverse`. Nothing in the
@@ -45,7 +46,11 @@ impl Vm {
         // search reads each element once and copies nothing (`array_read_view` would decode an
         // encoded backing into a new vector first).
         let Some(elements) = self.array_search_elements(array) else {
-            return if range.is_empty() { Search::Missing } else { array_search::resume_at(&range, reverse) };
+            return if range.is_empty() {
+                Search::Missing
+            } else {
+                array_search::resume_at(&range, reverse)
+            };
         };
         self.search_elements(elements, array, range, reverse, search, mode)
     }
@@ -62,7 +67,11 @@ impl Vm {
     ) -> Search {
         // A string or BigInt `search` is compared by content (`content_matches`).
         let text = self.heap.string(search);
-        let needle = Needle::new(search, mode, text.is_some() || matches!(self.heap.get(search), Some(Cell::BigInt(_))));
+        let needle = Needle::new(
+            search,
+            mode,
+            text.is_some() || matches!(self.heap.get(search), Some(Cell::BigInt(_))),
+        );
         let content = self.content_matches(search, text);
         let settle = |index, hole| self.settle_search_stop(array, index, hole, search, mode);
         array_search::search(elements, range, reverse, &needle, content, settle)
@@ -71,10 +80,15 @@ impl Vm {
     /// The content comparison of `search`, whose string `text` is given: a string equals a value
     /// with the same units (by identity first, then length and units), a BigInt one of the same
     /// value, and anything else strictly equal.
-    fn content_matches<'a>(&'a self, search: Value, text: Option<&'a crate::vm::wtf16::JsString>)
-        -> impl Fn(Value) -> bool + 'a {
+    fn content_matches<'a>(
+        &'a self,
+        search: Value,
+        text: Option<&'a crate::vm::wtf16::JsString>,
+    ) -> impl Fn(Value) -> bool + 'a {
         move |value| match text {
-            Some(text) => value == search || self.heap.string(value).is_some_and(|other| other == text),
+            Some(text) => {
+                value == search || self.heap.string(value).is_some_and(|other| other == text)
+            }
             None => self.strict_equal(value, search),
         }
     }
@@ -82,7 +96,14 @@ impl Vm {
     /// What the walk does at `index`, where it stopped on a match or a hole: a match is found;
     /// a hole a prototype may hold is the generic algorithm's; any other hole is `undefined`
     /// for `includes` and absent for the rest. `None` goes on past the hole.
-    fn settle_search_stop(&self, array: Value, index: usize, hole: bool, search: Value, mode: Match) -> Option<Search> {
+    fn settle_search_stop(
+        &self,
+        array: Value,
+        index: usize,
+        hole: bool,
+        search: Value,
+        mode: Match,
+    ) -> Option<Search> {
         if !hole {
             return Some(Search::Found(index));
         }
@@ -97,7 +118,12 @@ impl Vm {
     /// declined before walking; `Err(Some(index))` when the walk stopped at a hole a prototype
     /// may fill, having covered every index before `index` from `fromIndex`. The generic
     /// algorithm resumes at that index rather than searching the prefix again.
-    pub fn dense_search_resume(&self, native: Native, array: Value, args: &[Value]) -> Result<Value, Option<usize>> {
+    pub fn dense_search_resume(
+        &self,
+        native: Native,
+        array: Value,
+        args: &[Value],
+    ) -> Result<Value, Option<usize>> {
         // One proof of the backing serves the length and the search.
         let Some(elements) = self.array_search_elements(array) else {
             return Err(None);
@@ -114,13 +140,19 @@ impl Vm {
         };
         let search = args.first().copied().unwrap_or(Value::UNDEFINED);
         let includes = native == Native::ArrayIncludes;
-        let mode = if includes { Match::SameValueZero } else { Match::Strict };
-        Ok(match self.search_elements(elements, array, start..length, false, search, mode) {
-            Search::Found(_) if includes => Value::TRUE,
-            Search::Found(index) => Value::number(index as f64),
-            Search::Missing if includes => Value::FALSE,
-            Search::Missing => Value::number(-1.0),
-            Search::Resume(index) => return Err(Some(index)),
-        })
+        let mode = if includes {
+            Match::SameValueZero
+        } else {
+            Match::Strict
+        };
+        Ok(
+            match self.search_elements(elements, array, start..length, false, search, mode) {
+                Search::Found(_) if includes => Value::TRUE,
+                Search::Found(index) => Value::number(index as f64),
+                Search::Missing if includes => Value::FALSE,
+                Search::Missing => Value::number(-1.0),
+                Search::Resume(index) => return Err(Some(index)),
+            },
+        )
     }
 }

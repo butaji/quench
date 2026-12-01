@@ -5,22 +5,49 @@ use crate::code_dependencies::DependentCode;
 
 #[test]
 fn shape_departures_retire_readers_through_each_storage_path() {
-    use crate::{code_dependencies::{DependentCode, SlotDependency}, typed_ir::Type};
+    use crate::{
+        code_dependencies::{DependentCode, SlotDependency},
+        typed_ir::Type,
+    };
     struct Reader(std::cell::Cell<bool>);
     impl DependentCode for Reader {
-        fn is_published(&self) -> bool { self.0.get() }
-        fn retire(&self) { self.0.set(false); }
+        fn is_published(&self) -> bool {
+            self.0.get()
+        }
+        fn retire(&self) {
+            self.0.set(false);
+        }
     }
     #[derive(Clone, Copy, Debug)]
-    enum Change { Shape, Replace, Copy, Append, Remap }
-    for change in [Change::Shape, Change::Replace, Change::Copy, Change::Append, Change::Remap] {
+    enum Change {
+        Shape,
+        Replace,
+        Copy,
+        Append,
+        Remap,
+    }
+    for change in [
+        Change::Shape,
+        Change::Replace,
+        Change::Copy,
+        Change::Append,
+        Change::Remap,
+    ] {
         for inline in [false, true] {
             let mut heap = Heap::new();
             heap.track_slot_representations(&[(0, None), (1, None), (1, None), (2, Some((1, 1)))]);
             let (storage, values) = heap.initial_object_storage(1, &[Value::integer(1)], inline);
-            let object = heap.alloc_object(Object::with_property_storage(Value::NULL, storage, values));
+            let object =
+                heap.alloc_object(Object::with_property_storage(Value::NULL, storage, values));
             let reader: Rc<dyn DependentCode> = Rc::new(Reader(std::cell::Cell::new(true)));
-            assert!(heap.subscribe_slot(SlotDependency { shape: 1, slot: 0, ty: Type::INT32 }, &reader));
+            assert!(heap.subscribe_slot(
+                SlotDependency {
+                    shape: 1,
+                    slot: 0,
+                    ty: Type::INT32
+                },
+                &reader
+            ));
             let unrelated: Rc<dyn DependentCode> = Rc::new(Reader(std::cell::Cell::new(true)));
             assert!(heap.properties.subscribe_shape(2, &unrelated));
             // No departure: a repeated shape and storage descriptor preserve the
@@ -31,19 +58,35 @@ fn shape_departures_retire_readers_through_each_storage_path() {
             assert!(reader.is_published());
             match change {
                 Change::Shape => heap.set_object_shape(object, 2),
-                Change::Replace => heap.initialize_object_properties(object, 2, &[Value::integer(3)]),
+                Change::Replace => {
+                    heap.initialize_object_properties(object, 2, &[Value::integer(3)])
+                }
                 Change::Copy => {
-                    let source = heap.alloc_object_with_properties(Value::NULL, 2, &[Value::integer(3)]);
+                    let source =
+                        heap.alloc_object_with_properties(Value::NULL, 2, &[Value::integer(3)]);
                     let source = heap.object(source).unwrap().clone();
                     assert!(heap.copy_property_storage(&source, object));
                 }
                 Change::Append => heap.property_add(object, Value::integer(3), 3),
-                Change::Remap => heap.remap_live_object_shapes(&[0, 2, 1, 3],
-                    &[(0, None), (1, None), (1, None), (2, Some((2, 1)))]),
+                Change::Remap => heap.remap_live_object_shapes(
+                    &[0, 2, 1, 3],
+                    &[(0, None), (1, None), (1, None), (2, Some((2, 1)))],
+                ),
             }
             assert!(!reader.is_published(), "{change:?}, inline={inline}");
-            assert_eq!(unrelated.is_published(), !matches!(change, Change::Remap), "{change:?}");
-            assert_eq!(heap.object(object).unwrap().shape(), if matches!(change, Change::Append) { 3 } else { 2 });
+            assert_eq!(
+                unrelated.is_published(),
+                !matches!(change, Change::Remap),
+                "{change:?}"
+            );
+            assert_eq!(
+                heap.object(object).unwrap().shape(),
+                if matches!(change, Change::Append) {
+                    3
+                } else {
+                    2
+                }
+            );
         }
     }
 }
@@ -168,10 +211,17 @@ fn named_property_publication_retires_readers_for_every_record_family() {
             let published = publish_family(&mut heap, family, generic, object);
             assert!(!reader.is_published(), "{family:?}, generic={generic}");
             assert_eq!(heap.slot_type(1, 0), Type::NUMBER);
-            assert_eq!(heap.property_get(heap.object(published).unwrap(), 0), Some(value));
+            assert_eq!(
+                heap.property_get(heap.object(published).unwrap(), 0),
+                Some(value)
+            );
             assert_eq!(heap.unrepresented_slots(), 0);
             heap.track_slot_representations(&[(0, None), (1, None)]);
-            assert_eq!(heap.slot_type(1, 0), Type::NUMBER, "census includes {family:?}");
+            assert_eq!(
+                heap.slot_type(1, 0),
+                Type::NUMBER,
+                "census includes {family:?}"
+            );
         }
     }
 }

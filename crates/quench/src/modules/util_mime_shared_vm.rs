@@ -14,17 +14,54 @@ const PARAMS_CLASS: &str = "\0node/mime/MIMEParams";
 const WHITESPACE: &[char] = &['\r', '\n', '\t', ' '];
 
 /// The MIMEType accessors in prototype order, and whether each has a setter.
-const ACCESSORS: &[(&str, bool)] = &[("type", true), ("subtype", true), ("essence", false), ("params", false)];
+const ACCESSORS: &[(&str, bool)] = &[
+    ("type", true),
+    ("subtype", true),
+    ("essence", false),
+    ("params", false),
+];
 /// The MIMEParams methods in prototype order, with their lengths.
 const PARAMS_METHODS: &[(&str, crate::host::shared_vm::MarkedOperation, f64)] = &[
-    ("delete", crate::host::shared_vm::marked_operation!("mimeParamsDelete"), 1.0),
-    ("get", crate::host::shared_vm::marked_operation!("mimeParamsGet"), 1.0),
-    ("has", crate::host::shared_vm::marked_operation!("mimeParamsHas"), 1.0),
-    ("set", crate::host::shared_vm::marked_operation!("mimeParamsSet"), 2.0),
-    ("entries", crate::host::shared_vm::marked_operation!("mimeParamsEntries"), 0.0),
-    ("keys", crate::host::shared_vm::marked_operation!("mimeParamsKeys"), 0.0),
-    ("values", crate::host::shared_vm::marked_operation!("mimeParamsValues"), 0.0),
-    ("toString", crate::host::shared_vm::marked_operation!("mimeParamsToString"), 0.0),
+    (
+        "delete",
+        crate::host::shared_vm::marked_operation!("mimeParamsDelete"),
+        1.0,
+    ),
+    (
+        "get",
+        crate::host::shared_vm::marked_operation!("mimeParamsGet"),
+        1.0,
+    ),
+    (
+        "has",
+        crate::host::shared_vm::marked_operation!("mimeParamsHas"),
+        1.0,
+    ),
+    (
+        "set",
+        crate::host::shared_vm::marked_operation!("mimeParamsSet"),
+        2.0,
+    ),
+    (
+        "entries",
+        crate::host::shared_vm::marked_operation!("mimeParamsEntries"),
+        0.0,
+    ),
+    (
+        "keys",
+        crate::host::shared_vm::marked_operation!("mimeParamsKeys"),
+        0.0,
+    ),
+    (
+        "values",
+        crate::host::shared_vm::marked_operation!("mimeParamsValues"),
+        0.0,
+    ),
+    (
+        "toString",
+        crate::host::shared_vm::marked_operation!("mimeParamsToString"),
+        0.0,
+    ),
 ];
 
 type Pairs = Vec<(String, String)>;
@@ -50,10 +87,21 @@ fn trim_end(text: &str) -> &str {
 }
 
 /// `ERR_INVALID_MIME_SYNTAX`.
-fn syntax_error(c: &mut Context<'_>, production: &str, text: &str, index: Option<usize>) -> Result<RootedError, RootedError> {
-    let at = index.map(|index| format!(" at {index}")).unwrap_or_default();
+fn syntax_error(
+    c: &mut Context<'_>,
+    production: &str,
+    text: &str,
+    index: Option<usize>,
+) -> Result<RootedError, RootedError> {
+    let at = index
+        .map(|index| format!(" at {index}"))
+        .unwrap_or_default();
     let message = format!("The MIME syntax for a {production} in \"{text}\" is invalid{at}");
-    super::url_whatwg_shared_vm::coded_type_error(c, &message, crate::modules::codes::INVALID_MIME_SYNTAX)
+    super::url_whatwg_shared_vm::coded_type_error(
+        c,
+        &message,
+        crate::modules::codes::INVALID_MIME_SYNTAX,
+    )
 }
 
 /// `parseTypeAndSubtype`: the lowercase type and subtype and where the parameters start.
@@ -66,7 +114,9 @@ fn parse_type(text: &str) -> Result<(String, String, usize), (&'static str, Opti
         return Err(("type", invalid));
     };
     let subtype_start = type_end + 1;
-    let subtype_end = text[subtype_start..].find(';').map(|end| end + subtype_start);
+    let subtype_end = text[subtype_start..]
+        .find(';')
+        .map(|end| end + subtype_start);
     let raw_subtype = &text[subtype_start..subtype_end.unwrap_or(text.len())];
     let parameters = subtype_end.map_or(text.len(), |end| end + 1);
     let subtype = trim_end(raw_subtype);
@@ -74,7 +124,11 @@ fn parse_type(text: &str) -> Result<(String, String, usize), (&'static str, Opti
     if subtype.is_empty() || invalid.is_some() {
         return Err(("subtype", invalid));
     }
-    Ok((raw_type.to_ascii_lowercase(), subtype.to_ascii_lowercase(), parameters))
+    Ok((
+        raw_type.to_ascii_lowercase(),
+        subtype.to_ascii_lowercase(),
+        parameters,
+    ))
 }
 
 /// `removeBackslashes`.
@@ -99,8 +153,11 @@ fn parse_params(source: &str) -> Pairs {
     let end = trim_end(source).len();
     let mut position = 0;
     while position < end {
-        position += source[position..].len() - source[position..].trim_start_matches(WHITESPACE).len();
-        let name_end = source[position..].find([';', '=']).map_or(source.len(), |found| found + position);
+        position +=
+            source[position..].len() - source[position..].trim_start_matches(WHITESPACE).len();
+        let name_end = source[position..]
+            .find([';', '='])
+            .map_or(source.len(), |found| found + position);
         let name = source[position..name_end].to_ascii_lowercase();
         position = name_end;
         if position < end {
@@ -123,7 +180,9 @@ fn parse_params(source: &str) -> Pairs {
             }
             value
         } else {
-            let value_end = source[position..].find(';').map_or(source.len(), |found| found + position);
+            let value_end = source[position..]
+                .find(';')
+                .map_or(source.len(), |found| found + position);
             let raw = &source[position..value_end];
             position = value_end;
             let trimmed = trim_end(raw);
@@ -132,7 +191,11 @@ fn parse_params(source: &str) -> Pairs {
             }
             trimmed.to_owned()
         };
-        if !name.is_empty() && name.chars().all(token) && value.chars().all(quoted_string) && !pairs.iter().any(|(existing, _)| *existing == name) {
+        if !name.is_empty()
+            && name.chars().all(token)
+            && value.chars().all(quoted_string)
+            && !pairs.iter().any(|(existing, _)| *existing == name)
+        {
             pairs.push((name, value));
         }
         position += 1;
@@ -165,15 +228,22 @@ fn encode(value: &str) -> String {
     if value.chars().all(token) {
         return value.to_owned();
     }
-    let escaped: String = value.chars().flat_map(|character| match character {
-        '"' | '\\' => vec!['\\', character],
-        _ => vec![character],
-    }).collect();
+    let escaped: String = value
+        .chars()
+        .flat_map(|character| match character {
+            '"' | '\\' => vec!['\\', character],
+            _ => vec![character],
+        })
+        .collect();
     format!("\"{escaped}\"")
 }
 
 fn serialize(pairs: &Pairs) -> String {
-    pairs.iter().map(|(name, value)| format!("{name}={}", encode(value))).collect::<Vec<_>>().join(";")
+    pairs
+        .iter()
+        .map(|(name, value)| format!("{name}={}", encode(value)))
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 fn store(c: &mut Context<'_>, params: RootId, pairs: &Pairs) -> Result<(), RootedError> {
@@ -199,7 +269,13 @@ fn this_pairs(c: &mut Context<'_>, this: RootId) -> Result<Pairs, RootedError> {
     Ok(pairs)
 }
 
-fn define_method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, length: f64) -> Result<RootId, RootedError> {
+fn define_method(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    length: f64,
+) -> Result<RootId, RootedError> {
     let function = c.host_function_named(operation, name)?;
     let key = c.string_rooted("length");
     let length = c.number(length);
@@ -211,7 +287,10 @@ fn define_method(c: &mut Context<'_>, target: RootId, name: &str, operation: que
 
 /// `(MIMEType, MIMEParams)`.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let mime = c.host_constructor_named(crate::host::shared_vm::operation!("mimeTypeConstruct"), "MIMEType")?;
+    let mime = c.host_constructor_named(
+        crate::host::shared_vm::operation!("mimeTypeConstruct"),
+        "MIMEType",
+    )?;
     let key = c.string_rooted("length");
     let one = c.number(1.0);
     c.define_data_property_rooted(mime, key, one, false, false, true)?;
@@ -219,10 +298,18 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
     for (index, &(name, settable)) in ACCESSORS.iter().enumerate() {
         let data = c.number(index as f64);
         let descriptor = c.null_object_rooted()?;
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("mimeTypeGet"), &format!("get {name}"), data)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("mimeTypeGet"),
+            &format!("get {name}"),
+            data,
+        )?;
         c.assign_named_property_rooted(descriptor, "get", getter)?;
         if settable {
-            let setter = c.host_function_named_with_data(crate::host::shared_vm::operation!("mimeTypeSet"), &format!("set {name}"), data)?;
+            let setter = c.host_function_named_with_data(
+                crate::host::shared_vm::operation!("mimeTypeSet"),
+                &format!("set {name}"),
+                data,
+            )?;
             c.assign_named_property_rooted(descriptor, "set", setter)?;
         }
         let no = c.boolean(false);
@@ -232,10 +319,19 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
         let key = c.string_rooted(name);
         c.define_property_descriptor_rooted(prototype, key, descriptor)?;
     }
-    let to_string = define_method(c, prototype, "toString", crate::host::shared_vm::operation!("mimeTypeToString"), 0.0)?;
+    let to_string = define_method(
+        c,
+        prototype,
+        "toString",
+        crate::host::shared_vm::operation!("mimeTypeToString"),
+        0.0,
+    )?;
     let key = c.string_rooted("toJSON");
     c.define_data_property_rooted(prototype, key, to_string, true, true, true)?;
-    let params = c.host_constructor_named(crate::host::shared_vm::operation!("mimeParamsConstruct"), "MIMEParams")?;
+    let params = c.host_constructor_named(
+        crate::host::shared_vm::operation!("mimeParamsConstruct"),
+        "MIMEParams",
+    )?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
     c.define_data_property_rooted(params, key, zero, false, false, true)?;
@@ -261,12 +357,19 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
         c.define_data_property_rooted(params_prototype, iterator, entries, true, false, true)?;
     }
     let cached = c.retain(params)?;
-    node_state(c).borrow_mut().builtin_cache.insert(PARAMS_CLASS.to_owned(), cached);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(PARAMS_CLASS.to_owned(), cached);
     Ok((mime, params))
 }
 
 /// `new MIMEType(string)`.
-pub(crate) fn construct_type(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct_type(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let input = args.first().copied().unwrap_or(undefined);
     let text = super::url_whatwg_shared_vm::usv_string(c, input)?;
@@ -307,7 +410,11 @@ fn essence(c: &mut Context<'_>, this: RootId) -> Result<String, RootedError> {
 }
 
 /// A MIMEType accessor's getter; its data is its `ACCESSORS` index.
-pub(crate) fn get_field(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_field(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     match c.to_number(data)? as usize {
         0 => this_field(c, this, TYPE_SLOT),
@@ -321,9 +428,17 @@ pub(crate) fn get_field(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Resu
 }
 
 /// The `type` and `subtype` setters.
-pub(crate) fn set_field(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_field(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
-    let (production, slot) = if c.to_number(data)? == 0.0 { ("type", TYPE_SLOT) } else { ("subtype", SUBTYPE_SLOT) };
+    let (production, slot) = if c.to_number(data)? == 0.0 {
+        ("type", TYPE_SLOT)
+    } else {
+        ("subtype", SUBTYPE_SLOT)
+    };
     this_field(c, this, slot)?;
     let undefined = c.undefined();
     let value = args.first().copied().unwrap_or(undefined);
@@ -337,7 +452,11 @@ pub(crate) fn set_field(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     Ok(undefined)
 }
 
-pub(crate) fn type_to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn type_to_string(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut text = essence(c, this)?;
     let params = this_field(c, this, PARAMS_SLOT)?;
     let pairs = this_pairs(c, params)?;
@@ -348,7 +467,11 @@ pub(crate) fn type_to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
     Ok(c.string_rooted(&text))
 }
 
-pub(crate) fn construct_params(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct_params(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     store(c, this, &Pairs::new())?;
     Ok(this)
 }
@@ -359,7 +482,11 @@ fn name_argument(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
     c.to_string(name)
 }
 
-pub(crate) fn params_delete(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_delete(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut pairs = this_pairs(c, this)?;
     let name = name_argument(c, args)?;
     pairs.retain(|(existing, _)| *existing != name);
@@ -367,7 +494,11 @@ pub(crate) fn params_delete(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     Ok(c.undefined())
 }
 
-pub(crate) fn params_get(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_get(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let pairs = this_pairs(c, this)?;
     let name = name_argument(c, args)?;
     match pairs.iter().find(|(existing, _)| *existing == name) {
@@ -376,7 +507,11 @@ pub(crate) fn params_get(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     }
 }
 
-pub(crate) fn params_has(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_has(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let pairs = this_pairs(c, this)?;
     let name = name_argument(c, args)?;
     let found = pairs.iter().any(|(existing, _)| *existing == name);
@@ -384,7 +519,11 @@ pub(crate) fn params_has(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 }
 
 /// `params.set(name, value)`: validated, replacing in place or appending.
-pub(crate) fn params_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_set(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut pairs = this_pairs(c, this)?;
     let name = name_argument(c, args)?;
     let undefined = c.undefined();
@@ -405,13 +544,21 @@ pub(crate) fn params_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     Ok(undefined)
 }
 
-pub(crate) fn params_to_string(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_to_string(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let pairs = this_pairs(c, this)?;
     Ok(c.string_rooted(&serialize(&pairs)))
 }
 
 /// The iterator over a snapshot of the parameters, by `PARAMS_METHODS` kind.
-fn snapshot_iterator(c: &mut Context<'_>, this: RootId, select: fn(&mut Context<'_>, &(String, String)) -> Result<RootId, RootedError>) -> Result<RootId, RootedError> {
+fn snapshot_iterator(
+    c: &mut Context<'_>,
+    this: RootId,
+    select: fn(&mut Context<'_>, &(String, String)) -> Result<RootId, RootedError>,
+) -> Result<RootId, RootedError> {
     let pairs = this_pairs(c, this)?;
     let mut items = Vec::with_capacity(pairs.len());
     for pair in &pairs {
@@ -422,7 +569,11 @@ fn snapshot_iterator(c: &mut Context<'_>, this: RootId, select: fn(&mut Context<
     c.call_rooted(values, array, &[])
 }
 
-pub(crate) fn params_entries(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_entries(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     snapshot_iterator(c, this, |c, (name, value)| {
         let name = c.string_rooted(name);
         let value = c.string_rooted(value);
@@ -430,10 +581,18 @@ pub(crate) fn params_entries(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
     })
 }
 
-pub(crate) fn params_keys(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_keys(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     snapshot_iterator(c, this, |c, (name, _)| Ok(c.string_rooted(name)))
 }
 
-pub(crate) fn params_values(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn params_values(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     snapshot_iterator(c, this, |c, (_, value)| Ok(c.string_rooted(value)))
 }

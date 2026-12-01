@@ -144,7 +144,13 @@ mod promises;
 mod typed;
 
 /// The rows of every table, one table per module, in table order.
-const TABLES: [&[NativeRow]; 5] = [base::ROWS, collections::ROWS, objects::ROWS, typed::ROWS, promises::ROWS];
+const TABLES: [&[NativeRow]; 5] = [
+    base::ROWS,
+    collections::ROWS,
+    objects::ROWS,
+    typed::ROWS,
+    promises::ROWS,
+];
 /// The number of rows in `TABLES`.
 const ROW_COUNT: usize = row_count(&TABLES);
 /// Every row, in table order: each holder's rows keep their installation order.
@@ -217,12 +223,18 @@ const fn fixed_length(native: Native) -> Option<u8> {
 
 /// The name `holder` installs `native` under, if it has a row for it.
 pub(super) fn method_name(holder: Holder, native: Native) -> Option<&'static str> {
-    NATIVE_ROWS.iter().find(|row| row.holder == holder && row.native == native).map(|row| row.name)
+    NATIVE_ROWS
+        .iter()
+        .find(|row| row.holder == holder && row.native == native)
+        .map(|row| row.name)
 }
 
 /// The name of some row that names `native`: a native's `name` as its holder installs it.
 pub(super) fn row_name(native: Native) -> Option<&'static str> {
-    NATIVE_ROWS.iter().find(|row| row.native == native).map(|row| row.name)
+    NATIVE_ROWS
+        .iter()
+        .find(|row| row.native == native)
+        .map(|row| row.name)
 }
 
 /// The Array native a `%TypedArray%.prototype` callback runs, if `native` is one.
@@ -235,14 +247,26 @@ pub(super) fn shared_array_native(native: Native) -> Option<Native> {
 
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
 pub fn lane_method(name: &str) -> Option<NativeRow> {
-    NATIVE_ROWS.iter().copied().find(|row| row.flags & LANE_METHOD != 0 && row.name == name)
+    NATIVE_ROWS
+        .iter()
+        .copied()
+        .find(|row| row.flags & LANE_METHOD != 0 && row.name == name)
 }
 
 /// The first row named `name` of a collection prototype that installs a native a compiled loop calls in
 /// place (`crate::vm::engine_calls::in_place_in_loop`).
 pub fn in_place_method(name: &str) -> Option<NativeRow> {
-    NATIVE_ROWS.iter().copied().find(|row| row.name == name && crate::vm::engine_calls::in_place_in_loop(row.native)
-        && matches!(row.holder, Holder::MapPrototype | Holder::SetPrototype | Holder::WeakMapPrototype | Holder::WeakSetPrototype))
+    NATIVE_ROWS.iter().copied().find(|row| {
+        row.name == name
+            && crate::vm::engine_calls::in_place_in_loop(row.native)
+            && matches!(
+                row.holder,
+                Holder::MapPrototype
+                    | Holder::SetPrototype
+                    | Holder::WeakMapPrototype
+                    | Holder::WeakSetPrototype
+            )
+    })
 }
 
 /// The number of rows `holder` holds.
@@ -288,7 +312,10 @@ const fn named_with_lengths<const N: usize>(holder: Holder) -> [(&'static str, N
         }
         index += 1;
     }
-    assert!(filled == N, "named_with_lengths: N is not the holder's row count");
+    assert!(
+        filled == N,
+        "named_with_lengths: N is not the holder's row count"
+    );
     triples
 }
 
@@ -343,7 +370,10 @@ const _: () = {
     while index < NATIVE_ROWS.len() {
         let row = NATIVE_ROWS[index];
         let math = row.flags & MATH != 0;
-        assert!(math == (row.holder as u8 == Holder::Math as u8), "MATH flags exactly the Math rows");
+        assert!(
+            math == (row.holder as u8 == Holder::Math as u8),
+            "MATH flags exactly the Math rows"
+        );
         // A native on two holders is an alias: its rows agree on name, length and flags.
         let mut later = index + 1;
         while later < NATIVE_ROWS.len() {
@@ -353,7 +383,10 @@ const _: () = {
                     resolved_length(other) == resolved_length(row) && other.flags == row.flags,
                     "alias rows disagree on length or flags"
                 );
-                assert!(same_text(other.name, row.name), "alias rows disagree on name");
+                assert!(
+                    same_text(other.name, row.name),
+                    "alias rows disagree on name"
+                );
             }
             later += 1;
         }

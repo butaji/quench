@@ -14,7 +14,12 @@ pub(super) fn publish_body(code: &[u8]) -> Option<(CodeMemory, BodyEntry)> {
 /// `code` in executable memory, named for the profiler.
 pub(super) fn publish_code(code: &[u8]) -> Option<CodeMemory> {
     let memory = CodeMemory::new(code)?;
-    write_perf_map("js-native", memory.pointer() as usize, code, &[(0, code.len(), memory.pointer() as usize)]);
+    write_perf_map(
+        "js-native",
+        memory.pointer() as usize,
+        code,
+        &[(0, code.len(), memory.pointer() as usize)],
+    );
     Some(memory)
 }
 #[quench_macros::ext(CompiledVm2)]
@@ -27,12 +32,20 @@ impl Vm {
     /// array, and where collection is due, before or after a growth: the store leaves for
     /// the VM, which collects at its safepoint.
     pub(super) fn reserve_native_array_append(&mut self, array: Value) -> Option<usize> {
-        if self.collection_due() { return None; }
+        if self.collection_due() {
+            return None;
+        }
         let length = self.dense_array_length(array)?;
-        if length >= osr_loop::MAX_INDEXED_LENGTH || !self.prototypes_hold_no_index(array) { return None; }
+        if length >= osr_loop::MAX_INDEXED_LENGTH || !self.prototypes_hold_no_index(array) {
+            return None;
+        }
         // A Number store logs nothing.
-        let elements = self.record_array_store_mut_unlogged(array, Value::integer(0))?.elements_mut();
-        if elements.owner_count() != 1 { return None; }
+        let elements = self
+            .record_array_store_mut_unlogged(array, Value::integer(0))?
+            .elements_mut();
+        if elements.owner_count() != 1 {
+            return None;
+        }
         // A double backing keeps its kind (`ArrayElements::reserve_double`).
         let (before, room) = if elements.is_double() {
             let before = elements.capacity();

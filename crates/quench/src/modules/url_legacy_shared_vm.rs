@@ -5,7 +5,8 @@ use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `Url` fields, in the order its constructor creates them.
 const FIELDS: [&str; 12] = [
-    "protocol", "slashes", "auth", "host", "port", "hostname", "hash", "search", "query", "pathname", "path", "href",
+    "protocol", "slashes", "auth", "host", "port", "hostname", "hash", "search", "query",
+    "pathname", "path", "href",
 ];
 /// `hostnameMaxLen`.
 const HOSTNAME_MAX_LENGTH: usize = 255;
@@ -15,14 +16,21 @@ const HOSTLESS: &[&str] = &["javascript", "javascript:"];
 const UNSAFE: &[&str] = &["javascript", "javascript:"];
 /// Protocols that always contain a `//` bit.
 const SLASHED: &[&str] = &[
-    "http", "http:", "https", "https:", "ftp", "ftp:", "gopher", "gopher:", "file", "file:", "ws", "ws:", "wss", "wss:",
+    "http", "http:", "https", "https:", "ftp", "ftp:", "gopher", "gopher:", "file", "file:", "ws",
+    "ws:", "wss", "wss:",
 ];
 /// `forbiddenHostChars` and, for IPv6, `forbiddenHostCharsIpv6`.
-const FORBIDDEN_HOST: &[char] = &['\0', '\t', '\n', '\r', ' ', '#', '%', '/', ':', '<', '>', '?', '@', '[', '\\', ']', '^', '|'];
-const FORBIDDEN_HOST_IPV6: &[char] = &['\0', '\t', '\n', '\r', ' ', '#', '%', '/', '<', '>', '?', '@', '\\', '^', '|'];
+const FORBIDDEN_HOST: &[char] = &[
+    '\0', '\t', '\n', '\r', ' ', '#', '%', '/', ':', '<', '>', '?', '@', '[', '\\', ']', '^', '|',
+];
+const FORBIDDEN_HOST_IPV6: &[char] = &[
+    '\0', '\t', '\n', '\r', ' ', '#', '%', '/', '<', '>', '?', '@', '\\', '^', '|',
+];
 /// Characters that end a hostname in the host scan, and characters never allowed in one.
 const HOST_ENDING: &[char] = &['#', '/', '?'];
-const NON_HOST: &[char] = &['\t', '\n', '\r', ' ', '"', '%', '\'', ';', '<', '>', '\\', '^', '`', '{', '|', '}'];
+const NON_HOST: &[char] = &[
+    '\t', '\n', '\r', ' ', '"', '%', '\'', ';', '<', '>', '\\', '^', '`', '{', '|', '}',
+];
 /// `escapedCodes`: what `autoEscapeStr` writes for each character it escapes.
 const AUTO_ESCAPES: &[(char, &str)] = &[
     ('\t', "%09"),
@@ -80,7 +88,11 @@ fn slashed(protocol: Option<&str>) -> bool {
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
-fn text_field(c: &mut Context<'_>, object: RootId, name: &str) -> Result<Option<String>, RootedError> {
+fn text_field(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<Option<String>, RootedError> {
     let value = get(c, object, name)?;
     match type_of(c, value) {
         ValueType::Undefined | ValueType::Null => Ok(None),
@@ -172,7 +184,8 @@ impl Legacy {
         let mut auth = self.auth.clone().unwrap_or_default();
         if !auth.is_empty() {
             let units: Vec<u16> = auth.encode_utf16().collect();
-            let encoded = super::querystring_shared_vm::encode_units(&units, auth_unreserved).unwrap_or(units);
+            let encoded = super::querystring_shared_vm::encode_units(&units, auth_unreserved)
+                .unwrap_or(units);
             auth = String::from_utf16_lossy(&encoded) + "@";
         }
         let mut protocol = self.protocol.clone().unwrap_or_default();
@@ -183,7 +196,11 @@ impl Legacy {
             host = auth + self.host.as_deref().unwrap_or_default();
         } else if has_text(&self.hostname) {
             let hostname = self.hostname.as_deref().unwrap_or_default();
-            host = if hostname.contains(':') && !is_ipv6(hostname) { format!("{auth}[{hostname}]") } else { auth + hostname };
+            host = if hostname.contains(':') && !is_ipv6(hostname) {
+                format!("{auth}[{hostname}]")
+            } else {
+                auth + hostname
+            };
             if has_text(&self.port) {
                 host.push(':');
                 host.push_str(self.port.as_deref().unwrap_or_default());
@@ -230,7 +247,8 @@ impl Legacy {
 
 /// `noEscapeAuth`: what `format` keeps unescaped in the auth part.
 fn auth_unreserved(unit: u16) -> bool {
-    u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!'()*-._~:".contains(&byte))
+    u8::try_from(unit)
+        .is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!'()*-._~:".contains(&byte))
 }
 
 fn is_ipv6(hostname: &str) -> bool {
@@ -241,7 +259,10 @@ fn is_ipv6(hostname: &str) -> bool {
 fn auto_escape(rest: &str) -> String {
     let mut escaped = String::with_capacity(rest.len());
     for character in rest.chars() {
-        match AUTO_ESCAPES.iter().find(|(escaped, _)| *escaped == character) {
+        match AUTO_ESCAPES
+            .iter()
+            .find(|(escaped, _)| *escaped == character)
+        {
             Some((_, escape)) => escaped.push_str(escape),
             None => escaped.push(character),
         }
@@ -251,15 +272,26 @@ fn auto_escape(rest: &str) -> String {
 
 /// `protocolPattern`: `/^[a-z0-9.+-]+:/i`.
 fn protocol_prefix(rest: &str) -> Option<&str> {
-    let end = rest.bytes().position(|byte| !(byte.is_ascii_alphanumeric() || b".+-".contains(&byte)))?;
+    let end = rest
+        .bytes()
+        .position(|byte| !(byte.is_ascii_alphanumeric() || b".+-".contains(&byte)))?;
     (end > 0 && rest.as_bytes()[end] == b':').then(|| &rest[..=end])
 }
 
 /// `hostPattern`: `/^\/\/[^@/]+@[^@/]+/`.
 fn has_auth_host(rest: &str) -> bool {
-    let Some(tail) = rest.strip_prefix("//") else { return false };
-    let Some(at) = tail.find(['@', '/']) else { return false };
-    at > 0 && tail.as_bytes()[at] == b'@' && tail[at + 1..].chars().next().is_some_and(|next| next != '@' && next != '/')
+    let Some(tail) = rest.strip_prefix("//") else {
+        return false;
+    };
+    let Some(at) = tail.find(['@', '/']) else {
+        return false;
+    };
+    at > 0
+        && tail.as_bytes()[at] == b'@'
+        && tail[at + 1..]
+            .chars()
+            .next()
+            .is_some_and(|next| next != '@' && next != '/')
 }
 
 /// `simplePathPattern`: `/^(\/\/?(?!\/)[^?\s]*)(\?[^\s]*)?$/`, as (pathname, search).
@@ -269,8 +301,11 @@ fn simple_path(rest: &str) -> Option<(&str, Option<&str>)> {
     if rest[start..].starts_with('/') {
         return None;
     }
-    let whitespace = |character: char| character.is_whitespace() || character == ZERO_WIDTH_NO_BREAK_SPACE;
-    let path_end = rest[start..].find(|character: char| character == '?' || whitespace(character)).map_or(rest.len(), |end| end + start);
+    let whitespace =
+        |character: char| character.is_whitespace() || character == ZERO_WIDTH_NO_BREAK_SPACE;
+    let path_end = rest[start..]
+        .find(|character: char| character == '?' || whitespace(character))
+        .map_or(rest.len(), |end| end + start);
     let (pathname, search) = rest.split_at(path_end);
     if search.is_empty() {
         return Some((pathname, None));
@@ -285,7 +320,12 @@ struct ParseRequest {
 }
 
 /// `Url.prototype.parse(url, parseQueryString, slashesDenoteHost)` into `url`.
-fn parse(c: &mut Context<'_>, url: &mut Legacy, input: &str, request: &ParseRequest) -> Result<(), RootedError> {
+fn parse(
+    c: &mut Context<'_>,
+    url: &mut Legacy,
+    input: &str,
+    request: &ParseRequest,
+) -> Result<(), RootedError> {
     let mut has_hash = false;
     let mut has_at = false;
     let mut rest = String::new();
@@ -294,7 +334,9 @@ fn parse(c: &mut Context<'_>, url: &mut Legacy, input: &str, request: &ParseRequ
     let mut in_whitespace = false;
     let mut split = false;
     for (index, character) in input.char_indices() {
-        let whitespace = (character as u32) < 33 || character == NO_BREAK_SPACE || character == ZERO_WIDTH_NO_BREAK_SPACE;
+        let whitespace = (character as u32) < 33
+            || character == NO_BREAK_SPACE
+            || character == ZERO_WIDTH_NO_BREAK_SPACE;
         if start.is_none() {
             if whitespace {
                 continue;
@@ -412,14 +454,22 @@ fn parse(c: &mut Context<'_>, url: &mut Legacy, input: &str, request: &ParseRequ
         url.pathname = Some("/".to_owned());
     }
     if has_text(&url.pathname) || has_text(&url.search) {
-        url.path = Some(format!("{}{}", url.pathname.as_deref().unwrap_or_default(), url.search.as_deref().unwrap_or_default()));
+        url.path = Some(format!(
+            "{}{}",
+            url.pathname.as_deref().unwrap_or_default(),
+            url.search.as_deref().unwrap_or_default()
+        ));
     }
     url.href = Some(url.format(c)?);
     Ok(())
 }
 
 /// The query `parse` stores: the text, or `querystring.parse` of it.
-fn query(c: &mut Context<'_>, text: &str, parse_query: bool) -> Result<(Query, String), RootedError> {
+fn query(
+    c: &mut Context<'_>,
+    text: &str,
+    parse_query: bool,
+) -> Result<(Query, String), RootedError> {
     if !parse_query {
         return Ok((Query::Text, text.to_owned()));
     }
@@ -431,7 +481,12 @@ fn query(c: &mut Context<'_>, text: &str, parse_query: bool) -> Result<(Query, S
 }
 
 /// The host part of `parse`: auth, host, port and hostname, returning the rest.
-fn parse_authority(c: &mut Context<'_>, url: &mut Legacy, rest: String, input: &str) -> Result<String, RootedError> {
+fn parse_authority(
+    c: &mut Context<'_>,
+    url: &mut Legacy,
+    rest: String,
+    input: &str,
+) -> Result<String, RootedError> {
     let mut host_end = None;
     let mut at_sign = None;
     let mut non_host = None;
@@ -478,7 +533,11 @@ fn parse_authority(c: &mut Context<'_>, url: &mut Legacy, rest: String, input: &
         }
     }
     let mut hostname = url.hostname.clone().unwrap_or_default();
-    hostname = if hostname.len() > HOSTNAME_MAX_LENGTH { String::new() } else { hostname.to_lowercase() };
+    hostname = if hostname.len() > HOSTNAME_MAX_LENGTH {
+        String::new()
+    } else {
+        hostname.to_lowercase()
+    };
     if !hostname.is_empty() {
         if ipv6 {
             if hostname.contains(FORBIDDEN_HOST_IPV6) {
@@ -491,7 +550,12 @@ fn parse_authority(c: &mut Context<'_>, url: &mut Legacy, rest: String, input: &
             }
         }
     }
-    let port = url.port.clone().filter(|port| !port.is_empty()).map(|port| format!(":{port}")).unwrap_or_default();
+    let port = url
+        .port
+        .clone()
+        .filter(|port| !port.is_empty())
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
     url.host = Some(format!("{hostname}{port}"));
     if ipv6 {
         hostname.pop();
@@ -520,7 +584,9 @@ fn warn_invalid_port(c: &mut Context<'_>, input: &str) -> Result<(), RootedError
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit = get(c, process, "emitWarning")?;
-    let message = c.string_rooted(&format!("The URL {input} is invalid. Future versions of Node.js will throw an error."));
+    let message = c.string_rooted(&format!(
+        "The URL {input} is invalid. Future versions of Node.js will throw an error."
+    ));
     let kind = c.string_rooted("DeprecationWarning");
     c.call_rooted(emit, process, &[message, kind, key])?;
     Ok(())
@@ -536,7 +602,11 @@ fn decode_uri_component(c: &mut Context<'_>, text: &str) -> Result<String, Roote
 }
 
 /// `Url.prototype.resolveObject(relative)`.
-fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Result<Legacy, RootedError> {
+fn resolve_object(
+    c: &mut Context<'_>,
+    source: &Legacy,
+    relative: &Legacy,
+) -> Result<Legacy, RootedError> {
     let mut result = source.clone();
     let mut relative = relative.clone();
     result.hash.clone_from(&relative.hash);
@@ -548,7 +618,10 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
         let protocol = result.protocol.clone();
         result = relative;
         result.protocol = protocol;
-        if slashed(result.protocol.as_deref()) && has_text(&result.hostname) && !has_text(&result.pathname) {
+        if slashed(result.protocol.as_deref())
+            && has_text(&result.hostname)
+            && !has_text(&result.pathname)
+        {
             result.pathname = Some("/".to_owned());
             result.path = Some("/".to_owned());
         }
@@ -563,8 +636,20 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
         }
         result.protocol.clone_from(&relative.protocol);
         let file = matches!(relative.protocol.as_deref(), Some("file" | "file:"));
-        if !has_text(&relative.host) && !file && !relative.protocol.as_deref().is_some_and(|protocol| HOSTLESS.contains(&protocol)) {
-            let mut parts: Vec<String> = relative.pathname.clone().unwrap_or_default().split('/').map(str::to_owned).collect();
+        if !has_text(&relative.host)
+            && !file
+            && !relative
+                .protocol
+                .as_deref()
+                .is_some_and(|protocol| HOSTLESS.contains(&protocol))
+        {
+            let mut parts: Vec<String> = relative
+                .pathname
+                .clone()
+                .unwrap_or_default()
+                .split('/')
+                .map(str::to_owned)
+                .collect();
             relative.host = None;
             while !parts.is_empty() {
                 let part = parts.remove(0);
@@ -593,18 +678,39 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
         result.query.clone_from(&relative.query);
         result.host = Some(relative.host.clone().unwrap_or_default());
         result.auth.clone_from(&relative.auth);
-        result.hostname = if has_text(&relative.hostname) { relative.hostname.clone() } else { relative.host.clone() };
+        result.hostname = if has_text(&relative.hostname) {
+            relative.hostname.clone()
+        } else {
+            relative.host.clone()
+        };
         result.port.clone_from(&relative.port);
         if has_text(&result.pathname) || has_text(&result.search) {
-            result.path = Some(format!("{}{}", result.pathname.as_deref().unwrap_or_default(), result.search.as_deref().unwrap_or_default()));
+            result.path = Some(format!(
+                "{}{}",
+                result.pathname.as_deref().unwrap_or_default(),
+                result.search.as_deref().unwrap_or_default()
+            ));
         }
-        result.slashes = if result.slashes == Some(true) { Some(true) } else { relative.slashes };
+        result.slashes = if result.slashes == Some(true) {
+            Some(true)
+        } else {
+            relative.slashes
+        };
         result.href = Some(result.format(c)?);
         return Ok(result);
     }
-    let source_absolute = result.pathname.as_deref().is_some_and(|path| path.starts_with('/'));
-    let relative_absolute = has_text(&relative.host) || relative.pathname.as_deref().is_some_and(|path| path.starts_with('/'));
-    let mut must_end_absolute = relative_absolute || source_absolute || (has_text(&result.host) && has_text(&relative.pathname));
+    let source_absolute = result
+        .pathname
+        .as_deref()
+        .is_some_and(|path| path.starts_with('/'));
+    let relative_absolute = has_text(&relative.host)
+        || relative
+            .pathname
+            .as_deref()
+            .is_some_and(|path| path.starts_with('/'));
+    let mut must_end_absolute = relative_absolute
+        || source_absolute
+        || (has_text(&result.host) && has_text(&relative.pathname));
     let remove_all_dots = must_end_absolute;
     let split = |path: &Option<String>| -> Vec<String> {
         match path {
@@ -642,7 +748,8 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
             relative.host = None;
         }
         must_end_absolute = must_end_absolute
-            && (relative_path.first().map(String::as_str) == Some("") || source_path.first().map(String::as_str) == Some(""));
+            && (relative_path.first().map(String::as_str) == Some("")
+                || source_path.first().map(String::as_str) == Some(""));
     }
     if relative_absolute {
         if relative.host.is_some() {
@@ -668,7 +775,11 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
         result.query.clone_from(&relative.query);
     } else if relative.search.is_some() {
         if no_leading_slashes {
-            let host = if source_path.is_empty() { None } else { Some(source_path.remove(0)) };
+            let host = if source_path.is_empty() {
+                None
+            } else {
+                Some(source_path.remove(0))
+            };
             result.hostname.clone_from(&host);
             result.host = host;
             split_auth_in_host(&mut result);
@@ -676,20 +787,30 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
         result.search.clone_from(&relative.search);
         result.query = relative.query;
         if result.pathname.is_some() || result.search.is_some() {
-            result.path = Some(format!("{}{}", result.pathname.as_deref().unwrap_or_default(), result.search.as_deref().unwrap_or_default()));
+            result.path = Some(format!(
+                "{}{}",
+                result.pathname.as_deref().unwrap_or_default(),
+                result.search.as_deref().unwrap_or_default()
+            ));
         }
         result.href = Some(result.format(c)?);
         return Ok(result);
     }
     if source_path.is_empty() {
         result.pathname = None;
-        result.path = if has_text(&result.search) { Some(format!("/{}", result.search.as_deref().unwrap_or_default())) } else { None };
+        result.path = if has_text(&result.search) {
+            Some(format!("/{}", result.search.as_deref().unwrap_or_default()))
+        } else {
+            None
+        };
         result.href = Some(result.format(c)?);
         return Ok(result);
     }
     let last = source_path.last().cloned().unwrap_or_default();
-    let has_trailing_slash = ((has_text(&result.host) || has_text(&relative.host) || source_path.len() > 1) && (last == "." || last == ".."))
-        || last.is_empty();
+    let has_trailing_slash =
+        ((has_text(&result.host) || has_text(&relative.host) || source_path.len() > 1)
+            && (last == "." || last == ".."))
+            || last.is_empty();
     let mut up = 0;
     let mut index = source_path.len();
     while index > 0 {
@@ -714,15 +835,26 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
             source_path.insert(0, "..".to_owned());
         }
     }
-    if must_end_absolute && source_path.first().map(String::as_str) != Some("") && !source_path.first().is_some_and(|first| first.starts_with('/')) {
+    if must_end_absolute
+        && source_path.first().map(String::as_str) != Some("")
+        && !source_path
+            .first()
+            .is_some_and(|first| first.starts_with('/'))
+    {
         source_path.insert(0, String::new());
     }
     if has_trailing_slash && !source_path.join("/").ends_with('/') {
         source_path.push(String::new());
     }
-    let absolute = source_path.first().is_some_and(|first| first.is_empty() || first.starts_with('/'));
+    let absolute = source_path
+        .first()
+        .is_some_and(|first| first.is_empty() || first.starts_with('/'));
     if no_leading_slashes {
-        let host = if absolute || source_path.is_empty() { String::new() } else { source_path.remove(0) };
+        let host = if absolute || source_path.is_empty() {
+            String::new()
+        } else {
+            source_path.remove(0)
+        };
         result.hostname = Some(host.clone());
         result.host = Some(host);
         split_auth_in_host(&mut result);
@@ -738,19 +870,29 @@ fn resolve_object(c: &mut Context<'_>, source: &Legacy, relative: &Legacy) -> Re
         result.pathname = Some(source_path.join("/"));
     }
     if result.pathname.is_some() || result.search.is_some() {
-        result.path = Some(format!("{}{}", result.pathname.as_deref().unwrap_or_default(), result.search.as_deref().unwrap_or_default()));
+        result.path = Some(format!(
+            "{}{}",
+            result.pathname.as_deref().unwrap_or_default(),
+            result.search.as_deref().unwrap_or_default()
+        ));
     }
     if has_text(&relative.auth) {
         result.auth.clone_from(&relative.auth);
     }
-    result.slashes = if result.slashes == Some(true) { Some(true) } else { relative.slashes };
+    result.slashes = if result.slashes == Some(true) {
+        Some(true)
+    } else {
+        relative.slashes
+    };
     result.href = Some(result.format(c)?);
     Ok(result)
 }
 
 /// `authInHost`: `local@domain` left in the host of a non-slashed URL.
 fn split_auth_in_host(result: &mut Legacy) {
-    let Some(host) = result.host.clone() else { return };
+    let Some(host) = result.host.clone() else {
+        return;
+    };
     if host.find('@').is_some_and(|at| at > 0) {
         let mut parts = host.split('@');
         result.auth = parts.next().map(str::to_owned);
@@ -767,17 +909,40 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if let Some(class) = node_state(c).borrow().builtin_cache.get(URL_CLASS).copied() {
         return Ok(class);
     }
-    let class = c.host_constructor_named(crate::host::shared_vm::operation!("urlLegacyConstruct"), "Url")?;
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("urlLegacyConstruct"),
+        "Url",
+    )?;
     let key = c.string_rooted("length");
     let zero = c.number(0.0);
     c.define_data_property_rooted(class, key, zero, false, false, true)?;
     let prototype = get(c, class, "prototype")?;
     for (name, operation_name, length) in [
-        ("parse", crate::host::shared_vm::operation!("urlLegacyParseMethod"), 3.0),
-        ("format", crate::host::shared_vm::operation!("urlLegacyFormatMethod"), 0.0),
-        ("resolve", crate::host::shared_vm::operation!("urlLegacyResolveMethod"), 1.0),
-        ("resolveObject", crate::host::shared_vm::operation!("urlLegacyResolveObjectMethod"), 1.0),
-        ("parseHost", crate::host::shared_vm::operation!("urlLegacyParseHostMethod"), 0.0),
+        (
+            "parse",
+            crate::host::shared_vm::operation!("urlLegacyParseMethod"),
+            3.0,
+        ),
+        (
+            "format",
+            crate::host::shared_vm::operation!("urlLegacyFormatMethod"),
+            0.0,
+        ),
+        (
+            "resolve",
+            crate::host::shared_vm::operation!("urlLegacyResolveMethod"),
+            1.0,
+        ),
+        (
+            "resolveObject",
+            crate::host::shared_vm::operation!("urlLegacyResolveObjectMethod"),
+            1.0,
+        ),
+        (
+            "parseHost",
+            crate::host::shared_vm::operation!("urlLegacyParseHostMethod"),
+            0.0,
+        ),
     ] {
         let function = c.host_function_named(operation_name, name)?;
         let key = c.string_rooted("length");
@@ -787,7 +952,10 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.define_data_property_rooted(prototype, key, function, true, true, true)?;
     }
     let class = c.retain(class)?;
-    node_state(c).borrow_mut().builtin_cache.insert(URL_CLASS.to_owned(), class);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(URL_CLASS.to_owned(), class);
     Ok(class)
 }
 
@@ -797,7 +965,11 @@ fn new_url(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.construct_rooted(class, class, &[])
 }
 
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Legacy::default().write(c, this)?;
     Ok(this)
 }
@@ -814,23 +986,36 @@ fn is_url_instance(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedErr
 fn parse_into(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
     let input = arg(c, args, 0);
     let Some(text) = c.string_text(input)? else {
-        return Err(super::util_shared_vm::argument_type_error(c, input, "url", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, input, "url", "string",
+        )?);
     };
     let parse_query = arg(c, args, 1);
     let slashes_denote_host = arg(c, args, 2);
-    let request = ParseRequest { parse_query: c.truthy_rooted(parse_query)?, slashes_denote_host: c.truthy_rooted(slashes_denote_host)? };
+    let request = ParseRequest {
+        parse_query: c.truthy_rooted(parse_query)?,
+        slashes_denote_host: c.truthy_rooted(slashes_denote_host)?,
+    };
     let mut url = Legacy::read(c, this)?;
     parse(c, &mut url, &text, &request)?;
     url.write(c, this)
 }
 
-pub(crate) fn parse_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parse_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     parse_into(c, this, args)?;
     Ok(this)
 }
 
 /// `urlParse(url, parseQueryString, slashesDenoteHost)`.
-pub(crate) fn parse_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parse_function(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = arg(c, args, 0);
     if is_url_instance(c, input)? {
         return Ok(input);
@@ -840,13 +1025,21 @@ pub(crate) fn parse_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     Ok(url)
 }
 
-pub(crate) fn format_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn format_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let url = Legacy::read(c, this)?;
     let text = url.format(c)?;
     Ok(c.string_rooted(&text))
 }
 
-pub(crate) fn parse_host_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn parse_host_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut url = Legacy::read(c, this)?;
     url.parse_host();
     url.write(c, this)?;
@@ -858,14 +1051,26 @@ fn relative_of(c: &mut Context<'_>, relative: RootId) -> Result<Legacy, RootedEr
     match c.string_text(relative)? {
         Some(text) => {
             let mut url = Legacy::default();
-            parse(c, &mut url, &text, &ParseRequest { parse_query: false, slashes_denote_host: true })?;
+            parse(
+                c,
+                &mut url,
+                &text,
+                &ParseRequest {
+                    parse_query: false,
+                    slashes_denote_host: true,
+                },
+            )?;
             Ok(url)
         }
         None => Legacy::read(c, relative),
     }
 }
 
-fn resolved_object(c: &mut Context<'_>, source: &Legacy, relative: RootId) -> Result<RootId, RootedError> {
+fn resolved_object(
+    c: &mut Context<'_>,
+    source: &Legacy,
+    relative: RootId,
+) -> Result<RootId, RootedError> {
     let relative = relative_of(c, relative)?;
     let result = resolve_object(c, source, &relative)?;
     let object = new_url(c)?;
@@ -873,13 +1078,21 @@ fn resolved_object(c: &mut Context<'_>, source: &Legacy, relative: RootId) -> Re
     Ok(object)
 }
 
-pub(crate) fn resolve_object_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resolve_object_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = Legacy::read(c, this)?;
     let relative = arg(c, args, 0);
     resolved_object(c, &source, relative)
 }
 
-pub(crate) fn resolve_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resolve_method(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = Legacy::read(c, this)?;
     let relative = arg(c, args, 0);
     let relative = relative_of(c, relative)?;
@@ -894,15 +1107,29 @@ fn source_of(c: &mut Context<'_>, source: RootId) -> Result<Legacy, RootedError>
         return Legacy::read(c, source);
     }
     let Some(text) = c.string_text(source)? else {
-        return Err(super::util_shared_vm::argument_type_error(c, source, "url", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, source, "url", "string",
+        )?);
     };
     let mut url = Legacy::default();
-    parse(c, &mut url, &text, &ParseRequest { parse_query: false, slashes_denote_host: true })?;
+    parse(
+        c,
+        &mut url,
+        &text,
+        &ParseRequest {
+            parse_query: false,
+            slashes_denote_host: true,
+        },
+    )?;
     Ok(url)
 }
 
 /// `url.resolve(source, relative)`.
-pub(crate) fn resolve_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resolve_function(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let source = source_of(c, source)?;
     let relative = arg(c, args, 1);
@@ -913,7 +1140,11 @@ pub(crate) fn resolve_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 }
 
 /// `url.resolveObject(source, relative)`.
-pub(crate) fn resolve_object_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn resolve_object_function(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let relative = arg(c, args, 1);
     if !c.truthy_rooted(source)? {
@@ -924,16 +1155,33 @@ pub(crate) fn resolve_object_function(c: &mut Context<'_>, _: RootId, args: &[Ro
 }
 
 /// `url.format(urlObject, options)`.
-pub(crate) fn format_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn format_function(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let object = arg(c, args, 0);
     if let Some(text) = c.string_text(object)? {
         let mut url = Legacy::default();
-        parse(c, &mut url, &text, &ParseRequest { parse_query: false, slashes_denote_host: false })?;
+        parse(
+            c,
+            &mut url,
+            &text,
+            &ParseRequest {
+                parse_query: false,
+                slashes_denote_host: false,
+            },
+        )?;
         let text = url.format(c)?;
         return Ok(c.string_rooted(&text));
     }
     if type_of(c, object) != ValueType::Object {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, object, "urlObject", "one of type object or string")?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            object,
+            "urlObject",
+            "one of type object or string",
+        )?);
     }
     if super::url_shared_vm::is_url_like(c, object)? {
         let options = arg(c, args, 1);

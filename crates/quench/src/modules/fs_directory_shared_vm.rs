@@ -112,10 +112,22 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:fs", |c| {
         let binding = c.object_rooted()?;
         for (name, operation) in [
-            ("writeFileUtf8", crate::host::shared_vm::marked_operation!("fsBindingWriteFileUtf8")),
-            ("readdir", crate::host::shared_vm::marked_operation!("fsBindingReaddir")),
-            ("readdirRecursive", crate::host::shared_vm::marked_operation!("fsBindingReaddirRecursive")),
-            ("internalModuleStat", crate::host::shared_vm::marked_operation!("fsBindingInternalModuleStat")),
+            (
+                "writeFileUtf8",
+                crate::host::shared_vm::marked_operation!("fsBindingWriteFileUtf8"),
+            ),
+            (
+                "readdir",
+                crate::host::shared_vm::marked_operation!("fsBindingReaddir"),
+            ),
+            (
+                "readdirRecursive",
+                crate::host::shared_vm::marked_operation!("fsBindingReaddirRecursive"),
+            ),
+            (
+                "internalModuleStat",
+                crate::host::shared_vm::marked_operation!("fsBindingInternalModuleStat"),
+            ),
         ] {
             let function = c.host_function(operation.id())?;
             let key = c.string_rooted("name");
@@ -145,10 +157,7 @@ pub(crate) fn internal_module_stat(
     if let Some(end) = path.find('\0') {
         path.truncate(end);
     }
-    let path = node_state(c)
-        .borrow()
-        .cwd
-        .resolve_io_path(Path::new(&path));
+    let path = node_state(c).borrow().cwd.resolve_io_path(Path::new(&path));
     let status = match std::fs::metadata(path) {
         Ok(metadata) => i32::from(metadata.is_dir()),
         Err(error) => super::fs_error_codes::code_for(&error).1,
@@ -267,12 +276,25 @@ fn error_at(
     } else {
         root.join(relative)
     };
-    fs::failure::system(c, &error, fs::failure::Syscall::at("scandir", &path.to_string_lossy()))
+    fs::failure::system(
+        c,
+        &error,
+        fs::failure::Syscall::at("scandir", &path.to_string_lossy()),
+    )
 }
 /// `binding.writeFileUtf8(path | fd, data, flags, mode)`: `data`'s UTF-8 bytes, the whole
 /// file, with policy already applied by the caller.
-pub(crate) fn write_file_utf8(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (target, data, flags, mode) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+pub(crate) fn write_file_utf8(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let (target, data, flags, mode) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let file = fs::ops::file_argument(c, target)?;
     let bytes = c
         .string_utf8(data)?

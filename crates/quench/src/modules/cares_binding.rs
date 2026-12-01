@@ -22,8 +22,15 @@ pub(crate) struct Pending {
     receiver: mpsc::Receiver<Completion>,
 }
 #[derive(Default)]
-pub(crate) struct State { array_factory: Option<RootId>, pending: Vec<Pending> }
-impl State { pub(crate) fn has_work(&self) -> bool { !self.pending.is_empty() } }
+pub(crate) struct State {
+    array_factory: Option<RootId>,
+    pending: Vec<Pending>,
+}
+impl State {
+    pub(crate) fn has_work(&self) -> bool {
+        !self.pending.is_empty()
+    }
+}
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
@@ -174,7 +181,10 @@ fn submit(
             ))),
         };
     }
-    state.borrow_mut().poll_on(crate::host::node_host::PollSlot::Cares, |runtime, program, _| poll(runtime, program));
+    state.borrow_mut().poll_on(
+        crate::host::node_host::PollSlot::Cares,
+        |runtime, program, _| poll(runtime, program),
+    );
     state.borrow_mut().dns.pending.push(Pending {
         request,
         async_id,
@@ -315,15 +325,23 @@ pub(crate) fn cleanup(runtime: &mut quench_runtime::Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { array_factory, pending } = self;
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            array_factory,
+            pending,
+        } = self;
         require_quiescent(pending.is_empty(), "a DNS query")?;
         array_factory.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         self.array_factory = crate::host::startup_snapshot::HostSnap::read(reader)?;
         Ok(())
     }
 }
-

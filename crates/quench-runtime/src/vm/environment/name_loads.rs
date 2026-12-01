@@ -55,7 +55,13 @@ impl Vm {
 
     /// A load of a name a dynamic scope record (`eval`'s var scope) holds: its binding, `undefined` (or a
     /// reference error when strict) for a missing one. `None` when `object` is no such record.
-    fn load_dynamic_scope_name(&mut self, p: &ResidualProgram, object: Value, atom: Atom, strict: bool) -> Option<Result<Value, JsError>> {
+    fn load_dynamic_scope_name(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        strict: bool,
+    ) -> Option<Result<Value, JsError>> {
         let dynamic_bindings = self.heap.environment_bindings(object)?;
         let value = dynamic_bindings
             .iter()
@@ -132,7 +138,13 @@ impl Vm {
     }
 
     /// The value of a projected slot: a module import's value, else the environment's own slot.
-    fn projected_value(&mut self, env: Value, program: Option<u32>, function: u32, slot: usize) -> Result<Value, JsError> {
+    fn projected_value(
+        &mut self,
+        env: Value,
+        program: Option<u32>,
+        function: u32,
+        slot: usize,
+    ) -> Result<Value, JsError> {
         program
             .and_then(|program| {
                 self.module_import_value(
@@ -147,7 +159,13 @@ impl Vm {
 
     /// The name of local `slot` of `function`, read from the environment's program (or `p` when that
     /// program is gone); the default name when neither has the local.
-    fn projected_local_atom(&self, p: &ResidualProgram, program: Option<u32>, function: u32, slot: usize) -> Atom {
+    fn projected_local_atom(
+        &self,
+        p: &ResidualProgram,
+        program: Option<u32>,
+        function: u32,
+        slot: usize,
+    ) -> Atom {
         program
             .and_then(|program| {
                 self.programs
@@ -194,7 +212,12 @@ impl Vm {
 
     /// `locate_name` without the object environments: an internal name's intrinsic, else the
     /// static and dynamic layers (`resolve_name_source`).
-    pub(in crate::vm) fn locate_name_without_with(&mut self, p: &ResidualProgram, owner: VarOwner, atom: Atom) -> NameLocation {
+    pub(in crate::vm) fn locate_name_without_with(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+    ) -> NameLocation {
         if self.atom_class(atom).contains(AtomClass::INTERNAL)
             && let Some(value) = self.intrinsic_name_value(atom)
         {
@@ -224,9 +247,10 @@ impl Vm {
                 return self.load_global_object_name(p, atom, cache, allow_unresolvable);
             }
             NameLocation::FrameLocal(slot) => self.owner_locals(owner)[slot],
-            NameLocation::EnvironmentSlot(env, slot) => {
-                self.heap.environment_slot(env, slot).unwrap_or(Value::UNDEFINED)
-            }
+            NameLocation::EnvironmentSlot(env, slot) => self
+                .heap
+                .environment_slot(env, slot)
+                .unwrap_or(Value::UNDEFINED),
             NameLocation::Dynamic(slot) => self
                 .dynamic_slot_value(self.owner_view(owner), slot)
                 .ok_or_else(|| JsError("invalid dynamic binding".into()))?,

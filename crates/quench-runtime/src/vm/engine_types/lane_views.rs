@@ -86,7 +86,6 @@ pub struct LaneView {
 }
 
 impl LaneView {
-
     /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
     /// make, and the lane takes the record on there (`ExecutionMode::NativeOnly` has nothing else to run it with). The
     /// derived set keeps only the records a straight-line run from a jump target repays, which an image body need not be.
@@ -122,7 +121,12 @@ impl LaneView {
             LaneBody::Unspecialized { entries, .. } => Some(*entries),
             _ => None,
         };
-        (self.body_state_in_lane(), entries, self.start.get() == self.prologue.get().cast_const(), self.warming())
+        (
+            self.body_state_in_lane(),
+            entries,
+            self.start.get() == self.prologue.get().cast_const(),
+            self.warming(),
+        )
     }
 
     /// Clears the global-object hints of its by-name loads and stores: a global
@@ -161,11 +165,15 @@ impl LaneView {
             let record = std::cell::UnsafeCell::raw_get(cell);
             // SAFETY: the lane runs on the view's thread, and no reference to a handler field is live.
             unsafe {
-                if let Some(checked) = map((*record).handler) { (*record).handler = checked; }
+                if let Some(checked) = map((*record).handler) {
+                    (*record).handler = checked;
+                }
             }
         }
         for site in &self.loops {
-            if let Some(checked) = map(site.header_handler.get()) { site.header_handler.set(checked); }
+            if let Some(checked) = map(site.header_handler.get()) {
+                site.header_handler.set(checked);
+            }
         }
     }
 
@@ -177,28 +185,54 @@ impl LaneView {
 
     /// OSR tier coverage and outcomes, for opt-in JIT diagnostics.
     pub fn osr_diagnostics(&self) -> OsrDiagnostics {
-        let mut sites: Vec<OsrSiteDiagnostics> = self.loops.iter().map(osr_site_diagnostics).collect();
+        let mut sites: Vec<OsrSiteDiagnostics> =
+            self.loops.iter().map(osr_site_diagnostics).collect();
         sites.sort_unstable_by_key(|site| (site.header_pc, site.backedge_pc));
         OsrDiagnostics {
             plain_backward_jump_sites: self.plain_backward_jump_sites,
             admitted_sites: self.loops.iter().filter(|site| site.is_admitted()).count(),
             promotion_only_sites: self.loops.iter().filter(|site| site.promotion_only).count(),
-            compile_attempts: self.loops.iter().map(|site| site.compile_attempts.get()).sum(),
-            compile_successes: self.loops.iter().map(|site| site.compile_successes.get()).sum(),
-            currently_compiled_sites: self.loops.iter().filter(|site| site.tier.borrow().is_published()).count(),
-            native_entry_attempts: self.loops.iter().map(|site| site.native_entry_attempts.get()).sum(),
-            native_region_runs: self.loops.iter().map(|site| site.native_region_runs.get()).sum(),
-            entry_guard_misses: self.loops.iter().map(|site| site.entry_guard_misses.get()).sum(),
+            compile_attempts: self
+                .loops
+                .iter()
+                .map(|site| site.compile_attempts.get())
+                .sum(),
+            compile_successes: self
+                .loops
+                .iter()
+                .map(|site| site.compile_successes.get())
+                .sum(),
+            currently_compiled_sites: self
+                .loops
+                .iter()
+                .filter(|site| site.tier.borrow().is_published())
+                .count(),
+            native_entry_attempts: self
+                .loops
+                .iter()
+                .map(|site| site.native_entry_attempts.get())
+                .sum(),
+            native_region_runs: self
+                .loops
+                .iter()
+                .map(|site| site.native_region_runs.get())
+                .sum(),
+            entry_guard_misses: self
+                .loops
+                .iter()
+                .map(|site| site.entry_guard_misses.get())
+                .sum(),
             tier_ups: self.loops.iter().map(|site| site.tier_ups.get()).sum(),
             body_runs: self.loops.iter().map(|site| site.body_runs.get()).sum(),
             exits: self.loops.iter().map(|site| site.native_exits.get()).sum(),
             widenings: self.loops.iter().map(|site| site.widenings.get()).sum(),
-            declines: std::array::from_fn(|index| self.loops.iter().map(|site| site.declines[index].get()).sum()),
-            analysis_rejections: self
-                .osr_rejections
-                .as_deref()
-                .unwrap_or_default()
-                .to_vec(),
+            declines: std::array::from_fn(|index| {
+                self.loops
+                    .iter()
+                    .map(|site| site.declines[index].get())
+                    .sum()
+            }),
+            analysis_rejections: self.osr_rejections.as_deref().unwrap_or_default().to_vec(),
             sites,
         }
     }
@@ -216,7 +250,10 @@ fn osr_site_diagnostics(site: &LoopSite) -> OsrSiteDiagnostics {
         backedge_pc: site.backedge,
         status: if site.promotion_only {
             OsrSiteStatus::PromotionOnly
-        } else if site.analysis_failure.is_some_and(|failure| failure.is_call_boundary()) {
+        } else if site
+            .analysis_failure
+            .is_some_and(|failure| failure.is_call_boundary())
+        {
             OsrSiteStatus::CallBoundary
         } else if site.analysis_failure.is_some() {
             OsrSiteStatus::Rejected
@@ -242,12 +279,14 @@ fn osr_site_diagnostics(site: &LoopSite) -> OsrSiteDiagnostics {
 }
 
 impl LaneView {
-
     /// Whether it has no body yet and counts entries toward one, its first or a next.
     #[inline]
     pub fn warming(&self) -> bool {
         // SAFETY: as `lane_body`.
-        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { .. }) || self.compiling()
+        matches!(
+            unsafe { &*self.tier().tier_lane.get() },
+            LaneBody::Unspecialized { .. }
+        ) || self.compiling()
     }
 
     #[inline]
@@ -264,42 +303,62 @@ impl LaneView {
         }
     }
 
-    #[inline] pub fn records(&self) -> Ip {
+    #[inline]
+    pub fn records(&self) -> Ip {
         self.records.base()
     }
 }
 
 impl LaneView {
-
     /// Replaces the specialized `body` with `next`: its entry's handler runs no more, its entry
     /// cell takes the stub, and its code waits for the callers that still name it.
     pub fn retire_body(&self, body: &mut LaneBody, next: LaneBody) {
         let body_state = body.tier_state();
-        let LaneBody::Specialized { tier_prologue, .. } = body else { unreachable!() };
+        let LaneBody::Specialized { tier_prologue, .. } = body else {
+            unreachable!()
+        };
         self.credit_runs();
-        let event = if matches!(next, LaneBody::Declined) { TierEvent::Decline } else { TierEvent::Demote };
+        let event = if matches!(next, LaneBody::Declined) {
+            TierEvent::Decline
+        } else {
+            TierEvent::Demote
+        };
         // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
         unsafe { (*self.prologue.get()).handler = *tier_prologue };
-        let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else { unreachable!() };
+        let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {
+            unreachable!()
+        };
         super::tier_machine::withdraw(&self.entry, body_state, event);
         self.tier().retired.borrow_mut().push(method);
     }
 
     /// Whether a loop region called it while it had no body (`note_native_caller`).
     #[inline]
-    pub fn called_by_regions(&self) -> bool { self.tier().history.get().region_called }
+    pub fn called_by_regions(&self) -> bool {
+        self.tier().history.get().region_called
+    }
 
     /// Whether a body compiled a call of this function (`note_caller`): native callers want its
     /// body whatever its length, which only the lane's own entries ask to amortize.
     #[inline]
-    pub fn called_by_bodies(&self) -> bool { !self.tier().callers.borrow().is_empty() || self.tier().history.get().demanded }
+    pub fn called_by_bodies(&self) -> bool {
+        !self.tier().callers.borrow().is_empty() || self.tier().history.get().demanded
+    }
 
     /// A specialized body that went at a lifecycle edge warms again from the start, keeping
     /// where it and its predecessors left, and its recompiles, as its successor's feedback: a call site's behavior
     /// outlives the shape ids the edge renumbered. One no run of which completed counts as
     /// wasted (`LaneBodyHistory`).
     pub fn drop_body(&self, body: &mut LaneBody) {
-        let LaneBody::Specialized { leaves_at, stuck, recompiles, .. } = body else { return };
+        let LaneBody::Specialized {
+            leaves_at,
+            stuck,
+            recompiles,
+            ..
+        } = body
+        else {
+            return;
+        };
         let (stuck, recompiles) = (stuck.union(leaves_at.get()), *recompiles);
         self.credit_runs();
         let history = self.tier().history.get();
@@ -308,7 +367,11 @@ impl LaneView {
             ..history
         });
         super::tier_machine::withdraw(&self.entry, body.tier_state(), TierEvent::Demote);
-        *body = LaneBody::Unspecialized { entries: 0, recompiles, stuck };
+        *body = LaneBody::Unspecialized {
+            entries: 0,
+            recompiles,
+            stuck,
+        };
     }
 }
 
@@ -319,16 +382,21 @@ impl LaneView {
         let (completions, leaves) = self.entry.evidence();
         let history = self.tier().history.get();
         let runs = u32::try_from(completions.saturating_add(leaves)).unwrap_or(u32::MAX);
-        self.tier().history.set(LaneBodyHistory { runs: history.runs.saturating_add(runs), ..history });
+        self.tier().history.set(LaneBodyHistory {
+            runs: history.runs.saturating_add(runs),
+            ..history
+        });
     }
 }
 
 impl LaneView {
-
     /// Whether its body's code is compiling (`LaneBody::Compiling`).
     #[inline]
     pub fn compiling(&self) -> bool {
         // SAFETY: as `lane_body`.
-        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Compiling { .. })
+        matches!(
+            unsafe { &*self.tier().tier_lane.get() },
+            LaneBody::Compiling { .. }
+        )
     }
 }

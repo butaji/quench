@@ -25,7 +25,11 @@ impl Value {
         self.0 == words::DELETED
     }
     pub(crate) const fn heap_index(self) -> Option<u32> {
-        if self.0 & words::TAG_MASK == words::HEAP_TAG { Some(self.0 as u32) } else { None }
+        if self.0 & words::TAG_MASK == words::HEAP_TAG {
+            Some(self.0 as u32)
+        } else {
+            None
+        }
     }
     /// The canonical NaN, as the runtime's `Value::NAN`.
     pub(crate) const NAN: Self = Self(words::CANONICAL_NAN);
@@ -39,12 +43,17 @@ impl Value {
     }
     /// The runtime's `Value::as_int`.
     pub(crate) const fn as_int(self) -> Option<i32> {
-        if self.0 & words::TAG_MASK == words::INT_TAG { Some(self.0 as u32 as i32) } else { None }
+        if self.0 & words::TAG_MASK == words::INT_TAG {
+            Some(self.0 as u32 as i32)
+        } else {
+            None
+        }
     }
     /// Whether the word is a tag, not a double: its tag field lies in the tag range, as the
     /// runtime's `Value::is_tagged`.
     const fn is_tagged(self) -> bool {
-        ((self.0 >> words::TAG_SHIFT) as u32).wrapping_sub(words::FIRST_TAG_FIELD as u32) <= words::TAG_FIELD_SPAN as u32
+        ((self.0 >> words::TAG_SHIFT) as u32).wrapping_sub(words::FIRST_TAG_FIELD as u32)
+            <= words::TAG_FIELD_SPAN as u32
     }
     /// The runtime's `Value::as_number`: a double's bits, or an int32 payload.
     pub(crate) fn as_number(self) -> Option<f64> {
@@ -83,16 +92,16 @@ pub(crate) enum ValueType {
 // The runtime's type lattice (`quench-runtime/src/typed_ir`), included unchanged: `lattice.rs`
 // holds `Type`, `int_range.rs` `IntRange`, `int_type.rs` the integer-range operations, and
 // `representation.rs` the slot encodings. Their `crate::` paths resolve to the items here.
-#[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
-mod lattice;
+#[path = "../../quench-runtime/src/typed_ir/binding.rs"]
+mod binding;
 #[path = "../../quench-runtime/src/typed_ir/int_range.rs"]
 mod int_range;
 #[path = "../../quench-runtime/src/typed_ir/int_type.rs"]
 mod int_type;
+#[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
+mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
 mod representation;
-#[path = "../../quench-runtime/src/typed_ir/binding.rs"]
-mod binding;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
 #[path = "../../quench-runtime/src/float_layout.rs"]
 pub(crate) mod float_layout;
@@ -100,10 +109,10 @@ pub(crate) mod float_layout;
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
 /// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
+    pub(crate) use super::binding::{BindingTime, Division, Proof};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
     pub(crate) use super::representation::Representation;
-    pub(crate) use super::binding::{BindingTime, Division, Proof};
 }
 
 /// The runtime's Number conversions (ToInt32 and its kin), which a row folds into a constant operand.
@@ -112,11 +121,13 @@ pub(crate) mod typed_ir {
 mod number_conversion;
 
 pub(crate) mod value {
+    pub(crate) use super::number_conversion::{
+        EXACT_I64_TRUNCATION_LIMIT, exact_uint32, number_to_u32,
+    };
     pub(crate) use super::operations::WORD32_SHIFT_MASK;
-    pub(crate) use super::number_conversion::{exact_uint32, number_to_u32, EXACT_I64_TRUNCATION_LIMIT};
     pub(crate) use crate::layout::value_encoding::{
-        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout, TAG_BOOL, TAG_DELETED, TAG_NULL,
-        TAG_UNDEFINED, ValueLayout,
+        HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout,
+        TAG_BOOL, TAG_DELETED, TAG_NULL, TAG_UNDEFINED, ValueLayout,
     };
     impl NarrowLayout {
         /// The process's upper-word table, which the one row that decodes a narrow value (the
@@ -141,7 +152,12 @@ pub(crate) mod value_vec {
 }
 
 pub(crate) mod heap {
-    pub(crate) use crate::layout::{DOUBLE_LEN, ENCODED_LEN, LENGTH_FROM_VALUES, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_TYPED_ARRAY_LAYOUT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TypedArrayKind};
+    pub(crate) use crate::layout::{
+        DOUBLE_LEN, ENCODED_LEN, LENGTH_FROM_VALUES, NARROW_LEN, NATIVE_ARRAY_LAYOUT,
+        NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT,
+        NATIVE_TYPED_ARRAY_LAYOUT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, SMALL_STRING_ID_BASE,
+        SMALL_STRING_ID_MASK, TypedArrayKind,
+    };
     #[derive(Clone, Copy)]
     pub(crate) enum PlainPropertyStorage {
         PackedInline,
@@ -215,6 +231,9 @@ mod register_list;
 pub(crate) mod bytecode {
     pub(crate) type Register = u16;
     pub(crate) type Atom = u32;
-    pub(crate) use super::operands::{ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, RegisterWindow, REGISTER_MASK, SET_THIS_REGISTER};
+    pub(crate) use super::operands::{
+        ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
+        RegisterWindow, SET_THIS_REGISTER,
+    };
     pub(crate) use super::register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
 }

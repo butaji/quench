@@ -33,7 +33,11 @@ impl Vm {
         }
     }
 
-    pub(in crate::vm) fn complete_main_module(&mut self, p: &ResidualProgram, key: &str) -> Result<(), JsError> {
+    pub(in crate::vm) fn complete_main_module(
+        &mut self,
+        p: &ResidualProgram,
+        key: &str,
+    ) -> Result<(), JsError> {
         let Some((namespace, waiters)) = self
             .realm
             .promise
@@ -69,32 +73,42 @@ impl Vm {
         Ok(())
     }
 
-    pub(in crate::vm) fn instantiate_main_module(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn instantiate_main_module(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Result<(), JsError> {
         self.instantiate_module_environment(p, ProgramId::MAIN)
     }
 
     /// The module environment: its slots, the lexical ones starting uninitialized, is allocated
     /// once and recorded for the program.
     fn alloc_module_environment(&mut self, program: ProgramId, slots: Vec<Value>) -> Value {
-        let environment = self.heap.alloc_environment(
-            Value::NULL,
-            super::ROOT_FUNCTION_ID,
-            slots.into(),
-            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: Some(program.raw()),
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: Vec::new().into(),
-                with_objects: Box::default(),
-            }),
-        ).0;
+        let environment = self
+            .heap
+            .alloc_environment(
+                Value::NULL,
+                super::ROOT_FUNCTION_ID,
+                slots.into(),
+                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                    program: Some(program.raw()),
+                    root_eval_scope: false,
+                    binding_site_pc: None,
+                    dynamic_bindings: Vec::new().into(),
+                    with_objects: Box::default(),
+                }),
+            )
+            .0;
         self.programs.set_module_environment(program, environment);
         environment
     }
 
     /// The module-body functions that hoist to their binding slots: each one's closure is
     /// stored in its slot and recorded for the program.
-    fn module_hoisted_functions(&self, p: &ResidualProgram, binding_slot: impl Fn(&Atom) -> Option<usize>) -> Vec<(usize, u32)> {
+    fn module_hoisted_functions(
+        &self,
+        p: &ResidualProgram,
+        binding_slot: impl Fn(&Atom) -> Option<usize>,
+    ) -> Vec<(usize, u32)> {
         // Each name's first function declared directly in the module body.
         let mut root_functions = FxHashMap::default();
         for (id, function) in p.functions.iter().enumerate().skip(1) {
@@ -105,8 +119,7 @@ impl Vm {
                 root_functions.entry(name).or_insert(id as u32);
             }
         }
-        p
-            .module_link_plan
+        p.module_link_plan
             .as_ref()
             .into_iter()
             .flat_map(|plan| plan.hoisted_functions.iter())
@@ -122,7 +135,13 @@ impl Vm {
     }
 
     /// Creates and stores the closure of each hoisted function in its binding slot.
-    fn install_hoisted_functions(&mut self, p: &ResidualProgram, program: ProgramId, environment: Value, hoisted_functions: Vec<(usize, u32)>) -> Result<(), JsError> {
+    fn install_hoisted_functions(
+        &mut self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        environment: Value,
+        hoisted_functions: Vec<(usize, u32)>,
+    ) -> Result<(), JsError> {
         for (slot, function) in hoisted_functions {
             let previous = self.replace_active_program(program);
             let closure = self.closure(p, function, environment);
@@ -156,7 +175,8 @@ impl Vm {
         }
         let environment = self.alloc_module_environment(program, slots);
 
-        let hoisted_functions = self.module_hoisted_functions(p, |atom| local_slots.get(atom).copied());
+        let hoisted_functions =
+            self.module_hoisted_functions(p, |atom| local_slots.get(atom).copied());
         self.install_hoisted_functions(p, program, environment, hoisted_functions)?;
         Ok(())
     }
@@ -166,7 +186,11 @@ impl Vm {
     /// program and namespace throughout linking, evaluation, and subsequent imports.
     /// Links each module's namespace from its static exports; `false` when an export cannot be
     /// resolved unambiguously, which leaves the graph empty.
-    fn link_graph_namespaces(&mut self, p: &ResidualProgram, graph: &[(ModuleSource, ProgramId)]) -> Result<bool, JsError> {
+    fn link_graph_namespaces(
+        &mut self,
+        p: &ResidualProgram,
+        graph: &[(ModuleSource, ProgramId)],
+    ) -> Result<bool, JsError> {
         let mut nodes = StaticModuleNodes::default();
         for (module, _) in graph {
             let Some(StaticModuleGraph::Linked {
@@ -195,7 +219,12 @@ impl Vm {
     }
 
     /// Links one module's requests and its import values.
-    fn link_graph_module(&mut self, p: &ResidualProgram, module: &ModuleSource, program: ProgramId) -> Result<(), JsError> {
+    fn link_graph_module(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        program: ProgramId,
+    ) -> Result<(), JsError> {
         let residual = self
             .programs
             .get(program)
@@ -207,7 +236,8 @@ impl Vm {
             {
                 continue;
             }
-            let dependency = self.resolve_module_request(p, &module.name, request)?
+            let dependency = self
+                .resolve_module_request(p, &module.name, request)?
                 .ok_or_else(|| {
                     self.type_error(p, "static module request was not resolved".into())
                 })?;

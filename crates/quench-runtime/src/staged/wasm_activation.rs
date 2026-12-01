@@ -141,7 +141,9 @@ pub fn enter_native<S: WasmNativeEntry>(stage: &mut S, function: u32) -> NativeE
         return NativeEntry::Interpret;
     }
     match stage.offer(function) {
-        EntryOffer::Held(()) => call_compiled(stage, function).map_or(NativeEntry::Interpret, NativeEntry::Ran),
+        EntryOffer::Held(()) => {
+            call_compiled(stage, function).map_or(NativeEntry::Interpret, NativeEntry::Ran)
+        }
         EntryOffer::Leave => NativeEntry::Leave,
         EntryOffer::Interpret => NativeEntry::Interpret,
     }
@@ -220,9 +222,11 @@ pub fn offer_entry<T: WasmEntryTiers>(tiers: &mut T, function: u32) -> EntryOffe
     if tiers.note_module_work() {
         match tiers.compile_whole() {
             Compile::Leave => return EntryOffer::Leave,
-            Compile::Made => if let Some(code) = tiers.whole(function) {
-                return EntryOffer::Held(code);
-            },
+            Compile::Made => {
+                if let Some(code) = tiers.whole(function) {
+                    return EntryOffer::Held(code);
+                }
+            }
             Compile::Refused => {}
         }
     }
@@ -232,9 +236,11 @@ pub fn offer_entry<T: WasmEntryTiers>(tiers: &mut T, function: u32) -> EntryOffe
     if tiers.root_admissible(function) && tiers.note_root_entry(function) {
         match tiers.compile_root(function) {
             Compile::Leave => return EntryOffer::Leave,
-            Compile::Made => if let Some(code) = tiers.root(function) {
-                return EntryOffer::Held(code);
-            },
+            Compile::Made => {
+                if let Some(code) = tiers.root(function) {
+                    return EntryOffer::Held(code);
+                }
+            }
             Compile::Refused => {}
         }
     }
@@ -320,7 +326,12 @@ pub trait WasmReturn {
 #[inline(always)]
 pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Option<S::Resume> {
     let (completes, result) = stage.innermost()?;
-    if completes || super::call_complete::returns_callee_completion(&mut super::Concrete::new(core::ptr::null()), result) {
+    if completes
+        || super::call_complete::returns_callee_completion(
+            &mut super::Concrete::new(core::ptr::null()),
+            result,
+        )
+    {
         return None;
     }
     let popped = stage.pop();
@@ -402,7 +413,11 @@ pub fn step_export_call_of<S: WasmExportCall>(stage: &mut S) -> Option<S::Resume
 pub fn step_export_frame_return_of<S: WasmExportCall>(stage: &mut S, value: S::Value) -> S::Resume {
     let pending = stage.retire_frame();
     let value = stage.export_value(&pending, value);
-    if S::caller_returns(&pending) { stage.complete_caller(pending, value) } else { stage.resume_caller(pending, value) }
+    if S::caller_returns(&pending) {
+        stage.complete_caller(pending, value)
+    } else {
+        stage.resume_caller(pending, value)
+    }
 }
 
 /// The JavaScript number an import passes for a Wasm scalar argument of type `ty` whose word is
@@ -424,7 +439,9 @@ pub fn import_argument(ty: WasmType, word: u64) -> f64 {
 #[inline(always)]
 pub fn import_result(ty: WasmType, number: f64) -> Option<crate::WasmValue> {
     match ty {
-        WasmType::I32 => Some(crate::WasmValue::I32(crate::value::number_to_u32(number) as i32)),
+        WasmType::I32 => Some(crate::WasmValue::I32(
+            crate::value::number_to_u32(number) as i32
+        )),
         WasmType::F32 => Some(crate::WasmValue::F32((number as f32).to_bits())),
         WasmType::F64 => Some(crate::WasmValue::F64(number.to_bits())),
         _ => None,

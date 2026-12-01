@@ -32,7 +32,8 @@ impl<'a> NativeContext<'a> {
     ) -> Result<(), RootedError> {
         let result = self.vm.embedding_value(value).and_then(|value| {
             let program = self.vm.embedding_program()?;
-            self.vm.wire_write(&program, serializer, &mut Scripted(delegate), value)
+            self.vm
+                .wire_write(&program, serializer, &mut Scripted(delegate), value)
         });
         result.map_err(|error| self.error(error))
     }
@@ -44,7 +45,10 @@ impl<'a> NativeContext<'a> {
         id: u32,
         buffer: RootId,
     ) -> Result<bool, RootedError> {
-        let buffer = self.vm.embedding_value(buffer).map_err(|error| self.error(error))?;
+        let buffer = self
+            .vm
+            .embedding_value(buffer)
+            .map_err(|error| self.error(error))?;
         if !self.vm.is_unshared_array_buffer(buffer) {
             return Ok(false);
         }
@@ -58,8 +62,14 @@ impl<'a> NativeContext<'a> {
     }
 
     /// `ValueDeserializer::ReadHeader`.
-    pub fn deserializer_read_header(&mut self, deserializer: &mut crate::ValueDeserializer) -> Result<(), RootedError> {
-        let result = self.vm.embedding_program().and_then(|program| self.vm.wire_read_header(&program, deserializer));
+    pub fn deserializer_read_header(
+        &mut self,
+        deserializer: &mut crate::ValueDeserializer,
+    ) -> Result<(), RootedError> {
+        let result = self
+            .vm
+            .embedding_program()
+            .and_then(|program| self.vm.wire_read_header(&program, deserializer));
         result.map_err(|error| self.error(error))
     }
 
@@ -70,7 +80,8 @@ impl<'a> NativeContext<'a> {
         delegate: &mut dyn DeserializerDelegate,
     ) -> Result<RootId, RootedError> {
         let result = self.vm.embedding_program().and_then(|program| {
-            self.vm.wire_read_value(&program, deserializer, &mut Scripted(delegate))
+            self.vm
+                .wire_read_value(&program, deserializer, &mut Scripted(delegate))
         });
         self.completion(result)
     }
@@ -83,7 +94,10 @@ impl<'a> NativeContext<'a> {
         id: u32,
         buffer: RootId,
     ) -> Result<bool, RootedError> {
-        let buffer = self.vm.embedding_value(buffer).map_err(|error| self.error(error))?;
+        let buffer = self
+            .vm
+            .embedding_value(buffer)
+            .map_err(|error| self.error(error))?;
         if !self.vm.is_array_buffer(buffer) {
             return Ok(false);
         }
@@ -191,7 +205,9 @@ impl<'a> NativeContext<'a> {
     /// owns iteration; the VM must not consult the public iterator a second time.
     /// Mark a host object serializable only when listed for transfer, as a MessagePort.
     pub fn require_transfer_rooted(&mut self, value: RootId) -> Result<(), RootedError> {
-        self.vm.embedding_require_transfer(value).map_err(|error| self.error(error))
+        self.vm
+            .embedding_require_transfer(value)
+            .map_err(|error| self.error(error))
     }
 
     /// Serialize `value` for another agent: `transfers` (ArrayBuffers) move into the

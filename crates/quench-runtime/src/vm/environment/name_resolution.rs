@@ -13,14 +13,28 @@ enum ScopeName {
 }
 
 /// The binding of `atom` that the binding site `site_pc` of `metadata` declares, if any.
-fn site_binding(metadata: &crate::bytecode::Function, site_pc: u32, atom: Atom) -> Option<crate::bytecode::EvalBinding> {
-    let index = metadata.binding_sites.binary_search_by_key(&site_pc, |site| site.resume_pc).ok()?;
-    metadata.binding_sites[index].bindings.iter().find(|binding| binding.atom == atom).copied()
+fn site_binding(
+    metadata: &crate::bytecode::Function,
+    site_pc: u32,
+    atom: Atom,
+) -> Option<crate::bytecode::EvalBinding> {
+    let index = metadata
+        .binding_sites
+        .binary_search_by_key(&site_pc, |site| site.resume_pc)
+        .ok()?;
+    metadata.binding_sites[index]
+        .bindings
+        .iter()
+        .find(|binding| binding.atom == atom)
+        .copied()
 }
 
 /// `binding` as seen `depth` environments out: a local becomes a capture of that depth, and a capture's
 /// depth grows by it. `None` when the depth overflows.
-fn binding_from_depth(mut binding: crate::bytecode::EvalBinding, depth: u16) -> Option<crate::bytecode::EvalBinding> {
+fn binding_from_depth(
+    mut binding: crate::bytecode::EvalBinding,
+    depth: u16,
+) -> Option<crate::bytecode::EvalBinding> {
     binding.location = match binding.location {
         crate::bytecode::EvalBindingLocation::Local(slot) => {
             crate::bytecode::EvalBindingLocation::Capture { depth, slot }
@@ -44,7 +58,10 @@ impl Vm {
     ) -> Option<crate::bytecode::EvalBinding> {
         let program = self.programs.get(caller.program())?;
         let metadata = program.function_get(caller.function() as usize)?;
-        if let Some(binding) = caller.binding_site().and_then(|site_pc| site_binding(metadata, site_pc, atom)) {
+        if let Some(binding) = caller
+            .binding_site()
+            .and_then(|site_pc| site_binding(metadata, site_pc, atom))
+        {
             return Some(binding);
         }
         if let Some(binding) = metadata.name_bindings.get(atom) {
@@ -64,7 +81,8 @@ impl Vm {
             ..
         }) = self.heap.environment(environment)
         {
-            match self.record_scope_name(scope.program(), *function, scope.binding_site_pc(), atom) {
+            match self.record_scope_name(scope.program(), *function, scope.binding_site_pc(), atom)
+            {
                 ScopeName::Bound(binding) => return binding_from_depth(binding, depth),
                 ScopeName::Opaque => return None,
                 ScopeName::Unbound => {}
@@ -77,8 +95,17 @@ impl Vm {
 
     /// What the scope of an environment record, its program `program` and function `function`, says
     /// about `atom`, at the record's binding site `binding_site_pc` when it has one.
-    fn record_scope_name(&self, program: Option<u32>, function: u32, binding_site_pc: Option<u32>, atom: Atom) -> ScopeName {
-        let Some(program) = program.and_then(|id| self.programs.get(super::super::program_store::ProgramId::from_raw(id))) else {
+    fn record_scope_name(
+        &self,
+        program: Option<u32>,
+        function: u32,
+        binding_site_pc: Option<u32>,
+        atom: Atom,
+    ) -> ScopeName {
+        let Some(program) = program.and_then(|id| {
+            self.programs
+                .get(super::super::program_store::ProgramId::from_raw(id))
+        }) else {
             return ScopeName::Unbound;
         };
         let Some(metadata) = program.function_get(function as usize) else {
@@ -98,30 +125,62 @@ impl Vm {
         self.reference_error(p, format!("{} is not defined", self.atom_name(atom)))
     }
 
-    pub(in crate::vm) fn resolve_name(&mut self, p: &ResidualProgram, atom: Atom, strict: bool) -> Result<Value, JsError> {
+    pub(in crate::vm) fn resolve_name(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        strict: bool,
+    ) -> Result<Value, JsError> {
         // Only the global object can bind the name, and owns it: no scope to walk (`names_resolve_to_global_object`).
-        let global = strict && self.names_resolve_to_global_object(p, VarOwner::Frame(self.frames.len().saturating_sub(1)), atom);
-        if global && self.own_property(self.realm.globals, atom).is_some() { return Ok(self.realm.globals); }
-        if strict && !self.has_name_binding(p, atom)? { return Ok(UNRESOLVABLE_NAME_REFERENCE); }
+        let global = strict
+            && self.names_resolve_to_global_object(
+                p,
+                VarOwner::Frame(self.frames.len().saturating_sub(1)),
+                atom,
+            );
+        if global && self.own_property(self.realm.globals, atom).is_some() {
+            return Ok(self.realm.globals);
+        }
+        if strict && !self.has_name_binding(p, atom)? {
+            return Ok(UNRESOLVABLE_NAME_REFERENCE);
+        }
         Ok(self.resolve_name_reference(p, atom)?.0)
     }
 
-    pub(super) fn has_name_binding(&mut self, p: &ResidualProgram, atom: Atom) -> Result<bool, JsError> {
+    pub(super) fn has_name_binding(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+    ) -> Result<bool, JsError> {
         if self.atom_name(atom).starts_with('\0') {
             return Ok(true);
         }
         let frame = self.frames.len().checked_sub(1);
         if let Some(frame) = frame
-            && self.find_with_binding(p, VarOwner::Frame(frame), atom)?.is_some()
+            && self
+                .find_with_binding(p, VarOwner::Frame(frame), atom)?
+                .is_some()
         {
             return Ok(true);
         }
         let caller = frame.map(|frame| self.frame_caller(frame));
-        Ok(caller.and_then(|caller| self.dynamic_binding(caller, atom)).is_some()
+        Ok(caller
+            .and_then(|caller| self.dynamic_binding(caller, atom))
+            .is_some()
             || self.realm.global_lexical_declarations.contains(&atom)
-            || self.frames.last().is_some_and(|frame| self.function_environment_binding(p, frame.function, atom))
+            || self
+                .frames
+                .last()
+                .is_some_and(|frame| self.function_environment_binding(p, frame.function, atom))
             || caller.is_some_and(|caller| self.name_binding(caller, atom).is_some())
-            || self.outer_environment_binding(self.captured_parent_environment(self.frame_caller(self.frames.len().saturating_sub(1))), atom).is_some()
+            || self
+                .outer_environment_binding(
+                    self.captured_parent_environment(
+                        self.frame_caller(self.frames.len().saturating_sub(1)),
+                    ),
+                    atom,
+                )
+                .is_some()
             || self.has_global_object_binding(p, atom)?)
     }
 

@@ -82,7 +82,12 @@ impl Vm {
     }
 
     /// The byte length of the buffer `slice` reads, checking its receiver.
-    fn slice_source_length(&mut self, p: &ResidualProgram, this: Value, shared: bool) -> Result<usize, JsError> {
+    fn slice_source_length(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        shared: bool,
+    ) -> Result<usize, JsError> {
         match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
@@ -102,7 +107,12 @@ impl Vm {
     }
 
     /// The clamped `start` and `end` of a `slice` over a buffer of `length` bytes.
-    fn slice_range(&mut self, p: &ResidualProgram, args: &[Value], length: usize) -> Result<(usize, usize), JsError> {
+    fn slice_range(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        length: usize,
+    ) -> Result<(usize, usize), JsError> {
         let start = args
             .first()
             .copied()
@@ -120,7 +130,11 @@ impl Vm {
     }
 
     /// The species constructor a `slice` builds its result with, `None` for the default.
-    fn array_buffer_species(&mut self, p: &ResidualProgram, this: Value) -> Result<Option<Value>, JsError> {
+    fn array_buffer_species(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Option<Value>, JsError> {
         let constructor_atom = self.runtime_atoms.constructor;
         let constructor = self.get_property(p, this, constructor_atom)?;
         if constructor.is_undefined() {
@@ -237,7 +251,12 @@ impl Vm {
     }
 
     /// The length a `transfer` gives its result: its first argument, or the source's length.
-    fn transfer_length(&mut self, p: &ResidualProgram, args: &[Value], source_length: usize) -> Result<usize, JsError> {
+    fn transfer_length(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        source_length: usize,
+    ) -> Result<usize, JsError> {
         args.first()
             .copied()
             .filter(|value| !value.is_undefined())
@@ -359,7 +378,11 @@ impl Vm {
     }
 
     /// The byte length of the attached, unshared buffer `sliceToImmutable` reads.
-    fn immutable_slice_source_length(&mut self, p: &ResidualProgram, this: Value) -> Result<usize, JsError> {
+    fn immutable_slice_source_length(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<usize, JsError> {
         match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes,
@@ -376,7 +399,13 @@ impl Vm {
 
     /// The immutable buffer of the source's bytes from `start` to `end`, copied after the
     /// coercions that produced them.
-    fn immutable_slice_of(&mut self, p: &ResidualProgram, this: Value, start: usize, end: usize) -> Result<Value, JsError> {
+    fn immutable_slice_of(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        start: usize,
+        end: usize,
+    ) -> Result<Value, JsError> {
         let (source_bytes, detached) = match self.heap.get(this) {
             Some(Cell::ArrayBuffer {
                 bytes, detached, ..

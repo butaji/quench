@@ -17,7 +17,9 @@ impl Engine {
         }
         let allocator = Allocator::with_capacity(source.len());
         let parsed = Parser::new(&allocator, source, SourceType::script()).parse();
-        if stack::validate_parsed(&parsed).is_err() || !parsed.diagnostics.is_empty() { return true; }
+        if stack::validate_parsed(&parsed).is_err() || !parsed.diagnostics.is_empty() {
+            return true;
+        }
         let mut visitor = TaggedTemplate(false);
         visitor.visit_program(&parsed.program);
         visitor.0
@@ -65,7 +67,9 @@ impl Engine {
     }
 
     pub(crate) fn class_eval_references_arguments(source: &str) -> bool {
-        source_routes::routes().map_or(false, |routes| (routes.class_eval_references_arguments)(source))
+        source_routes::routes().map_or(false, |routes| {
+            (routes.class_eval_references_arguments)(source)
+        })
     }
 
     pub(crate) fn class_eval_references_arguments_source(source: &str) -> bool {
@@ -83,13 +87,18 @@ impl Engine {
     /// A static module's link plan, when its text has no early error and the stack bounds
     /// its syntax (`static_module_analysis`).
     pub(crate) fn static_module_plan(source: &str, module_name: &str) -> Option<StaticModulePlan> {
-        Self::static_module_analysis(source, module_name).plan.clone()
+        Self::static_module_analysis(source, module_name)
+            .plan
+            .clone()
     }
 
     /// What a static module's text says before it links, from one parse and semantic check,
     /// memoized for the thread by the text and name: linking and evaluating a module asks for
     /// it several times (a module graph parsed each module three times, 12% of a Babel run).
-    pub(crate) fn static_module_analysis(source: &str, module_name: &str) -> Rc<StaticModuleAnalysis> {
+    pub(crate) fn static_module_analysis(
+        source: &str,
+        module_name: &str,
+    ) -> Rc<StaticModuleAnalysis> {
         Self::static_module_analysis_with(source, module_name, false, |analyze| analyze())
     }
 
@@ -115,24 +124,54 @@ impl Engine {
         if let Some(analysis) = ANALYSES.with(|analyses| analyses.borrow().get(&key).cloned()) {
             return analysis;
         }
-        let analysis = Rc::new(obtain(&|| Self::analyze_static_module(source, module_name, typescript)));
+        let analysis = Rc::new(obtain(&|| {
+            Self::analyze_static_module(source, module_name, typescript)
+        }));
         ANALYSES.with(|analyses| analyses.borrow_mut().insert(key, analysis.clone()));
         analysis
     }
 
-    fn analyze_static_module(source: &str, module_name: &str, typescript: bool) -> StaticModuleAnalysis {
-        source_routes::routes().map_or(StaticModuleAnalysis { early_error: None, plan: None }, |routes| (routes.analyze_static_module)(source, module_name, typescript))
+    fn analyze_static_module(
+        source: &str,
+        module_name: &str,
+        typescript: bool,
+    ) -> StaticModuleAnalysis {
+        source_routes::routes().map_or(
+            StaticModuleAnalysis {
+                early_error: None,
+                plan: None,
+            },
+            |routes| (routes.analyze_static_module)(source, module_name, typescript),
+        )
     }
 
-    pub(crate) fn analyze_static_module_source(source: &str, module_name: &str, typescript: bool) -> StaticModuleAnalysis {
-        let unbounded = StaticModuleAnalysis { early_error: None, plan: None };
+    pub(crate) fn analyze_static_module_source(
+        source: &str,
+        module_name: &str,
+        typescript: bool,
+    ) -> StaticModuleAnalysis {
+        let unbounded = StaticModuleAnalysis {
+            early_error: None,
+            plan: None,
+        };
         // No source-derived proof is available in execution-only support.
         // Archived analysis may still satisfy static_module_analysis_with;
         // otherwise execution must use linked code or fail its admission guard.
-        if !crate::DYNAMIC_EXECUTION_ENABLED { return unbounded; }
+        if !crate::DYNAMIC_EXECUTION_ENABLED {
+            return unbounded;
+        }
         let normalized = early::normalize_hashbang(source);
-        let allocator = Allocator::with_capacity(normalized.len().saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE));
-        let mut parsed = Parser::new(&allocator, &normalized, SourceType::mjs().with_typescript(typescript)).parse();
+        let allocator = Allocator::with_capacity(
+            normalized
+                .len()
+                .saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE),
+        );
+        let mut parsed = Parser::new(
+            &allocator,
+            &normalized,
+            SourceType::mjs().with_typescript(typescript),
+        )
+        .parse();
         if stack::validate_parsed(&parsed).is_err() {
             return unbounded;
         }
@@ -146,12 +185,20 @@ impl Engine {
             .with_check_syntax_error(true)
             .build(&parsed.program);
         if let Some(error) = semantic.diagnostics.first() {
-            return StaticModuleAnalysis { early_error: Some(error.message.to_string()), plan: None };
+            return StaticModuleAnalysis {
+                early_error: Some(error.message.to_string()),
+                plan: None,
+            };
         }
-        let type_only_imports = typescript::type_only_imports(&parsed.program, semantic.semantic.scoping());
+        let type_only_imports =
+            typescript::type_only_imports(&parsed.program, semantic.semantic.scoping());
         drop(semantic);
         Self::admit_typescript(&allocator, &mut parsed.program);
-        typescript::elide_type_only_imports(&mut parsed.program, &type_only_imports, &mut crate::bytecode::DeclaredTypes::default());
+        typescript::elide_type_only_imports(
+            &mut parsed.program,
+            &type_only_imports,
+            &mut crate::bytecode::DeclaredTypes::default(),
+        );
         StaticModuleAnalysis {
             early_error: None,
             plan: Some(StaticModulePlan {
@@ -167,7 +214,13 @@ impl Engine {
     /// place. Every compile parse admits through `lazy_bodies::parse`; a host that reads
     /// module structure from its own parse admits here.
     pub fn admit_typescript<'a>(allocator: &'a Allocator, program: &mut Program<'a>) {
-        if program.source_type.is_typescript() { typescript::admit(allocator, program, &mut crate::bytecode::DeclaredTypes::default()); }
+        if program.source_type.is_typescript() {
+            typescript::admit(
+                allocator,
+                program,
+                &mut crate::bytecode::DeclaredTypes::default(),
+            );
+        }
     }
 
     /// Whether typed text keeps module syntax once admitted (type-only imports and exports
@@ -178,13 +231,35 @@ impl Engine {
     }
 
     pub(crate) fn typescript_has_module_syntax_source(source: &str) -> Option<bool> {
-        if !crate::DYNAMIC_EXECUTION_ENABLED { return None; }
-        let allocator = Allocator::with_capacity(source.len().saturating_mul(TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE));
-        let mut parsed = Parser::new(&allocator, source, SourceType::unambiguous().with_typescript(true))
-            .with_options(oxc_parser::ParseOptions { allow_return_outside_function: true, ..Default::default() }).parse();
-        if !parsed.diagnostics.is_empty() || stack::validate_parsed(&parsed).is_err() { return None; }
+        if !crate::DYNAMIC_EXECUTION_ENABLED {
+            return None;
+        }
+        let allocator = Allocator::with_capacity(
+            source
+                .len()
+                .saturating_mul(TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE),
+        );
+        let mut parsed = Parser::new(
+            &allocator,
+            source,
+            SourceType::unambiguous().with_typescript(true),
+        )
+        .with_options(oxc_parser::ParseOptions {
+            allow_return_outside_function: true,
+            ..Default::default()
+        })
+        .parse();
+        if !parsed.diagnostics.is_empty() || stack::validate_parsed(&parsed).is_err() {
+            return None;
+        }
         Self::admit_typescript(&allocator, &mut parsed.program);
-        Some(parsed.program.body.iter().any(Statement::is_module_declaration))
+        Some(
+            parsed
+                .program
+                .body
+                .iter()
+                .any(Statement::is_module_declaration),
+        )
     }
 
     /// The functions of TypeScript `source` a checker can give parameter types for, as UTF-8
@@ -193,20 +268,40 @@ impl Engine {
         source_routes::routes().map_or(None, |routes| (routes.typescript_parameter_sites)(source))
     }
 
-    pub(crate) fn typescript_parameter_sites_source(source: &str) -> Option<Vec<typescript::ParameterSite>> {
+    pub(crate) fn typescript_parameter_sites_source(
+        source: &str,
+    ) -> Option<Vec<typescript::ParameterSite>> {
         // Without the front end no source is parsed (a static image's support).
         if !cfg!(feature = "source") {
             return None;
         }
-        let allocator = Allocator::with_capacity(source.len().saturating_mul(TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE));
-        let parsed = Parser::new(&allocator, source, SourceType::unambiguous().with_typescript(true))
-            .with_options(oxc_parser::ParseOptions { allow_return_outside_function: true, ..Default::default() }).parse();
-        parsed.diagnostics.is_empty().then(|| typescript::parameter_sites(&parsed.program))
+        let allocator = Allocator::with_capacity(
+            source
+                .len()
+                .saturating_mul(TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE),
+        );
+        let parsed = Parser::new(
+            &allocator,
+            source,
+            SourceType::unambiguous().with_typescript(true),
+        )
+        .with_options(oxc_parser::ParseOptions {
+            allow_return_outside_function: true,
+            ..Default::default()
+        })
+        .parse();
+        parsed
+            .diagnostics
+            .is_empty()
+            .then(|| typescript::parameter_sites(&parsed.program))
     }
 
     /// Install a checker's parameter types for `text`, the exact source a later compile
     /// receives; they narrow its declared parameter facts (`typescript::checked`).
-    pub fn register_checked_typescript_parameters(text: &str, checked: typescript::CheckedParameters) {
+    pub fn register_checked_typescript_parameters(
+        text: &str,
+        checked: typescript::CheckedParameters,
+    ) {
         typescript::register_checked_parameters(text, checked);
     }
 
@@ -215,7 +310,10 @@ impl Engine {
         module_requests(&program.body)
     }
 
-    pub(super) fn module_link_plan(statements: &[Statement<'_>], module_name: &str) -> Option<ModuleLinkPlan> {
+    pub(super) fn module_link_plan(
+        statements: &[Statement<'_>],
+        module_name: &str,
+    ) -> Option<ModuleLinkPlan> {
         let mut plan = ModuleLinkPlan {
             locals: Vec::new(),
             reexports: Vec::new(),
@@ -247,7 +345,8 @@ impl Engine {
             if matches!(
                 import.phase,
                 ModuleRequestPhase::Source | ModuleRequestPhase::Defer
-            ) || import.module_type.is_some() {
+            ) || import.module_type.is_some()
+            {
                 kept.push((local, exported));
                 continue;
             }
@@ -272,10 +371,19 @@ impl Engine {
     /// `read` of the program of a static module's text, parsed and checked as a module, or None
     /// where it does not parse or check. One parse serves every reading of the text
     /// (`static_module_outcome`).
-    fn with_static_module<R>(source: &str, read: impl FnOnce(&Program<'_>) -> Option<R>) -> Option<R> {
-        if !crate::DYNAMIC_EXECUTION_ENABLED { return None; }
+    fn with_static_module<R>(
+        source: &str,
+        read: impl FnOnce(&Program<'_>) -> Option<R>,
+    ) -> Option<R> {
+        if !crate::DYNAMIC_EXECUTION_ENABLED {
+            return None;
+        }
         let normalized = early::normalize_hashbang(source);
-        let allocator = Allocator::with_capacity(normalized.len().saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE));
+        let allocator = Allocator::with_capacity(
+            normalized
+                .len()
+                .saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE),
+        );
         let parsed = Parser::new(&allocator, &normalized, SourceType::mjs()).parse();
         if stack::validate_parsed(&parsed).is_err() {
             return None;
@@ -294,11 +402,19 @@ impl Engine {
 
     /// What a static module's text evaluates to without running it: its exports, else the value
     /// its program throws.
-    pub(crate) fn static_module_outcome(source: &str, module_name: &str) -> Option<StaticModuleOutcome> {
-        source_routes::routes().map_or(None, |routes| (routes.static_module_outcome)(source, module_name))
+    pub(crate) fn static_module_outcome(
+        source: &str,
+        module_name: &str,
+    ) -> Option<StaticModuleOutcome> {
+        source_routes::routes().map_or(None, |routes| {
+            (routes.static_module_outcome)(source, module_name)
+        })
     }
 
-    pub(crate) fn static_module_outcome_source(source: &str, module_name: &str) -> Option<StaticModuleOutcome> {
+    pub(crate) fn static_module_outcome_source(
+        source: &str,
+        module_name: &str,
+    ) -> Option<StaticModuleOutcome> {
         Self::with_static_module(source, |program| {
             Self::static_module_exports_of(program, module_name)
                 .map(StaticModuleOutcome::Exports)
@@ -329,12 +445,16 @@ impl Engine {
                             let message = match expression.arguments.as_slice() {
                                 [] => None,
                                 [oxc_ast::ast::Argument::SpreadElement(_)] => return None,
-                                [argument] => Some(binding_time::expression(argument.as_expression()?)?),
+                                [argument] => {
+                                    Some(binding_time::expression(argument.as_expression()?)?)
+                                }
                                 _ => return None,
                             };
                             StaticModuleThrow::Error { name, message }
                         }
-                        expression => StaticModuleThrow::Value(binding_time::expression(expression)?),
+                        expression => {
+                            StaticModuleThrow::Value(binding_time::expression(expression)?)
+                        }
                     };
                     thrown = Some(value);
                 }
@@ -348,23 +468,34 @@ impl Engine {
         source: &str,
         module_name: &str,
     ) -> Option<Vec<(String, Constant)>> {
-        source_routes::routes().and_then(|routes| (routes.static_module_exports)(source, module_name))
+        source_routes::routes()
+            .and_then(|routes| (routes.static_module_exports)(source, module_name))
     }
 
     pub(crate) fn static_module_exports_source(
         source: &str,
         module_name: &str,
     ) -> Option<Vec<(String, Constant)>> {
-        Self::with_static_module(source, |program| Self::static_module_exports_of(program, module_name))
+        Self::with_static_module(source, |program| {
+            Self::static_module_exports_of(program, module_name)
+        })
     }
 
     /// The exports of a static module's program, when it only declares them
     /// (`static_module_outcome`).
-    fn static_module_exports_of(program: &Program<'_>, module_name: &str) -> Option<Vec<(String, Constant)>> {
+    fn static_module_exports_of(
+        program: &Program<'_>,
+        module_name: &str,
+    ) -> Option<Vec<(String, Constant)>> {
         let mut bindings = FxHashMap::default();
         let mut exports = Vec::new();
         for statement in &program.body {
-            Self::static_module_export_statement(statement, module_name, &mut bindings, &mut exports)?;
+            Self::static_module_export_statement(
+                statement,
+                module_name,
+                &mut bindings,
+                &mut exports,
+            )?;
         }
         let mut resolved = Vec::with_capacity(exports.len());
         for (local, exported) in exports {
@@ -393,7 +524,9 @@ impl Engine {
                 let names = static_module_bindings(declaration, bindings)?;
                 exports.extend(names.into_iter().map(|name| (name.clone(), name)));
             }
-            Statement::ExportNamedDeclaration(export) => push_specifier_exports(&export.specifiers, exports),
+            Statement::ExportNamedDeclaration(export) => {
+                push_specifier_exports(&export.specifiers, exports)
+            }
             Statement::ExportFromDeclaration(export)
                 if same_module_path(module_name, export.source.value.as_str()) =>
             {
@@ -432,11 +565,20 @@ impl Engine {
 
     /// Parse TypeScript directly: annotations remain available to analysis and
     /// replay. They do not establish runtime representation invariants.
-    pub fn specialize_typescript(source: &str, name: &str) -> Result<ResidualProgram, Vec<Diagnostic>> {
+    pub fn specialize_typescript(
+        source: &str,
+        name: &str,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         source_routes::enable();
         Self::specialize_with_mode(
-            source, name, SpecializationMode::Enabled, &NoAtomPrefix,
-            SourceType::script().with_typescript(true), false, false, false,
+            source,
+            name,
+            SpecializationMode::Enabled,
+            &NoAtomPrefix,
+            SourceType::script().with_typescript(true),
+            false,
+            false,
+            false,
         )
     }
 }

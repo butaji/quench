@@ -35,7 +35,11 @@ impl Vm {
 
     /// A `%TypedArray%.prototype` accessor's value for a typed array `this`; `None` for any
     /// other receiver, which the getter rejects.
-    pub(in crate::vm) fn typed_array_getter_value(&self, native: Native, this: Value) -> Option<Value> {
+    pub(in crate::vm) fn typed_array_getter_value(
+        &self,
+        native: Native,
+        this: Value,
+    ) -> Option<Value> {
         let Some(Cell::TypedArray {
             buffer,
             object,
@@ -45,9 +49,14 @@ impl Vm {
         else {
             return None;
         };
-        let (buffer, offset, length, kind) = (*buffer, object.offset, *length, object.native.kind());
+        let (buffer, offset, length, kind) =
+            (*buffer, object.offset, *length, object.native.kind());
         let view_length = match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer { bytes, detached: false, .. }) => length.within(offset, kind.width(), bytes.len()),
+            Some(Cell::ArrayBuffer {
+                bytes,
+                detached: false,
+                ..
+            }) => length.within(offset, kind.width(), bytes.len()),
             _ => None,
         };
         let out_of_bounds = view_length.is_none();

@@ -5,12 +5,19 @@
 //! `cursor`, `history`, ...) and its private fields under the symbols Node names them with;
 //! the legacy `readline.Interface` exposes those as `_`-prefixed members.
 
-use crate::{modules::node_errors_shared_vm::{plain_coded, Plain}, modules::js::node_state};
 use super::stream_shared_vm::{
-    emit, inherit, next_tick, number, on, once, put_bool, put_number, remove_listener, truthy_member, Class,
+    Class, emit, inherit, next_tick, number, on, once, put_bool, put_number, remove_listener,
+    truthy_member,
 };
-use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome};
-use super::string_decoder_codec::{DecoderState, Layout, ENCODINGS};
+use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout};
+use crate::modules::js::{
+    Context, Outcome, arg, call_method, captures, closure, get, is_null, is_nullish, is_string,
+    is_undefined, put,
+};
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{Plain, plain_coded},
+};
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";
@@ -22,26 +29,50 @@ use slot::Slot;
 /// The internal methods: their slot, operation and arity, in Node's class order.
 const METHODS: [(Slot, MarkedOperation); 17] = [
     (Slot::SetRawMode, marked_operation!("readlineSetRawMode")),
-    (Slot::Question, marked_operation!("readlineQuestionInternal")),
+    (
+        Slot::Question,
+        marked_operation!("readlineQuestionInternal"),
+    ),
     (Slot::OnLine, marked_operation!("readlineOnLine")),
-    (Slot::QuestionCancel, marked_operation!("readlineQuestionCancel")),
-    (Slot::WriteToOutput, marked_operation!("readlineWriteToOutput")),
+    (
+        Slot::QuestionCancel,
+        marked_operation!("readlineQuestionCancel"),
+    ),
+    (
+        Slot::WriteToOutput,
+        marked_operation!("readlineWriteToOutput"),
+    ),
     (Slot::AddHistory, marked_operation!("readlineAddHistory")),
     (Slot::RefreshLine, marked_operation!("readlineRefreshLine")),
     (Slot::NormalWrite, marked_operation!("readlineNormalWrite")),
-    (Slot::InsertString, marked_operation!("readlineInsertString")),
+    (
+        Slot::InsertString,
+        marked_operation!("readlineInsertString"),
+    ),
     (Slot::DeleteLeft, marked_operation!("readlineDeleteLeft")),
     (Slot::DeleteRight, marked_operation!("readlineDeleteRight")),
-    (Slot::DeleteLineLeft, marked_operation!("readlineDeleteLineLeft")),
-    (Slot::DeleteLineRight, marked_operation!("readlineDeleteLineRight")),
+    (
+        Slot::DeleteLineLeft,
+        marked_operation!("readlineDeleteLineLeft"),
+    ),
+    (
+        Slot::DeleteLineRight,
+        marked_operation!("readlineDeleteLineRight"),
+    ),
     (Slot::Line, marked_operation!("readlineLine")),
     (Slot::HistoryNext, marked_operation!("readlineHistoryNext")),
     (Slot::HistoryPrev, marked_operation!("readlineHistoryPrev")),
-    (Slot::GetDisplayPos, marked_operation!("readlineGetDisplayPos")),
+    (
+        Slot::GetDisplayPos,
+        marked_operation!("readlineGetDisplayPos"),
+    ),
 ];
 
 /// The internal methods after `getCursorPos`, in Node's class order.
-const LATE_METHODS: [(Slot, MarkedOperation); 2] = [(Slot::MoveCursor, marked_operation!("readlineMoveCursor")), (Slot::TtyWrite, marked_operation!("readlineTtyWrite"))];
+const LATE_METHODS: [(Slot, MarkedOperation); 2] = [
+    (Slot::MoveCursor, marked_operation!("readlineMoveCursor")),
+    (Slot::TtyWrite, marked_operation!("readlineTtyWrite")),
+];
 
 /// The private fields the legacy interface exposes as `_`-prefixed accessors.
 const LEGACY_FIELDS: [Slot; 8] = [
@@ -69,7 +100,7 @@ const ITERATOR_HIGH_WATER_MARK: f64 = 1024.0;
 /// `historyIndex` when no history entry is shown.
 const NO_HISTORY_ENTRY: f64 = -1.0;
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use quench_runtime::units::{CARRIAGE_RETURN, LINE_FEED};
 const TAB: u16 = b'\t' as u16;
 /// The first code point outside the Basic Multilingual Plane: two UTF-16 units.
@@ -87,13 +118,20 @@ const CLEAR_SCREEN_DOWN: &str = "\x1b[0J";
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
     let shared = node_state(c);
-    let found = shared.borrow().builtin_cache.get(&which.cache_key()).copied();
+    let found = shared
+        .borrow()
+        .builtin_cache
+        .get(&which.cache_key())
+        .copied();
     if let Some(symbol) = found {
         return Ok(symbol);
     }
     let symbol = c.symbol_rooted(Some(which.description()));
     let retained = c.retain(symbol)?;
-    shared.borrow_mut().builtin_cache.insert(which.cache_key(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(which.cache_key(), retained);
     Ok(symbol)
 }
 
@@ -102,7 +140,12 @@ fn get_slot(c: &mut Context<'_>, object: RootId, which: Slot) -> Outcome {
     c.get_property_rooted(object, key)
 }
 
-fn put_slot(c: &mut Context<'_>, object: RootId, which: Slot, value: RootId) -> Result<(), RootedError> {
+fn put_slot(
+    c: &mut Context<'_>,
+    object: RootId,
+    which: Slot,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = slot(c, which)?;
     c.set_property_rooted(object, key, value, object).map(drop)
 }
@@ -129,7 +172,12 @@ fn member_units(c: &mut Context<'_>, object: RootId, name: &str) -> Result<Vec<u
     units_of(c, value)
 }
 
-fn put_units(c: &mut Context<'_>, object: RootId, name: &str, units: &[u16]) -> Result<(), RootedError> {
+fn put_units(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+    units: &[u16],
+) -> Result<(), RootedError> {
     let value = c.string_units_rooted(units);
     put(c, object, name, value)
 }
@@ -177,7 +225,11 @@ fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError 
 }
 
 fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if c.is_callable_rooted(value)? { Ok(()) } else { Err(invalid_type(c, value, name, "of type function")) }
+    if c.is_callable_rooted(value)? {
+        Ok(())
+    } else {
+        Err(invalid_type(c, value, name, "of type function"))
+    }
 }
 
 /// `new AbortError(message)`.
@@ -191,7 +243,11 @@ fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
 /// `ERR_USE_AFTER_CLOSE('readline')`.
 fn use_after_close(c: &mut Context<'_>) -> RootedError {
     let built = c.error_rooted("readline was closed").and_then(|error| {
-        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::USE_AFTER_CLOSE)?;
+        super::node_errors_shared_vm::decorate_error(
+            c,
+            error,
+            crate::modules::codes::USE_AFTER_CLOSE,
+        )?;
         Ok(error)
     });
     thrown(c, built)
@@ -216,7 +272,11 @@ fn write_command(c: &mut Context<'_>, stream: RootId, data: &str, callback: Root
 }
 
 fn optional_callback(c: &mut Context<'_>, callback: RootId) -> Result<(), RootedError> {
-    if is_undefined(c, callback) { Ok(()) } else { require_function(c, callback, "callback") }
+    if is_undefined(c, callback) {
+        Ok(())
+    } else {
+        require_function(c, callback, "callback")
+    }
 }
 
 /// The integer text a CSI parameter prints, as JavaScript prints a number.
@@ -227,7 +287,12 @@ fn parameter(c: &mut Context<'_>, value: f64) -> Result<String, RootedError> {
 
 /// `cursorTo(stream, x[, y][, callback])`.
 pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, x, mut y, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (stream, x, mut y, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     optional_callback(c, callback)?;
     if is_function(c, y) {
         callback = y;
@@ -242,10 +307,16 @@ pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
         return no_command(c, callback);
     }
     let Some(column) = number_of(c, x) else {
-        let built = c.type_error_rooted("Cannot set cursor row without setting its column").and_then(|error| {
-            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_CURSOR_POS)?;
-            Ok(error)
-        });
+        let built = c
+            .type_error_rooted("Cannot set cursor row without setting its column")
+            .and_then(|error| {
+                super::node_errors_shared_vm::decorate_type_error(
+                    c,
+                    error,
+                    crate::modules::codes::INVALID_CURSOR_POS,
+                )?;
+                Ok(error)
+            });
         return Err(thrown(c, built));
     };
     let column = parameter(c, column + 1.0)?;
@@ -258,7 +329,12 @@ pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
 
 /// `moveCursor(stream, dx, dy[, callback])`.
 pub(crate) fn move_cursor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, dx, dy, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (stream, dx, dy, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     optional_callback(c, callback)?;
     if is_nullish(c, stream) || !(c.truthy_rooted(dx)? || c.truthy_rooted(dy)?) {
         return no_command(c, callback);
@@ -304,7 +380,11 @@ pub(crate) fn clear_screen_down(c: &mut Context<'_>, _: RootId, args: &[RootId])
     write_command(c, stream, CLEAR_SCREEN_DOWN, callback)
 }
 
-fn command(c: &mut Context<'_>, operation: fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome, args: &[RootId]) -> Result<(), RootedError> {
+fn command(
+    c: &mut Context<'_>,
+    operation: fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome,
+    args: &[RootId],
+) -> Result<(), RootedError> {
     let undefined = c.undefined();
     operation(c, undefined, args).map(drop)
 }
@@ -327,35 +407,88 @@ enum Decoded {
     /// The prefix is the start of an escape sequence.
     Incomplete,
     /// A key spanning the first `length` characters, and whether it was escaped.
-    Key { key: Key, length: usize, escaped: bool },
+    Key {
+        key: Key,
+        length: usize,
+        escaped: bool,
+    },
 }
 
 /// The names of the escape sequences, by code, with any modifier they imply.
 const ESCAPE_CODES: &[(&str, &str, Modifier)] = &[
-    ("[P", "f1", Modifier::None), ("[Q", "f2", Modifier::None), ("[R", "f3", Modifier::None), ("[S", "f4", Modifier::None),
-    ("OP", "f1", Modifier::None), ("OQ", "f2", Modifier::None), ("OR", "f3", Modifier::None), ("OS", "f4", Modifier::None),
-    ("[11~", "f1", Modifier::None), ("[12~", "f2", Modifier::None), ("[13~", "f3", Modifier::None), ("[14~", "f4", Modifier::None),
-    ("[200~", "paste-start", Modifier::None), ("[201~", "paste-end", Modifier::None),
-    ("[[A", "f1", Modifier::None), ("[[B", "f2", Modifier::None), ("[[C", "f3", Modifier::None), ("[[D", "f4", Modifier::None),
+    ("[P", "f1", Modifier::None),
+    ("[Q", "f2", Modifier::None),
+    ("[R", "f3", Modifier::None),
+    ("[S", "f4", Modifier::None),
+    ("OP", "f1", Modifier::None),
+    ("OQ", "f2", Modifier::None),
+    ("OR", "f3", Modifier::None),
+    ("OS", "f4", Modifier::None),
+    ("[11~", "f1", Modifier::None),
+    ("[12~", "f2", Modifier::None),
+    ("[13~", "f3", Modifier::None),
+    ("[14~", "f4", Modifier::None),
+    ("[200~", "paste-start", Modifier::None),
+    ("[201~", "paste-end", Modifier::None),
+    ("[[A", "f1", Modifier::None),
+    ("[[B", "f2", Modifier::None),
+    ("[[C", "f3", Modifier::None),
+    ("[[D", "f4", Modifier::None),
     ("[[E", "f5", Modifier::None),
-    ("[15~", "f5", Modifier::None), ("[17~", "f6", Modifier::None), ("[18~", "f7", Modifier::None), ("[19~", "f8", Modifier::None),
-    ("[20~", "f9", Modifier::None), ("[21~", "f10", Modifier::None), ("[23~", "f11", Modifier::None), ("[24~", "f12", Modifier::None),
-    ("[A", "up", Modifier::None), ("[B", "down", Modifier::None), ("[C", "right", Modifier::None), ("[D", "left", Modifier::None),
-    ("[E", "clear", Modifier::None), ("[F", "end", Modifier::None), ("[H", "home", Modifier::None),
-    ("OA", "up", Modifier::None), ("OB", "down", Modifier::None), ("OC", "right", Modifier::None), ("OD", "left", Modifier::None),
-    ("OE", "clear", Modifier::None), ("OF", "end", Modifier::None), ("OH", "home", Modifier::None),
-    ("[1~", "home", Modifier::None), ("[2~", "insert", Modifier::None), ("[3~", "delete", Modifier::None), ("[4~", "end", Modifier::None),
-    ("[5~", "pageup", Modifier::None), ("[6~", "pagedown", Modifier::None),
-    ("[[5~", "pageup", Modifier::None), ("[[6~", "pagedown", Modifier::None),
-    ("[7~", "home", Modifier::None), ("[8~", "end", Modifier::None),
-    ("[a", "up", Modifier::Shift), ("[b", "down", Modifier::Shift), ("[c", "right", Modifier::Shift), ("[d", "left", Modifier::Shift),
+    ("[15~", "f5", Modifier::None),
+    ("[17~", "f6", Modifier::None),
+    ("[18~", "f7", Modifier::None),
+    ("[19~", "f8", Modifier::None),
+    ("[20~", "f9", Modifier::None),
+    ("[21~", "f10", Modifier::None),
+    ("[23~", "f11", Modifier::None),
+    ("[24~", "f12", Modifier::None),
+    ("[A", "up", Modifier::None),
+    ("[B", "down", Modifier::None),
+    ("[C", "right", Modifier::None),
+    ("[D", "left", Modifier::None),
+    ("[E", "clear", Modifier::None),
+    ("[F", "end", Modifier::None),
+    ("[H", "home", Modifier::None),
+    ("OA", "up", Modifier::None),
+    ("OB", "down", Modifier::None),
+    ("OC", "right", Modifier::None),
+    ("OD", "left", Modifier::None),
+    ("OE", "clear", Modifier::None),
+    ("OF", "end", Modifier::None),
+    ("OH", "home", Modifier::None),
+    ("[1~", "home", Modifier::None),
+    ("[2~", "insert", Modifier::None),
+    ("[3~", "delete", Modifier::None),
+    ("[4~", "end", Modifier::None),
+    ("[5~", "pageup", Modifier::None),
+    ("[6~", "pagedown", Modifier::None),
+    ("[[5~", "pageup", Modifier::None),
+    ("[[6~", "pagedown", Modifier::None),
+    ("[7~", "home", Modifier::None),
+    ("[8~", "end", Modifier::None),
+    ("[a", "up", Modifier::Shift),
+    ("[b", "down", Modifier::Shift),
+    ("[c", "right", Modifier::Shift),
+    ("[d", "left", Modifier::Shift),
     ("[e", "clear", Modifier::Shift),
-    ("[2$", "insert", Modifier::Shift), ("[3$", "delete", Modifier::Shift), ("[5$", "pageup", Modifier::Shift),
-    ("[6$", "pagedown", Modifier::Shift), ("[7$", "home", Modifier::Shift), ("[8$", "end", Modifier::Shift),
-    ("Oa", "up", Modifier::Ctrl), ("Ob", "down", Modifier::Ctrl), ("Oc", "right", Modifier::Ctrl), ("Od", "left", Modifier::Ctrl),
+    ("[2$", "insert", Modifier::Shift),
+    ("[3$", "delete", Modifier::Shift),
+    ("[5$", "pageup", Modifier::Shift),
+    ("[6$", "pagedown", Modifier::Shift),
+    ("[7$", "home", Modifier::Shift),
+    ("[8$", "end", Modifier::Shift),
+    ("Oa", "up", Modifier::Ctrl),
+    ("Ob", "down", Modifier::Ctrl),
+    ("Oc", "right", Modifier::Ctrl),
+    ("Od", "left", Modifier::Ctrl),
     ("Oe", "clear", Modifier::Ctrl),
-    ("[2^", "insert", Modifier::Ctrl), ("[3^", "delete", Modifier::Ctrl), ("[5^", "pageup", Modifier::Ctrl),
-    ("[6^", "pagedown", Modifier::Ctrl), ("[7^", "home", Modifier::Ctrl), ("[8^", "end", Modifier::Ctrl),
+    ("[2^", "insert", Modifier::Ctrl),
+    ("[3^", "delete", Modifier::Ctrl),
+    ("[5^", "pageup", Modifier::Ctrl),
+    ("[6^", "pagedown", Modifier::Ctrl),
+    ("[7^", "home", Modifier::Ctrl),
+    ("[8^", "end", Modifier::Ctrl),
     ("[Z", "tab", Modifier::Shift),
 ];
 
@@ -379,7 +512,12 @@ const BACKSPACE: char = '\x7f';
 fn csi_command(command: &[char]) -> (String, u32) {
     let digits = |part: &[char]| !part.is_empty() && part.iter().all(char::is_ascii_digit);
     let text: String = command.iter().collect();
-    let modifier_of = |digit: Option<&char>| digit.and_then(|d| d.to_digit(10)).unwrap_or(1).saturating_sub(1);
+    let modifier_of = |digit: Option<&char>| {
+        digit
+            .and_then(|d| d.to_digit(10))
+            .unwrap_or(1)
+            .saturating_sub(1)
+    };
     if let [number @ .., last] = command {
         if matches!(last, '~' | '^' | '$') {
             let (number, modifier) = match number.iter().position(|ch| *ch == ';') {
@@ -399,7 +537,9 @@ fn csi_command(command: &[char]) -> (String, u32) {
             let modifier = match number {
                 [] => Some(None),
                 [digit] if digit.is_ascii_digit() => Some(Some(digit)),
-                [first, ';', digit] if first.is_ascii_digit() && digit.is_ascii_digit() => Some(Some(digit)),
+                [first, ';', digit] if first.is_ascii_digit() && digit.is_ascii_digit() => {
+                    Some(Some(digit))
+                }
                 _ => None,
             };
             if let Some(modifier) = modifier {
@@ -413,43 +553,63 @@ fn csi_command(command: &[char]) -> (String, u32) {
 /// Decode the first key of `pending`, as `emitKeys` reads characters one by one.
 fn decode(pending: &[char]) -> Decoded {
     let at = |index: usize| pending.get(index).copied();
-    let Some(mut ch) = at(0) else { return Decoded::Incomplete };
+    let Some(mut ch) = at(0) else {
+        return Decoded::Incomplete;
+    };
     let mut index = 0;
     let mut escaped = false;
     if ch == '\x1b' {
         escaped = true;
         index += 1;
-        let Some(next) = at(index) else { return Decoded::Incomplete };
+        let Some(next) = at(index) else {
+            return Decoded::Incomplete;
+        };
         ch = next;
         if ch == '\x1b' {
             index += 1;
-            let Some(next) = at(index) else { return Decoded::Incomplete };
+            let Some(next) = at(index) else {
+                return Decoded::Incomplete;
+            };
             ch = next;
         }
     }
-    let mut key = Key { name: None, ctrl: false, meta: false, shift: false, code: None };
+    let mut key = Key {
+        name: None,
+        ctrl: false,
+        meta: false,
+        shift: false,
+        code: None,
+    };
     if escaped && (ch == 'O' || ch == '[') {
         let mut code = ch.to_string();
         let mut modifier = 0;
         if ch == 'O' {
             index += 1;
-            let Some(next) = at(index) else { return Decoded::Incomplete };
+            let Some(next) = at(index) else {
+                return Decoded::Incomplete;
+            };
             ch = next;
             if let Some(digit) = ch.to_digit(10) {
                 modifier = digit.saturating_sub(1);
                 index += 1;
-                let Some(next) = at(index) else { return Decoded::Incomplete };
+                let Some(next) = at(index) else {
+                    return Decoded::Incomplete;
+                };
                 ch = next;
             }
             code.push(ch);
         } else {
             index += 1;
-            let Some(next) = at(index) else { return Decoded::Incomplete };
+            let Some(next) = at(index) else {
+                return Decoded::Incomplete;
+            };
             ch = next;
             if ch == '[' {
                 code.push(ch);
                 index += 1;
-                let Some(next) = at(index) else { return Decoded::Incomplete };
+                let Some(next) = at(index) else {
+                    return Decoded::Incomplete;
+                };
                 ch = next;
             }
             let start = index;
@@ -458,12 +618,16 @@ fn decode(pending: &[char]) -> Decoded {
                     break;
                 }
                 index += 1;
-                let Some(next) = at(index) else { return Decoded::Incomplete };
+                let Some(next) = at(index) else {
+                    return Decoded::Incomplete;
+                };
                 ch = next;
             }
             if ch == ';' {
                 index += 1;
-                let Some(next) = at(index) else { return Decoded::Incomplete };
+                let Some(next) = at(index) else {
+                    return Decoded::Incomplete;
+                };
                 ch = next;
                 if ch.is_ascii_digit() {
                     index += 1;
@@ -479,7 +643,10 @@ fn decode(pending: &[char]) -> Decoded {
         key.ctrl = modifier & MODIFIER_CTRL != 0;
         key.meta = modifier & MODIFIER_META != 0;
         key.shift = modifier & MODIFIER_SHIFT != 0;
-        match ESCAPE_CODES.iter().find(|(candidate, ..)| *candidate == code) {
+        match ESCAPE_CODES
+            .iter()
+            .find(|(candidate, ..)| *candidate == code)
+        {
             Some(&(_, name, implied)) => {
                 key.name = Some(name.to_owned());
                 match implied {
@@ -515,19 +682,31 @@ fn decode(pending: &[char]) -> Decoded {
             key.meta = true;
         }
     }
-    Decoded::Key { key, length: index + 1, escaped }
+    Decoded::Key {
+        key,
+        length: index + 1,
+        escaped,
+    }
 }
 
 /// `emitKeypressEvents(stream[, interface])`.
 pub(crate) fn emit_keypress_events(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let stream = arg(c, args, 0);
     let interface = arg(c, args, 1);
-    let interface = if is_undefined(c, interface) { c.object_rooted()? } else { interface };
+    let interface = if is_undefined(c, interface) {
+        c.object_rooted()?
+    } else {
+        interface
+    };
     install_keypress_decoder(c, stream, interface)?;
     Ok(c.undefined())
 }
 
-fn install_keypress_decoder(c: &mut Context<'_>, stream: RootId, interface: RootId) -> Result<(), RootedError> {
+fn install_keypress_decoder(
+    c: &mut Context<'_>,
+    stream: RootId,
+    interface: RootId,
+) -> Result<(), RootedError> {
     if truthy_slot(c, stream, Slot::KeypressDecoder)? {
         return Ok(());
     }
@@ -537,9 +716,16 @@ fn install_keypress_decoder(c: &mut Context<'_>, stream: RootId, interface: Root
     put_slot(c, stream, Slot::EscapeDecoder, pending)?;
     let undefined = c.undefined();
     let environment = c.array_rooted(&[stream, interface, undefined, undefined])?;
-    let data = c.host_function_named_with_data(crate::host::shared_vm::operation!("readlineKeypressData"), "onData", environment)?;
-    let new_listener =
-        c.host_function_named_with_data(crate::host::shared_vm::operation!("readlineKeypressNewListener"), "onNewListener", environment)?;
+    let data = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("readlineKeypressData"),
+        "onData",
+        environment,
+    )?;
+    let new_listener = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("readlineKeypressNewListener"),
+        "onNewListener",
+        environment,
+    )?;
     put(c, environment, "2", data)?;
     put(c, environment, "3", new_listener)?;
     if super::stream_shared_vm::listener_count(c, stream, "keypress")? > 0.0 {
@@ -576,7 +762,8 @@ pub(crate) fn keypress_data(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     put_slot(c, interface, Slot::SawKeyPress, saw)?;
     put_bool(c, interface, "isCompletionEnabled", false)?;
     let pending = get_slot(c, stream, Slot::EscapeDecoder)?;
-    let mut pending: Vec<char> = units_of(c, pending).map(|units| String::from_utf16_lossy(&units).chars().collect())?;
+    let mut pending: Vec<char> =
+        units_of(c, pending).map(|units| String::from_utf16_lossy(&units).chars().collect())?;
     let characters: Vec<char> = String::from_utf16_lossy(&units).chars().collect();
     let count = characters.len();
     for (position, character) in characters.into_iter().enumerate() {
@@ -584,7 +771,12 @@ pub(crate) fn keypress_data(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
             put_bool(c, interface, "isCompletionEnabled", true)?;
         }
         pending.push(character);
-        while let Decoded::Key { key, length, escaped } = decode(&pending) {
+        while let Decoded::Key {
+            key,
+            length,
+            escaped,
+        } = decode(&pending)
+        {
             let sequence: String = pending.drain(..length).collect();
             let remaining: String = pending.iter().collect();
             let remaining = text(c, &remaining);
@@ -598,7 +790,13 @@ pub(crate) fn keypress_data(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     Ok(c.undefined())
 }
 
-fn emit_key(c: &mut Context<'_>, stream: RootId, key: Key, sequence: &str, escaped: bool) -> Result<(), RootedError> {
+fn emit_key(
+    c: &mut Context<'_>,
+    stream: RootId,
+    key: Key,
+    sequence: &str,
+    escaped: bool,
+) -> Result<(), RootedError> {
     let named = key.name.is_some();
     let object = c.object_rooted()?;
     let sequence_value = text(c, sequence);
@@ -617,7 +815,11 @@ fn emit_key(c: &mut Context<'_>, stream: RootId, key: Key, sequence: &str, escap
     }
     let units: Vec<u16> = sequence.encode_utf16().collect();
     if !units.is_empty() && (named || escaped) {
-        let shown = if escaped { c.undefined() } else { sequence_value };
+        let shown = if escaped {
+            c.undefined()
+        } else {
+            sequence_value
+        };
         emit(c, stream, "keypress", &[shown, object])?;
     } else if char_length_at(&units, 0) == units.len() {
         emit(c, stream, "keypress", &[sequence_value, object])?;
@@ -643,23 +845,34 @@ pub(crate) fn keypress_new_listener(c: &mut Context<'_>, _: RootId, args: &[Root
 /// A UTF-8 `StringDecoder` state, as the bytes the shared codec keeps.
 fn utf8_decoder(c: &mut Context<'_>) -> Outcome {
     let mut state = vec![0; Layout::SIZE];
-    state[Layout::ENCODING] = ENCODINGS.iter().position(|name| *name == "utf8").unwrap_or_default() as u8;
+    state[Layout::ENCODING] = ENCODINGS
+        .iter()
+        .position(|name| *name == "utf8")
+        .unwrap_or_default() as u8;
     c.uint8_array_from_rooted(state)
 }
 
 /// `decoder.write(chunk)`: a string chunk as it is, a buffer's complete characters.
-fn decode_chunk(c: &mut Context<'_>, decoder: RootId, chunk: RootId) -> Result<Vec<u16>, RootedError> {
+fn decode_chunk(
+    c: &mut Context<'_>,
+    decoder: RootId,
+    chunk: RootId,
+) -> Result<Vec<u16>, RootedError> {
     if is_string(c, chunk) {
         return units_of(c, chunk);
     }
     let Some(bytes) = c.view_bytes_rooted(chunk) else {
         return units_of(c, chunk);
     };
-    let state = c.view_bytes_rooted(decoder).and_then(|state| DecoderState::from_bytes(&state));
+    let state = c
+        .view_bytes_rooted(decoder)
+        .and_then(|state| DecoderState::from_bytes(&state));
     let Some(mut state) = state else {
         return Ok(String::from_utf8_lossy(&bytes).encode_utf16().collect());
     };
-    let units = state.decode(&bytes).map_err(|_| RootedError::host("readline input line exceeds the string limit"))?;
+    let units = state
+        .decode(&bytes)
+        .map_err(|_| RootedError::host("readline input line exceeds the string limit"))?;
     c.with_buffer_bytes_mut_rooted(decoder, |target| target.copy_from_slice(&state.0));
     Ok(units)
 }
@@ -669,7 +882,11 @@ fn char_length_at(units: &[u16], index: usize) -> usize {
     if units.len() <= index {
         return 1;
     }
-    if code_point_at(units, index) >= SUPPLEMENTARY_PLANE { 2 } else { 1 }
+    if code_point_at(units, index) >= SUPPLEMENTARY_PLANE {
+        2
+    } else {
+        1
+    }
 }
 
 /// `charLengthLeft(str, i)`: the code units of the character before `index`.
@@ -677,7 +894,9 @@ fn char_length_left(units: &[u16], index: usize) -> usize {
     if index == 0 {
         return 0;
     }
-    if (index > 1 && code_point_at(units, index - 2) >= SUPPLEMENTARY_PLANE) || code_point_at(units, index - 1) >= SUPPLEMENTARY_PLANE {
+    if (index > 1 && code_point_at(units, index - 2) >= SUPPLEMENTARY_PLANE)
+        || code_point_at(units, index - 1) >= SUPPLEMENTARY_PLANE
+    {
         2
     } else {
         1
@@ -687,7 +906,9 @@ fn char_length_left(units: &[u16], index: usize) -> usize {
 fn code_point_at(units: &[u16], index: usize) -> u32 {
     char::decode_utf16(units[index..].iter().copied())
         .next()
-        .map_or(0, |decoded| decoded.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from))
+        .map_or(0, |decoded| {
+            decoded.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from)
+        })
 }
 
 /// The columns one character occupies, as `getStringWidth(char, false)` measures it.
@@ -734,7 +955,11 @@ const ZERO_WIDTH: &[(u32, u32)] = &[
 #[cfg(not(quench_icu))]
 pub(crate) fn character_width(units: &[u16]) -> u32 {
     let code = code_point_at(units, 0);
-    let within = |ranges: &[(u32, u32)]| ranges.iter().any(|(low, high)| (*low..=*high).contains(&code));
+    let within = |ranges: &[(u32, u32)]| {
+        ranges
+            .iter()
+            .any(|(low, high)| (*low..=*high).contains(&code))
+    };
     if within(FULL_WIDTH) {
         2
     } else if within(ZERO_WIDTH) {
@@ -750,7 +975,9 @@ fn line_ending(units: &[u16], from: usize) -> Option<(usize, usize)> {
     while index < units.len() {
         match units[index] {
             LINE_FEED => return Some((index, index + 1)),
-            CARRIAGE_RETURN if units.get(index + 1) == Some(&LINE_FEED) => return Some((index, index + 2)),
+            CARRIAGE_RETURN if units.get(index + 1) == Some(&LINE_FEED) => {
+                return Some((index, index + 2));
+            }
             CARRIAGE_RETURN => return Some((index, index + 1)),
             _ => index += 1,
         }
@@ -764,7 +991,12 @@ fn line_ending(units: &[u16], from: usize) -> Option<(usize, usize)> {
 
 /// `InterfaceConstructor(input, output, completer, terminal)`.
 fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
-    let (mut input, mut output, mut completer, mut terminal) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (mut input, mut output, mut completer, mut terminal) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, 2),
+        arg(c, args, 3),
+    );
     let zero = c.number(0.0);
     put_slot(c, this, Slot::SawReturnAt, zero)?;
     put_bool(c, this, "isCompletionEnabled", true)?;
@@ -823,14 +1055,31 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
     } else if !c.is_array_rooted(history)? {
         return Err(invalid_type(c, history, "history", "an instance of Array"));
     }
-    let history_size = if is_undefined(c, history_size) { c.number(HISTORY_SIZE) } else { history_size };
+    let history_size = if is_undefined(c, history_size) {
+        c.number(HISTORY_SIZE)
+    } else {
+        history_size
+    };
     match number_of(c, history_size) {
-        None => return Err(invalid_type(c, history_size, "historySize", "of type number")),
+        None => {
+            return Err(invalid_type(
+                c,
+                history_size,
+                "historySize",
+                "of type number",
+            ));
+        }
         Some(size) if size < 0.0 || size.is_nan() => {
             let received = super::util_shared_vm::range_error_received(c, history_size)?;
-            let message = format!("The value of \"historySize\" is out of range. It must be >= 0. Received {received}");
+            let message = format!(
+                "The value of \"historySize\" is out of range. It must be >= 0. Received {received}"
+            );
             let built = c.range_error_rooted(&message).and_then(|error| {
-                super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
+                super::node_errors_shared_vm::decorate_range_error(
+                    c,
+                    error,
+                    crate::modules::codes::OUT_OF_RANGE,
+                )?;
                 Ok(error)
             });
             return Err(thrown(c, built));
@@ -857,19 +1106,43 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
     put_slot(c, this, Slot::KillRingCursor, zero)?;
     let remove = c.truthy_rooted(remove_duplicates)?;
     put_bool(c, this, "removeHistoryDuplicates", remove)?;
-    let delay = if c.truthy_rooted(crlf_delay)? { c.to_number(crlf_delay)?.max(MIN_CRLF_DELAY) } else { MIN_CRLF_DELAY };
+    let delay = if c.truthy_rooted(crlf_delay)? {
+        c.to_number(crlf_delay)?.max(MIN_CRLF_DELAY)
+    } else {
+        MIN_CRLF_DELAY
+    };
     put_number(c, this, "crlfDelay", delay)?;
     put(c, this, "completer", completer)?;
     call_method(c, this, "setPrompt", &[prompt])?;
     let terminal = c.truthy_rooted(terminal)?;
     put_bool(c, this, "terminal", terminal)?;
-    let on_error = closure(c, crate::host::shared_vm::operation!("readlineInputError"), "onerror", &[this])?;
+    let on_error = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineInputError"),
+        "onerror",
+        &[this],
+    )?;
     put_slot(c, this, Slot::LineObjectStream, undefined)?;
     on(c, input, "error", on_error)?;
     if terminal {
-        let on_keypress = closure(c, crate::host::shared_vm::operation!("readlineInputKeypress"), "onkeypress", &[this])?;
-        let on_end = closure(c, crate::host::shared_vm::operation!("readlineInputTermEnd"), "ontermend", &[this])?;
-        let on_resize = closure(c, crate::host::shared_vm::operation!("readlineOutputResize"), "onresize", &[this])?;
+        let on_keypress = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineInputKeypress"),
+            "onkeypress",
+            &[this],
+        )?;
+        let on_end = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineInputTermEnd"),
+            "ontermend",
+            &[this],
+        )?;
+        let on_resize = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineOutputResize"),
+            "onresize",
+            &[this],
+        )?;
         install_keypress_decoder(c, input, this)?;
         on(c, input, "keypress", on_keypress)?;
         on(c, input, "end", on_end)?;
@@ -889,17 +1162,37 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
         )?;
         once(c, this, "close", detach)?;
     } else {
-        let on_data = closure(c, crate::host::shared_vm::operation!("readlineInputData"), "ondata", &[this])?;
-        let on_end = closure(c, crate::host::shared_vm::operation!("readlineInputEnd"), "onend", &[this])?;
+        let on_data = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineInputData"),
+            "ondata",
+            &[this],
+        )?;
+        let on_end = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineInputEnd"),
+            "onend",
+            &[this],
+        )?;
         on(c, input, "data", on_data)?;
         on(c, input, "end", on_end)?;
-        let detach = closure(c, crate::host::shared_vm::operation!("readlineDetach"), "onSelfCloseWithoutTerminal", &[input, undefined, on_data, on_error, on_end])?;
+        let detach = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineDetach"),
+            "onSelfCloseWithoutTerminal",
+            &[input, undefined, on_data, on_error, on_end],
+        )?;
         once(c, this, "close", detach)?;
         let decoder = utf8_decoder(c)?;
         put_slot(c, this, Slot::Decoder, decoder)?;
     }
     if c.truthy_rooted(signal)? {
-        let aborted = closure(c, crate::host::shared_vm::operation!("readlineAborted"), "onAborted", &[this])?;
+        let aborted = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineAborted"),
+            "onAborted",
+            &[this],
+        )?;
         if truthy_member(c, signal, "aborted")? {
             next_tick(c, aborted, &[])?;
         } else {
@@ -907,7 +1200,12 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
             put_bool(c, options, "once", true)?;
             let abort = text(c, "abort");
             call_method(c, signal, "addEventListener", &[abort, aborted, options])?;
-            let unlisten = closure(c, crate::host::shared_vm::operation!("readlineUnlistenAbort"), "", &[signal, aborted])?;
+            let unlisten = closure(
+                c,
+                crate::host::shared_vm::operation!("readlineUnlistenAbort"),
+                "",
+                &[signal, aborted],
+            )?;
             once(c, this, "close", unlisten)?;
         }
     }
@@ -922,7 +1220,11 @@ pub(crate) fn detach(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let values = c.array_like_values_rooted(environment)?;
     let (input, output) = (values[0], values[1]);
     let terminal = values.len() > 5;
-    let events: &[&str] = if terminal { &["keypress", "error", "end"] } else { &["data", "error", "end"] };
+    let events: &[&str] = if terminal {
+        &["keypress", "error", "end"]
+    } else {
+        &["data", "error", "end"]
+    };
     for (event, listener) in events.iter().zip(&values[2..]) {
         remove_listener(c, input, event, *listener)?;
     }
@@ -974,7 +1276,10 @@ pub(crate) fn input_keypress(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
         let sequence = get(c, key, "sequence")?;
         if is_string(c, sequence) {
             let units = units_of(c, sequence)?;
-            if units.first().is_some_and(|unit| (0xd800..=0xdfff).contains(unit)) {
+            if units
+                .first()
+                .is_some_and(|unit| (0xd800..=0xdfff).contains(unit))
+            {
                 call_slot(c, interface, Slot::RefreshLine, &[])?;
             }
         }
@@ -1012,7 +1317,9 @@ pub(crate) fn interface_constructor(c: &mut Context<'_>, this: RootId, args: &[R
 pub(crate) fn legacy_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let [class] = captures(c)?;
     let mut args: Vec<RootId> = (0..4).map(|index| arg(c, args, index)).collect();
-    if c.new_target_rooted().is_none() && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?) {
+    if c.new_target_rooted().is_none()
+        && !(c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?)
+    {
         return c.construct_rooted(class, class, &args);
     }
     let options = args[0];
@@ -1023,13 +1330,23 @@ pub(crate) fn legacy_constructor(c: &mut Context<'_>, this: RootId, args: &[Root
     };
     match options_completer {
         Some(completer) if is_function(c, completer) && number(c, completer, "length")? != 2.0 => {
-            let adapted = closure(c, crate::host::shared_vm::operation!("readlineCompleterAdapter"), "", &[completer])?;
+            let adapted = closure(
+                c,
+                crate::host::shared_vm::operation!("readlineCompleterAdapter"),
+                "",
+                &[completer],
+            )?;
             put(c, options, "completer", adapted)?;
         }
         Some(_) => {}
         None => {
             if is_function(c, args[2]) && number(c, args[2], "length")? != 2.0 {
-                args[2] = closure(c, crate::host::shared_vm::operation!("readlineCompleterAdapter"), "", &[args[2]])?;
+                args[2] = closure(
+                    c,
+                    crate::host::shared_vm::operation!("readlineCompleterAdapter"),
+                    "",
+                    &[args[2]],
+                )?;
             }
         }
     }
@@ -1050,7 +1367,8 @@ pub(crate) fn completer_adapter(c: &mut Context<'_>, _: RootId, args: &[RootId])
 /// `new readlinePromises.Interface(...)`.
 pub(crate) fn promises_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     if c.new_target_rooted().is_none() {
-        let built = c.type_error_rooted("Class constructor Interface cannot be invoked without 'new'");
+        let built =
+            c.type_error_rooted("Class constructor Interface cannot be invoked without 'new'");
         return Err(thrown(c, built));
     }
     initialize(c, this, args)?;
@@ -1243,7 +1561,11 @@ pub(crate) fn get_display_pos(c: &mut Context<'_>, this: RootId, args: &[RootId]
         index += length;
         if character == [LINE_FEED] {
             let wrapped = (offset / columns).ceil();
-            rows += if wrapped == 0.0 || wrapped.is_nan() { 1.0 } else { wrapped };
+            rows += if wrapped == 0.0 || wrapped.is_nan() {
+                1.0
+            } else {
+                wrapped
+            };
             offset = 0.0;
             continue;
         }
@@ -1294,7 +1616,11 @@ pub(crate) fn refresh_line(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
     let (cursor_columns, cursor_rows) = cursor_position(c, this)?;
     let output = get(c, this, "output")?;
     let previous = get(c, this, "prevRows")?;
-    let previous = if c.truthy_rooted(previous)? { c.to_number(previous)? } else { 0.0 };
+    let previous = if c.truthy_rooted(previous)? {
+        c.to_number(previous)?
+    } else {
+        0.0
+    };
     let zero = c.number(0.0);
     if previous > 0.0 {
         let up = c.number(-previous);
@@ -1396,7 +1722,11 @@ pub(crate) fn normal_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             let null = c.null();
             put_slot(c, this, Slot::LineBuffer, null)?;
         }
-        let saw = if string.last() == Some(&CARRIAGE_RETURN) { now() } else { 0.0 };
+        let saw = if string.last() == Some(&CARRIAGE_RETURN) {
+            now()
+        } else {
+            0.0
+        };
         let saw = c.number(saw);
         put_slot(c, this, Slot::SawReturnAt, saw)?;
         let mut lines = Vec::new();
@@ -1412,7 +1742,11 @@ pub(crate) fn normal_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             call_slot(c, this, Slot::OnLine, &[line])?;
         }
     } else if !string.is_empty() {
-        let mut joined = if c.truthy_rooted(buffered)? { units_of(c, buffered)? } else { Vec::new() };
+        let mut joined = if c.truthy_rooted(buffered)? {
+            units_of(c, buffered)?
+        } else {
+            Vec::new()
+        };
         joined.extend_from_slice(&string);
         let joined = c.string_units_rooted(&joined);
         put_slot(c, this, Slot::LineBuffer, joined)?;
@@ -1535,7 +1869,11 @@ fn show_history(c: &mut Context<'_>, this: RootId, step: f64) -> Result<(), Root
     let history = get(c, this, "history")?;
     let length = number(c, history, "length")?;
     let search = get_slot(c, this, Slot::SubstringSearch)?;
-    let search = if c.truthy_rooted(search)? { units_of(c, search)? } else { Vec::new() };
+    let search = if c.truthy_rooted(search)? {
+        units_of(c, search)?
+    } else {
+        Vec::new()
+    };
     let line = get(c, this, "line")?;
     let mut index = number(c, this, "historyIndex")? + step;
     while index >= 0.0 && index < length {
@@ -1609,7 +1947,11 @@ fn key_text(c: &mut Context<'_>, key: RootId, name: &str) -> Result<Option<Strin
 /// `[kTtyWrite](s, key)`: edit the line as the key asks.
 pub(crate) fn tty_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (s, key) = (arg(c, args, 0), arg(c, args, 1));
-    let key = if c.truthy_rooted(key)? { key } else { c.object_rooted()? };
+    let key = if c.truthy_rooted(key)? {
+        key
+    } else {
+        c.object_rooted()?
+    };
     put_slot(c, this, Slot::PreviousKey, key)?;
     let name = key_text(c, key, "name")?;
     let ctrl = truthy_member(c, key, "ctrl")?;
@@ -1728,7 +2070,11 @@ pub(crate) fn tty_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
 
 fn step_cursor(c: &mut Context<'_>, this: RootId, forward: bool) -> Result<(), RootedError> {
     let (line, cursor) = line_and_cursor(c, this)?;
-    let delta = if forward { char_length_at(&line, cursor) as f64 } else { -(char_length_left(&line, cursor) as f64) };
+    let delta = if forward {
+        char_length_at(&line, cursor) as f64
+    } else {
+        -(char_length_left(&line, cursor) as f64)
+    };
     let delta = c.number(delta);
     call_slot(c, this, Slot::MoveCursor, &[delta]).map(drop)
 }
@@ -1796,7 +2142,12 @@ fn field(c: &mut Context<'_>, state: RootId, which: IteratorField) -> Outcome {
     get(c, state, &(which as usize).to_string())
 }
 
-fn set_field(c: &mut Context<'_>, state: RootId, which: IteratorField, value: RootId) -> Result<(), RootedError> {
+fn set_field(
+    c: &mut Context<'_>,
+    state: RootId,
+    which: IteratorField,
+    value: RootId,
+) -> Result<(), RootedError> {
     put(c, state, &(which as usize).to_string(), value)
 }
 
@@ -1815,21 +2166,54 @@ pub(crate) fn async_iterator(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
     set_field(c, state, IteratorField::Waiting, waiting)?;
     let no = c.boolean(false);
     set_field(c, state, IteratorField::Finished, no)?;
-    let on_line = closure(c, crate::host::shared_vm::operation!("readlineIteratorLine"), "eventHandler", &[state])?;
-    let on_error = closure(c, crate::host::shared_vm::operation!("readlineIteratorError"), "errorHandler", &[state])?;
-    let on_close = closure(c, crate::host::shared_vm::operation!("readlineIteratorClose"), "closeHandler", &[state])?;
+    let on_line = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineIteratorLine"),
+        "eventHandler",
+        &[state],
+    )?;
+    let on_error = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineIteratorError"),
+        "errorHandler",
+        &[state],
+    )?;
+    let on_close = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineIteratorClose"),
+        "closeHandler",
+        &[state],
+    )?;
     let listeners = c.array_rooted(&[on_line, on_error, on_close])?;
     set_field(c, state, IteratorField::Listeners, listeners)?;
     on(c, this, "line", on_line)?;
     on(c, this, "error", on_error)?;
     on(c, this, "close", on_close)?;
     let iterator = c.object_rooted()?;
-    for (name, operation) in [("next", crate::host::shared_vm::operation!("readlineIteratorNext")), ("return", crate::host::shared_vm::operation!("readlineIteratorReturn")), ("throw", crate::host::shared_vm::operation!("readlineIteratorThrow"))] {
+    for (name, operation) in [
+        (
+            "next",
+            crate::host::shared_vm::operation!("readlineIteratorNext"),
+        ),
+        (
+            "return",
+            crate::host::shared_vm::operation!("readlineIteratorReturn"),
+        ),
+        (
+            "throw",
+            crate::host::shared_vm::operation!("readlineIteratorThrow"),
+        ),
+    ] {
         let method = closure(c, operation, name, &[state])?;
         put(c, iterator, name, method)?;
     }
-    let itself = c.host_function_named(crate::host::shared_vm::operation!("readlineIteratorSelf"), "[Symbol.asyncIterator]")?;
-    let key = super::stream_shared_vm::intrinsic(c, |i| i.slot(super::stream_shared_vm::Slot::AsyncIterator))?;
+    let itself = c.host_function_named(
+        crate::host::shared_vm::operation!("readlineIteratorSelf"),
+        "[Symbol.asyncIterator]",
+    )?;
+    let key = super::stream_shared_vm::intrinsic(c, |i| {
+        i.slot(super::stream_shared_vm::Slot::AsyncIterator)
+    })?;
     c.set_property_rooted(iterator, key, itself, iterator)?;
     put_slot(c, this, Slot::LineObjectStream, iterator)?;
     Ok(iterator)
@@ -1918,7 +2302,9 @@ pub(crate) fn iterator_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Out
     if number(c, lines, "length")? > 0.0 {
         let line = call_method(c, lines, "shift", &[])?;
         let interface = field(c, state, IteratorField::Interface)?;
-        if truthy_member(c, interface, "paused")? && number(c, lines, "length")? < ITERATOR_HIGH_WATER_MARK {
+        if truthy_member(c, interface, "paused")?
+            && number(c, lines, "length")? < ITERATOR_HIGH_WATER_MARK
+        {
             call_method(c, interface, "resume", &[])?;
         }
         return settled(c, line, false);
@@ -1953,7 +2339,12 @@ pub(crate) fn iterator_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     let state = iterator_state(c)?;
     let error = arg(c, args, 0);
     if !c.is_error_rooted(error)? {
-        return Err(invalid_type(c, error, "EventEmitter.AsyncIterator", "an instance of Error"));
+        return Err(invalid_type(
+            c,
+            error,
+            "EventEmitter.AsyncIterator",
+            "an instance of Error",
+        ));
     }
     set_field(c, state, IteratorField::Error, error)?;
     let interface = field(c, state, IteratorField::Interface)?;
@@ -1974,8 +2365,16 @@ pub(crate) fn iterator_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 /// `readline.Interface.prototype.question(query[, options], cb)`.
 pub(crate) fn question(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (query, options, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
-    let mut callback = if is_function(c, options) { options } else { callback };
-    let options = if c.is_object_rooted(options)? && !is_function(c, options) { Some(options) } else { None };
+    let mut callback = if is_function(c, options) {
+        options
+    } else {
+        callback
+    };
+    let options = if c.is_object_rooted(options)? && !is_function(c, options) {
+        Some(options)
+    } else {
+        None
+    };
     if let Some(options) = options {
         let signal = get(c, options, "signal")?;
         if c.truthy_rooted(signal)? {
@@ -1983,12 +2382,22 @@ pub(crate) fn question(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
             if truthy_member(c, signal, "aborted")? {
                 return Ok(c.undefined());
             }
-            let cancel = closure(c, crate::host::shared_vm::operation!("readlineQuestionAbort"), "onAbort", &[this])?;
+            let cancel = closure(
+                c,
+                crate::host::shared_vm::operation!("readlineQuestionAbort"),
+                "onAbort",
+                &[this],
+            )?;
             let listen = c.object_rooted()?;
             put_bool(c, listen, "once", true)?;
             let abort = text(c, "abort");
             call_method(c, signal, "addEventListener", &[abort, cancel, listen])?;
-            callback = closure(c, crate::host::shared_vm::operation!("readlineQuestionAnswered"), "", &[signal, cancel, callback])?;
+            callback = closure(
+                c,
+                crate::host::shared_vm::operation!("readlineQuestionAnswered"),
+                "",
+                &[signal, cancel, callback],
+            )?;
         }
     }
     if is_function(c, callback) {
@@ -2019,7 +2428,11 @@ pub(crate) fn question_answered(c: &mut Context<'_>, _: RootId, args: &[RootId])
 /// `question[util.promisify.custom](query, options)` and `readlinePromises.Interface.prototype.question`.
 pub(crate) fn question_promise(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (query, options) = (arg(c, args, 0), arg(c, args, 1));
-    let signal = if c.is_object_rooted(options)? { get(c, options, "signal")? } else { c.undefined() };
+    let signal = if c.is_object_rooted(options)? {
+        get(c, options, "signal")?
+    } else {
+        c.undefined()
+    };
     let promise = c.pending_promise_rooted()?;
     if c.truthy_rooted(signal)? {
         super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
@@ -2029,16 +2442,36 @@ pub(crate) fn question_promise(c: &mut Context<'_>, this: RootId, args: &[RootId
             return Ok(promise);
         }
     }
-    let resolve = closure(c, crate::host::shared_vm::operation!("readlineQuestionResolve"), "", &[promise])?;
-    let reject = closure(c, crate::host::shared_vm::operation!("readlineQuestionReject"), "", &[promise])?;
+    let resolve = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineQuestionResolve"),
+        "",
+        &[promise],
+    )?;
+    let reject = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineQuestionReject"),
+        "",
+        &[promise],
+    )?;
     put_slot(c, this, Slot::QuestionReject, reject)?;
     let answer = if c.truthy_rooted(signal)? {
-        let cancel = closure(c, crate::host::shared_vm::operation!("readlineQuestionAbortReject"), "onAbort", &[this, promise, signal])?;
+        let cancel = closure(
+            c,
+            crate::host::shared_vm::operation!("readlineQuestionAbortReject"),
+            "onAbort",
+            &[this, promise, signal],
+        )?;
         let listen = c.object_rooted()?;
         put_bool(c, listen, "once", true)?;
         let abort = text(c, "abort");
         call_method(c, signal, "addEventListener", &[abort, cancel, listen])?;
-        closure(c, crate::host::shared_vm::operation!("readlineQuestionAnswered"), "", &[signal, cancel, resolve])?
+        closure(
+            c,
+            crate::host::shared_vm::operation!("readlineQuestionAnswered"),
+            "",
+            &[signal, cancel, resolve],
+        )?
     } else {
         resolve
     };
@@ -2102,15 +2535,24 @@ pub(crate) fn create_interface(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let (stream, options) = (arg(c, args, 0), arg(c, args, 1));
     if c.new_target_rooted().is_none() {
-        let built = c.type_error_rooted("Class constructor Readline cannot be invoked without 'new'");
+        let built =
+            c.type_error_rooted("Class constructor Readline cannot be invoked without 'new'");
         return Err(thrown(c, built));
     }
-    let writable = if c.is_object_rooted(stream)? { get(c, stream, "write")? } else { c.undefined() };
+    let writable = if c.is_object_rooted(stream)? {
+        get(c, stream, "write")?
+    } else {
+        c.undefined()
+    };
     if !is_function(c, writable) {
         return Err(invalid_type(c, stream, "stream", "an instance of Writable"));
     }
     put_slot_named(c, this, "#stream", stream)?;
-    let auto = if c.is_object_rooted(options)? { truthy_member(c, options, "autoCommit")? } else { false };
+    let auto = if c.is_object_rooted(options)? {
+        truthy_member(c, options, "autoCommit")?
+    } else {
+        false
+    };
     put_bool_named(c, this, "#autoCommit", auto)?;
     let todo = c.array_rooted(&[])?;
     put_slot_named(c, this, "#todo", todo)?;
@@ -2129,12 +2571,22 @@ fn private_key(c: &mut Context<'_>, name: &'static str) -> Outcome {
     Ok(key)
 }
 
-fn put_slot_named(c: &mut Context<'_>, object: RootId, name: &'static str, value: RootId) -> Result<(), RootedError> {
+fn put_slot_named(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &'static str,
+    value: RootId,
+) -> Result<(), RootedError> {
     let key = private_key(c, name)?;
     c.set_property_rooted(object, key, value, object).map(drop)
 }
 
-fn put_bool_named(c: &mut Context<'_>, object: RootId, name: &'static str, value: bool) -> Result<(), RootedError> {
+fn put_bool_named(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &'static str,
+    value: bool,
+) -> Result<(), RootedError> {
     let value = c.boolean(value);
     put_slot_named(c, object, name, value)
 }
@@ -2178,7 +2630,11 @@ pub(crate) fn readline_clear_line(c: &mut Context<'_>, this: RootId, args: &[Roo
     readline_command(c, this, data)
 }
 
-pub(crate) fn readline_clear_screen_down(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
+pub(crate) fn readline_clear_screen_down(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Outcome {
     readline_command(c, this, CLEAR_SCREEN_DOWN)
 }
 
@@ -2228,7 +2684,12 @@ pub(crate) fn readline_commit(c: &mut Context<'_>, this: RootId, _: &[RootId]) -
     put_slot_named(c, this, "#todo", empty)?;
     let promise = c.pending_promise_rooted()?;
     let data = c.string_units_rooted(&joined);
-    let resolve = closure(c, crate::host::shared_vm::operation!("readlineQuestionResolve"), "", &[promise])?;
+    let resolve = closure(
+        c,
+        crate::host::shared_vm::operation!("readlineQuestionResolve"),
+        "",
+        &[promise],
+    )?;
     call_method(c, stream, "write", &[data, resolve])?;
     Ok(promise)
 }
@@ -2244,24 +2705,48 @@ pub(crate) fn readline_rollback(c: &mut Context<'_>, this: RootId, _: &[RootId])
 // The modules
 // ---------------------------------------------------------------------------------------
 
-fn method(c: &mut Context<'_>, target: RootId, key: RootId, operation: quench_runtime::HostFunctionId, name: &str, enumerable: bool) -> Result<(), RootedError> {
+fn method(
+    c: &mut Context<'_>,
+    target: RootId,
+    key: RootId,
+    operation: quench_runtime::HostFunctionId,
+    name: &str,
+    enumerable: bool,
+) -> Result<(), RootedError> {
     let function = c.host_function_named(operation, name)?;
     c.define_data_property_rooted(target, key, function, true, enumerable, true)?;
     Ok(())
 }
 
-fn named_method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, enumerable: bool) -> Result<(), RootedError> {
+fn named_method(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    enumerable: bool,
+) -> Result<(), RootedError> {
     let key = text(c, name);
     method(c, target, key, operation, name, enumerable)
 }
 
-fn slot_method(c: &mut Context<'_>, target: RootId, which: Slot, operation: quench_runtime::HostFunctionId) -> Result<(), RootedError> {
+fn slot_method(
+    c: &mut Context<'_>,
+    target: RootId,
+    which: Slot,
+    operation: quench_runtime::HostFunctionId,
+) -> Result<(), RootedError> {
     let key = slot(c, which)?;
     let name = format!("[{}]", which.description());
     method(c, target, key, operation, &name, false)
 }
 
-fn accessor(c: &mut Context<'_>, target: RootId, key: RootId, getter: RootId, setter: Option<RootId>) -> Result<(), RootedError> {
+fn accessor(
+    c: &mut Context<'_>,
+    target: RootId,
+    key: RootId,
+    getter: RootId,
+    setter: Option<RootId>,
+) -> Result<(), RootedError> {
     let undefined = c.undefined();
     let fields = DescriptorFields {
         get: Some(getter),
@@ -2283,47 +2768,140 @@ fn base_interface(c: &mut Context<'_>) -> Outcome {
     }
     super::stream_shared_vm::module(c)?;
     let emitter = super::stream_shared_vm::intrinsic(c, |i| i.class(Class::Emitter))?;
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("readlineInterfaceConstructor"), "InterfaceConstructor")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("readlineInterfaceConstructor"),
+        "InterfaceConstructor",
+    )?;
     inherit(c, constructor, emitter)?;
-    let class = c.host_constructor_named(crate::host::shared_vm::operation!("readlineInterfaceConstructor"), "Interface")?;
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("readlineInterfaceConstructor"),
+        "Interface",
+    )?;
     let prototype = inherit(c, class, constructor)?;
-    let getter = c.host_function_named(crate::host::shared_vm::operation!("readlineColumns"), "get columns")?;
+    let getter = c.host_function_named(
+        crate::host::shared_vm::operation!("readlineColumns"),
+        "get columns",
+    )?;
     let key = text(c, "columns");
     accessor(c, prototype, key, getter, None)?;
-    named_method(c, prototype, "setPrompt", crate::host::shared_vm::operation!("readlineSetPrompt"), false)?;
-    named_method(c, prototype, "getPrompt", crate::host::shared_vm::operation!("readlineGetPrompt"), false)?;
-    named_method(c, prototype, "prompt", crate::host::shared_vm::operation!("readlinePrompt"), false)?;
+    named_method(
+        c,
+        prototype,
+        "setPrompt",
+        crate::host::shared_vm::operation!("readlineSetPrompt"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "getPrompt",
+        crate::host::shared_vm::operation!("readlineGetPrompt"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "prompt",
+        crate::host::shared_vm::operation!("readlinePrompt"),
+        false,
+    )?;
     for (which, operation) in METHODS {
         slot_method(c, prototype, which, operation.id())?;
     }
-    named_method(c, prototype, "close", crate::host::shared_vm::operation!("readlineClose"), false)?;
-    named_method(c, prototype, "pause", crate::host::shared_vm::operation!("readlinePause"), false)?;
-    named_method(c, prototype, "resume", crate::host::shared_vm::operation!("readlineResume"), false)?;
-    named_method(c, prototype, "write", crate::host::shared_vm::operation!("readlineWrite"), false)?;
-    named_method(c, prototype, "clearLine", crate::host::shared_vm::operation!("readlineClearCurrentLine"), false)?;
-    named_method(c, prototype, "getCursorPos", crate::host::shared_vm::operation!("readlineGetCursorPos"), false)?;
+    named_method(
+        c,
+        prototype,
+        "close",
+        crate::host::shared_vm::operation!("readlineClose"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "pause",
+        crate::host::shared_vm::operation!("readlinePause"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "resume",
+        crate::host::shared_vm::operation!("readlineResume"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "write",
+        crate::host::shared_vm::operation!("readlineWrite"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "clearLine",
+        crate::host::shared_vm::operation!("readlineClearCurrentLine"),
+        false,
+    )?;
+    named_method(
+        c,
+        prototype,
+        "getCursorPos",
+        crate::host::shared_vm::operation!("readlineGetCursorPos"),
+        false,
+    )?;
     for (which, operation) in LATE_METHODS {
         slot_method(c, prototype, which, operation.id())?;
     }
-    let iterator = super::stream_shared_vm::intrinsic(c, |i| i.slot(super::stream_shared_vm::Slot::AsyncIterator))?;
-    method(c, prototype, iterator, crate::host::shared_vm::operation!("readlineAsyncIterator"), "[Symbol.asyncIterator]", false)?;
-    let dispose = super::stream_shared_vm::intrinsic(c, |i| i.slot(super::stream_shared_vm::Slot::Dispose))?;
-    method(c, prototype, dispose, crate::host::shared_vm::operation!("readlineDispose"), "[Symbol.dispose]", true)?;
+    let iterator = super::stream_shared_vm::intrinsic(c, |i| {
+        i.slot(super::stream_shared_vm::Slot::AsyncIterator)
+    })?;
+    method(
+        c,
+        prototype,
+        iterator,
+        crate::host::shared_vm::operation!("readlineAsyncIterator"),
+        "[Symbol.asyncIterator]",
+        false,
+    )?;
+    let dispose =
+        super::stream_shared_vm::intrinsic(c, |i| i.slot(super::stream_shared_vm::Slot::Dispose))?;
+    method(
+        c,
+        prototype,
+        dispose,
+        crate::host::shared_vm::operation!("readlineDispose"),
+        "[Symbol.dispose]",
+        true,
+    )?;
     let retained = c.retain(class)?;
-    shared.borrow_mut().builtin_cache.insert(cache.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(cache.to_owned(), retained);
     Ok(class)
 }
 
 /// The legacy `readline.Interface`: the internal methods also as `_`-prefixed members.
 fn legacy_interface(c: &mut Context<'_>, base: RootId) -> Outcome {
     let data = c.array_rooted(&[])?;
-    let class = c.host_constructor_named_with_data(crate::host::shared_vm::operation!("readlineLegacyConstructor"), "Interface", data)?;
+    let class = c.host_constructor_named_with_data(
+        crate::host::shared_vm::operation!("readlineLegacyConstructor"),
+        "Interface",
+        data,
+    )?;
     let prototype = inherit(c, class, base)?;
-    let question = c.host_function_named(crate::host::shared_vm::operation!("readlineQuestion"), "question")?;
+    let question = c.host_function_named(
+        crate::host::shared_vm::operation!("readlineQuestion"),
+        "question",
+    )?;
     let key = text(c, "question");
     c.define_data_property_rooted(prototype, key, question, true, true, true)?;
     let custom = promisify_custom(c)?;
-    let promised = c.host_function_named(crate::host::shared_vm::operation!("readlineQuestionPromise"), "question")?;
+    let promised = c.host_function_named(
+        crate::host::shared_vm::operation!("readlineQuestionPromise"),
+        "question",
+    )?;
     c.define_data_property_rooted(question, custom, promised, true, true, true)?;
     let base_prototype = get(c, base, "prototype")?;
     for (which, _) in METHODS.iter().chain(LATE_METHODS.iter()) {
@@ -2331,14 +2909,26 @@ fn legacy_interface(c: &mut Context<'_>, base: RootId) -> Outcome {
             continue;
         }
         let name = text(c, which.description());
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("readlineAliasGet"), "get", name)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("readlineAliasGet"),
+            "get",
+            name,
+        )?;
         let key = slot(c, *which)?;
         accessor(c, prototype, key, getter, None)?;
     }
     for which in LEGACY_FIELDS {
         let key = slot(c, which)?;
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("readlineFieldGet"), "get", key)?;
-        let setter = c.host_function_named_with_data(crate::host::shared_vm::operation!("readlineFieldSet"), "set", key)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("readlineFieldGet"),
+            "get",
+            key,
+        )?;
+        let setter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("readlineFieldSet"),
+            "set",
+            key,
+        )?;
         let name = text(c, which.description());
         accessor(c, prototype, name, getter, Some(setter))?;
     }
@@ -2368,7 +2958,13 @@ fn promisify_custom(c: &mut Context<'_>) -> Outcome {
     call_method(c, symbol, "for", &[description])
 }
 
-fn define_function(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, data: Option<RootId>) -> Result<(), RootedError> {
+fn define_function(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    operation: quench_runtime::HostFunctionId,
+    data: Option<RootId>,
+) -> Result<(), RootedError> {
     let function = match data {
         Some(data) => c.host_function_named_with_data(operation, name, data)?,
         None => c.host_function_named(operation, name)?,
@@ -2389,17 +2985,56 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
     let key = text(c, "Interface");
     c.define_data_property_rooted(module, key, interface, true, true, true)?;
-    define_function(c, module, "clearLine", crate::host::shared_vm::operation!("readlineClearLine"), None)?;
-    define_function(c, module, "clearScreenDown", crate::host::shared_vm::operation!("readlineClearScreenDown"), None)?;
-    define_function(c, module, "createInterface", crate::host::shared_vm::operation!("readlineCreateInterface"), Some(interface))?;
-    define_function(c, module, "cursorTo", crate::host::shared_vm::operation!("readlineCursorTo"), None)?;
-    define_function(c, module, "emitKeypressEvents", crate::host::shared_vm::operation!("readlineEmitKeypressEvents"), None)?;
-    define_function(c, module, "moveCursor", crate::host::shared_vm::operation!("readlineMoveCursorCommand"), None)?;
+    define_function(
+        c,
+        module,
+        "clearLine",
+        crate::host::shared_vm::operation!("readlineClearLine"),
+        None,
+    )?;
+    define_function(
+        c,
+        module,
+        "clearScreenDown",
+        crate::host::shared_vm::operation!("readlineClearScreenDown"),
+        None,
+    )?;
+    define_function(
+        c,
+        module,
+        "createInterface",
+        crate::host::shared_vm::operation!("readlineCreateInterface"),
+        Some(interface),
+    )?;
+    define_function(
+        c,
+        module,
+        "cursorTo",
+        crate::host::shared_vm::operation!("readlineCursorTo"),
+        None,
+    )?;
+    define_function(
+        c,
+        module,
+        "emitKeypressEvents",
+        crate::host::shared_vm::operation!("readlineEmitKeypressEvents"),
+        None,
+    )?;
+    define_function(
+        c,
+        module,
+        "moveCursor",
+        crate::host::shared_vm::operation!("readlineMoveCursorCommand"),
+        None,
+    )?;
     let promises = promises_module(c)?;
     let key = text(c, "promises");
     c.define_data_property_rooted(module, key, promises, true, true, true)?;
     let retained = c.retain(module)?;
-    shared.borrow_mut().builtin_cache.insert(MODULE_CACHE.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)
 }
 
@@ -2410,18 +3045,48 @@ pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
         return Ok(module);
     }
     let base = base_interface(c)?;
-    let interface = c.host_constructor_named(crate::host::shared_vm::operation!("readlinePromisesConstructor"), "Interface")?;
+    let interface = c.host_constructor_named(
+        crate::host::shared_vm::operation!("readlinePromisesConstructor"),
+        "Interface",
+    )?;
     let prototype = inherit(c, interface, base)?;
-    named_method(c, prototype, "question", crate::host::shared_vm::operation!("readlineQuestionPromise"), false)?;
-    let readline = c.host_constructor_named(crate::host::shared_vm::operation!("readlineReadline"), "Readline")?;
+    named_method(
+        c,
+        prototype,
+        "question",
+        crate::host::shared_vm::operation!("readlineQuestionPromise"),
+        false,
+    )?;
+    let readline = c.host_constructor_named(
+        crate::host::shared_vm::operation!("readlineReadline"),
+        "Readline",
+    )?;
     let readline_prototype = get(c, readline, "prototype")?;
     for (name, operation) in [
-        ("cursorTo", crate::host::shared_vm::operation!("readlineReadlineCursorTo")),
-        ("moveCursor", crate::host::shared_vm::operation!("readlineReadlineMoveCursor")),
-        ("clearLine", crate::host::shared_vm::operation!("readlineReadlineClearLine")),
-        ("clearScreenDown", crate::host::shared_vm::operation!("readlineReadlineClearScreenDown")),
-        ("commit", crate::host::shared_vm::operation!("readlineReadlineCommit")),
-        ("rollback", crate::host::shared_vm::operation!("readlineReadlineRollback")),
+        (
+            "cursorTo",
+            crate::host::shared_vm::operation!("readlineReadlineCursorTo"),
+        ),
+        (
+            "moveCursor",
+            crate::host::shared_vm::operation!("readlineReadlineMoveCursor"),
+        ),
+        (
+            "clearLine",
+            crate::host::shared_vm::operation!("readlineReadlineClearLine"),
+        ),
+        (
+            "clearScreenDown",
+            crate::host::shared_vm::operation!("readlineReadlineClearScreenDown"),
+        ),
+        (
+            "commit",
+            crate::host::shared_vm::operation!("readlineReadlineCommit"),
+        ),
+        (
+            "rollback",
+            crate::host::shared_vm::operation!("readlineReadlineRollback"),
+        ),
     ] {
         named_method(c, readline_prototype, name, operation, false)?;
     }
@@ -2430,15 +3095,24 @@ pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
     c.define_data_property_rooted(module, key, interface, true, true, true)?;
     let key = text(c, "Readline");
     c.define_data_property_rooted(module, key, readline, true, true, true)?;
-    define_function(c, module, "createInterface", crate::host::shared_vm::operation!("readlineCreateInterface"), Some(interface))?;
+    define_function(
+        c,
+        module,
+        "createInterface",
+        crate::host::shared_vm::operation!("readlineCreateInterface"),
+        Some(interface),
+    )?;
     let retained = c.retain(module)?;
-    shared.borrow_mut().builtin_cache.insert(PROMISES_CACHE.to_owned(), retained);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(PROMISES_CACHE.to_owned(), retained);
     Ok(module)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, Decoded};
+    use super::{Decoded, decode};
 
     fn name(input: &str) -> (Option<String>, bool, bool, bool, usize) {
         let characters: Vec<char> = input.chars().collect();
@@ -2455,9 +3129,18 @@ mod tests {
         assert_eq!(name("\x03"), (Some("c".into()), true, false, false, 1));
         assert_eq!(name("\r"), (Some("return".into()), false, false, false, 1));
         assert_eq!(name("\x1b[A"), (Some("up".into()), false, false, false, 3));
-        assert_eq!(name("\x1b[1;5C"), (Some("right".into()), true, false, false, 6));
-        assert_eq!(name("\x1b[3~"), (Some("delete".into()), false, false, false, 4));
-        assert_eq!(name("\x1bOH"), (Some("home".into()), false, false, false, 3));
+        assert_eq!(
+            name("\x1b[1;5C"),
+            (Some("right".into()), true, false, false, 6)
+        );
+        assert_eq!(
+            name("\x1b[3~"),
+            (Some("delete".into()), false, false, false, 4)
+        );
+        assert_eq!(
+            name("\x1bOH"),
+            (Some("home".into()), false, false, false, 3)
+        );
         assert_eq!(name("\x1bb"), (Some("b".into()), false, true, false, 2));
         assert_eq!(name("."), (None, false, false, false, 1));
         assert!(matches!(decode(&['\x1b', '[']), Decoded::Incomplete));

@@ -3,7 +3,11 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn get_set_record(&mut self, p: &ResidualProgram, value: Value) -> Result<SetRecord, JsError> {
+    pub(super) fn get_set_record(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<SetRecord, JsError> {
         let receiver_root = self.heap.root(value);
         if self.heap.is_set(value) {
             return Ok(SetRecord::Native {
@@ -78,7 +82,10 @@ impl Vm {
                 has_root,
                 ..
             } => {
-                let receiver = self.heap.root_value(*receiver_root).unwrap_or(Value::UNDEFINED);
+                let receiver = self
+                    .heap
+                    .root_value(*receiver_root)
+                    .unwrap_or(Value::UNDEFINED);
                 let has = self.heap.root_value(*has_root).unwrap_or(Value::UNDEFINED);
                 let result = self.call_value(p, has, receiver, &[value])?;
                 Ok(self.truthy(result))

@@ -2,9 +2,6 @@ use super::*;
 
 mod legacy_parse;
 mod local_zone;
-pub use local_zone::local_timezone_changed;
-#[cfg(feature = "tzdb")]
-use local_zone::local_timezone;
 use crate::host::{CapabilityId, HostContext};
 use chrono::{
     DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, Offset, TimeZone,
@@ -12,6 +9,9 @@ use chrono::{
 };
 #[cfg(feature = "tzdb")]
 use chrono_tz::OffsetName;
+#[cfg(feature = "tzdb")]
+use local_zone::local_timezone;
+pub use local_zone::local_timezone_changed;
 
 /// The `Date.prototype` aliases the rows do not hold: each names a row's function under another name.
 const DATE_PROTOTYPE_ALIASES: &[(&str, &str)] = &[("toGMTString", "toUTCString")];
@@ -28,10 +28,10 @@ const MILLISECONDS_PER_DAY: f64 = MILLISECONDS_PER_HOUR * HOURS_PER_DAY;
 pub use crate::staged::date_fields::DATE_TIME_CLIP_LIMIT_MS;
 use crate::staged::date_fields::{self, DateParts, date_parts_utc, days_from_civil};
 
-mod installation;
 mod constructors;
-mod prototype_getters;
 mod conversions;
+mod installation;
+mod prototype_getters;
 mod setters;
 const LEGACY_DATE_YEAR_MIN: f64 = 0.0;
 const LEGACY_DATE_YEAR_MAX: f64 = 99.0;
@@ -239,7 +239,10 @@ fn local_offset_at(timestamp: i64) -> Option<i32> {
 fn local_offset_now() -> i32 {
     #[cfg(feature = "tzdb")]
     if let Some(offset) = local_timezone()
-        .and_then(|zone| zone.timestamp_millis_opt(Utc::now().timestamp_millis()).single())
+        .and_then(|zone| {
+            zone.timestamp_millis_opt(Utc::now().timestamp_millis())
+                .single()
+        })
         .map(|date| date.offset().fix().local_minus_utc())
     {
         return offset;

@@ -41,13 +41,34 @@ struct Class {
 }
 
 static CLASSES: [Class; CLASS_COUNT] = [
-    Class { name: "tag_tests", holds: tag_test },
-    Class { name: "guards", holds: guard },
-    Class { name: "spills", holds: spill },
-    Class { name: "polls", holds: poll },
-    Class { name: "counter_stores", holds: counter_store },
-    Class { name: "cvt_round_trips", holds: conversion },
-    Class { name: "overflow_checks", holds: overflow_check },
+    Class {
+        name: "tag_tests",
+        holds: tag_test,
+    },
+    Class {
+        name: "guards",
+        holds: guard,
+    },
+    Class {
+        name: "spills",
+        holds: spill,
+    },
+    Class {
+        name: "polls",
+        holds: poll,
+    },
+    Class {
+        name: "counter_stores",
+        holds: counter_store,
+    },
+    Class {
+        name: "cvt_round_trips",
+        holds: conversion,
+    },
+    Class {
+        name: "overflow_checks",
+        holds: overflow_check,
+    },
 ];
 
 /// The name of each field of a measure, in order.
@@ -57,25 +78,39 @@ pub fn field_names() -> impl Iterator<Item = &'static str> {
 
 /// A tag extraction (a shift by the tag position) or a compare against a tag word.
 fn tag_test(instruction: &Instruction, _: &RangeInclusive<u64>) -> bool {
-    let extraction = instruction.mnemonic() == SHIFT && TAG_SHIFTS.iter().any(|shift| instruction.operands().starts_with(shift));
-    extraction || (instruction.mnemonic().starts_with(COMPARE_PREFIX) && instruction.operands().starts_with(TAG_WORD))
+    let extraction = instruction.mnemonic() == SHIFT
+        && TAG_SHIFTS
+            .iter()
+            .any(|shift| instruction.operands().starts_with(shift));
+    extraction
+        || (instruction.mnemonic().starts_with(COMPARE_PREFIX)
+            && instruction.operands().starts_with(TAG_WORD))
 }
 
 /// A conditional jump that leaves the loop, the loop's own test excluded.
 fn guard(instruction: &Instruction, body: &RangeInclusive<u64>) -> bool {
-    instruction.is_conditional_jump() && instruction.target().is_some_and(|target| !body.contains(&target))
+    instruction.is_conditional_jump()
+        && instruction
+            .target()
+            .is_some_and(|target| !body.contains(&target))
 }
 
 /// Traffic through the frame: any operand addressed from the stack or frame pointer.
 fn spill(instruction: &Instruction, _: &RangeInclusive<u64>) -> bool {
-    STACK_OPERANDS.iter().any(|operand| instruction.operands().contains(operand))
+    STACK_OPERANDS
+        .iter()
+        .any(|operand| instruction.operands().contains(operand))
 }
 
 /// Whether an operand list holds a memory operand with no displacement and no index.
 fn bare_memory(operands: &str) -> bool {
     operands.match_indices(MEMORY_OPEN).any(|(at, _)| {
-        let register = operands[at + MEMORY_OPEN.len()..].split(MEMORY_CLOSE).next().unwrap_or_default();
-        (at == 0 || operands[..at].ends_with(OPERAND_SEPARATOR)) && !register.contains(OPERAND_SEPARATOR)
+        let register = operands[at + MEMORY_OPEN.len()..]
+            .split(MEMORY_CLOSE)
+            .next()
+            .unwrap_or_default();
+        (at == 0 || operands[..at].ends_with(OPERAND_SEPARATOR))
+            && !register.contains(OPERAND_SEPARATOR)
     })
 }
 
@@ -85,7 +120,10 @@ fn poll(instruction: &Instruction, _: &RangeInclusive<u64>) -> bool {
 }
 
 fn counter_store(instruction: &Instruction, _: &RangeInclusive<u64>) -> bool {
-    COUNTER_OPS.iter().any(|op| instruction.mnemonic().starts_with(op)) && instruction.operands().ends_with(MEMORY_CLOSE)
+    COUNTER_OPS
+        .iter()
+        .any(|op| instruction.mnemonic().starts_with(op))
+        && instruction.operands().ends_with(MEMORY_CLOSE)
 }
 
 /// A double-to-integer conversion: the first half of a round trip through binary64.
@@ -104,7 +142,14 @@ pub fn measure(body: &[Instruction]) -> Fields {
         return fields;
     };
     let span = first.address..=last.address;
-    let count = |holds: &dyn Fn(&Instruction) -> bool| u32::try_from(body.iter().filter(|&instruction| holds(instruction)).count()).unwrap_or(u32::MAX);
+    let count = |holds: &dyn Fn(&Instruction) -> bool| {
+        u32::try_from(
+            body.iter()
+                .filter(|&instruction| holds(instruction))
+                .count(),
+        )
+        .unwrap_or(u32::MAX)
+    };
     fields[0] = count(&|instruction| !instruction.is_nop());
     for (field, class) in fields[1..].iter_mut().zip(&CLASSES) {
         *field = count(&|instruction| (class.holds)(instruction, &span));
@@ -127,7 +172,15 @@ mod tests {
         let named: Vec<(&str, u32)> = field_names().zip(fields).skip(1).collect();
         assert_eq!(
             named,
-            [("tag_tests", 2), ("guards", 1), ("spills", 1), ("polls", 1), ("counter_stores", 1), ("cvt_round_trips", 1), ("overflow_checks", 1)]
+            [
+                ("tag_tests", 2),
+                ("guards", 1),
+                ("spills", 1),
+                ("polls", 1),
+                ("counter_stores", 1),
+                ("cvt_round_trips", 1),
+                ("overflow_checks", 1)
+            ]
         );
     }
 

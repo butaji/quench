@@ -52,9 +52,8 @@ impl Vm {
             JsError::validation("Wasm table size exceeds host address space".into())
         })?;
         let target = self.wasm_element_target(initial);
-        let elements =
-            crate::heap::WasmTableElements::filled(length, ty.maximum, initial, target)
-                .ok_or_else(|| JsError::validation("Wasm table allocation failed".into()))?;
+        let elements = crate::heap::WasmTableElements::filled(length, ty.maximum, initial, target)
+            .ok_or_else(|| JsError::validation("Wasm table allocation failed".into()))?;
         Ok(self.heap.alloc(Cell::WasmTable {
             object: Box::new(Self::empty_object(self.wasm_js.table)),
             table64: ty.table64,
@@ -87,7 +86,12 @@ impl Vm {
 
     /// Materializes each element segment's references into an elements cell, the segments' slots in
     /// `environment` starting at `element_base`.
-    pub(super) fn allocate_wasm_element_segments(&mut self, module: &crate::WasmModule, environment: Value, element_base: usize) -> Result<(), JsError> {
+    pub(super) fn allocate_wasm_element_segments(
+        &mut self,
+        module: &crate::WasmModule,
+        environment: Value,
+        element_base: usize,
+    ) -> Result<(), JsError> {
         for (index, segment) in module.elements.iter().enumerate() {
             let mut values = Vec::new();
             values

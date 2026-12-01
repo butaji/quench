@@ -172,7 +172,6 @@ impl std::fmt::Debug for InstanceRecord {
 }
 
 impl InstanceContext {
-
     /// The record of the instance of `program` whose environment is `env` and which binds
     /// `slots` things; nothing is published yet.
     pub fn new(env: Value, program: ProgramId, slots: usize) -> Box<Self> {
@@ -247,7 +246,6 @@ pub fn format_import_callout_targets(
 }
 
 impl MemoryView {
-
     #[inline]
 
     pub const fn new(bytes: *mut u8, len: usize) -> Self {

@@ -68,7 +68,11 @@ fn zero_counters(count: usize) -> Vec<std::cell::Cell<u64>> {
 }
 
 /// Reports one body's build time and memory, from its start and the memory before it was built.
-pub(super) fn report_body_memory(index: usize, started: std::time::Instant, body_memory_before: Option<(u64, u64)>) {
+pub(super) fn report_body_memory(
+    index: usize,
+    started: std::time::Instant,
+    body_memory_before: Option<(u64, u64)>,
+) {
     let memory_after = jit_memory_snapshot();
     eprintln!(
         "QUENCH_WASM_JIT_BODY_MEMORY function={index} elapsed_us={} rss_kib_before={:?} rss_kib_after={:?} hwm_kib_before={:?} hwm_kib_after={:?}",

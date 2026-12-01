@@ -114,7 +114,10 @@ pub struct NativeBoundary {
 
 /// The verified Number result's machine view in the common native result word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeNumberResult { Int32, Float64 }
+pub enum NativeNumberResult {
+    Int32,
+    Float64,
+}
 
 /// What a lane body returns in two registers: its status and its result word.
 #[repr(C)]
@@ -219,7 +222,6 @@ pub struct PreparedLaneCallback {
 pub struct OperandKinds(pub u8);
 
 impl CallbackTrampoline {
-
     /// A trampoline no handler is bound to yet (`bind`), which no header names.
     pub fn new() -> Self {
         let record = || LaneInstruction {
@@ -247,13 +249,16 @@ impl CallbackTrampoline {
 pub const CALLBACK_RESULT: u16 = 0;
 
 impl JsEntryFacts {
-
     #[inline]
 
     pub fn of(program: &ResidualProgram, function: &Function, priced: bool) -> Self {
-        let has_calls = function.instructions().any(|instruction|
-            instruction.op().control_flow_layout() == crate::bytecode::ControlFlowLayout::Call);
-        Self { candidate: function_candidate(function, program) && (!priced || has_calls || pays_native_entry(function)) }
+        let has_calls = function.instructions().any(|instruction| {
+            instruction.op().control_flow_layout() == crate::bytecode::ControlFlowLayout::Call
+        });
+        Self {
+            candidate: function_candidate(function, program)
+                && (!priced || has_calls || pays_native_entry(function)),
+        }
     }
 }
 
@@ -265,7 +270,6 @@ impl OperandKinds {
 }
 
 impl JsEntryFacts {
-
     /// Whether every fact is unset (`Self::default`).
     #[inline]
     pub const fn is_unset(&self) -> bool {
@@ -274,7 +278,6 @@ impl JsEntryFacts {
 }
 
 impl EntryCell {
-
     /// The body's completions and leaves since it specialized: the tier model's one reader.
     #[inline]
     pub fn evidence(&self) -> (u64, u64) {
@@ -286,12 +289,16 @@ impl EntryCell {
 pub const JIT_NATIVE_ENTRY_SAMPLE_INTERVAL: u64 = 256;
 
 impl EntryCell {
-
-    #[inline(always)] pub fn stub() -> usize { entry_stub_in_lane as BodyEntry as usize }
+    #[inline(always)]
+    pub fn stub() -> usize {
+        entry_stub_in_lane as BodyEntry as usize
+    }
 
     #[inline]
 
-    pub fn scalar_stub() -> usize { scalar_entry_stub as ScalarEntry as usize }
+    pub fn scalar_stub() -> usize {
+        scalar_entry_stub as ScalarEntry as usize
+    }
 
     /// Writes the unpublished state: the stub entry and scalar entry, no rows or proofs, and no
     /// recovery space or body. A new cell and a withdrawn one are both in this state.
@@ -320,7 +327,8 @@ impl EntryCell {
     /// entry to the stub and the body word, which says whether the cell is published, to none.
     pub fn publish(&self, method: &PublishedLaneMethod) {
         let Some(body) = method.lease() else { return };
-        self.recovery.set(std::ptr::addr_of!(body.recovery_space).addr());
+        self.recovery
+            .set(std::ptr::addr_of!(body.recovery_space).addr());
         self.body.set(Rc::as_ptr(&body).addr());
         method.on_retire(&self.body, Rc::as_ptr(&body).addr(), 0);
         self.entry.set(body.entry_address());
@@ -366,12 +374,12 @@ impl EntryCell {
 pub type ScalarEntry = unsafe extern "C" fn(*mut CallContext) -> BodyReturn;
 
 impl CallbackTrampoline {
-
     /// The callback's own call record and caller registers where `call`, a plain header's, is
     /// the trampoline's call record; `None` for any other plain activation.
     #[inline(always)]
     pub fn returns(&self, call: Ip) -> Option<(Ip, Registers)> {
-        std::ptr::eq(call, self.records.as_ptr()).then(|| (self.call.get(), self.caller_registers.get()))
+        std::ptr::eq(call, self.records.as_ptr())
+            .then(|| (self.call.get(), self.caller_registers.get()))
     }
 
     /// Whether `call`, a plain header's, is the array steps' call record: the header is an
@@ -386,13 +394,24 @@ impl CallbackTrampoline {
 /// (`EntryCell::stub`), so it has exactly one instance: a tiny function is otherwise inlinable and
 /// each codegen unit may get its own copy at its own address.
 #[inline(never)]
-pub unsafe extern "C" fn entry_stub_in_lane(_: *mut CallContext, _: u64, _: u64, _: *const u64) -> BodyReturn {
-    BodyReturn { status: LANE_BODY_NOT_ENTERED, value: 0 }
+pub unsafe extern "C" fn entry_stub_in_lane(
+    _: *mut CallContext,
+    _: u64,
+    _: u64,
+    _: *const u64,
+) -> BodyReturn {
+    BodyReturn {
+        status: LANE_BODY_NOT_ENTERED,
+        value: 0,
+    }
 }
 
 /// The scalar entry no body backs: it enters nothing, so its caller restarts the call. One
 /// instance, as `entry_stub_in_lane`.
 #[inline(never)]
 pub unsafe extern "C" fn scalar_entry_stub(_: *mut CallContext) -> BodyReturn {
-    BodyReturn { status: LANE_BODY_NOT_ENTERED, value: 0 }
+    BodyReturn {
+        status: LANE_BODY_NOT_ENTERED,
+        value: 0,
+    }
 }

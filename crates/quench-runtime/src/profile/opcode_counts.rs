@@ -19,9 +19,10 @@ impl Profile {
             self.last_locations.resize(frame + 1, None);
             self.prior_locations.resize(frame + 1, None);
         }
-        if let (Some((prior_program, prior_function, prior_pc, _)),
-            Some((last_program, last_function, last_pc, _))) =
-            (self.prior_locations[frame], self.last_locations[frame])
+        if let (
+            Some((prior_program, prior_function, prior_pc, _)),
+            Some((last_program, last_function, last_pc, _)),
+        ) = (self.prior_locations[frame], self.last_locations[frame])
             && prior_program == program
             && last_program == program
             && prior_function == function

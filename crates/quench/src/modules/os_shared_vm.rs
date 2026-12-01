@@ -13,14 +13,23 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         "type", "platform", "arch", "release", "hostname", "homedir", "tmpdir",
     ] {
         let data = context.string_rooted(name);
-        let function =
-            context.host_function_with_data(crate::host::shared_vm::operation!("osString"), data)?;
+        let function = context
+            .host_function_with_data(crate::host::shared_vm::operation!("osString"), data)?;
         set(context, module, name, function)?;
     }
     for (name, operation) in [
-        ("totalmem", crate::host::shared_vm::marked_operation!("osTotalmem")),
-        ("uptime", crate::host::shared_vm::marked_operation!("osUptime")),
-        ("networkInterfaces", crate::host::shared_vm::marked_operation!("osNetworkInterfaces")),
+        (
+            "totalmem",
+            crate::host::shared_vm::marked_operation!("osTotalmem"),
+        ),
+        (
+            "uptime",
+            crate::host::shared_vm::marked_operation!("osUptime"),
+        ),
+        (
+            "networkInterfaces",
+            crate::host::shared_vm::marked_operation!("osNetworkInterfaces"),
+        ),
     ] {
         let function = context.host_function(operation.id())?;
         set(context, module, name, function)?;
@@ -101,44 +110,46 @@ pub(crate) fn network_interfaces_operation(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     #[cfg(target_os = "macos")]
-    { network_interfaces(context) }
+    {
+        network_interfaces(context)
+    }
     #[cfg(not(target_os = "macos"))]
     {
-    let result = context.null_object_rooted()?;
-    let networks = sysinfo::Networks::new_with_refreshed_list();
-    for (name, network) in networks.list() {
-        let mut addresses = Vec::new();
-        for subnet in network.ip_networks() {
-            let address = subnet.addr;
-            let is_v4 = address.is_ipv4();
-            let netmask = match address {
-                IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::from(mask4(subnet.prefix))),
-                IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::from(mask6(subnet.prefix))),
-            };
-            let entry = context.object_rooted()?;
-            set_string(context, entry, "address", &address.to_string())?;
-            set_string(
-                context,
-                entry,
-                "family",
-                if is_v4 { "IPv4" } else { "IPv6" },
-            )?;
-            set_string(context, entry, "netmask", &netmask.to_string())?;
-            set_string(context, entry, "mac", &network.mac_address().to_string())?;
-            set_bool(context, entry, "internal", address.is_loopback())?;
-            set_string(
-                context,
-                entry,
-                "cidr",
-                &format!("{address}/{}", subnet.prefix),
-            )?;
-            set_number(context, entry, "scopeid", 0.0)?;
-            addresses.push(entry);
+        let result = context.null_object_rooted()?;
+        let networks = sysinfo::Networks::new_with_refreshed_list();
+        for (name, network) in networks.list() {
+            let mut addresses = Vec::new();
+            for subnet in network.ip_networks() {
+                let address = subnet.addr;
+                let is_v4 = address.is_ipv4();
+                let netmask = match address {
+                    IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::from(mask4(subnet.prefix))),
+                    IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::from(mask6(subnet.prefix))),
+                };
+                let entry = context.object_rooted()?;
+                set_string(context, entry, "address", &address.to_string())?;
+                set_string(
+                    context,
+                    entry,
+                    "family",
+                    if is_v4 { "IPv4" } else { "IPv6" },
+                )?;
+                set_string(context, entry, "netmask", &netmask.to_string())?;
+                set_string(context, entry, "mac", &network.mac_address().to_string())?;
+                set_bool(context, entry, "internal", address.is_loopback())?;
+                set_string(
+                    context,
+                    entry,
+                    "cidr",
+                    &format!("{address}/{}", subnet.prefix),
+                )?;
+                set_number(context, entry, "scopeid", 0.0)?;
+                addresses.push(entry);
+            }
+            let addresses = context.array_rooted(&addresses)?;
+            set(context, result, name, addresses)?;
         }
-        let addresses = context.array_rooted(&addresses)?;
-        set(context, result, name, addresses)?;
-    }
-    Ok(result)
+        Ok(result)
     }
 }
 
@@ -278,8 +289,15 @@ enum Fact {
 #[cfg(unix)]
 #[derive(Clone, Copy)]
 enum Export {
-    Fact { name: &'static str, fact: Fact, primitive: bool },
-    Operation { operation: crate::host::shared_vm::MarkedOperation, length: u8 },
+    Fact {
+        name: &'static str,
+        fact: Fact,
+        primitive: bool,
+    },
+    Operation {
+        operation: crate::host::shared_vm::MarkedOperation,
+        length: u8,
+    },
 }
 
 /// The `os` function exports, in Node's order.
@@ -287,26 +305,163 @@ enum Export {
 const EXPORTS: &[(&str, Export)] = {
     use Export::{Fact as F, Operation as O};
     &[
-        ("arch", F { name: "arch", fact: Fact::Arch, primitive: true }),
-        ("availableParallelism", F { name: "", fact: Fact::AvailableParallelism, primitive: true }),
-        ("cpus", F { name: "cpus", fact: Fact::Cpus, primitive: false }),
-        ("endianness", F { name: "endianness", fact: Fact::Endianness, primitive: true }),
-        ("freemem", F { name: "", fact: Fact::FreeMem, primitive: true }),
-        ("getPriority", O { operation: crate::host::shared_vm::marked_operation!("osGetPriority"), length: 1 }),
-        ("homedir", F { name: "wrappedFn", fact: Fact::HomeDir, primitive: true }),
-        ("hostname", F { name: "wrappedFn", fact: Fact::Hostname, primitive: true }),
-        ("loadavg", F { name: "loadavg", fact: Fact::LoadAvg, primitive: false }),
-        ("networkInterfaces", F { name: "networkInterfaces", fact: Fact::NetworkInterfaces, primitive: false }),
-        ("platform", F { name: "platform", fact: Fact::Platform, primitive: true }),
-        ("release", F { name: "getOSRelease", fact: Fact::Release, primitive: true }),
-        ("setPriority", O { operation: crate::host::shared_vm::marked_operation!("osSetPriority"), length: 2 }),
-        ("tmpdir", F { name: "tmpdir", fact: Fact::TmpDir, primitive: true }),
-        ("totalmem", F { name: "", fact: Fact::TotalMem, primitive: true }),
-        ("type", F { name: "getOSType", fact: Fact::Type, primitive: true }),
-        ("userInfo", O { operation: crate::host::shared_vm::marked_operation!("osUserInfo"), length: 1 }),
-        ("uptime", F { name: "wrappedFn", fact: Fact::Uptime, primitive: true }),
-        ("version", F { name: "getOSVersion", fact: Fact::Version, primitive: true }),
-        ("machine", F { name: "getMachine", fact: Fact::Machine, primitive: true }),
+        (
+            "arch",
+            F {
+                name: "arch",
+                fact: Fact::Arch,
+                primitive: true,
+            },
+        ),
+        (
+            "availableParallelism",
+            F {
+                name: "",
+                fact: Fact::AvailableParallelism,
+                primitive: true,
+            },
+        ),
+        (
+            "cpus",
+            F {
+                name: "cpus",
+                fact: Fact::Cpus,
+                primitive: false,
+            },
+        ),
+        (
+            "endianness",
+            F {
+                name: "endianness",
+                fact: Fact::Endianness,
+                primitive: true,
+            },
+        ),
+        (
+            "freemem",
+            F {
+                name: "",
+                fact: Fact::FreeMem,
+                primitive: true,
+            },
+        ),
+        (
+            "getPriority",
+            O {
+                operation: crate::host::shared_vm::marked_operation!("osGetPriority"),
+                length: 1,
+            },
+        ),
+        (
+            "homedir",
+            F {
+                name: "wrappedFn",
+                fact: Fact::HomeDir,
+                primitive: true,
+            },
+        ),
+        (
+            "hostname",
+            F {
+                name: "wrappedFn",
+                fact: Fact::Hostname,
+                primitive: true,
+            },
+        ),
+        (
+            "loadavg",
+            F {
+                name: "loadavg",
+                fact: Fact::LoadAvg,
+                primitive: false,
+            },
+        ),
+        (
+            "networkInterfaces",
+            F {
+                name: "networkInterfaces",
+                fact: Fact::NetworkInterfaces,
+                primitive: false,
+            },
+        ),
+        (
+            "platform",
+            F {
+                name: "platform",
+                fact: Fact::Platform,
+                primitive: true,
+            },
+        ),
+        (
+            "release",
+            F {
+                name: "getOSRelease",
+                fact: Fact::Release,
+                primitive: true,
+            },
+        ),
+        (
+            "setPriority",
+            O {
+                operation: crate::host::shared_vm::marked_operation!("osSetPriority"),
+                length: 2,
+            },
+        ),
+        (
+            "tmpdir",
+            F {
+                name: "tmpdir",
+                fact: Fact::TmpDir,
+                primitive: true,
+            },
+        ),
+        (
+            "totalmem",
+            F {
+                name: "",
+                fact: Fact::TotalMem,
+                primitive: true,
+            },
+        ),
+        (
+            "type",
+            F {
+                name: "getOSType",
+                fact: Fact::Type,
+                primitive: true,
+            },
+        ),
+        (
+            "userInfo",
+            O {
+                operation: crate::host::shared_vm::marked_operation!("osUserInfo"),
+                length: 1,
+            },
+        ),
+        (
+            "uptime",
+            F {
+                name: "wrappedFn",
+                fact: Fact::Uptime,
+                primitive: true,
+            },
+        ),
+        (
+            "version",
+            F {
+                name: "getOSVersion",
+                fact: Fact::Version,
+                primitive: true,
+            },
+        ),
+        (
+            "machine",
+            F {
+                name: "getMachine",
+                fact: Fact::Machine,
+                primitive: true,
+            },
+        ),
     ]
 };
 
@@ -335,7 +490,9 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
                 context.define_data_property_rooted(function, key, length, false, false, true)?;
                 function
             }
-            Export::Fact { name, primitive, .. } => {
+            Export::Fact {
+                name, primitive, ..
+            } => {
                 let data = context.number(index as f64);
                 let operation = crate::host::shared_vm::operation!("osFact");
                 let function = context.host_function_named_with_data(operation, name, data)?;
@@ -373,8 +530,13 @@ pub(crate) fn checked(
     args.push(ctx);
     let undefined = context.undefined();
     let value = read(context, undefined, &args)?;
-    if context.rooted_value(value).is_some_and(|value| value.is_undefined()) {
-        return Err(super::util_system_error_shared_vm::system_error(context, ctx)?);
+    if context
+        .rooted_value(value)
+        .is_some_and(|value| value.is_undefined())
+    {
+        return Err(super::util_system_error_shared_vm::system_error(
+            context, ctx,
+        )?);
     }
     Ok(value)
 }
@@ -397,7 +559,11 @@ fn information(context: &mut NativeContext<'_>, field: usize) -> Result<RootId, 
 
 /// An `os` fact export; its data is its `EXPORTS` index.
 #[cfg(unix)]
-pub(crate) fn fact(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn fact(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     use super::os_binding_shared_vm as binding;
     let data = context.host_function_data()?;
     let index = context.to_number(data)? as usize;
@@ -411,7 +577,11 @@ pub(crate) fn fact(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> 
         Fact::AvailableParallelism => binding::available_parallelism(context, undefined, &[]),
         Fact::FreeMem => freemem_operation(context, undefined, &[]),
         Fact::TotalMem => totalmem_operation(context, undefined, &[]),
-        Fact::Endianness => Ok(context.string_rooted(if cfg!(target_endian = "big") { "BE" } else { "LE" })),
+        Fact::Endianness => Ok(context.string_rooted(if cfg!(target_endian = "big") {
+            "BE"
+        } else {
+            "LE"
+        })),
         Fact::HomeDir => checked(context, binding::home, &[]),
         Fact::Hostname => checked(context, binding::hostname, &[]),
         Fact::Uptime => checked(context, binding::uptime, &[]),
@@ -461,9 +631,17 @@ fn network_interfaces(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
     let records = checked(context, super::os_binding_shared_vm::interfaces, &[])?;
     let fields = context.array_like_values_rooted(records)?;
     let result = context.object_rooted()?;
-    for [name, address, netmask, family, mac, internal, scope] in fields.as_chunks::<INTERFACE_FIELDS>().0 {
+    for [name, address, netmask, family, mac, internal, scope] in
+        fields.as_chunks::<INTERFACE_FIELDS>().0
+    {
         let entry = context.object_rooted()?;
-        for (key, value) in [("address", *address), ("netmask", *netmask), ("family", *family), ("mac", *mac), ("internal", *internal)] {
+        for (key, value) in [
+            ("address", *address),
+            ("netmask", *netmask),
+            ("family", *family),
+            ("mac", *mac),
+            ("internal", *internal),
+        ] {
             set(context, entry, key, value)?;
         }
         let address_text = context.to_string(*address)?;
@@ -496,7 +674,11 @@ pub(crate) const NO_SCOPE: f64 = -1.0;
 /// `getCIDR`: the prefix length of a contiguous netmask, `None` for any other mask.
 #[cfg(unix)]
 fn cidr(address: &str, netmask: &str, family: &str) -> Option<String> {
-    let (separator, radix, group_bits) = if family == "IPv6" { (':', 16, 16) } else { ('.', 10, 8) };
+    let (separator, radix, group_bits) = if family == "IPv6" {
+        (':', 16, 16)
+    } else {
+        ('.', 10, 8)
+    };
     let mut ones = 0;
     let mut zeros = false;
     for part in netmask.split(separator).filter(|part| !part.is_empty()) {
@@ -521,17 +703,37 @@ fn cidr(address: &str, netmask: &str, family: &str) -> Option<String> {
 
 /// `validateInt32(value, name, min, max)`.
 #[cfg(unix)]
-fn validate_int32(context: &mut NativeContext<'_>, value: RootId, name: &str, minimum: f64, maximum: f64) -> Result<f64, RootedError> {
+fn validate_int32(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+    minimum: f64,
+    maximum: f64,
+) -> Result<f64, RootedError> {
     let maximum = context.number(maximum);
     super::util_shared_vm::validate_integer(context, value, name, minimum, maximum)
 }
 
 /// `os.getPriority(pid)`.
 #[cfg(unix)]
-pub(crate) fn get_priority(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let pid = match args.first().copied().filter(|pid| !context.rooted_value(*pid).is_some_and(|value| value.is_undefined())) {
+pub(crate) fn get_priority(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let pid = match args.first().copied().filter(|pid| {
+        !context
+            .rooted_value(*pid)
+            .is_some_and(|value| value.is_undefined())
+    }) {
         Some(pid) => {
-            validate_int32(context, pid, "pid", f64::from(i32::MIN), f64::from(i32::MAX))?;
+            validate_int32(
+                context,
+                pid,
+                "pid",
+                f64::from(i32::MIN),
+                f64::from(i32::MAX),
+            )?;
             pid
         }
         None => context.number(0.0),
@@ -541,29 +743,59 @@ pub(crate) fn get_priority(context: &mut NativeContext<'_>, _: RootId, args: &[R
 
 /// `os.setPriority([pid, ]priority)`.
 #[cfg(unix)]
-pub(crate) fn set_priority(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_priority(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let first = args.first().copied().unwrap_or(undefined);
     let second = args.get(1).copied().unwrap_or(undefined);
-    let (pid, priority) = if context.rooted_value(second).is_some_and(|value| value.is_undefined()) {
+    let (pid, priority) = if context
+        .rooted_value(second)
+        .is_some_and(|value| value.is_undefined())
+    {
         (context.number(0.0), first)
     } else {
         (first, second)
     };
-    validate_int32(context, pid, "pid", f64::from(i32::MIN), f64::from(i32::MAX))?;
-    validate_int32(context, priority, "priority", PRIORITY_HIGHEST, PRIORITY_LOW)?;
+    validate_int32(
+        context,
+        pid,
+        "pid",
+        f64::from(i32::MIN),
+        f64::from(i32::MAX),
+    )?;
+    validate_int32(
+        context,
+        priority,
+        "priority",
+        PRIORITY_HIGHEST,
+        PRIORITY_LOW,
+    )?;
     let ctx = context.object_rooted()?;
-    let status = super::os_binding_shared_vm::set_priority(context, undefined, &[pid, priority, ctx])?;
+    let status =
+        super::os_binding_shared_vm::set_priority(context, undefined, &[pid, priority, ctx])?;
     if context.to_number(status)? != 0.0 {
-        return Err(super::util_system_error_shared_vm::system_error(context, ctx)?);
+        return Err(super::util_system_error_shared_vm::system_error(
+            context, ctx,
+        )?);
     }
     Ok(undefined)
 }
 
 /// `os.userInfo(options)`.
 #[cfg(unix)]
-pub(crate) fn user_info(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn user_info(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let options = args.first().copied().unwrap_or_else(|| context.undefined());
-    let options = if context.value_type_rooted(options) == Some(quench_runtime::ValueType::Object) { options } else { context.null() };
+    let options = if context.value_type_rooted(options) == Some(quench_runtime::ValueType::Object) {
+        options
+    } else {
+        context.null()
+    };
     checked(context, super::os_binding_shared_vm::user_info, &[options])
 }

@@ -9,31 +9,78 @@ impl JsStepDispatch {
         Self {
             head: JsStepHead {
                 loop_entry: 0,
-                array_record_base: 0, collection_record_base: 0, string_record_base: 0, object_record_base: 0, function_record_base: 0,
-                object_mark_blocks: 0, object_mark_block_count: 0, function_mark_blocks: 0, function_mark_block_count: 0,
-                property_buffer: 0, field_entries: 0, native_locals: std::ptr::null_mut(), local_count: 0,
-                epoch: 0, method_cache_atoms: 0, method_cache_atom_words: 0, stores_specialized: 0, store_watch: 0,
+                array_record_base: 0,
+                collection_record_base: 0,
+                string_record_base: 0,
+                object_record_base: 0,
+                function_record_base: 0,
+                object_mark_blocks: 0,
+                object_mark_block_count: 0,
+                function_mark_blocks: 0,
+                function_mark_block_count: 0,
+                property_buffer: 0,
+                field_entries: 0,
+                native_locals: std::ptr::null_mut(),
+                local_count: 0,
+                epoch: 0,
+                method_cache_atoms: 0,
+                method_cache_atom_words: 0,
+                stores_specialized: 0,
+                store_watch: 0,
                 empty_string: Value::DELETED.to_bits(),
                 environment_storage: quench_runtime::tier_surface::absent_environment_storage(),
-                array_mark_blocks: 0, array_mark_block_count: 0,
-                typed_view_directory: 0, typed_view_pages: 0, buffer_relocations: 0,
-                vm: 0, residual: 0, lane_context: 0, returned_pc: 0,
-                lane_values_top: 0, lane_values_end: 0, lane_activations_top: 0, lane_frames_end: 0,
-                object_cursor: 0, empty_object_layout: 0, empty_object_payload: 0, empty_object_proto: 0,
-                array_cursor: 0, empty_array_layout: 0, empty_array_payload: 0, empty_array_proto: 0,
+                array_mark_blocks: 0,
+                array_mark_block_count: 0,
+                typed_view_directory: 0,
+                typed_view_pages: 0,
+                buffer_relocations: 0,
+                vm: 0,
+                residual: 0,
+                lane_context: 0,
+                returned_pc: 0,
+                lane_values_top: 0,
+                lane_values_end: 0,
+                lane_activations_top: 0,
+                lane_frames_end: 0,
+                object_cursor: 0,
+                empty_object_layout: 0,
+                empty_object_payload: 0,
+                empty_object_proto: 0,
+                array_cursor: 0,
+                empty_array_layout: 0,
+                empty_array_payload: 0,
+                empty_array_proto: 0,
                 ascii_unit_strings: 0,
                 armed_array_proofs: quench_runtime::tier_surface::armed_proofs_address(),
-                array_chain_index_free_address: quench_runtime::tier_surface::index_free_chain_link_address(),
-                plain_depth: 0, plain_depth_limit: 0, body_table: 0, activation_count: 0, body_top: 0, native_table: 0,
+                array_chain_index_free_address:
+                    quench_runtime::tier_surface::index_free_chain_link_address(),
+                plain_depth: 0,
+                plain_depth_limit: 0,
+                body_table: 0,
+                activation_count: 0,
+                body_top: 0,
+                native_table: 0,
                 pop_observed_header: pop_observed_header_in_lane as *const () as usize,
             },
-            program_id: ProgramId::MAIN, frame: usize::MAX, allow_inline_calls: false, start_pc: 0,
+            program_id: ProgramId::MAIN,
+            frame: usize::MAX,
+            allow_inline_calls: false,
+            start_pc: 0,
             #[cfg(feature = "native-execution")]
             stop_pc: JS_NO_STOP_PC,
-            native_registers: std::ptr::null_mut(), register_count: 0,
+            native_registers: std::ptr::null_mut(),
+            register_count: 0,
             fixed_this_slot: std::ptr::null(),
-            call_cache: 0, layout_seen: u64::MAX, bases_vm: 0, frameless: 0, call_targets: 0, proper_tail_calls: 0, element_get: 0,
-            body: std::ptr::null(), inlined: 0, exit_line: 0,
+            call_cache: 0,
+            layout_seen: u64::MAX,
+            bases_vm: 0,
+            frameless: 0,
+            call_targets: 0,
+            proper_tail_calls: 0,
+            element_get: 0,
+            body: std::ptr::null(),
+            inlined: 0,
+            exit_line: 0,
             outcome: None,
         }
     }
@@ -58,10 +105,15 @@ impl JsStepDispatch {
     /// they were made for. The words depend on the prototype only (`Object::new`). Nothing is
     /// captured where allocation is profiled per record, which the inline path would skip.
     pub(super) fn capture_empty_object(&mut self, vm: &Vm, object: Value) {
-        if cfg!(any(feature = "profile-memory", feature = "profile-aggregate")) {
+        if cfg!(any(
+            feature = "profile-memory",
+            feature = "profile-aggregate"
+        )) {
             return;
         }
-        let Some(record) = vm.heap_reads().object_record(object) else { return };
+        let Some(record) = vm.heap_reads().object_record(object) else {
+            return;
+        };
         let (payload, layout) = record.stored_words();
         self.empty_object_proto = vm.realm_object_prototype(vm.realm.globals).to_bits();
         (self.empty_object_payload, self.empty_object_layout) = (payload, u64::from(layout));
@@ -72,10 +124,15 @@ impl JsStepDispatch {
     /// the static empty header, so the record's two words depend on the prototype only
     /// (`ArrayObject::fresh`), as an empty object's do. Not captured under per-record profiling.
     pub(super) fn capture_empty_array(&mut self, vm: &Vm, array: Value) {
-        if cfg!(any(feature = "profile-memory", feature = "profile-aggregate")) {
+        if cfg!(any(
+            feature = "profile-memory",
+            feature = "profile-aggregate"
+        )) {
             return;
         }
-        let Some(record) = vm.heap_reads().object(array) else { return };
+        let Some(record) = vm.heap_reads().object(array) else {
+            return;
+        };
         let (payload, layout) = record.stored_words();
         self.empty_array_proto = vm.array_prototype_for_realm(vm.realm.globals).to_bits();
         (self.empty_array_payload, self.empty_array_layout) = (payload, u64::from(layout));
@@ -86,7 +143,14 @@ impl JsStepDispatch {
     /// `bind_native_storage` bind, the run state the last run left reset to `idle`'s, and the
     /// bases refreshed (`refresh_heap_bases`), which reread only what moved since the last run.
     /// The words the run's binds set (`osr_lane`) are theirs.
-    pub(super) fn rebind_region(&mut self, vm: &mut Vm, program_id: ProgramId, program: &ResidualProgram, frame: usize, registers: *mut Value) {
+    pub(super) fn rebind_region(
+        &mut self,
+        vm: &mut Vm,
+        program_id: ProgramId,
+        program: &ResidualProgram,
+        frame: usize,
+        registers: *mut Value,
+    ) {
         self.bind_lane_storage(std::ptr::from_mut(vm));
         (self.program_id, self.frame) = (program_id, frame);
         // The window the capture view reads and writes is the run's own, which the parked dispatch
@@ -99,7 +163,9 @@ impl JsStepDispatch {
     /// Refresh the additional frame and array views read by native code.
     pub(super) fn refresh_heap_bases(&mut self, vm: &Vm, program: &ResidualProgram) {
         self.refresh_object_bases(vm);
-        self.fixed_this_slot = vm.frames.get(self.frame)
+        self.fixed_this_slot = vm
+            .frames
+            .get(self.frame)
             .filter(|frame| frame.fixed_this)
             .map_or(std::ptr::null(), |frame| &frame.this as *const Value);
         self.refresh_capture_view(vm);
@@ -125,17 +191,22 @@ impl JsStepDispatch {
     /// leaves at its record.
     pub(super) fn refresh_capture_view(&mut self, vm: &Vm) {
         let held = self.captures_word();
-        let (values, len) = vm.frames.get(self.frame)
+        let (values, len) = vm
+            .frames
+            .get(self.frame)
             .and_then(|_| vm.current_capture_slots(self.frame))
             .and_then(|(slots, root)| {
-                if root.is_some() { return None; }
+                if root.is_some() {
+                    return None;
+                }
                 // SAFETY: the frame's current memo owns these slots through this
                 // collection epoch. Only dense, non-projected storage is admitted.
                 unsafe { &*slots }.native_dense_view()
             })
             .unwrap_or((std::ptr::null(), 0));
         // The stores bit holds only while the slots are the ones it was admitted for.
-        let stores = quench_bjit::shared_words::capture_stores(held) != 0 && values.addr() as u64 == quench_bjit::shared_words::capture_values(held);
+        let stores = quench_bjit::shared_words::capture_stores(held) != 0
+            && values.addr() as u64 == quench_bjit::shared_words::capture_values(held);
         self.set_captures_word(entry_cell::capture_word(values, len, stores));
     }
 

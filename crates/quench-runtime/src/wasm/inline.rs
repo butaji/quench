@@ -54,12 +54,21 @@ thread_local! {
 
 /// The leaf budget for a module lowered for `mode`, whose operators `module_operators`
 /// counts (asked only for compiled code).
-pub(super) fn leaf_budget(mode: crate::ExecutionMode, module_operators: impl FnOnce() -> usize) -> usize {
+pub(super) fn leaf_budget(
+    mode: crate::ExecutionMode,
+    module_operators: impl FnOnce() -> usize,
+) -> usize {
     match mode {
         crate::ExecutionMode::Interpreted => INTERPRETED_LEAF_OPERATORS,
         #[cfg(test)]
-        crate::ExecutionMode::Compiled if COMPILED_CALLS_KEPT_FOR_TEST.with(std::cell::Cell::get) => RETAIN_CALLS,
-        crate::ExecutionMode::Compiled if module_operators() <= COMPILED_INLINING_MODULE_OPERATORS => {
+        crate::ExecutionMode::Compiled
+            if COMPILED_CALLS_KEPT_FOR_TEST.with(std::cell::Cell::get) =>
+        {
+            RETAIN_CALLS
+        }
+        crate::ExecutionMode::Compiled
+            if module_operators() <= COMPILED_INLINING_MODULE_OPERATORS =>
+        {
             INTERPRETED_LEAF_OPERATORS
         }
         crate::ExecutionMode::Compiled => RETAIN_CALLS,
@@ -319,7 +328,11 @@ impl Callees {
     fn new(signatures: &WasmSignatures) -> Self {
         let imports = signatures.function_count() - signatures.defined_count();
         let defined: Box<[u32]> = (0..signatures.defined_count())
-            .map(|index| signatures.function_type_index(imports + index).unwrap_or(u32::MAX))
+            .map(|index| {
+                signatures
+                    .function_type_index(imports + index)
+                    .unwrap_or(u32::MAX)
+            })
             .collect();
         let mut shapes = Vec::new();
         for &ty in defined.iter().filter(|ty| **ty != u32::MAX) {
@@ -331,7 +344,11 @@ impl Callees {
                 shapes[ty] = signatures.type_signature(ty as u32).cloned();
             }
         }
-        Self { imports: imports as u32, defined, shapes: shapes.into() }
+        Self {
+            imports: imports as u32,
+            defined,
+            shapes: shapes.into(),
+        }
     }
 
     fn defined_index(&self, function: u32) -> Option<usize> {
@@ -340,7 +357,9 @@ impl Callees {
     }
 
     fn defined_signature(&self, index: usize) -> Option<&WasmSignature> {
-        self.shapes.get(*self.defined.get(index)? as usize)?.as_ref()
+        self.shapes
+            .get(*self.defined.get(index)? as usize)?
+            .as_ref()
     }
 }
 
@@ -423,7 +442,10 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             }
             std::rc::Rc::get_mut(&mut plan.rounds)
                 .expect("a plan being made shares no rounds")
-                .push(Round { kinds, built: Default::default() });
+                .push(Round {
+                    kinds,
+                    built: Default::default(),
+                });
         }
         Ok(plan)
     }
@@ -436,7 +458,10 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             rounds: std::rc::Rc::new(
                 self.rounds
                     .iter()
-                    .map(|round| Round { kinds: round.kinds.clone(), built: Default::default() })
+                    .map(|round| Round {
+                        kinds: round.kinds.clone(),
+                        built: Default::default(),
+                    })
                     .collect(),
             ),
             budget: self.budget,
@@ -538,7 +563,6 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         leaf
     }
 
-
     /// The body at defined `index` as it is lowered, after every round.
     pub(super) fn lowered(&self, index: usize) -> Result<Form, Diagnostic> {
         self.form(self.rounds.len(), index, None)
@@ -558,7 +582,6 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             Err(Halt::Failed(diagnostic)) => Err(diagnostic),
         }
     }
-
 }
 
 /// What the first pass over a body finds in it as declared.

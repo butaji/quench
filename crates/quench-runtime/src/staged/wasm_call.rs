@@ -102,11 +102,16 @@ pub(crate) fn indirect_target_word<S: WasmTable>(
     stage.trap_when(outside, WasmTrap::UndefinedElement)?;
     let signature = stage.element_signature(index);
     let reference = stage.table_element(index);
-    let accepted = stage.unless_equal(signature, expected, #[inline(always)] |stage| {
-        let uninitialized = stage.operate(Binary::Equal, Width::I64, signature, null);
-        stage.trap_when(uninitialized, WasmTrap::UninitializedElement)?;
-        Ok(stage.signature_accepts(reference, signature, expected))
-    })?;
+    let accepted = stage.unless_equal(
+        signature,
+        expected,
+        #[inline(always)]
+        |stage| {
+            let uninitialized = stage.operate(Binary::Equal, Width::I64, signature, null);
+            stage.trap_when(uninitialized, WasmTrap::UninitializedElement)?;
+            Ok(stage.signature_accepts(reference, signature, expected))
+        },
+    )?;
     let mismatch = stage.operate_unary(Unary::EqualZero, Width::I32, accepted);
     stage.trap_when(mismatch, WasmTrap::IndirectCallTypeMismatch)?;
     let row = stage.element_row(index);
@@ -136,7 +141,13 @@ pub(crate) trait WasmCall: WasmStage {
     /// `window` and the result at `destination`; returns the status, 0 when it returned.
     fn enter(&mut self, entry: usize, window: usize, destination: usize) -> Self::Word;
     /// Calls the VM's defined-function callout at `callout` for the function `index`.
-    fn call_defined(&mut self, callout: usize, index: u64, window: usize, destination: usize) -> Self::Word;
+    fn call_defined(
+        &mut self,
+        callout: usize,
+        index: u64,
+        window: usize,
+        destination: usize,
+    ) -> Self::Word;
     /// Calls the VM's reference callout at `callout` (an indirect call's slow path).
     fn call_reference(
         &mut self,
@@ -146,9 +157,23 @@ pub(crate) trait WasmCall: WasmStage {
         destination: usize,
     ) -> Self::Word;
     /// Calls the table callout at `callout` with the request and the operand words.
-    fn table_callout(&mut self, callout: usize, request: u64, operands: [u64; 4], out: usize) -> Self::Word;
+    fn table_callout(
+        &mut self,
+        callout: usize,
+        request: u64,
+        operands: [u64; 4],
+        out: usize,
+    ) -> Self::Word;
     /// Calls the allocating step at `callout`; its result, when it has one, is written to `out`.
-    fn allocate(&mut self, callout: usize, packed: u64, meta: u64, frame: usize, descriptor: usize, out: usize) -> Self::Word;
+    fn allocate(
+        &mut self,
+        callout: usize,
+        packed: u64,
+        meta: u64,
+        frame: usize,
+        descriptor: usize,
+        out: usize,
+    ) -> Self::Word;
     /// After a call that may have run the VM: the frame's memory length and pins are the
     /// context's, the length read at `length_at`.
     fn reload_memory(&mut self, length_at: usize);
@@ -167,7 +192,11 @@ pub(crate) trait WasmCall: WasmStage {
 /// status is checked (a nonzero status leaves).
 #[inline(always)]
 #[cfg(stencil_build)]
-pub(crate) fn finish_call<S: WasmCall>(stage: &mut S, status: S::Word, length_at: usize) -> Result<(), S::Exit> {
+pub(crate) fn finish_call<S: WasmCall>(
+    stage: &mut S,
+    status: S::Word,
+    length_at: usize,
+) -> Result<(), S::Exit> {
     stage.reload_memory(length_at);
     stage.status_leaves(status)
 }

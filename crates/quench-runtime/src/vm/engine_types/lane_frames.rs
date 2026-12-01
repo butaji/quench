@@ -48,12 +48,13 @@ pub struct OuterWalk {
 pub const INNERMOST_STATE_LEN: usize = 2;
 
 impl LaneStack {
-
     #[inline]
 
     pub fn forget_noted(&self) {
         self.noted.iter().for_each(|noted| noted.set(None));
-        self.linked.iter().for_each(|linked| linked.set((0, Value::UNDEFINED)));
+        self.linked
+            .iter()
+            .for_each(|linked| linked.set((0, Value::UNDEFINED)));
     }
 
     #[inline(always)]
@@ -83,7 +84,10 @@ impl LaneStack {
     #[inline]
     pub fn side_roots(&self) -> impl Iterator<Item = Value> + '_ {
         // SAFETY: a root walk changes nothing.
-        unsafe { &*self.sides.get() }.iter().filter_map(|side| side.payload.forwarder()).flat_map(|forwarder| [forwarder.callee, forwarder.env])
+        unsafe { &*self.sides.get() }
+            .iter()
+            .filter_map(|side| side.payload.forwarder())
+            .flat_map(|forwarder| [forwarder.callee, forwarder.env])
     }
 
     /// Every object a chain holds, which the collector keeps alive.
@@ -106,12 +110,18 @@ impl LaneStack {
 
     /// The function of the environment window activation at `depth` and where its entries start.
     #[inline]
-    pub fn window_at<'a>(&self, code: &'a ResidualProgram, depth: usize) -> Option<(&'a Function, *mut Value)> {
+    pub fn window_at<'a>(
+        &self,
+        code: &'a ResidualProgram,
+        depth: usize,
+    ) -> Option<(&'a Function, *mut Value)> {
         let activation = self.frame(depth)?;
         activation.script().filter(|script| script.environment)?;
         let body = code.function_get(activation.function() as usize)?;
         // SAFETY: an environment activation's window holds its entries after its registers.
-        Some((body, unsafe { activation.window_ptr().add(usize::from(body.registers)) }))
+        Some((body, unsafe {
+            activation.window_ptr().add(usize::from(body.registers))
+        }))
     }
 
     /// The values of the windows on the stack's own values: each script activation's registers,
@@ -122,10 +132,15 @@ impl LaneStack {
     /// which its callee keeps alive.
     pub fn extend_window_roots(&self, programs: &ProgramStore, out: &mut Vec<Value>) {
         let (span, top) = (self.values.span(), self.values.top().addr());
-        let mut windows = self.frames().enumerate().filter(|(_, activation)| span.contains(&activation.window_word())).peekable();
+        let mut windows = self
+            .frames()
+            .enumerate()
+            .filter(|(_, activation)| span.contains(&activation.window_word()))
+            .peekable();
         while let Some((depth, activation)) = windows.next() {
             let end = windows.peek().map_or(top, |(_, next)| next.window_word());
-            let len = end.wrapping_sub(activation.window_word()) / std::mem::size_of::<Value>() - lane_values::CONTEXT;
+            let len = end.wrapping_sub(activation.window_word()) / std::mem::size_of::<Value>()
+                - lane_values::CONTEXT;
             // SAFETY: the values `base..top` are initialized, and the span lies within them.
             let window = unsafe { std::slice::from_raw_parts(activation.window_ptr(), len) };
             match activation.kind() {
@@ -147,7 +162,6 @@ impl LaneStack {
 }
 
 impl LaneStack {
-
     /// Every frame, innermost first, where it is (`walk_innermost`). A reader calls no
     /// `activations` while it walks.
     #[inline]
@@ -174,7 +188,8 @@ impl LaneStack {
             self.clear_script_targets();
             self.generation = NO_SCRIPT_GENERATION + 1;
         }
-        self.admission = Admission(Admission::new(self.generation, self.admission.program()).0 | self.refused);
+        self.admission =
+            Admission(Admission::new(self.generation, self.admission.program()).0 | self.refused);
     }
 
     /// The registers of the Wasm activation at `depth` that `window` holds and the function's
@@ -182,14 +197,30 @@ impl LaneStack {
     /// innermost activation or one whose callee is native, the record it last noted
     /// (`note_wasm_pc`). Its registers hold Wasm values the collector reads as it reads a frame's.
     /// A function with no masks has its whole window scanned, so its window is initialized whole.
-    pub fn extend_wasm_roots(&self, programs: &ProgramStore, depth: usize, window: &[Value], out: &mut Vec<Value>) {
-        let Some(activation) = self.frame(depth) else { return out.extend_from_slice(window) };
-        let (program, noted) = match activation.kind() {
-            ActivationKind::Wasm { program, pc, .. } | ActivationKind::WasmEntry { program, pc, .. } => (program, pc as usize),
-            ActivationKind::Native | ActivationKind::Script(_) => return out.extend_from_slice(window),
+    pub fn extend_wasm_roots(
+        &self,
+        programs: &ProgramStore,
+        depth: usize,
+        window: &[Value],
+        out: &mut Vec<Value>,
+    ) {
+        let Some(activation) = self.frame(depth) else {
+            return out.extend_from_slice(window);
         };
-        let call_pc = self.frame(depth + 1).and_then(|above| above.caller_pc()).unwrap_or(noted);
-        let masks = programs.residual(program).and_then(|program| program.register_root_masks(activation.function()));
+        let (program, noted) = match activation.kind() {
+            ActivationKind::Wasm { program, pc, .. }
+            | ActivationKind::WasmEntry { program, pc, .. } => (program, pc as usize),
+            ActivationKind::Native | ActivationKind::Script(_) => {
+                return out.extend_from_slice(window);
+            }
+        };
+        let call_pc = self
+            .frame(depth + 1)
+            .and_then(|above| above.caller_pc())
+            .unwrap_or(noted);
+        let masks = programs
+            .residual(program)
+            .and_then(|program| program.register_root_masks(activation.function()));
         let raw = programs.raw_register_masks(program, activation.function());
         match masks {
             Some(masks) => masks.extend_live_except(call_pc, raw.as_deref(), window, out),
@@ -199,14 +230,19 @@ impl LaneStack {
 }
 
 impl LaneStack {
-
     /// Every frame innermost first, where it is (`Walk`). The side records, seals and
     /// records change only through `&mut self` and `spill_plain`, which no walk calls: a reader
     /// calls no `activations` while it walks.
     #[inline]
     pub fn walk_innermost(&self) -> Walk<'_> {
         // SAFETY: the walk's contract above.
-        let (records, sides, segments) = unsafe { (&self.records_unspilled()[..], (&*self.sides.get()).as_slice(), (&*self.segments.get()).as_slice()) };
+        let (records, sides, segments) = unsafe {
+            (
+                &self.records_unspilled()[..],
+                (&*self.sides.get()).as_slice(),
+                (&*self.segments.get()).as_slice(),
+            )
+        };
         Walk {
             stack: self,
             records,
@@ -244,7 +280,6 @@ pub struct Walk<'a> {
 }
 
 impl LaneStack {
-
     /// The records alone, read without spilling.
     ///
     /// # Safety
@@ -271,19 +306,41 @@ impl Iterator for Walk<'_> {
                 // header names the trampoline's result window, its step the real one).
                 let frame = self.stack.plain_frame(window, side, program);
                 (self.window, self.program) = (frame.caller_registers(), frame.caller_program());
-                return Some((frame, Walked::Header { window, program, side, side_at: self.left }));
+                return Some((
+                    frame,
+                    Walked::Header {
+                        window,
+                        program,
+                        side,
+                        side_at: self.left,
+                    },
+                ));
             }
-            let sealed = self.next_segment.checked_sub(1).map(|at| self.segments[at]).filter(|segment| segment.records == self.next_record);
+            let sealed = self
+                .next_segment
+                .checked_sub(1)
+                .map(|at| self.segments[at])
+                .filter(|segment| segment.records == self.next_record);
             if let Some(segment) = sealed {
                 self.next_segment -= 1;
-                (self.headers, self.window, self.program) = (segment.depth, Registers(segment.registers), segment.program);
+                (self.headers, self.window, self.program) =
+                    (segment.depth, Registers(segment.registers), segment.program);
                 continue;
             }
             self.next_record = self.next_record.checked_sub(1)?;
             let records = self.records;
             let record = &records[self.next_record];
-            let payload = if LaneStack::record_sided(record) { self.take_side().payload } else { SidePayload::None };
-            return Some((ActivationView::of_record(record, payload), Walked::Record { index: self.next_record }));
+            let payload = if LaneStack::record_sided(record) {
+                self.take_side().payload
+            } else {
+                SidePayload::None
+            };
+            return Some((
+                ActivationView::of_record(record, payload),
+                Walked::Record {
+                    index: self.next_record,
+                },
+            ));
         }
     }
 }
@@ -295,13 +352,17 @@ pub enum Walked {
     /// with its side record where it has one, at `side_at` in `LaneStack::sides`; where it has
     /// none, `side_at` is the index one inserted for it takes: above every side record of the
     /// frames below it.
-    Header { window: Registers, program: ProgramId, side: Option<Side>, side_at: usize },
+    Header {
+        window: Registers,
+        program: ProgramId,
+        side: Option<Side>,
+        side_at: usize,
+    },
     /// The record at `index` of the records.
     Record { index: usize },
 }
 
 impl LaneStack {
-
     /// The frame of the plain activation whose window is `window` (`ActivationView`), read from its
     /// header and `side`, its side record where its header carries one (`header_sided`), and
     /// `program`, the program its caller runs where it carries none: the innermost's is
@@ -315,7 +376,12 @@ impl LaneStack {
     /// plain activation's window where one remains below. The one definition the walk, the
     /// innermost's read, the pop and the spill share.
     #[inline(always)]
-    pub fn plain_frame(&self, window: Registers, side: Option<Side>, program: ProgramId) -> ActivationView {
+    pub fn plain_frame(
+        &self,
+        window: Registers,
+        side: Option<Side>,
+        program: ProgramId,
+    ) -> ActivationView {
         let (call, caller_registers, caller_base) = window.plain_caller();
         let (call, caller_registers, caller_base, completion) = if let Some(side) = side {
             (call, caller_registers, caller_base, side.completion)
@@ -323,17 +389,34 @@ impl LaneStack {
             (call, registers, caller_base, Completion::ReturnsToNative)
         } else if self.callback_return.steps_return(call) {
             let step = &self.steps[caller_base.addr()];
-            let header = step.header.expect("an array step's plain callback has its header");
-            (header.call, header.caller_registers, step.caller_base, Completion::ArrayStep)
+            let header = step
+                .header
+                .expect("an array step's plain callback has its header");
+            (
+                header.call,
+                header.caller_registers,
+                step.caller_base,
+                Completion::ArrayStep,
+            )
         } else {
             (call, caller_registers, caller_base, Completion::Plain)
         };
         // SAFETY: the window's header was written at its push (`push_plain`).
-        let (packed, callee) = unsafe { (*window.0.sub(CONTEXT_PACKED).cast::<u64>(), *window.0.sub(CONTEXT_CALLEE)) };
-        let (forwards, kept, environment, record) =
-            side.map_or((false, 0, false, std::ptr::null_mut()), |side| (side.forwards, side.kept, side.environment, side.record));
+        let (packed, callee) = unsafe {
+            (
+                *window.0.sub(CONTEXT_PACKED).cast::<u64>(),
+                *window.0.sub(CONTEXT_CALLEE),
+            )
+        };
+        let (forwards, kept, environment, record) = side
+            .map_or((false, 0, false, std::ptr::null_mut()), |side| {
+                (side.forwards, side.kept, side.environment, side.record)
+            });
         let (callee_at, body) = match side {
-            Some(side) if side.native != NO_NATIVE => (self.native_table[side.native] as *const DirectCallee, self.body_table[side.native]),
+            Some(side) if side.native != NO_NATIVE => (
+                self.native_table[side.native] as *const DirectCallee,
+                self.body_table[side.native],
+            ),
             _ => (std::ptr::null(), 0),
         };
         ActivationView {
@@ -365,12 +448,14 @@ impl LaneStack {
     /// spilled into a record carries a payload exactly then, so its side record stays its own.
     #[inline]
     pub fn record_sided(record: &Activation) -> bool {
-        record.callee.is_null() && record.script().is_some_and(|script| script.completion.carries_payload())
+        record.callee.is_null()
+            && record
+                .script()
+                .is_some_and(|script| script.completion.carries_payload())
     }
 }
 
 impl Walk<'_> {
-
     /// Takes the next side record down, its frame's.
     #[inline]
     pub fn take_side(&mut self) -> Side {

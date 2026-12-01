@@ -171,7 +171,10 @@ const EXPECTED: &[&str] = &[
 #[test]
 fn attribute_cases_match_node_in_every_execution_mode() {
     let program = Engine::specialize(CASES, "shape-attribute-cases.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         vm.set_execution_mode(mode);
@@ -193,18 +196,38 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
     let shape = vm.object_data(object).unwrap().shape();
     let attributes = |vm: &mut Vm, name: &str| {
         let atom = vm.intern_atom(name);
-        let (_, slot) = vm.object_property_slot(object, PropertyKey::string(atom)).unwrap();
+        let (_, slot) = vm
+            .object_property_slot(object, PropertyKey::string(atom))
+            .unwrap();
         let attributes = vm.shape_slot_attributes(shape, slot).unwrap();
-        (attributes.writable, attributes.enumerable, attributes.configurable)
+        (
+            attributes.writable,
+            attributes.enumerable,
+            attributes.configurable,
+        )
     };
     assert!(vm.shapes[shape as usize].lookup_index.get().is_none());
-    let walked: Vec<_> = ["p0", "p1", "p2", "p8"].iter().map(|name| attributes(&mut vm, name)).collect();
-    assert_eq!(walked, [(true, false, true), (true, true, true), (false, true, true), (true, true, true)]);
+    let walked: Vec<_> = ["p0", "p1", "p2", "p8"]
+        .iter()
+        .map(|name| attributes(&mut vm, name))
+        .collect();
+    assert_eq!(
+        walked,
+        [
+            (true, false, true),
+            (true, true, true),
+            (false, true, true),
+            (true, true, true)
+        ]
+    );
     // Repeated reads are answered by the per-(shape, slot) attribute memo, which may leave the
     // walk that earns the index unrun; either way the answers stay the walked ones.
     for _ in 0..u8::MAX {
         attributes(&mut vm, "p1");
     }
-    let indexed: Vec<_> = ["p0", "p1", "p2", "p8"].iter().map(|name| attributes(&mut vm, name)).collect();
+    let indexed: Vec<_> = ["p0", "p1", "p2", "p8"]
+        .iter()
+        .map(|name| attributes(&mut vm, name))
+        .collect();
     assert_eq!(indexed, walked);
 }

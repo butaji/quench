@@ -19,9 +19,11 @@ impl Vm {
         let this_arg = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let to_map = native == Native::ArrayGroupToMap;
         let grouped = if to_map {
-            self.heap.alloc_map(Self::empty_object(self.map_proto), Default::default())
+            self.heap
+                .alloc_map(Self::empty_object(self.map_proto), Default::default())
         } else {
-            self.heap.alloc_object(Self::empty_object(self.object_proto))
+            self.heap
+                .alloc_object(Self::empty_object(self.object_proto))
         };
         for index in 0..length {
             let value = self.array_value_at(this, index);
@@ -41,19 +43,25 @@ impl Vm {
                 .and_then(|atom| self.own_property(grouped, atom))
                 .or_else(|| {
                     self.map_entry_index(grouped, key).and_then(|index| {
-                        self.heap.map_entries(grouped).map(|entries| entries.value_at(index))
+                        self.heap
+                            .map_entries(grouped)
+                            .map(|entries| entries.value_at(index))
                     })
                 });
             if let Some(existing) = existing {
-                if self.heap.grow_array_elements(existing, |elements| elements.push(value)).is_none() {
+                if self
+                    .heap
+                    .grow_array_elements(existing, |elements| elements.push(value))
+                    .is_none()
+                {
                     return Err(JsError("array group bucket is not an array".into()));
                 }
                 continue;
             }
             let bucket = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.array_proto),
-                    vec![value],
-                ));
+                Self::empty_object(self.array_proto),
+                vec![value],
+            ));
             if let Some(atom) = key_atom {
                 self.set_property(grouped, atom, bucket)?;
             } else {

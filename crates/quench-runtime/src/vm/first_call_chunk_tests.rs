@@ -14,7 +14,10 @@ fn stub_constructed_by_super_keeps_the_derived_new_target() {
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
-    assert_eq!(vm.to_string(&program, value).unwrap(), "function1,function1");
+    assert_eq!(
+        vm.to_string(&program, value).unwrap(),
+        "function1,function1"
+    );
 }
 
 /// Runs `source` and returns the string its `globalThis.result` holds.
@@ -108,14 +111,20 @@ fn chunks_append_to_their_stubs_program() {
 fn appended_chunks_close_over_their_parents() {
     let source = "(0, eval)('(function () { var m = 2; function l1(a) { var n = 3; return function (b) { return [a, b, m, n, \"x\", 2].join(); }; } \
                   globalThis.f = l1(1); globalThis.g = l1(7); })(); globalThis.result = f(2) + \";\" + g(8);')";
-    assert_eq!(result_and_programs(source), ("1,2,2,3,x,2;7,8,2,3,x,2".to_string(), 2));
+    assert_eq!(
+        result_and_programs(source),
+        ("1,2,2,3,x,2;7,8,2,3,x,2".to_string(), 2)
+    );
 }
 
 /// A chunk bigger than the room its program reserved compiles as a program of its own.
 #[test]
 fn a_chunk_without_room_compiles_as_its_own_program() {
     let table: Vec<String> = (0..400).map(|index| format!("{index}.5")).collect();
-    let source = format!("(0, eval)('function big() {{ return [{}].length; }} globalThis.result = big();')", table.join(","));
+    let source = format!(
+        "(0, eval)('function big() {{ return [{}].length; }} globalThis.result = big();')",
+        table.join(",")
+    );
     assert_eq!(result_and_programs(&source), ("400".to_string(), 3));
 }
 
@@ -126,19 +135,26 @@ fn a_chunk_without_room_compiles_as_its_own_program() {
 #[test]
 fn a_large_host_scripts_chunks_append_to_the_program_it_runs() {
     let padding = "/* padding */\n".repeat(160 << 10);
-    let source = format!("{padding}function a(x) {{ return b(x) + 1; }} function b(y) {{ return y * 2 + k; }} var k = 4; \
+    let source = format!(
+        "{padding}function a(x) {{ return b(x) + 1; }} function b(y) {{ return y * 2 + k; }} var k = 4; \
                           function walk(n) {{ return n === 0 ? 0 : 1 + walk(n - 1); }} \
-                          globalThis.result = a(3) + ',' + a(5) + ',' + walk(50);");
+                          globalThis.result = a(3) + ',' + a(5) + ',' + walk(50);"
+    );
     assert!(source.len() >= 2 << 20);
     let entry = Engine::specialize("", "entry.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&entry).unwrap();
     let programs = vm.programs.len();
-    vm.evaluate_embedding_specialized_script(&source, "large-script.js").unwrap();
+    vm.evaluate_embedding_specialized_script(&source, "large-script.js")
+        .unwrap();
     let name = vm.intern_atom("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(vm.to_string(&entry, value).unwrap(), "11,15,50");
-    assert_eq!(vm.programs.len(), programs + 1, "every chunk appended to the script's program");
+    assert_eq!(
+        vm.programs.len(),
+        programs + 1,
+        "every chunk appended to the script's program"
+    );
 }
 
 /// A large Function-constructor body (a bundler's `new Function(bundle)`) stubs the functions it
@@ -165,17 +181,29 @@ fn a_large_dynamic_functions_nested_declarations_compile_on_first_call() {
     let name = vm.intern_atom("result");
     let value = vm.own_property(vm.realm.globals, name).unwrap();
     assert_eq!(vm.to_string(&program, value).unwrap(), "11,15,50;6");
-    assert_eq!(vm.programs.len(), programs + 1, "every chunk appended to the constructed body's program");
+    assert_eq!(
+        vm.programs.len(),
+        programs + 1,
+        "every chunk appended to the constructed body's program"
+    );
 }
 
 /// Block scopes add locals past a function's own: one past the 16-bit local count is a
 /// syntax error, not a frame whose count wrapped to none.
 #[test]
 fn a_function_past_the_local_slot_limit_is_rejected() {
-    let classes: String = (0..16_384).map(|index| format!("class C{index} {{}} ")).collect();
+    let classes: String = (0..16_384)
+        .map(|index| format!("class C{index} {{}} "))
+        .collect();
     assert!(Engine::specialize(&classes, "many-classes.js").is_err());
-    let fewer: String = (0..16_000).map(|index| format!("class C{index} {{}} ")).collect();
-    let program = Engine::specialize(&format!("{fewer} globalThis.result = typeof C15999;"), "fewer-classes.js").unwrap();
+    let fewer: String = (0..16_000)
+        .map(|index| format!("class C{index} {{}} "))
+        .collect();
+    let program = Engine::specialize(
+        &format!("{fewer} globalThis.result = typeof C15999;"),
+        "fewer-classes.js",
+    )
+    .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("result");

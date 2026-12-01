@@ -11,9 +11,15 @@ pub(crate) struct FloatLayout {
 }
 
 /// `f64`: the Number type.
-pub(crate) const BINARY64: FloatLayout = FloatLayout { width: u64::BITS, fraction_bits: f64::MANTISSA_DIGITS - 1 };
+pub(crate) const BINARY64: FloatLayout = FloatLayout {
+    width: u64::BITS,
+    fraction_bits: f64::MANTISSA_DIGITS - 1,
+};
 /// `Float16Array`, `DataView.prototype.getFloat16` and `Math.f16round`.
-pub(crate) const BINARY16: FloatLayout = FloatLayout { width: u16::BITS, fraction_bits: 10 };
+pub(crate) const BINARY16: FloatLayout = FloatLayout {
+    width: u16::BITS,
+    fraction_bits: 10,
+};
 
 impl FloatLayout {
     pub(crate) const fn sign_shift(self) -> u32 {
@@ -61,7 +67,10 @@ impl FloatLayout {
         if biased == 0 {
             (fraction, self.subnormal_exponent())
         } else {
-            (fraction | self.implicit_bit(), biased as i32 - self.bias() - self.fraction_bits as i32)
+            (
+                fraction | self.implicit_bit(),
+                biased as i32 - self.bias() - self.fraction_bits as i32,
+            )
         }
     }
 }
@@ -96,7 +105,13 @@ mod tests {
     fn power_of_two_is_exact_across_the_whole_range() {
         for exponent in BINARY64.subnormal_exponent()..=BINARY64.bias() {
             let (significand, scale) = binary64_parts(power_of_two(exponent));
-            assert_eq!((significand >> significand.trailing_zeros(), scale + significand.trailing_zeros() as i32), (1, exponent));
+            assert_eq!(
+                (
+                    significand >> significand.trailing_zeros(),
+                    scale + significand.trailing_zeros() as i32
+                ),
+                (1, exponent)
+            );
         }
         assert_eq!(power_of_two(BINARY64.subnormal_exponent() - 1), 0.0);
         assert_eq!(power_of_two(BINARY64.bias() + 1), f64::INFINITY);
@@ -104,7 +119,16 @@ mod tests {
 
     #[test]
     fn parts_rebuild_every_class_of_finite_value() {
-        for value in [f64::MIN_POSITIVE, f64::MAX, 5e-324, 1e-300, 0.1, 1.0, 3.0, 2f64.powi(63)] {
+        for value in [
+            f64::MIN_POSITIVE,
+            f64::MAX,
+            5e-324,
+            1e-300,
+            0.1,
+            1.0,
+            3.0,
+            2f64.powi(63),
+        ] {
             let (significand, exponent) = binary64_parts(value);
             assert_eq!(significand as f64 * power_of_two(exponent), value);
         }

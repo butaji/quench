@@ -1,15 +1,22 @@
 //! Standard streams: the terminal facts, `process.stdout`/`stderr` streams, their writes and ends, and `process._rawDebug`.
 
-use crate::{modules::node_errors_shared_vm::throw_with_code, modules::js::node_state};
 use super::*;
+use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 /// Whether the stream's descriptor is a terminal, as `isTTY`. A build-time evaluation keeps
 /// it lazy, as it keeps the process identity: whether a descriptor is a terminal is the
 /// running process's, and its gate refuses the initializer.
-pub(super) fn install_terminal(context: &mut NativeContext<'_>, stream: RootId, fd: i32) -> Result<(), RootedError> {
+pub(super) fn install_terminal(
+    context: &mut NativeContext<'_>,
+    stream: RootId,
+    fd: i32,
+) -> Result<(), RootedError> {
     if crate::aot::prefix::active() {
         let data = context.number(f64::from(fd));
-        let initializer = context.host_function_with_data(crate::host::shared_vm::operation!("processStreamTerminal"), data)?;
+        let initializer = context.host_function_with_data(
+            crate::host::shared_vm::operation!("processStreamTerminal"),
+            data,
+        )?;
         return context.define_lazy_data_properties_rooted(stream, &["isTTY"], true, initializer);
     }
     let tty = context.boolean(crate::modules::tty_state::is_terminal_fd(fd));
@@ -17,14 +24,22 @@ pub(super) fn install_terminal(context: &mut NativeContext<'_>, stream: RootId, 
 }
 
 /// `install_terminal`'s lazy initializer, whose data is the stream's descriptor.
-pub(crate) fn initialize_terminal(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn initialize_terminal(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
-    let fd = context.rooted_value(data).and_then(|value| value.as_number()).ok_or_else(|| RootedError::host("invalid process stream descriptor"))? as i32;
+    let fd = context
+        .rooted_value(data)
+        .and_then(|value| value.as_number())
+        .ok_or_else(|| RootedError::host("invalid process stream descriptor"))? as i32;
     let process = process_root(context)?;
     let key = context.string_rooted(if fd == STDERR_FD { "stderr" } else { "stdout" });
     let stream = context.get_property_rooted(process, key)?;
     let terminal = if crate::aot::prefix::armed() {
-        crate::aot::prefix::answer(crate::aot::prefix::Question::Terminal(fd)).ok_or_else(|| crate::aot::prefix::stop(context))?
+        crate::aot::prefix::answer(crate::aot::prefix::Question::Terminal(fd))
+            .ok_or_else(|| crate::aot::prefix::stop(context))?
     } else {
         crate::modules::tty_state::is_terminal_fd(fd)
     };
@@ -63,7 +78,8 @@ pub(super) fn create_stream(
     // Quench writes process stdio synchronously, so it has no native stream
     // handle whose reference state needs changing. Keep the Node stream API
     // shape available to callers which ref/unref stdio around IPC reads.
-    let reference = context.host_function(crate::host::shared_vm::operation!("processStdioReference"))?;
+    let reference =
+        context.host_function(crate::host::shared_vm::operation!("processStdioReference"))?;
     install(context, stream, "ref", reference)?;
     install(context, stream, "unref", reference)?;
     Ok(stream)
@@ -82,11 +98,15 @@ pub(crate) fn stdio_end(
     let second = args.get(1).copied();
     let (chunk, encoding, callback) = match (first, second) {
         (Some(chunk), _) if context.is_callable_rooted(chunk)? => (None, None, Some(chunk)),
-        (chunk, Some(encoding)) if context.is_callable_rooted(encoding)? => (chunk, None, Some(encoding)),
+        (chunk, Some(encoding)) if context.is_callable_rooted(encoding)? => {
+            (chunk, None, Some(encoding))
+        }
         (chunk, encoding) => (chunk, encoding, args.get(2).copied()),
     };
     if let Some(chunk) = chunk {
-        let present = context.rooted_value(chunk).is_some_and(|value| !value.is_undefined() && !value.is_null());
+        let present = context
+            .rooted_value(chunk)
+            .is_some_and(|value| !value.is_undefined() && !value.is_null());
         if present {
             let key = context.string_rooted("write");
             let write = context.get_property_rooted(stream, key)?;
@@ -170,14 +190,21 @@ pub(crate) fn stream_write(
             .view_bytes_rooted(chunk)
             .ok_or_else(|| RootedError::host("process stream byte view unavailable"))?
     } else {
-        return Err(super::super::util_shared_vm::argument_type_error_with_expected(
-            context,
-            chunk,
-            "chunk",
-            "of type string or an instance of Buffer, TypedArray, or DataView",
-        )?);
+        return Err(
+            super::super::util_shared_vm::argument_type_error_with_expected(
+                context,
+                chunk,
+                "chunk",
+                "of type string or an instance of Buffer, TypedArray, or DataView",
+            )?,
+        );
     };
-    let worker = node_state(context).borrow().messaging.context.as_ref().map(|worker| worker.control.clone());
+    let worker = node_state(context)
+        .borrow()
+        .messaging
+        .context
+        .as_ref()
+        .map(|worker| worker.control.clone());
     if crate::aot::prefix::armed() {
         // A build-time evaluation keeps its output for the image to write (`aot::prefix`).
         crate::aot::prefix::record(fd, bytes);
@@ -218,7 +245,11 @@ fn invalid_stream_chunk(context: &mut NativeContext<'_>) -> Result<RootId, Roote
     let error = context.type_error_rooted(
         "The \"chunk\" argument must be of type string or an instance of Buffer",
     )?;
-    Err(throw_with_code(context, error, crate::modules::codes::INVALID_ARG_TYPE))
+    Err(throw_with_code(
+        context,
+        error,
+        crate::modules::codes::INVALID_ARG_TYPE,
+    ))
 }
 
 pub(crate) fn raw_debug(

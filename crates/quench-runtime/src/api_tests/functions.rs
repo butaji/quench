@@ -22,8 +22,8 @@ fn regression_dynamic_functions_survive_collecting_prototype_getters() {
             }
             "#,
         &[
-            "function", "true", "true", "1", "function", "true", "true", "1", "function",
-            "true", "true", "1", "function", "true", "true", "1",
+            "function", "true", "true", "1", "function", "true", "true", "1", "function", "true",
+            "true", "1", "function", "true", "true", "1",
         ],
     );
 }
@@ -62,8 +62,7 @@ fn regression_dynamic_function_fallback_uses_foreign_intrinsics() {
             }
             "#,
         &[
-            "true", "1", "true", "1", "true", "1", "true", "1", "0", "true", "true", "true",
-            "true",
+            "true", "1", "true", "1", "true", "1", "true", "1", "0", "true", "true", "true", "true",
         ],
     );
 }

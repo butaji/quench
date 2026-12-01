@@ -2,7 +2,7 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use crate::modules::js::{arg, define, Context};
+use crate::modules::js::{Context, arg, define};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CStr;
 
@@ -14,7 +14,10 @@ fn number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result
     let value = c.number(value);
     define(c, object, name, value)
 }
-fn binding(c: &mut Context<'_>, functions: &[(&str, quench_runtime::HostFunctionId)]) -> Result<RootId, RootedError> {
+fn binding(
+    c: &mut Context<'_>,
+    functions: &[(&str, quench_runtime::HostFunctionId)],
+) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     for &(name, operation) in functions {
         let function = c.host_function_named(operation, "")?;
@@ -43,19 +46,58 @@ fn build_os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = binding(
         c,
         &[
-            ("getAvailableParallelism", crate::host::shared_vm::operation!("osAvailableParallelism")),
-            ("getCPUs", crate::host::shared_vm::operation!("osBindingCpus")),
-            ("getFreeMem", crate::host::shared_vm::operation!("osFreemem")),
-            ("getHomeDirectory", crate::host::shared_vm::operation!("osBindingHome")),
-            ("getHostname", crate::host::shared_vm::operation!("osBindingHostname")),
-            ("getInterfaceAddresses", crate::host::shared_vm::operation!("osBindingInterfaces")),
-            ("getLoadAvg", crate::host::shared_vm::operation!("osBindingLoadavg")),
-            ("getPriority", crate::host::shared_vm::operation!("osBindingGetPriority")),
-            ("getOSInformation", crate::host::shared_vm::operation!("osBindingInformation")),
-            ("getTotalMem", crate::host::shared_vm::operation!("osTotalmem")),
-            ("getUserInfo", crate::host::shared_vm::operation!("osBindingUserInfo")),
-            ("getUptime", crate::host::shared_vm::operation!("osBindingUptime")),
-            ("setPriority", crate::host::shared_vm::operation!("osBindingSetPriority")),
+            (
+                "getAvailableParallelism",
+                crate::host::shared_vm::operation!("osAvailableParallelism"),
+            ),
+            (
+                "getCPUs",
+                crate::host::shared_vm::operation!("osBindingCpus"),
+            ),
+            (
+                "getFreeMem",
+                crate::host::shared_vm::operation!("osFreemem"),
+            ),
+            (
+                "getHomeDirectory",
+                crate::host::shared_vm::operation!("osBindingHome"),
+            ),
+            (
+                "getHostname",
+                crate::host::shared_vm::operation!("osBindingHostname"),
+            ),
+            (
+                "getInterfaceAddresses",
+                crate::host::shared_vm::operation!("osBindingInterfaces"),
+            ),
+            (
+                "getLoadAvg",
+                crate::host::shared_vm::operation!("osBindingLoadavg"),
+            ),
+            (
+                "getPriority",
+                crate::host::shared_vm::operation!("osBindingGetPriority"),
+            ),
+            (
+                "getOSInformation",
+                crate::host::shared_vm::operation!("osBindingInformation"),
+            ),
+            (
+                "getTotalMem",
+                crate::host::shared_vm::operation!("osTotalmem"),
+            ),
+            (
+                "getUserInfo",
+                crate::host::shared_vm::operation!("osBindingUserInfo"),
+            ),
+            (
+                "getUptime",
+                crate::host::shared_vm::operation!("osBindingUptime"),
+            ),
+            (
+                "setPriority",
+                crate::host::shared_vm::operation!("osBindingSetPriority"),
+            ),
         ],
     )?;
     let endian = c.boolean(cfg!(target_endian = "big"));
@@ -63,7 +105,13 @@ fn build_os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(result)
 }
 fn build_credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let binding = binding(c, &[("getTempDir", crate::host::shared_vm::operation!("osBindingTempdir"))])?;
+    let binding = binding(
+        c,
+        &[(
+            "getTempDir",
+            crate::host::shared_vm::operation!("osBindingTempdir"),
+        )],
+    )?;
     let supported = c.boolean(cfg!(unix));
     define(c, binding, "implementsPosixCredentials", supported)?;
     Ok(binding)
@@ -391,8 +439,7 @@ impl Drop for InterfaceList {
 /// libuv exposes exactly the six Ethernet address bytes.
 const LINK_LAYER_ADDRESS_BYTES: usize = 6;
 /// libuv reports only interfaces that are up and have allocated resources.
-const REQUIRED_INTERFACE_FLAGS: libc::c_uint =
-    (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_uint;
+const REQUIRED_INTERFACE_FLAGS: libc::c_uint = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_uint;
 /// Node omits `scopeid` for addresses that carry no IPv6 scope.
 const NO_INTERFACE_SCOPE: f64 = -1.0;
 
@@ -520,9 +567,7 @@ operation!(interfaces, c, args, {
                 unsafe { ipv6_text(entry.ifa_addr) },
                 unsafe { ipv6_text(entry.ifa_netmask) },
                 "IPv6",
-                f64::from(unsafe {
-                    (*entry.ifa_addr.cast::<libc::sockaddr_in6>()).sin6_scope_id
-                }),
+                f64::from(unsafe { (*entry.ifa_addr.cast::<libc::sockaddr_in6>()).sin6_scope_id }),
             ),
             _ => continue,
         };
@@ -601,9 +646,7 @@ operation!(interfaces, c, args, {
                 unsafe { ipv6_text(entry.ifa_addr) },
                 unsafe { ipv6_text(entry.ifa_netmask) },
                 "IPv6",
-                f64::from(unsafe {
-                    (*entry.ifa_addr.cast::<libc::sockaddr_in6>()).sin6_scope_id
-                }),
+                f64::from(unsafe { (*entry.ifa_addr.cast::<libc::sockaddr_in6>()).sin6_scope_id }),
             ),
             // `AF_LINK` entries only carry the physical address materialised above.
             _ => continue,

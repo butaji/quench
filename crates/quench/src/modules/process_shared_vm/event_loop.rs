@@ -1,7 +1,7 @@
 //! The Node event loop: finishing a run, polling I/O, waiting for work and the handles that keep the loop alive.
 
-use crate::modules::js::node_state;
 use super::*;
+use crate::modules::js::node_state;
 
 pub(crate) fn get_active_handles(
     context: &mut NativeContext<'_>,
@@ -39,16 +39,12 @@ pub(crate) fn get_active_network_resources(
         + state
             .net_closing_sockets
             .keys()
-            .filter(|id| {
-                crate::modules::net_shared_vm::socket_has_ref(&tcp, **id) == Some(true)
-            })
+            .filter(|id| crate::modules::net_shared_vm::socket_has_ref(&tcp, **id) == Some(true))
             .count();
     let active_servers = state
         .net_servers
         .keys()
-        .filter(|id| {
-            crate::modules::net_shared_vm::listener_has_ref(&tcp, **id) == Some(true)
-        })
+        .filter(|id| crate::modules::net_shared_vm::listener_has_ref(&tcp, **id) == Some(true))
         .count();
     let mut resources = Vec::with_capacity(active_sockets + active_servers);
     for _ in 0..active_sockets {
@@ -103,7 +99,9 @@ pub(crate) fn finish_execution(
             drop(span);
             emitted?;
             drain_shared_jobs(runtime, program, &state)?;
-            if process_control.requested_exit_code().is_some() || !has_referenced_shared_work(&state) {
+            if process_control.requested_exit_code().is_some()
+                || !has_referenced_shared_work(&state)
+            {
                 return Ok(());
             }
         }
@@ -218,15 +216,18 @@ fn poll_io(
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
 ) -> Result<bool, String> {
     let mut progressed = false;
-    let mut settle = |runtime: &mut quench_runtime::Runtime<NodeHost>, ran: bool| -> Result<(), String> {
-        if ran {
-            progressed = true;
-            drain_shared_jobs(runtime, program, shared_state)?;
-        }
-        Ok(())
-    };
+    let mut settle =
+        |runtime: &mut quench_runtime::Runtime<NodeHost>, ran: bool| -> Result<(), String> {
+            if ran {
+                progressed = true;
+                drain_shared_jobs(runtime, program, shared_state)?;
+            }
+            Ok(())
+        };
     // A build-time evaluation ends where the run would first wait for stdin (`aot::prefix`).
-    if crate::aot::prefix::armed() && crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin) {
+    if crate::aot::prefix::armed()
+        && crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
+    {
         return Err(crate::aot::prefix::reach_wait(runtime, program));
     }
     let ran = crate::modules::process_stdin_shared_vm::poll(runtime)?;
@@ -239,8 +240,14 @@ fn poll_io(
     // reach) and its module opened it (`SharedNodeState::poll_on`).
     let pollers = runtime.host_mut().capabilities().pollers;
     let opened = |slot: PollSlot| shared_state.borrow().poll_source(slot).is_some();
-    for (slot, poll) in [(PollSlot::ChildIpc, pollers.child_ipc), (PollSlot::Child, pollers.child_process), (PollSlot::Cares, pollers.carriers)] {
-        let Some(poll) = poll.filter(|_| opened(slot)) else { continue };
+    for (slot, poll) in [
+        (PollSlot::ChildIpc, pollers.child_ipc),
+        (PollSlot::Child, pollers.child_process),
+        (PollSlot::Cares, pollers.carriers),
+    ] {
+        let Some(poll) = poll.filter(|_| opened(slot)) else {
+            continue;
+        };
         let ran = poll(runtime, program)?;
         settle(runtime, ran)?;
     }
@@ -250,11 +257,19 @@ fn poll_io(
     // and every value is a root.
     if let Some(poll) = pollers.transport {
         let ran = poll(runtime, program)?;
-        runtime.collect_if_due(program).map_err(|error| error.to_string())?;
+        runtime
+            .collect_if_due(program)
+            .map_err(|error| error.to_string())?;
         settle(runtime, ran)?;
     }
-    for (slot, poll) in [(PollSlot::Napi, pollers.napi), (PollSlot::Worker, pollers.worker), (PollSlot::Dns, pollers.dns)] {
-        let Some(poll) = poll.filter(|_| opened(slot)) else { continue };
+    for (slot, poll) in [
+        (PollSlot::Napi, pollers.napi),
+        (PollSlot::Worker, pollers.worker),
+        (PollSlot::Dns, pollers.dns),
+    ] {
+        let Some(poll) = poll.filter(|_| opened(slot)) else {
+            continue;
+        };
         let ran = poll(runtime, program)?;
         settle(runtime, ran)?;
     }
@@ -286,13 +301,15 @@ fn poll_source(
 /// subsystems' poll interval.
 fn wait_for_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) {
     let next_timer = shared_state.borrow().scheduler.next_shared_timer_due();
-    let poll_interval = crate::modules::net_shared_vm::poll_interval().min(crate::modules::child_process_shared_vm::poll_interval());
+    let poll_interval = crate::modules::net_shared_vm::poll_interval()
+        .min(crate::modules::child_process_shared_vm::poll_interval());
     if let Some(due) = next_timer {
         if !has_polled_shared_work(shared_state) && quench_runtime::clock::skip_to(due) {
             return;
         }
     }
-    let until_timer = next_timer.map(|due| due.saturating_duration_since(quench_runtime::clock::instant_now()));
+    let until_timer =
+        next_timer.map(|due| due.saturating_duration_since(quench_runtime::clock::instant_now()));
     let wait = match until_timer {
         Some(delay) if !has_polled_shared_work(shared_state) => delay,
         Some(delay) => delay.min(poll_interval),
@@ -311,7 +328,9 @@ fn wait_for_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) {
     control.record_event_loop_idle(started.elapsed());
 }
 
-pub(super) fn has_referenced_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
+pub(super) fn has_referenced_shared_work(
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+) -> bool {
     has_polled_shared_work(shared_state)
         || shared_state.borrow().scheduler.has_refed_shared_timers()
         || shared_state
@@ -323,7 +342,9 @@ pub(super) fn has_referenced_shared_work(shared_state: &Rc<RefCell<crate::host::
 /// Whether referenced work other than timers and immediates is pending: work the loop polls
 /// for at the subsystems' poll interval. Without it the loop sleeps until the next timer.
 fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    if crate::modules::dns_shared_vm::has_work(shared_state) { return true; }
+    if crate::modules::dns_shared_vm::has_work(shared_state) {
+        return true;
+    }
     crate::modules::pipe_binding::has_work(&shared_state.borrow())
         || shared_state.borrow().udp.has_work()
         || shared_state.borrow().dns.has_work()

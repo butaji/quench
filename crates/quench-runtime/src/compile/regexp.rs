@@ -156,9 +156,10 @@ fn validate_braced_quantifier(pattern: &str) -> Result<(), String> {
         let quantifies_escaped_backslash =
             brace >= 2 && bytes[brace - 1] == b'\\' && bytes[brace - 2] == b'\\';
         if (brace == 0 || (is_atom_terminator(bytes[brace - 1]) && !quantifies_escaped_backslash))
-            && bytes[brace..].contains(&b'}') {
-                return Err(invalid_pattern());
-            }
+            && bytes[brace..].contains(&b'}')
+        {
+            return Err(invalid_pattern());
+        }
         index = brace + 1;
     }
     Ok(())

@@ -17,11 +17,16 @@ impl Vm {
         let key = super::super::module_graph::module_cache_key(&module.name, "javascript");
         let promise = &mut self.realm.promise;
         if promise.module_replacements.contains_key(&key)
-            || !promise.modules.get(&key).is_some_and(|record| record.phase() == super::super::module::ModulePhase::Evaluated)
+            || !promise.modules.get(&key).is_some_and(|record| {
+                record.phase() == super::super::module::ModulePhase::Evaluated
+            })
         {
             return false;
         }
-        let record = promise.modules.remove(&key).expect("an evaluated record was found");
+        let record = promise
+            .modules
+            .remove(&key)
+            .expect("an evaluated record was found");
         promise.module_replacements.insert(key, record);
         true
     }

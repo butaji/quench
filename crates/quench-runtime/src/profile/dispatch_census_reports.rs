@@ -20,7 +20,10 @@ impl Profile {
             eprint!("{{\"kind\":\"quench-dispatch-opcode-census-all\",\"counts\":{{");
             for (opcode, count) in counts.iter().enumerate() {
                 let separator = if opcode == 0 { "" } else { "," };
-                eprint!("{separator}\"{}\":{count}", crate::bytecode::Op::NAMES[opcode]);
+                eprint!(
+                    "{separator}\"{}\":{count}",
+                    crate::bytecode::Op::NAMES[opcode]
+                );
             }
             eprintln!("}}}}");
             return true;
@@ -147,7 +150,11 @@ impl Profile {
         // A program releases bytecode records after compiling them. The full
         // function/site report needs those records, but physical opcode and
         // pair counters remain available and can still be reported safely.
-        if program.functions.iter().any(|function| function.record().is_none()) {
+        if program
+            .functions
+            .iter()
+            .any(|function| function.record().is_none())
+        {
             self.report_released_program(program_id);
             return;
         }
@@ -352,7 +359,9 @@ impl Profile {
         regional::report_functions(self, program_id, program);
         #[cfg(feature = "profile-trace")]
         {
-            let path = crate::trace::Channel::ProfileTrace.value().unwrap_or("Quench.trace");
+            let path = crate::trace::Channel::ProfileTrace
+                .value()
+                .unwrap_or("Quench.trace");
             let mut data = b"P1TR\x01\0\0\0".to_vec();
             data.extend_from_slice(&self.trace);
             if let Err(error) = std::fs::write(path, data) {
@@ -373,7 +382,9 @@ impl Profile {
             .get(program_id as usize)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        eprint!("{{\"kind\":\"quench-profile-released-program\",\"program_id\":{program_id},\"opcodes\":{{");
+        eprint!(
+            "{{\"kind\":\"quench-profile-released-program\",\"program_id\":{program_id},\"opcodes\":{{"
+        );
         for (index, count) in opcodes.iter().enumerate() {
             if index != 0 {
                 eprint!(",");
@@ -382,7 +393,12 @@ impl Profile {
         }
         eprint!("}},\"pairs\":[");
         let mut first = true;
-        for (index, count) in pairs.iter().copied().enumerate().filter(|(_, count)| *count != 0) {
+        for (index, count) in pairs
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, count)| *count != 0)
+        {
             if !first {
                 eprint!(",");
             }

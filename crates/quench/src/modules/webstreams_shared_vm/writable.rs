@@ -2,60 +2,65 @@
 //! (`lib/internal/webstreams/writablestream.js`).
 
 use super::readable::field::{
-    CLOSED, CLOSED_PROMISE, CONTROLLER, HIGH_WATER_MARK, QUEUE, QUEUE_SIZE, SELF, SIZE, STARTED, STATE, STORED_ERROR,
-    STREAM,
+    CLOSED, CLOSED_PROMISE, CONTROLLER, HIGH_WATER_MARK, QUEUE, QUEUE_SIZE, SELF, SIZE, STARTED,
+    STATE, STORED_ERROR, STREAM,
 };
 use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
-    algorithm, arg, attach, callback, class, custom_inspect, deferred, dictionary, fail, flag, get,
-    install, install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list, literal, mark_handled,
-    num, optional, put, put_flag, put_num, record, rejected, rejected_with, released_error, resolved_undefined,
-    run_algorithm, settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon, Brand, ClassMember,
-    Context, Dictionary, Done, Outcome, WebError,
+    Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
+    callback, class, custom_inspect, deferred, dictionary, fail, flag, get, install,
+    install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list, literal,
+    mark_handled, num, optional, put, put_flag, put_num, record, rejected, rejected_with,
+    released_error, resolved_undefined, run_algorithm, settle_undefined, size_algorithm, slots,
+    state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "webWritable", [
-    Construct,
-    Locked,
-    Abort,
-    Close,
-    GetWriter,
-    Inspect,
-    IsErrored,
-    IsWritable,
-    WriterConstruct,
-    WriterClosed,
-    WriterDesiredSize,
-    WriterReady,
-    WriterAbort,
-    WriterClose,
-    WriterReleaseLock,
-    WriterWrite,
-    WriterInspect,
-    ControllerConstruct,
-    ControllerSignal,
-    ControllerError,
-    ControllerInspect,
-    ErrorFunction,
-    Nop,
-    StartFulfilled,
-    StartRejected,
-    WriteFulfilled,
-    WriteRejected,
-    CloseFulfilled,
-    CloseRejected,
-    AbortFulfilled,
-    AbortRejected,
-]);
+members!(
+    Member,
+    "webWritable",
+    [
+        Construct,
+        Locked,
+        Abort,
+        Close,
+        GetWriter,
+        Inspect,
+        IsErrored,
+        IsWritable,
+        WriterConstruct,
+        WriterClosed,
+        WriterDesiredSize,
+        WriterReady,
+        WriterAbort,
+        WriterClose,
+        WriterReleaseLock,
+        WriterWrite,
+        WriterInspect,
+        ControllerConstruct,
+        ControllerSignal,
+        ControllerError,
+        ControllerInspect,
+        ErrorFunction,
+        Nop,
+        StartFulfilled,
+        StartRejected,
+        WriteFulfilled,
+        WriteRejected,
+        CloseFulfilled,
+        CloseRejected,
+        AbortFulfilled,
+        AbortRejected,
+    ]
+);
 
 pub(crate) use super::states::WritableState as State;
 
 /// A writable stream's, writer's and controller's fields beyond the readable family's.
 pub(crate) mod field {
-    pub(crate) use crate::modules::keys::WRITER;
     pub(crate) use crate::modules::keys::BACKPRESSURE;
+    pub(crate) use crate::modules::keys::WRITER;
     pub(crate) const CLOSE_REQUEST: &str = "closeRequest";
     pub(crate) const IN_FLIGHT_WRITE: &str = "inFlightWriteRequest";
     pub(crate) const IN_FLIGHT_CLOSE: &str = "inFlightCloseRequest";
@@ -94,7 +99,11 @@ fn clear(c: &mut Context<'_>, object: RootId, name: &str) -> Done {
 fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome {
     let closed = deferred(c)?;
     let requests = list::new(c)?;
-    let stream = record(c, &[SELF, CLOSED_PROMISE, WRITE_REQUESTS], &[object, closed, requests])?;
+    let stream = record(
+        c,
+        &[SELF, CLOSED_PROMISE, WRITE_REQUESTS],
+        &[object, closed, requests],
+    )?;
     set_state(c, stream, State::Writable)?;
     put_flag(c, stream, BACKPRESSURE, false)?;
     attach(c, object, Brand::WritableStream, stream)?;
@@ -124,7 +133,8 @@ fn initialize_writer(c: &mut Context<'_>, object: RootId, stream: RootId) -> Out
     put(c, stream, WRITER, object)?;
     let (ready, closed) = match state(c, stream)? {
         State::Writable => {
-            let ready = if !close_queued_or_in_flight(c, stream)? && flag(c, stream, BACKPRESSURE)? {
+            let ready = if !close_queued_or_in_flight(c, stream)? && flag(c, stream, BACKPRESSURE)?
+            {
                 deferred(c)?
             } else {
                 resolved_undefined(c)?
@@ -180,7 +190,11 @@ pub(crate) fn abort(c: &mut Context<'_>, stream: RootId, reason: RootId) -> Outc
     let reason = if already { c.undefined() } else { reason };
     let promise = deferred(c)?;
     let already_value = c.boolean(already);
-    let request = record(c, &[PROMISE, REASON, WAS_ALREADY_ERRORING], &[promise, reason, already_value])?;
+    let request = record(
+        c,
+        &[PROMISE, REASON, WAS_ALREADY_ERRORING],
+        &[promise, reason, already_value],
+    )?;
     put(c, stream, PENDING_ABORT, request)?;
     if !already {
         start_erroring(c, stream, reason)?;
@@ -333,7 +347,14 @@ fn finish_erroring(c: &mut Context<'_>, stream: RootId) -> Done {
     let reason = get(c, pending, REASON)?;
     let result = run_algorithm(c, controller, ABORT, &[reason])?;
     clear_algorithms(c, controller)?;
-    upon(c, result, Some(Member::AbortFulfilled), Some(Member::AbortRejected), &[stream, promise]).map(drop)
+    upon(
+        c,
+        result,
+        Some(Member::AbortFulfilled),
+        Some(Member::AbortRejected),
+        &[stream, promise],
+    )
+    .map(drop)
 }
 
 fn deal_with_rejection(c: &mut Context<'_>, stream: RootId, error: RootId) -> Done {
@@ -343,7 +364,10 @@ fn deal_with_rejection(c: &mut Context<'_>, stream: RootId, error: RootId) -> Do
     finish_erroring(c, stream)
 }
 
-pub(crate) fn close_queued_or_in_flight(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
+pub(crate) fn close_queued_or_in_flight(
+    c: &mut Context<'_>,
+    stream: RootId,
+) -> Result<bool, RootedError> {
     Ok(present(c, stream, CLOSE_REQUEST)? || present(c, stream, IN_FLIGHT_CLOSE)?)
 }
 
@@ -441,7 +465,12 @@ pub(crate) fn writer_close(c: &mut Context<'_>, writer: RootId) -> Outcome {
 
 // ---- The controller
 
-fn controller_write(c: &mut Context<'_>, controller: RootId, chunk: RootId, chunk_size: RootId) -> Done {
+fn controller_write(
+    c: &mut Context<'_>,
+    controller: RootId,
+    chunk: RootId,
+    chunk_size: RootId,
+) -> Done {
     if let Err(failure) = super::attempt(enqueue_with_size(c, controller, chunk, chunk_size))? {
         return error_if_needed(c, controller, failure);
     }
@@ -460,7 +489,14 @@ fn process_write(c: &mut Context<'_>, controller: RootId, chunk: RootId) -> Done
     put(c, stream, IN_FLIGHT_WRITE, request)?;
     let object = get(c, controller, SELF)?;
     let written = run_algorithm(c, controller, WRITE, &[chunk, object])?;
-    upon(c, written, Some(Member::WriteFulfilled), Some(Member::WriteRejected), &[controller]).map(drop)
+    upon(
+        c,
+        written,
+        Some(Member::WriteFulfilled),
+        Some(Member::WriteRejected),
+        &[controller],
+    )
+    .map(drop)
 }
 
 fn process_close(c: &mut Context<'_>, controller: RootId) -> Done {
@@ -471,7 +507,14 @@ fn process_close(c: &mut Context<'_>, controller: RootId) -> Done {
     dequeue(c, controller)?;
     let closed = run_algorithm(c, controller, CLOSE, &[])?;
     clear_algorithms(c, controller)?;
-    upon(c, closed, Some(Member::CloseFulfilled), Some(Member::CloseRejected), &[stream]).map(drop)
+    upon(
+        c,
+        closed,
+        Some(Member::CloseFulfilled),
+        Some(Member::CloseRejected),
+        &[stream],
+    )
+    .map(drop)
 }
 
 fn desired_size(c: &mut Context<'_>, controller: RootId) -> Result<f64, RootedError> {
@@ -570,8 +613,13 @@ fn setup_controller(
     let queue = list::new(c)?;
     let family = crate::modules::events_shared_vm::event_family(c)?;
     let abort_controller_class = get(c, family, "abortControllerCtor")?;
-    let abort_controller = c.construct_rooted(abort_controller_class, abort_controller_class, &[])?;
-    let controller = record(c, &[STREAM, QUEUE, SIZE, ABORT_CONTROLLER], &[stream, queue, size, abort_controller])?;
+    let abort_controller =
+        c.construct_rooted(abort_controller_class, abort_controller_class, &[])?;
+    let controller = record(
+        c,
+        &[STREAM, QUEUE, SIZE, ABORT_CONTROLLER],
+        &[stream, queue, size, abort_controller],
+    )?;
     for &(name, value) in algorithms {
         put(c, controller, name, value)?;
     }
@@ -590,7 +638,13 @@ fn setup_controller(
     let started = start(c, object)?;
     let promise = deferred(c)?;
     c.resolve_promise_rooted(promise, started)?;
-    upon(c, promise, Some(Member::StartFulfilled), Some(Member::StartRejected), &[controller, stream])?;
+    upon(
+        c,
+        promise,
+        Some(Member::StartFulfilled),
+        Some(Member::StartRejected),
+        &[controller, stream],
+    )?;
     Ok(controller)
 }
 
@@ -612,8 +666,20 @@ pub(crate) fn create_writable(
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let stream = initialize_stream(c, object)?;
-    let algorithms = [(WRITE, write), (CLOSE, close_algorithm), (ABORT, abort_algorithm)];
-    setup_controller(c, stream, &algorithms, true, high_water_mark, size, |_, _| Ok(start))?;
+    let algorithms = [
+        (WRITE, write),
+        (CLOSE, close_algorithm),
+        (ABORT, abort_algorithm),
+    ];
+    setup_controller(
+        c,
+        stream,
+        &algorithms,
+        true,
+        high_water_mark,
+        size,
+        |_, _| Ok(start),
+    )?;
     Ok(stream)
 }
 
@@ -632,24 +698,51 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let high_water_mark = optional(c, strategy, HIGH_WATER_MARK)?;
     let high_water_mark = super::high_water_mark(c, high_water_mark, 1.0)?;
     let start = optional(c, sink, "start")?;
-    let mut algorithms = [(WRITE, sink), (CLOSE, sink), (ABORT, sink), (algorithm::SOURCE, sink)];
-    for (index, (member, name)) in [(WRITE, "sink.write"), (CLOSE, "sink.close"), (ABORT, "sink.abort")].into_iter().enumerate() {
-        algorithms[index].1 = if super::is_nullish(c, sink) { c.undefined() } else { callback(c, sink, member, name)? };
-    }
-    setup_controller(c, stream, &algorithms, false, high_water_mark, size, |c, controller| {
-        if c.truthy_rooted(start)? {
-            c.call_rooted(start, sink, &[controller])
+    let mut algorithms = [
+        (WRITE, sink),
+        (CLOSE, sink),
+        (ABORT, sink),
+        (algorithm::SOURCE, sink),
+    ];
+    for (index, (member, name)) in [
+        (WRITE, "sink.write"),
+        (CLOSE, "sink.close"),
+        (ABORT, "sink.abort"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        algorithms[index].1 = if super::is_nullish(c, sink) {
+            c.undefined()
         } else {
-            Ok(c.undefined())
-        }
-    })?;
+            callback(c, sink, member, name)?
+        };
+    }
+    setup_controller(
+        c,
+        stream,
+        &algorithms,
+        false,
+        high_water_mark,
+        size,
+        |c, controller| {
+            if c.truthy_rooted(start)? {
+                c.call_rooted(start, sink, &[controller])
+            } else {
+                Ok(c.undefined())
+            }
+        },
+    )?;
     Ok(c.undefined())
 }
 
 fn writer_of(c: &mut Context<'_>, this: RootId) -> Result<Result<RootId, RootId>, RootedError> {
     match state_of(c, this, Brand::Writer)? {
         Some(writer) => Ok(Ok(writer)),
-        None => Ok(Err(rejected_with(c, WebError::InvalidThis(Brand::Writer.name()))?)),
+        None => Ok(Err(rejected_with(
+            c,
+            WebError::InvalidThis(Brand::Writer.name()),
+        )?)),
     }
 }
 
@@ -661,7 +754,10 @@ fn bound_writer(c: &mut Context<'_>, this: RootId) -> Result<Result<RootId, Root
     };
     let stream = get(c, writer, STREAM)?;
     if is_undefined(c, stream) {
-        return Ok(Err(rejected_with(c, WebError::InvalidState("Writer is not bound to a WritableStream"))?));
+        return Ok(Err(rejected_with(
+            c,
+            WebError::InvalidState("Writer is not bound to a WritableStream"),
+        )?));
     }
     Ok(Ok(writer))
 }
@@ -683,21 +779,53 @@ const WRITER_MEMBERS: [ClassMember<Member>; 7] = [
     ClassMember::Method("write", Member::WriterWrite, 0),
 ];
 
-const CONTROLLER_MEMBERS: [ClassMember<Member>; 2] =
-    [ClassMember::Getter("signal", Member::ControllerSignal), ClassMember::Method("error", Member::ControllerError, 0)];
+const CONTROLLER_MEMBERS: [ClassMember<Member>; 2] = [
+    ClassMember::Getter("signal", Member::ControllerSignal),
+    ClassMember::Method("error", Member::ControllerError, 0),
+];
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
-    let stream = class(c, Brand::WritableStream, Member::Construct, 0, Member::Inspect)?;
+    let stream = class(
+        c,
+        Brand::WritableStream,
+        Member::Construct,
+        0,
+        Member::Inspect,
+    )?;
     let prototype = get(c, stream, "prototype")?;
     install(c, prototype, &STREAM_MEMBERS)?;
-    install_symbol_getter(c, prototype, key::IS_ERRORED, Member::IsErrored, "get [nodejs.stream.errored]")?;
-    install_symbol_getter(c, prototype, key::IS_WRITABLE, Member::IsWritable, "get [nodejs.stream.writable]")?;
+    install_symbol_getter(
+        c,
+        prototype,
+        key::IS_ERRORED,
+        Member::IsErrored,
+        "get [nodejs.stream.errored]",
+    )?;
+    install_symbol_getter(
+        c,
+        prototype,
+        key::IS_WRITABLE,
+        Member::IsWritable,
+        "get [nodejs.stream.writable]",
+    )?;
     put(c, table, Brand::WritableStream.name(), stream)?;
-    let writer = class(c, Brand::Writer, Member::WriterConstruct, 1, Member::WriterInspect)?;
+    let writer = class(
+        c,
+        Brand::Writer,
+        Member::WriterConstruct,
+        1,
+        Member::WriterInspect,
+    )?;
     let prototype = get(c, writer, "prototype")?;
     install(c, prototype, &WRITER_MEMBERS)?;
     put(c, table, Brand::Writer.name(), writer)?;
-    let controller = class(c, Brand::WritableController, Member::ControllerConstruct, 0, Member::ControllerInspect)?;
+    let controller = class(
+        c,
+        Brand::WritableController,
+        Member::ControllerConstruct,
+        0,
+        Member::ControllerInspect,
+    )?;
     let prototype = get(c, controller, "prototype")?;
     install(c, prototype, &CONTROLLER_MEMBERS)?;
     put(c, table, Brand::WritableController.name(), controller)
@@ -747,7 +875,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::IsErrored | Member::IsWritable => {
             let stream = slots(c, this)?;
-            let wanted = if member == Member::IsErrored { State::Errored } else { State::Writable };
+            let wanted = if member == Member::IsErrored {
+                State::Errored
+            } else {
+                State::Writable
+            };
             let value = state(c, stream)? == wanted;
             Ok(c.boolean(value))
         }
@@ -755,20 +887,34 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             super::require_new(c, Brand::Writer.name())?;
             let stream = arg(c, args, 0);
             let Some(stream) = state_of(c, stream, Brand::WritableStream)? else {
-                return Err(throw(c, WebError::ArgType("stream", "WritableStream", stream)));
+                return Err(throw(
+                    c,
+                    WebError::ArgType("stream", "WritableStream", stream),
+                ));
             };
             initialize_writer(c, this, stream)?;
             Ok(c.undefined())
         }
         Member::WriterClosed | Member::WriterReady => match writer_of(c, this)? {
-            Ok(writer) => get(c, writer, if member == Member::WriterClosed { CLOSED } else { READY }),
+            Ok(writer) => get(
+                c,
+                writer,
+                if member == Member::WriterClosed {
+                    CLOSED
+                } else {
+                    READY
+                },
+            ),
             Err(rejection) => Ok(rejection),
         },
         Member::WriterDesiredSize => {
             let writer = this_state(c, this, Brand::Writer)?;
             let stream = get(c, writer, STREAM)?;
             if is_undefined(c, stream) {
-                return Err(throw(c, WebError::InvalidState("Writer is not bound to a WritableStream")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Writer is not bound to a WritableStream"),
+                ));
             }
             writer_desired_size(c, writer)
         }
@@ -784,7 +930,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             Ok(writer) => {
                 let stream = get(c, writer, STREAM)?;
                 if close_queued_or_in_flight(c, stream)? {
-                    return rejected_with(c, WebError::InvalidState("Failure to close WritableStream"));
+                    return rejected_with(
+                        c,
+                        WebError::InvalidState("Failure to close WritableStream"),
+                    );
                 }
                 writer_close(c, writer)
             }
@@ -809,13 +958,20 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let writer = this_state(c, this, Brand::Writer)?;
             let stream = get(c, writer, STREAM)?;
             let (stream_object, desired) = if is_undefined(c, stream) {
-                return Err(throw(c, WebError::InvalidState("Writer is not bound to a WritableStream")));
+                return Err(throw(
+                    c,
+                    WebError::InvalidState("Writer is not bound to a WritableStream"),
+                ));
             } else {
                 (get(c, stream, SELF)?, writer_desired_size(c, writer)?)
             };
             let closed = get(c, writer, CLOSED)?;
             let ready = get(c, writer, READY)?;
-            let data = literal(c, &["stream", "close", "ready", "desiredSize"], &[stream_object, closed, ready, desired])?;
+            let data = literal(
+                c,
+                &["stream", "close", "ready", "desiredSize"],
+                &[stream_object, closed, ready, desired],
+            )?;
             custom_inspect(c, this, Brand::Writer.name(), data, args)
         }
         Member::ControllerConstruct => {

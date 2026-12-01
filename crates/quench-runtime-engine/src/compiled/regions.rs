@@ -13,7 +13,9 @@ use quench_runtime::staged::region::{Access, Mutability, Region};
 /// reorders it past accesses to other regions, and where nothing changes the memory while code
 /// runs, readonly and movable so it hoists and merges freely.
 pub(crate) fn flags(access: Access) -> MemFlagsData {
-    let tagged = MemFlagsData::new().with_notrap().with_aligned()
+    let tagged = MemFlagsData::new()
+        .with_notrap()
+        .with_aligned()
         .with_alias_region(Some(AliasRegion::from_u32(access.region as u32)));
     match access.mutability {
         Mutability::Mutable => tagged,
@@ -32,7 +34,11 @@ pub(crate) fn declare_regions(function: &mut ir::Function) {
             user_id: *region as u32,
             description: format!("{region:?}").into(),
         });
-        debug_assert_eq!(handle.as_u32(), *region as u32, "regions are declared in order");
+        debug_assert_eq!(
+            handle.as_u32(),
+            *region as u32,
+            "regions are declared in order"
+        );
     }
 }
 
@@ -67,7 +73,10 @@ mod tests {
             for access in [region.mutable(), region.readonly()] {
                 let data = flags(access);
                 assert!(data.notrap() && data.aligned());
-                assert_eq!(data.alias_region(), Some(AliasRegion::from_u32(*region as u32)));
+                assert_eq!(
+                    data.alias_region(),
+                    Some(AliasRegion::from_u32(*region as u32))
+                );
             }
         }
     }

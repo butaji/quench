@@ -1,12 +1,14 @@
 //! Wasm JIT modes: root and selective compile switches, their test overrides and the root opt level.
 
-
 pub(super) fn jit_root_override() -> Result<Option<usize>, ()> {
     #[cfg(test)]
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
         return Ok(mode.root);
     }
-    quench_runtime::trace::Dev::WasmRoot.value().map(|root| root.parse::<usize>().map_err(|_| ())).transpose()
+    quench_runtime::trace::Dev::WasmRoot
+        .value()
+        .map(|root| root.parse::<usize>().map_err(|_| ()))
+        .transpose()
 }
 
 /// Whether Wasm modules stay selective for good, compiling only their hot roots
@@ -103,7 +105,10 @@ pub(super) fn jit_root_opt_level(root: Option<usize>, root_only: bool) -> Result
     if root.is_none() {
         return Ok("speed");
     }
-    parse_jit_root_opt_level(root_only, quench_runtime::trace::Dev::WasmRootOptLevel.value())
+    parse_jit_root_opt_level(
+        root_only,
+        quench_runtime::trace::Dev::WasmRootOptLevel.value(),
+    )
 }
 
 fn parse_jit_root_opt_level(root_only: bool, level: Option<&str>) -> Result<&'static str, ()> {

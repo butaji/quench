@@ -1,5 +1,5 @@
-use std::cmp::Ordering;
 use crate::heap::ProtoLink;
+use std::cmp::Ordering;
 
 impl Vm {
     pub(super) fn compare_relational(
@@ -18,8 +18,7 @@ impl Vm {
             left,
             right,
             |vm, left, right| {
-                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right))
-                {
+                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right)) {
                     return Ok(operator.matches(left.order(&right)));
                 }
                 if let Some(ordering) = compare_bigint_string(&vm.heap, left, right) {
@@ -84,8 +83,7 @@ impl Vm {
                 return Ok(!matches!(vm.heap.get(object), Some(Cell::Proxy { .. }))
                     && vm.symbol_property(object, key).is_some());
             }
-            if let Some((target, handler)) = vm.proxy_parts(object)
-            {
+            if let Some((target, handler)) = vm.proxy_parts(object) {
                 if handler.is_null() {
                     return Err(vm.type_error(p, "cannot access a revoked proxy".into()));
                 }
@@ -171,8 +169,14 @@ impl Vm {
     /// it materializes, so presence needs no materialization. An index key, which elements
     /// may hold outside the shape, and an arguments object, which maps its indices, give
     /// `None`, as does any other object: [[GetOwnProperty]] answers them.
-    pub(super) fn shape_own_presence(&self, object: Value, atom: crate::bytecode::Atom) -> Option<bool> {
-        if self.atom_class(atom).contains(super::object::AtomClass::ARRAY_INDEX)
+    pub(super) fn shape_own_presence(
+        &self,
+        object: Value,
+        atom: crate::bytecode::Atom,
+    ) -> Option<bool> {
+        if self
+            .atom_class(atom)
+            .contains(super::object::AtomClass::ARRAY_INDEX)
             || self.heap.ordinary_object(object)?.is_arguments_object()
         {
             return None;
@@ -193,7 +197,9 @@ impl Vm {
         let _stack = self.enter_stack()?;
         self.with_call_roots([value, constructor], |vm| {
             if !vm.is_object_like(constructor) {
-                return Err(vm.type_error(p, "right-hand side of 'instanceof' is not an object".into()));
+                return Err(
+                    vm.type_error(p, "right-hand side of 'instanceof' is not an object".into())
+                );
             }
             if let Some(has_instance) = vm.well_known_symbols.get(WellKnownSymbol::HasInstance) {
                 let method = vm.get_index(p, constructor, has_instance)?;
@@ -206,7 +212,9 @@ impl Vm {
                 }
             }
             if !vm.is_function(constructor) {
-                return Err(vm.type_error(p, "right-hand side of 'instanceof' is not callable".into()));
+                return Err(
+                    vm.type_error(p, "right-hand side of 'instanceof' is not callable".into())
+                );
             }
             vm.ordinary_has_instance(p, constructor, value)
         })
@@ -219,11 +227,7 @@ impl Vm {
     /// an ordinary data read that runs no guest code and cannot throw; `None` leaves any other
     /// case, unobserved, to the general path.
     #[inline(always)]
-    pub fn ordinary_instanceof(
-        &mut self,
-        value: Value,
-        constructor: Value,
-    ) -> Option<bool> {
+    pub fn ordinary_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
         match self.steady_instanceof(value, constructor) {
             Some(holds) => Some(holds),
             None => self.ordinary_instanceof_walk(value, constructor),
@@ -249,7 +253,8 @@ impl Vm {
     /// Whether `value` is a primitive for `instanceof`: outside the heap, or a string.
     #[inline(always)]
     fn primitive_instance(value: Value, heap: &crate::heap::Heap) -> bool {
-        value.direct_object_index().is_none() && (value.heap_index().is_none() || heap.is_string(value))
+        value.direct_object_index().is_none()
+            && (value.heap_index().is_none() || heap.is_string(value))
     }
 
     /// The encoded link of `constructor`'s `prototype` object where the steady case holds:
@@ -261,9 +266,11 @@ impl Vm {
         if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
             return None;
         }
-        let (shape, slot) = self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
+        let (shape, slot) =
+            self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
         if shape != object.shape()
-            || object.proto_link() != self.instanceof_has_instance_link && !self.remembers_inheriting_holder(object.proto())
+            || object.proto_link() != self.instanceof_has_instance_link
+                && !self.remembers_inheriting_holder(object.proto())
         {
             return None;
         }
@@ -283,7 +290,12 @@ impl Vm {
     #[inline(always)]
     pub fn record_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
         let proof = &self.instanceof_proofs[instanceof_holder_index(constructor)];
-        if proof.0 != constructor || !proof.2.as_ref().is_some_and(|(watch, cell)| watch.is_published() && cell.holds()) {
+        if proof.0 != constructor
+            || !proof
+                .2
+                .as_ref()
+                .is_some_and(|(watch, cell)| watch.is_published() && cell.holds())
+        {
             return None;
         }
         let target = proof.1;
@@ -310,7 +322,12 @@ impl Vm {
     #[inline(always)]
     pub fn proved_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
         let proof = &self.instanceof_proofs[instanceof_holder_index(constructor)];
-        if proof.0 != constructor || !proof.2.as_ref().is_some_and(|(watch, cell)| watch.is_published() && cell.holds()) {
+        if proof.0 != constructor
+            || !proof
+                .2
+                .as_ref()
+                .is_some_and(|(watch, cell)| watch.is_published() && cell.holds())
+        {
             return self.prove_instanceof(value, constructor);
         }
         let target = proof.1;
@@ -325,18 +342,25 @@ impl Vm {
     fn prove_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
         let holds = self.steady_instanceof(value, constructor)?;
         if let Some(target) = self.steady_instanceof_target(constructor)
-            && let Some((shape, link)) = self.heap.function(constructor).map(|function| (function.object.exact_shape(), function.object.proto_link()))
+            && let Some((shape, link)) = self
+                .heap
+                .function(constructor)
+                .map(|function| (function.object.exact_shape(), function.object.proto_link()))
             && let Some(chain) = self.inheriting_cell(link)
         {
             self.heap.mark_prototype(constructor);
             let watch = crate::code_dependencies::new_dependency();
             let code: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = watch.clone();
             // The mark may have changed the exact shape the subscription names.
-            let shape = self.heap.function(constructor).map_or(shape, |function| function.object.exact_shape());
+            let shape = self
+                .heap
+                .function(constructor)
+                .map_or(shape, |function| function.object.exact_shape());
             // The constructor's own values and layout retire the watch; the chain it inherits
             // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
             if crate::heap::hold_prototype_values(shape, &code) {
-                self.instanceof_proofs[instanceof_holder_index(constructor)] = (constructor, target, Some((watch, chain)));
+                self.instanceof_proofs[instanceof_holder_index(constructor)] =
+                    (constructor, target, Some((watch, chain)));
             }
         }
         Some(holds)
@@ -383,9 +407,11 @@ impl Vm {
             None => {
                 let slot = self.instanceof_constructor_slot(constructor)?;
                 if !self.shape_is_dictionary(shape) {
-                    self.instanceof_constructor_layouts[instanceof_layout_index(shape)] = Some((shape, slot));
+                    self.instanceof_constructor_layouts[instanceof_layout_index(shape)] =
+                        Some((shape, slot));
                 }
-                self.heap.property_get(self.object_data(constructor)?, slot)?
+                self.heap
+                    .property_get(self.object_data(constructor)?, slot)?
             }
         };
         if !self.inherits_native_has_instance(holder) {
@@ -404,7 +430,10 @@ impl Vm {
                 Some(object) => object.proto(),
                 None => match self.heap.get(current) {
                     Some(Cell::Proxy { .. }) => return None,
-                    _ => self.heap.object(current).map_or(Value::NULL, |object| object.proto()),
+                    _ => self
+                        .heap
+                        .object(current)
+                        .map_or(Value::NULL, |object| object.proto()),
                 },
             };
             if next.is_null() {
@@ -475,10 +504,13 @@ impl Vm {
         match self.symbol_load_proofs.answer(layout, key) {
             Some(SymbolLoadAnswer::Own(_)) => Some(true),
             Some(SymbolLoadAnswer::Absent) if !side => Some(false),
-            Some(SymbolLoadAnswer::Inherited { .. } | SymbolLoadAnswer::Getter { .. }) if !side => Some(true),
+            Some(SymbolLoadAnswer::Inherited { .. } | SymbolLoadAnswer::Getter { .. }) if !side => {
+                Some(true)
+            }
             Some(_) => None,
             None => match self.prove_load(object, key) {
-                super::object_get::ProvedLoad::Value(_) | super::object_get::ProvedLoad::Getter(_) => Some(true),
+                super::object_get::ProvedLoad::Value(_)
+                | super::object_get::ProvedLoad::Getter(_) => Some(true),
                 super::object_get::ProvedLoad::Absent => Some(false),
                 super::object_get::ProvedLoad::Unproved => None,
             },
@@ -502,7 +534,6 @@ impl Vm {
         self.instanceof_inheriting_holders[instanceof_holder_index(holder)]
             .is_some_and(|(held, cell)| held == holder && cell.holds())
     }
-
 }
 
 fn compare_numbers(left: f64, right: f64, operator: super::operations::RelationalOperator) -> bool {
@@ -527,7 +558,11 @@ fn compare_bigint_string(heap: &Heap, left: Value, right: Value) -> Option<Optio
 /// The ordering of two BigInt values, or of a BigInt and a Number (`None` for a NaN
 /// Number); `None` outside those pairs. Shared by the relational operators and by
 /// `bigint_relation`, the fast path of the operators in `dispatch_fast`.
-pub(super) fn compare_bigint_values(heap: &Heap, left: Value, right: Value) -> Option<Option<Ordering>> {
+pub(super) fn compare_bigint_values(
+    heap: &Heap,
+    left: Value,
+    right: Value,
+) -> Option<Option<Ordering>> {
     match (
         heap.get(left),
         heap.get(right),
@@ -538,9 +573,9 @@ pub(super) fn compare_bigint_values(heap: &Heap, left: Value, right: Value) -> O
         (Some(Cell::BigInt(bigint)), _, _, Some(number)) => {
             Some(crate::staged::bigint_small::number_ordering(bigint, number))
         }
-        (_, Some(Cell::BigInt(bigint)), Some(number), _) => {
-            Some(crate::staged::bigint_small::number_ordering(bigint, number).map(Ordering::reverse))
-        }
+        (_, Some(Cell::BigInt(bigint)), Some(number), _) => Some(
+            crate::staged::bigint_small::number_ordering(bigint, number).map(Ordering::reverse),
+        ),
         _ => None,
     }
 }
@@ -554,5 +589,7 @@ pub(super) fn instanceof_layout_index(shape: u32) -> usize {
 /// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its cell.
 #[inline(always)]
 fn instanceof_holder_index(holder: Value) -> usize {
-    holder.heap_index().map_or(0, |index| index as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS)
+    holder
+        .heap_index()
+        .map_or(0, |index| index as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS)
 }

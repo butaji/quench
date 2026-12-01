@@ -7,7 +7,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static EXITS: [AtomicU64; OPCODE_COUNT] = [const { AtomicU64::new(0) }; OPCODE_COUNT];
 static REPORT: std::sync::Once = std::sync::Once::new();
 
-pub(super) enum CaptureEvent { LaneHit, LaneMiss, WalkHit, WalkMiss }
+pub(super) enum CaptureEvent {
+    LaneHit,
+    LaneMiss,
+    WalkHit,
+    WalkMiss,
+}
 
 impl CaptureEvent {
     fn counter(&self) -> (&'static str, &'static AtomicU64) {
@@ -49,7 +54,8 @@ static DISPATCH_OPS: [AtomicU64; OPCODE_COUNT] = [const { AtomicU64::new(0) }; O
 
 static CALL_TARGET_SAMPLE: AtomicU64 = AtomicU64::new(0);
 /// Exact, opt-in census of the general dispatch loop's in-loop call-target probe.
-static CALL_ELIGIBILITY: [AtomicU64; CallEligibility::NAMES.len()] = [const { AtomicU64::new(0) }; CallEligibility::NAMES.len()];
+static CALL_ELIGIBILITY: [AtomicU64; CallEligibility::NAMES.len()] =
+    [const { AtomicU64::new(0) }; CallEligibility::NAMES.len()];
 static CALL_TARGETS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<(u32, u32, u32), CallTargetProfile>>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
@@ -112,7 +118,8 @@ impl CallEligibility {
     ];
 }
 
-const _: () = assert!(CallEligibility::UnsupportedCallPlan as usize + 1 == CallEligibility::NAMES.len());
+const _: () =
+    assert!(CallEligibility::UnsupportedCallPlan as usize + 1 == CallEligibility::NAMES.len());
 
 /// Record an in-loop call-target probe outcome.
 pub(super) fn call_eligibility(outcome: CallEligibility) {
@@ -157,7 +164,10 @@ pub(super) fn record_detail_args(detail: std::fmt::Arguments<'_>) {
 /// Counts one exit by a description of its operands (operator and value kinds).
 pub(super) fn record_detail(detail: String) {
     let mut details = DETAILS.lock().expect("lane exit details");
-    *details.get_or_insert_with(Default::default).entry(detail).or_default() += 1;
+    *details
+        .get_or_insert_with(Default::default)
+        .entry(detail)
+        .or_default() += 1;
 }
 
 /// Record one executed lane instruction of `op`.
@@ -179,7 +189,12 @@ pub(super) fn record(op: Op) {
 }
 
 extern "C" fn report() {
-    for event in [CaptureEvent::LaneHit, CaptureEvent::LaneMiss, CaptureEvent::WalkHit, CaptureEvent::WalkMiss] {
+    for event in [
+        CaptureEvent::LaneHit,
+        CaptureEvent::LaneMiss,
+        CaptureEvent::WalkHit,
+        CaptureEvent::WalkMiss,
+    ] {
         let (name, counter) = event.counter();
         eprintln!("capture {name}: {}", counter.load(Ordering::Relaxed));
     }
@@ -195,7 +210,9 @@ extern "C" fn report() {
     if let Some(probes) = FIELD_PROBES.lock().expect("field probe census").as_ref() {
         let mut probes: Vec<_> = probes.iter().collect();
         probes.sort_unstable_by_key(|(_, count)| std::cmp::Reverse(**count));
-        eprintln!("field cache probes (program,function,pc,field_site,cache_site,atom,part,outcome):");
+        eprintln!(
+            "field cache probes (program,function,pc,field_site,cache_site,atom,part,outcome):"
+        );
         for (key, count) in probes.into_iter().take(REPORTED_DETAILS) {
             eprintln!("  {count:>12} {key:?}");
         }
@@ -336,7 +353,11 @@ pub(super) fn count_record(address: usize, record_size: usize) {
         } else {
             census.lane[index] += 1;
         }
-        let Some(&op) = census.view_ops.get(&start).and_then(|ops| ops.get((address - start) / record_size)) else {
+        let Some(&op) = census
+            .view_ops
+            .get(&start)
+            .and_then(|ops| ops.get((address - start) / record_size))
+        else {
             return;
         };
         if census.op_counts.is_empty() {
@@ -344,7 +365,10 @@ pub(super) fn count_record(address: usize, record_size: usize) {
         }
         census.op_counts[op as usize] += 1;
         if let Some(previous) = census.previous_op.replace(op) {
-            *census.pair_counts.entry((previous as usize, op as usize)).or_default() += 1;
+            *census
+                .pair_counts
+                .entry((previous as usize, op as usize))
+                .or_default() += 1;
         }
     });
 }
@@ -384,19 +408,35 @@ const REPORTED_RECORDS: usize = 600;
 extern "C" fn report_functions() {
     with_functions(|census| {
         let mut rows: Vec<_> = (0..census.labels.len())
-            .map(|index| (census.lane[index] + census.general[index], census.lane[index], census.general[index], &census.labels[index]))
+            .map(|index| {
+                (
+                    census.lane[index] + census.general[index],
+                    census.lane[index],
+                    census.general[index],
+                    &census.labels[index],
+                )
+            })
             .collect();
         rows.sort_unstable_by(|a, b| b.0.cmp(&a.0));
         let total: u64 = rows.iter().map(|row| row.0).sum();
         let general: u64 = rows.iter().map(|row| row.2).sum();
         eprintln!("function census: {total} instructions, {general} general");
-        let mut ops: Vec<_> = census.op_counts.iter().enumerate().filter(|(_, count)| **count > 0).collect();
+        let mut ops: Vec<_> = census
+            .op_counts
+            .iter()
+            .enumerate()
+            .filter(|(_, count)| **count > 0)
+            .collect();
         ops.sort_unstable_by(|a, b| b.1.cmp(a.1));
         for (op, count) in ops.into_iter().take(REPORTED_DISPATCHES) {
             eprintln!("  lane op {count:>12} {}", opcode_name(op));
         }
-        let mut general_ops: Vec<_> =
-            census.general_op_counts.iter().enumerate().filter(|(_, count)| **count > 0).collect();
+        let mut general_ops: Vec<_> = census
+            .general_op_counts
+            .iter()
+            .enumerate()
+            .filter(|(_, count)| **count > 0)
+            .collect();
         general_ops.sort_unstable_by(|a, b| b.1.cmp(a.1));
         for (op, count) in general_ops.into_iter().take(REPORTED_DISPATCHES) {
             eprintln!("  general op {count:>12} {}", opcode_name(op));
@@ -404,19 +444,32 @@ extern "C" fn report_functions() {
         let mut pairs: Vec<_> = census.pair_counts.iter().collect();
         pairs.sort_unstable_by(|a, b| b.1.cmp(a.1));
         for ((first, second), count) in pairs.into_iter().take(REPORTED_DISPATCHES) {
-            eprintln!("  lane pair {count:>12} {} -> {}", opcode_name(*first), opcode_name(*second));
+            eprintln!(
+                "  lane pair {count:>12} {} -> {}",
+                opcode_name(*first),
+                opcode_name(*second)
+            );
         }
         for (sum, lane, general, label) in rows.into_iter().take(REPORTED_FUNCTIONS) {
             eprintln!("  {sum:>12} lane={lane:>11} general={general:>10} {label}");
         }
         let record_size = std::mem::size_of::<crate::vm::engine_types::LaneInstruction>();
-        let mut records: Vec<_> = census.records.iter().map(|(address, count)| (*count, *address)).collect();
+        let mut records: Vec<_> = census
+            .records
+            .iter()
+            .map(|(address, count)| (*count, *address))
+            .collect();
         records.sort_unstable_by(|a, b| b.cmp(a));
         eprintln!("record census:");
         for (count, address) in records.into_iter().take(REPORTED_RECORDS) {
             let at = census.views.partition_point(|view| view.0 <= address);
-            if let Some(&(start, _, index)) = at.checked_sub(1).and_then(|at| census.views.get(at)) {
-                eprintln!("  {count:>12} {} @{}", census.labels[index], (address - start) / record_size);
+            if let Some(&(start, _, index)) = at.checked_sub(1).and_then(|at| census.views.get(at))
+            {
+                eprintln!(
+                    "  {count:>12} {} @{}",
+                    census.labels[index],
+                    (address - start) / record_size
+                );
             }
         }
     });
@@ -425,14 +478,27 @@ extern "C" fn report_functions() {
 impl super::Vm {
     /// Records a guarded native call's kind (a host function by its name), argument count and
     /// the string lengths of its receiver and first argument.
-    pub(super) fn record_native_call(&self, native: crate::heap::Native, callee: crate::Value, this: crate::Value, args: &[crate::Value]) {
+    pub(super) fn record_native_call(
+        &self,
+        native: crate::heap::Native,
+        callee: crate::Value,
+        this: crate::Value,
+        args: &[crate::Value],
+    ) {
         let name = if native == crate::heap::Native::HostFunction {
-            format!("host {}", self.host_function_name(callee).unwrap_or_default())
+            format!(
+                "host {}",
+                self.host_function_name(callee).unwrap_or_default()
+            )
         } else {
             format!("{native:?}")
         };
         let units = |value: crate::Value| self.heap.string(value).map(|text| text.len());
-        record_detail(format!("native-call {name} argc={} receiver_units={:?} arg0_units={:?}",
-            args.len(), units(this), args.first().and_then(|value| units(*value))));
+        record_detail(format!(
+            "native-call {name} argc={} receiver_units={:?} arg0_units={:?}",
+            args.len(),
+            units(this),
+            args.first().and_then(|value| units(*value))
+        ));
     }
 }

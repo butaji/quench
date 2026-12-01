@@ -1,5 +1,5 @@
-use crate::temporal_date::{self, IsoDate};
 use crate::intl_prelude::*;
+use crate::temporal_date::{self, IsoDate};
 
 use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_MONTHS_FIELD, DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD,
@@ -10,8 +10,8 @@ use options::{
     year_month_difference_settings,
 };
 use rounding::{
-    DateRoundingMode, is_trunc, parse_date_rounding_mode, round_date_difference,
-    round_date_scalar, without_negative_zero,
+    DateRoundingMode, is_trunc, parse_date_rounding_mode, round_date_difference, round_date_scalar,
+    without_negative_zero,
 };
 
 mod options;
@@ -181,7 +181,14 @@ impl Vm {
             && settings.increment == 1.0
             && is_trunc(settings.rounding_mode)
         {
-            return self.calendar_date_difference(p, native, start, end, &calendar, settings.largest);
+            return self.calendar_date_difference(
+                p,
+                native,
+                start,
+                end,
+                &calendar,
+                settings.largest,
+            );
         }
         let mut fields = iso_date_difference(start, end, settings.largest)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
@@ -317,15 +324,12 @@ fn year_month_total_months(start: (i32, u32, u32), end: (i32, u32, u32), native:
     } else {
         1.0
     };
-    ((end.0 - start.0) * crate::temporal_date::ISO_MONTHS_PER_YEAR + end.1 as i32
-        - start.1 as i32) as f64
+    ((end.0 - start.0) * crate::temporal_date::ISO_MONTHS_PER_YEAR + end.1 as i32 - start.1 as i32)
+        as f64
         * direction
 }
 
-fn year_month_difference_fields(
-    total_months: f64,
-    settings: &DateDifferenceOptions,
-) -> (f64, f64) {
+fn year_month_difference_fields(total_months: f64, settings: &DateDifferenceOptions) -> (f64, f64) {
     if settings.smallest == DateUnit::Year {
         return (
             round_date_scalar(
@@ -347,7 +351,10 @@ fn year_month_difference_fields(
         settings.rounding_mode,
     );
     if months.abs() >= MONTHS_PER_YEAR as f64 {
-        (years + months.signum(), months - months.signum() * MONTHS_PER_YEAR as f64)
+        (
+            years + months.signum(),
+            months - months.signum() * MONTHS_PER_YEAR as f64,
+        )
     } else {
         (years, months)
     }

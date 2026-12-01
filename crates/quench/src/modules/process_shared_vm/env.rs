@@ -1,8 +1,8 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
-use crate::modules::js::node_state;
-use crate::modules::node_errors_shared_vm::{plain_coded, throw_with_code, Plain};
 use super::*;
+use crate::modules::js::node_state;
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_with_code};
 
 pub(crate) fn set_env(
     context: &mut NativeContext<'_>,
@@ -106,7 +106,10 @@ pub(crate) fn load_env_file(
         }
         let key = context.string_rooted(&key_text);
         let existing = context.get_property_rooted(env, key)?;
-        if !context.rooted_value(existing).is_some_and(Value::is_undefined) {
+        if !context
+            .rooted_value(existing)
+            .is_some_and(Value::is_undefined)
+        {
             continue;
         }
         let value = context.string_rooted(&value_text);
@@ -121,12 +124,15 @@ pub(crate) fn load_env_file(
     Ok(context.undefined())
 }
 
-fn dotenv_permission_error(
-    context: &mut NativeContext<'_>,
-    path: &str,
-) -> RootedError {
-    let message = "Access to this API has been restricted. Use --allow-fs-read to manage permissions.";
-    let error = match plain_coded(context, Plain::Error, crate::modules::codes::ACCESS_DENIED, message) {
+fn dotenv_permission_error(context: &mut NativeContext<'_>, path: &str) -> RootedError {
+    let message =
+        "Access to this API has been restricted. Use --allow-fs-read to manage permissions.";
+    let error = match plain_coded(
+        context,
+        Plain::Error,
+        crate::modules::codes::ACCESS_DENIED,
+        message,
+    ) {
         Ok(error) => error,
         Err(error) => return error,
     };
@@ -150,7 +156,10 @@ fn dotenv_permission_error(
             context,
             error,
             "stack",
-            &format!("{stack}\n    code: '{code}',\n    permission: 'FileSystemRead',\n    resource: '{escaped}'", code = crate::modules::codes::ACCESS_DENIED),
+            &format!(
+                "{stack}\n    code: '{code}',\n    permission: 'FileSystemRead',\n    resource: '{escaped}'",
+                code = crate::modules::codes::ACCESS_DENIED
+            ),
         ) {
             return error;
         }
@@ -195,37 +204,52 @@ pub(crate) fn environment_names(context: &mut NativeContext<'_>, name: &str) -> 
 
 /// The environment `process.env` starts from: a worker's own, else the OS environment.
 pub(crate) fn environment(context: &mut NativeContext<'_>) -> Vec<(String, String)> {
-    let worker_env = node_state(context).borrow().messaging.context.as_ref().map(|worker| worker.env.clone());
+    let worker_env = node_state(context)
+        .borrow()
+        .messaging
+        .context
+        .as_ref()
+        .map(|worker| worker.env.clone());
     worker_env.unwrap_or_else(|| std::env::vars().collect())
 }
 
 /// Whether the environment `environment` reads sets `name` to `value`: one lookup, where
 /// `environment` copies every variable.
-pub(crate) fn environment_is(context: &mut NativeContext<'_>, name: &str, value: impl Fn(&str) -> bool) -> bool {
+pub(crate) fn environment_is(
+    context: &mut NativeContext<'_>,
+    name: &str,
+    value: impl Fn(&str) -> bool,
+) -> bool {
     let shared = node_state(context);
     let state = shared.borrow();
     match state.messaging.context.as_ref() {
-        Some(worker) => worker.env.iter().any(|(each, set)| each == name && value(set)),
+        Some(worker) => worker
+            .env
+            .iter()
+            .any(|(each, set)| each == name && value(set)),
         None => std::env::var_os(name).is_some_and(|set| value(&set.to_string_lossy())),
     }
 }
 
 /// `process.env`: the environment as Node's bootstrap reads it, less an IPC channel's own
 /// variables.
-pub(crate) fn initialize_env(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn initialize_env(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     crate::host::startup_snapshot::refuse_process_state(context, "process.env")?;
-    let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = node_state(context)
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let env = context.object_rooted()?;
     for (name, value) in environment(context) {
         // The parallel harness's private result channel is no variable of the guest's.
         if name == CASE_RESULT_ENV {
             continue;
         }
-        if node_state(context)
-            .borrow()
-            .process_ipc
-            .channel
-            .is_some()
+        if node_state(context).borrow().process_ipc.channel.is_some()
             && matches!(
                 name.as_str(),
                 "NODE_CHANNEL_FD" | "NODE_CHANNEL_SERIALIZATION_MODE"
@@ -247,9 +271,18 @@ pub(crate) fn initialize_env(context: &mut NativeContext<'_>, _: RootId, _: &[Ro
     // in step, with Node's string conversion and descriptor rules.
     let handler = context.null_object_rooted()?;
     for (trap, operation) in [
-        ("set", crate::host::shared_vm::marked_operation!("processEnvSet")),
-        ("defineProperty", crate::host::shared_vm::marked_operation!("processEnvDefineProperty")),
-        ("deleteProperty", crate::host::shared_vm::marked_operation!("processEnvDeleteProperty")),
+        (
+            "set",
+            crate::host::shared_vm::marked_operation!("processEnvSet"),
+        ),
+        (
+            "defineProperty",
+            crate::host::shared_vm::marked_operation!("processEnvDefineProperty"),
+        ),
+        (
+            "deleteProperty",
+            crate::host::shared_vm::marked_operation!("processEnvDeleteProperty"),
+        ),
     ] {
         let function = context.host_function_named(operation.id(), trap)?;
         context.assign_named_property_rooted(handler, trap, function)?;
@@ -279,7 +312,12 @@ fn symbol_conversion_error(context: &mut NativeContext<'_>) -> Result<RootedErro
 /// Stores `text` under `key` on the env target as Node's environment stores every key (a
 /// data property, so no inherited setter such as `__proto__`'s runs), and in the process
 /// environment.
-fn env_store(context: &mut NativeContext<'_>, target: RootId, key: RootId, text: &str) -> Result<RootId, RootedError> {
+fn env_store(
+    context: &mut NativeContext<'_>,
+    target: RootId,
+    key: RootId,
+    text: &str,
+) -> Result<RootId, RootedError> {
     let value = context.string_rooted(text);
     let stored = context.define_data_property_rooted(target, key, value, true, true, true)?;
     if stored {
@@ -292,8 +330,16 @@ fn env_store(context: &mut NativeContext<'_>, target: RootId, key: RootId, text:
 }
 
 /// `process.env`'s `set` trap.
-pub(crate) fn env_set(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (target, key, value) = (env_argument(context, args, 0), env_argument(context, args, 1), env_argument(context, args, 2));
+pub(crate) fn env_set(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let (target, key, value) = (
+        env_argument(context, args, 0),
+        env_argument(context, args, 1),
+        env_argument(context, args, 2),
+    );
     if context.is_symbol_rooted(key)? || context.is_symbol_rooted(value)? {
         return Err(symbol_conversion_error(context)?);
     }
@@ -301,10 +347,19 @@ pub(crate) fn env_set(context: &mut NativeContext<'_>, _: RootId, args: &[RootId
         return Ok(context.boolean(true));
     }
     let primitive = context.string_text(value)?.is_some()
-        || context.rooted_value(value).is_some_and(|value| value.as_number().is_some() || value.as_bool().is_some());
-    let pending = node_state(context).borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation");
+        || context
+            .rooted_value(value)
+            .is_some_and(|value| value.as_number().is_some() || value.as_bool().is_some());
+    let pending = node_state(context)
+        .borrow()
+        .exec_argv
+        .iter()
+        .any(|flag| flag == "--pending-deprecation");
     if !primitive && pending {
-        let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+        let process = node_state(context)
+            .borrow()
+            .process_module
+            .ok_or_else(|| RootedError::host("process is not initialized"))?;
         let emit_key = context.string_rooted("emitWarning");
         let emit = context.get_property_rooted(process, emit_key)?;
         let message = context.string_rooted("Assigning any value other than a string, number, or boolean to a process.env property is deprecated. Please make sure to convert the value to a string before setting process.env with it.");
@@ -319,32 +374,58 @@ pub(crate) fn env_set(context: &mut NativeContext<'_>, _: RootId, args: &[RootId
     env_store(context, target, key, &text)
 }
 
-fn invalid_env_descriptor(context: &mut NativeContext<'_>, message: &str) -> Result<RootedError, RootedError> {
+fn invalid_env_descriptor(
+    context: &mut NativeContext<'_>,
+    message: &str,
+) -> Result<RootedError, RootedError> {
     let error = context.type_error_rooted(message)?;
-    Ok(throw_with_code(context, error, crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY))
+    Ok(throw_with_code(
+        context,
+        error,
+        crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY,
+    ))
 }
 
 /// `process.env`'s `defineProperty` trap: only configurable, writable, enumerable data
 /// descriptors, stored as strings.
-pub(crate) fn env_define_property(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (target, key, descriptor) = (env_argument(context, args, 0), env_argument(context, args, 1), env_argument(context, args, 2));
+pub(crate) fn env_define_property(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let (target, key, descriptor) = (
+        env_argument(context, args, 0),
+        env_argument(context, args, 1),
+        env_argument(context, args, 2),
+    );
     if context.is_symbol_rooted(key)? {
-        return Err(invalid_env_descriptor(context, "'process.env' does not accept symbol properties")?);
+        return Err(invalid_env_descriptor(
+            context,
+            "'process.env' does not accept symbol properties",
+        )?);
     }
     if context.string_text(key)?.is_some_and(|key| key.is_empty()) {
         return Ok(context.boolean(true));
     }
     let get_key = context.string_rooted("get");
     let set_key = context.string_rooted("set");
-    if context.has_property_rooted(descriptor, get_key)? || context.has_property_rooted(descriptor, set_key)? {
-        return Err(invalid_env_descriptor(context, "'process.env' does not accept an accessor(getter/setter) descriptor")?);
+    if context.has_property_rooted(descriptor, get_key)?
+        || context.has_property_rooted(descriptor, set_key)?
+    {
+        return Err(invalid_env_descriptor(
+            context,
+            "'process.env' does not accept an accessor(getter/setter) descriptor",
+        )?);
     }
     let yes = context.boolean(true);
     for flag in ["configurable", "writable", "enumerable"] {
         let key = context.string_rooted(flag);
         let value = context.get_property_rooted(descriptor, key)?;
         if !context.strict_equal_rooted(value, yes)? {
-            return Err(invalid_env_descriptor(context, "'process.env' only accepts a configurable, writable, and enumerable data descriptor")?);
+            return Err(invalid_env_descriptor(
+                context,
+                "'process.env' only accepts a configurable, writable, and enumerable data descriptor",
+            )?);
         }
     }
     let value_key = context.string_rooted("value");
@@ -357,10 +438,18 @@ pub(crate) fn env_define_property(context: &mut NativeContext<'_>, _: RootId, ar
 }
 
 /// `process.env`'s `deleteProperty` trap.
-pub(crate) fn env_delete_property(context: &mut NativeContext<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (target, key) = (env_argument(context, args, 0), env_argument(context, args, 1));
+pub(crate) fn env_delete_property(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let (target, key) = (
+        env_argument(context, args, 0),
+        env_argument(context, args, 1),
+    );
     let deleted = context.delete_property_rooted(target, key)?;
-    let named = !context.is_symbol_rooted(key)? && !context.string_text(key)?.is_some_and(|key| key.is_empty());
+    let named = !context.is_symbol_rooted(key)?
+        && !context.string_text(key)?.is_some_and(|key| key.is_empty());
     if deleted && named {
         let missing = context.undefined();
         let name = context.to_string(key)?;

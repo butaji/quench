@@ -1,7 +1,7 @@
 //! WebAssembly JS API: import resolution.
 
-use super::*;
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT;
+use super::*;
 
 /// What an Emscripten `memcpy` call's capture needs of the call it makes: the Wasm signature and
 /// arguments, the converted JavaScript arguments, the memory it copies within, and the counter
@@ -52,19 +52,24 @@ impl Vm {
 
     /// The host target of the JavaScript function `value` imported at `signature`: the function
     /// itself, or its Emscripten `memcpy` with the view it captures.
-    fn wasm_import_host_target(&mut self, value: Value, signature: &crate::WasmSignature) -> WasmHostTarget {
-        self.emscripten_memcpy_view_capture(value, signature).map_or(
-            WasmHostTarget::Js(value),
-            |(view_environment, view_slot)| {
-                WasmHostTarget::JsEmscriptenMemcpy(Box::new(
-                    crate::heap::WasmHostMemcpyTarget {
-                        function: value,
-                        view_environment,
-                        view_slot,
-                    },
-                ))
-            },
-        )
+    fn wasm_import_host_target(
+        &mut self,
+        value: Value,
+        signature: &crate::WasmSignature,
+    ) -> WasmHostTarget {
+        self.emscripten_memcpy_view_capture(value, signature)
+            .map_or(
+                WasmHostTarget::Js(value),
+                |(view_environment, view_slot)| {
+                    WasmHostTarget::JsEmscriptenMemcpy(Box::new(
+                        crate::heap::WasmHostMemcpyTarget {
+                            function: value,
+                            view_environment,
+                            view_slot,
+                        },
+                    ))
+                },
+            )
     }
 
     pub(super) fn wasm_import_global(
@@ -142,7 +147,8 @@ impl Vm {
             .get(self.active_program)
             .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
         let declarations = self.wasm_import_declarations(signature);
-        let arguments = self.wasm_import_js_arguments(&program, args, signature, declarations.as_ref())?;
+        let arguments =
+            self.wasm_import_js_arguments(&program, args, signature, declarations.as_ref())?;
         let result = match memcpy_capture {
             Some(capture) => {
                 let call = EmscriptenMemcpyCall {
@@ -159,13 +165,18 @@ impl Vm {
         match signature.results.as_slice() {
             [] => Ok(Value::UNDEFINED),
             [ty] => self.js_to_wasm(&program, result, *ty, declarations.as_ref()),
-            types => self.encode_wasm_import_results(&program, result, types, declarations.as_ref()),
+            types => {
+                self.encode_wasm_import_results(&program, result, types, declarations.as_ref())
+            }
         }
     }
 
     /// The declarations of the caller's program that a host import's signature converts with: only
     /// a concrete reference type needs them.
-    fn wasm_import_declarations(&self, signature: &crate::WasmSignature) -> Option<crate::WasmTypes> {
+    fn wasm_import_declarations(
+        &self,
+        signature: &crate::WasmSignature,
+    ) -> Option<crate::WasmTypes> {
         signature
             .params
             .iter()
@@ -235,7 +246,9 @@ impl Vm {
         self.check_execution_interrupt()?;
         let end = Value::number(
             arguments[1].as_number().unwrap_or_default()
-                + arguments[EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT].as_number().unwrap_or_default(),
+                + arguments[EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT]
+                    .as_number()
+                    .unwrap_or_default(),
         );
         self.typed_array_native(
             program,
@@ -277,15 +290,20 @@ impl Vm {
             .map(|value| self.encode_wasm_value(value))
             .collect::<Vec<_>>();
         Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(Value::NULL),
-                encoded,
-            )))
+            Self::empty_object(Value::NULL),
+            encoded,
+        )))
     }
 
     /// What a JavaScript-backed import's call yields to its Wasm caller for the callee's
     /// returned `value`: `undefined` for no result, else its encoded ToWebAssemblyValue for the
     /// scalar `result` (`CallCompletion::ToWasm`).
-    pub(in crate::vm) fn wasm_import_result(&mut self, p: &ResidualProgram, value: Value, result: Option<WasmType>) -> Result<Value, JsError> {
+    pub(in crate::vm) fn wasm_import_result(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        result: Option<WasmType>,
+    ) -> Result<Value, JsError> {
         match result {
             None => Ok(Value::UNDEFINED),
             Some(ty) => self.js_to_wasm(p, value, ty, None),

@@ -1,14 +1,15 @@
 //! Immutable string-case candidates, resolved once with bounded direct-table lookup.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::vm::wtf16::{JsString, Units, MAX_STRING_UNITS};
-use super::*;
+use quench_runtime::vm::wtf16::{JsString, MAX_STRING_UNITS, Units};
 use std::hash::Hasher;
 
 // Construction runs once, as the lane view is derived; only `select` runs per operation.
 #[path = "../string_case_derivation.rs"]
 pub(crate) mod derivation;
-#[cfg(feature = "jit")] pub(crate) use derivation::specialize;
+#[cfg(feature = "jit")]
+pub(crate) use derivation::specialize;
 
 /// The low word contains two edge units; the high word contains the UTF-16 length.
 const CASE_LENGTH_SHIFT: u32 = 2 * u16::BITS;
@@ -64,7 +65,9 @@ impl StringCaseFilter {
     fn select(&self, vm: &Vm, value: Value, text: &JsString, constants: &[Value]) -> u32 {
         let missing = constants.len() as u32;
         let length = text.len();
-        if length > self.max_length || short_length_bit(length).is_some_and(|bit| self.short_lengths & bit == 0) {
+        if length > self.max_length
+            || short_length_bit(length).is_some_and(|bit| self.short_lengths & bit == 0)
+        {
             return missing;
         }
         let Some(key) = signature(text, length) else {
@@ -94,7 +97,10 @@ impl StringCaseFilter {
             if bucket.key == key {
                 let start = bucket.first as usize;
                 // SAFETY: construction recorded a complete contiguous group in this array.
-                return unsafe { self.cases.get_unchecked(start..start + usize::from(bucket.count)) };
+                return unsafe {
+                    self.cases
+                        .get_unchecked(start..start + usize::from(bucket.count))
+                };
             }
         }
         &[]
@@ -109,7 +115,13 @@ impl StringCaseFilter {
 /// `cx` is the running lane's context; `filter` is null or the record's filter, which the lane's
 /// constants retain.
 #[inline(always)]
-pub(crate) unsafe fn case_index_in_lane(cx: *mut (), filter: *const StringCaseFilter, value: Value, start: usize, count: usize) -> u32 {
+pub(crate) unsafe fn case_index_in_lane(
+    cx: *mut (),
+    filter: *const StringCaseFilter,
+    value: Value,
+    start: usize,
+    count: usize,
+) -> u32 {
     let cx = cx.cast::<LaneContext>();
     // SAFETY: the original selector's validated run of constants is unchanged.
     let cases = unsafe { (&*(*cx).constants).get_unchecked(start..start + count) };
@@ -122,6 +134,9 @@ pub(crate) unsafe fn case_index_in_lane(cx: *mut (), filter: *const StringCaseFi
         None => vm.string_case_index(value, cases),
     };
     #[cfg(feature = "profile-lane-exits")]
-    quench_runtime::vm::lane_exits::record_detail(format!("case-filter cases={} index={}", count, index));
+    quench_runtime::vm::lane_exits::record_detail(format!(
+        "case-filter cases={} index={}",
+        count, index
+    ));
     index
 }

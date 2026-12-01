@@ -6,11 +6,11 @@
 //! through the shared entry ABI, so a register that holds no Number there leaves with
 //! `LaneExit::Entry` and the interpreter resumes at the PC.
 
+use super::link::Target;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_bjit::HOLES;
-use super::link::Target;
 
 pub(crate) use quench_runtime::vm::engine_types::ResumeTable;
 
@@ -22,16 +22,38 @@ fn offset_word(offset: usize) -> Result<u32, String> {
 #[quench_macros::ext(ResumeTableOps1)]
 impl ResumeTable {
     /// The table of `stubs`, whose first rows `jumps` name, over the code `offsets` of the rows.
-    pub(crate) fn of(thunk: usize, stubs: &[Stub], jumps: &[Jump], offsets: &[usize]) -> Result<Self, String> {
-        let entries = stubs.iter().zip(jumps).map(|(stub, jump)| Ok((stub.pc, offset_word(offsets[jump.first])?)));
-        let (pcs, offsets): (Vec<u32>, Vec<u32>) = entries.collect::<Result<Vec<_>, String>>()?.into_iter().unzip();
-        debug_assert!(pcs.windows(2).all(|pair| pair[0] < pair[1]), "stubs are in PC order");
-        Ok(Self { thunk: offset_word(thunk)?, pcs: pcs.into(), offsets: offsets.into() })
+    pub(crate) fn of(
+        thunk: usize,
+        stubs: &[Stub],
+        jumps: &[Jump],
+        offsets: &[usize],
+    ) -> Result<Self, String> {
+        let entries = stubs
+            .iter()
+            .zip(jumps)
+            .map(|(stub, jump)| Ok((stub.pc, offset_word(offsets[jump.first])?)));
+        let (pcs, offsets): (Vec<u32>, Vec<u32>) = entries
+            .collect::<Result<Vec<_>, String>>()?
+            .into_iter()
+            .unzip();
+        debug_assert!(
+            pcs.windows(2).all(|pair| pair[0] < pair[1]),
+            "stubs are in PC order"
+        );
+        Ok(Self {
+            thunk: offset_word(thunk)?,
+            pcs: pcs.into(),
+            offsets: offsets.into(),
+        })
     }
 
     /// The table of a region with no stubs (Cranelift code).
     pub(crate) fn empty() -> Self {
-        Self { thunk: 0, pcs: Box::default(), offsets: Box::default() }
+        Self {
+            thunk: 0,
+            pcs: Box::default(),
+            offsets: Box::default(),
+        }
     }
 
     /// The code offset of the resume thunk.
@@ -41,7 +63,10 @@ impl ResumeTable {
 
     /// The code offset of the stub that re-enters at `pc`.
     pub(crate) fn stub(&self, pc: u32) -> Option<usize> {
-        self.pcs.binary_search(&pc).ok().map(|at| self.offsets[at] as usize)
+        self.pcs
+            .binary_search(&pc)
+            .ok()
+            .map(|at| self.offsets[at] as usize)
     }
 
     /// The PCs a stub re-enters at, ascending.
@@ -67,7 +92,10 @@ impl Stub {
 
     /// The exits of the stub's rows, then none for its jump, where a declared test's miss goes to `failed`.
     pub(crate) fn exits(&self, failed: usize) -> impl Iterator<Item = Vec<Target>> + '_ {
-        self.rows.iter().map(move |row| row.exits(failed)).chain([Vec::new()])
+        self.rows
+            .iter()
+            .map(move |row| row.exits(failed))
+            .chain([Vec::new()])
     }
 }
 
@@ -82,17 +110,31 @@ pub(crate) struct Jump {
 /// covers (its first row's instruction is run with it, so the interpreter takes the PC), nor one
 /// control never reaches. `first` is the index of the body's first row and `starts` the index of
 /// each row's first part among the body's.
-pub(crate) fn resume_stubs(layout: &Layout, planned: &[Planned], (first, starts): (usize, &[usize])) -> Result<Vec<Stub>, String> {
+pub(crate) fn resume_stubs(
+    layout: &Layout,
+    planned: &[Planned],
+    (first, starts): (usize, &[usize]),
+) -> Result<Vec<Stub>, String> {
     layout
         .entries
         .iter()
-        .filter(|&&(_, row)| !planned[row as usize].stencil.code.is_empty() || !planned[row as usize].pre.is_empty())
+        .filter(|&&(_, row)| {
+            !planned[row as usize].stencil.code.is_empty() || !planned[row as usize].pre.is_empty()
+        })
         // A row a body-established receiver proof reaches stands on the access that proved it, which a resume skips.
         // An entry-seeded proof is re-established by `entry_rows`, which runs every declared guard (`layout.guards`).
         .filter(|&&(_, row)| !layout.relies.get(row as usize).copied().unwrap_or(false))
         .map(|&(pc, row)| {
-            let rows = entry_rows(layout, &layout.webs.live_at(&layout.span, row), row as usize)?;
-            Ok(Stub { pc, rows, target: first + starts[row as usize] })
+            let rows = entry_rows(
+                layout,
+                &layout.webs.live_at(&layout.span, row),
+                row as usize,
+            )?;
+            Ok(Stub {
+                pc,
+                rows,
+                target: first + starts[row as usize],
+            })
         })
         .collect()
 }
@@ -100,18 +142,38 @@ pub(crate) fn resume_stubs(layout: &Layout, planned: &[Planned], (first, starts)
 /// Appends the rows of `stubs` to `rows`, each failed guard taking row `failed` (the failed
 /// entry's leave) and each stub ending in `jump`; the rows' holes are `holes` from the first
 /// row appended.
-pub(crate) fn place_stubs<'a>(rows: &mut Vec<Placed<'a>>, stubs: &'a [Stub], jump: &'a Stencil, holes: &'a [[u64; HOLES]], failed: usize) -> Vec<Jump> {
+pub(crate) fn place_stubs<'a>(
+    rows: &mut Vec<Placed<'a>>,
+    stubs: &'a [Stub],
+    jump: &'a Stencil,
+    holes: &'a [[u64; HOLES]],
+    failed: usize,
+) -> Vec<Jump> {
     let mut hole = rows.len();
     let mut jumps = Vec::with_capacity(stubs.len());
     for stub in stubs {
         let first = rows.len();
         for row in &stub.rows {
-            rows.push(Placed { stencil: row.stencil, hole: &holes[hole], taken: row.taken(failed), cold: false });
+            rows.push(Placed {
+                stencil: row.stencil,
+                hole: &holes[hole],
+                taken: row.taken(failed),
+                cold: false,
+            });
             hole += 1;
         }
-        rows.push(Placed { stencil: jump, hole: &holes[hole], taken: None, cold: false });
+        rows.push(Placed {
+            stencil: jump,
+            hole: &holes[hole],
+            taken: None,
+            cold: false,
+        });
         hole += 1;
-        jumps.push(Jump { first, row: rows.len() - 1, target: stub.target });
+        jumps.push(Jump {
+            first,
+            row: rows.len() - 1,
+            target: stub.target,
+        });
     }
     jumps
 }
@@ -123,23 +185,58 @@ mod tests {
     /// The table finds each stub by PC and nothing between or outside them.
     #[test]
     fn the_table_finds_each_stub_by_pc() {
-        let table = ResumeTable { thunk: 90, pcs: [4, 5, 9].into(), offsets: [10, 30, 50].into() };
-        assert_eq!([4, 5, 9].map(|pc| table.stub(pc)), [Some(10), Some(30), Some(50)]);
+        let table = ResumeTable {
+            thunk: 90,
+            pcs: [4, 5, 9].into(),
+            offsets: [10, 30, 50].into(),
+        };
+        assert_eq!(
+            [4, 5, 9].map(|pc| table.stub(pc)),
+            [Some(10), Some(30), Some(50)]
+        );
         assert_eq!([3, 6, 8, 10].map(|pc| table.stub(pc)), [None; 4]);
         assert_eq!((table.thunk(), ResumeTable::empty().stub(0)), (90, None));
     }
 
     #[cfg(all(test, target_arch = "x86_64"))]
-    fn loop_region(source: &str, name: &str) -> (quench_runtime::bytecode::ResidualProgram, usize, LoopRegion) {
+    fn loop_region(
+        source: &str,
+        name: &str,
+    ) -> (quench_runtime::bytecode::ResidualProgram, usize, LoopRegion) {
         let program = quench_runtime::Engine::specialize(source, "resume.js").unwrap();
-        let id = program.functions.iter().position(|body| body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
+        let id = program
+            .functions
+            .iter()
+            .position(|body| {
+                body.header()
+                    .name
+                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
+            })
+            .unwrap();
         let function = program.function(id);
         let decoded: Vec<_> = function.instructions().collect();
-        let (header, backedge) = decoded.iter().enumerate().find_map(|(pc, instruction)| {
-            (instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::JumpTarget && (instruction.jump_target() as usize) <= pc)
-                .then(|| (instruction.jump_target(), pc as u32))
-        }).expect("the function has a loop");
-        let region = crate::compiled::osr_loop::region(function, &decoded, &[], &[], None, header, backedge, crate::compiled::osr_loop::MethodCalls::Inliner, &|_| false).expect("the loop is admitted");
+        let (header, backedge) = decoded
+            .iter()
+            .enumerate()
+            .find_map(|(pc, instruction)| {
+                (instruction.op().immediate_role()
+                    == quench_runtime::bytecode::ImmediateRole::JumpTarget
+                    && (instruction.jump_target() as usize) <= pc)
+                    .then(|| (instruction.jump_target(), pc as u32))
+            })
+            .expect("the function has a loop");
+        let region = crate::compiled::osr_loop::region(
+            function,
+            &decoded,
+            &[],
+            &[],
+            None,
+            header,
+            backedge,
+            crate::compiled::osr_loop::MethodCalls::Inliner,
+            &|_| false,
+        )
+        .expect("the loop is admitted");
         (program, id, region)
     }
 
@@ -148,20 +245,80 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn a_built_region_has_a_stub_at_each_pc() {
-        let (program, id, region) = loop_region("function f(n){let s=0;for(let i=0;i<n;i++){s=s+i;}return s;} f(4);", "f");
-        let known = Known { program: &program, stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch, stores: None, reads: None, adds: None, names: None, invalidation: None, constants: &[], typeof_names: &[], instanceofs: None, presences: None, fields: None, globals: None, classes: &[], shapes: &[] };
-        let spec = function::BodySpec { function: id as u32, registers: program.function(id).registers, known, realm: Some(RealmProof::default()), widened: &[], seen: &[], kinds: &[], typed: &[] };
+        let (program, id, region) = loop_region(
+            "function f(n){let s=0;for(let i=0;i<n;i++){s=s+i;}return s;} f(4);",
+            "f",
+        );
+        let known = Known {
+            program: &program,
+            stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
+            stores: None,
+            reads: None,
+            adds: None,
+            names: None,
+            invalidation: None,
+            constants: &[],
+            typeof_names: &[],
+            instanceofs: None,
+            presences: None,
+            fields: None,
+            globals: None,
+            classes: &[],
+            shapes: &[],
+        };
+        let spec = function::BodySpec {
+            function: id as u32,
+            registers: program.function(id).registers,
+            known,
+            realm: Some(RealmProof::default()),
+            widened: &[],
+            seen: &[],
+            kinds: &[],
+            typed: &[],
+        };
         let helpers = crate::compiled::process_lane_helpers();
         // SAFETY: the region has no callees, so no entry cell is read.
-        let built = unsafe { function::build_region(&region, &spec, ElementViews::Dense, &callees::Callees::default(), helpers) }.expect("the loop has a row for each instruction");
+        let built = unsafe {
+            function::build_region(
+                &region,
+                &spec,
+                ElementViews::Dense,
+                &callees::Callees::default(),
+                helpers,
+            )
+        }
+        .expect("the loop has a row for each instruction");
         let (code, table) = (&built.code, &built.resumes);
-        assert!(table.pcs().first() == Some(&region.header) && table.pcs().windows(2).all(|pair| pair[0] < pair[1]));
-        assert!(table.pcs().iter().all(|pc| (region.header..=region.backedge).contains(pc)));
-        let offsets: Vec<usize> = table.pcs().iter().map(|pc| table.stub(*pc).unwrap()).collect();
-        assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]), "stubs are laid out in PC order");
+        assert!(
+            table.pcs().first() == Some(&region.header)
+                && table.pcs().windows(2).all(|pair| pair[0] < pair[1])
+        );
+        assert!(
+            table
+                .pcs()
+                .iter()
+                .all(|pc| (region.header..=region.backedge).contains(pc))
+        );
+        let offsets: Vec<usize> = table
+            .pcs()
+            .iter()
+            .map(|pc| table.stub(*pc).unwrap())
+            .collect();
+        assert!(
+            offsets.windows(2).all(|pair| pair[0] < pair[1]),
+            "stubs are laid out in PC order"
+        );
         let thunk = &routine("entry_resume").unwrap().code;
-        assert_eq!(&code[table.thunk()..], thunk.as_slice(), "the resume thunk ends the code");
-        assert!(offsets.iter().all(|offset| *offset > thunk_len() && *offset < table.thunk()));
+        assert_eq!(
+            &code[table.thunk()..],
+            thunk.as_slice(),
+            "the resume thunk ends the code"
+        );
+        assert!(
+            offsets
+                .iter()
+                .all(|offset| *offset > thunk_len() && *offset < table.thunk())
+        );
         assert_eq!(table.stub(region.backedge + 1), None);
     }
 
@@ -180,7 +337,9 @@ mod tests {
         let program = quench_runtime::Engine::specialize(source, "resume-differential.js").unwrap();
         let output = |compiled: bool| {
             let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-            let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(lines.clone()));
+            let mut vm = quench_runtime::test_support::vm(
+                quench_runtime::test_host::TestHost::writing_to(lines.clone()),
+            );
             if compiled {
                 vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
                 vm.programs.enable_js_lane_methods();

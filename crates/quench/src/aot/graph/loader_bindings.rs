@@ -1,7 +1,7 @@
 //! Possible Node loader origins. These facts archive dependencies; they never
 //! replace calls or establish a runtime function's identity from a TS type.
 use oxc_ast::ast::*;
-use oxc_ast_visit::{walk, Visit};
+use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::Scoping;
 use oxc_syntax::{
     operator::{AssignmentOperator, LogicalOperator},
@@ -23,7 +23,10 @@ enum Origin {
 impl Origin {
     /// Whether the value is a `require` function.
     fn is_require(&self) -> bool {
-        matches!(self, Origin::RequireCurrent | Origin::RequireMethod | Origin::RequireUnknown)
+        matches!(
+            self,
+            Origin::RequireCurrent | Origin::RequireMethod | Origin::RequireUnknown
+        )
     }
 }
 type Origins = BTreeSet<Origin>;
@@ -299,9 +302,7 @@ impl<'s> LoaderBindings<'s> {
             }
             _ => return false,
         };
-        values.iter().any(|value| {
-            value.is_require()
-        })
+        values.iter().any(|value| value.is_require())
     }
 
     pub fn transfers(&self) -> BTreeSet<u32> {
@@ -318,9 +319,7 @@ impl<'s> LoaderBindings<'s> {
                 positions.insert(*offset);
             }
             Flow::Binding(_, offset)
-                if self.evaluate(value).iter().any(|value| {
-                    value.is_require()
-                }) =>
+                if self.evaluate(value).iter().any(|value| value.is_require()) =>
             {
                 positions.insert(*offset);
             }

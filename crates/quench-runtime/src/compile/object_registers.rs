@@ -4,7 +4,9 @@
 //! and native execution see the same registers and need no virtual-object cache.
 use super::CompileScratch;
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
-use crate::bytecode::{FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Superinstruction, Traits};
+use crate::bytecode::{
+    FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Superinstruction, Traits,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Aliases {
@@ -22,13 +24,19 @@ pub(super) fn promote(
 ) {
     // Exceptional/suspended entries and dynamic binding observers need their own
     // object materialization proof. Keep their original residual program.
-    if !function.wide.is_empty() || !function.handlers.is_empty()
-        || function.is_async || function.is_generator || function.has_dynamic_scope_access()
-    { return; }
+    if !function.wide.is_empty()
+        || !function.handlers.is_empty()
+        || function.is_async
+        || function.is_generator
+        || function.has_dynamic_scope_access()
+    {
+        return;
+    }
     let mut pc = 0;
     while pc < function.code.len() {
         if let Some(width) = literal_values(function.code[pc]).map(|values| values.len() as u16)
-            && let Some(replacements) = replacement(function, pc, methods, fields, supers, objects, scratch)
+            && let Some(replacements) =
+                replacement(function, pc, methods, fields, supers, objects, scratch)
         {
             let old = std::mem::take(&mut function.code);
             let mut code = scratch.code_buffer(old.len() + 1);
@@ -41,15 +49,24 @@ pub(super) fn promote(
                 }
             }
             map[old.len()] = code.len();
-            super::rewrite::relocate(&mut code, &mut function.wide, &*map, &mut function.handlers,
-                &mut function.parameter_end_pc, &mut function.binding_sites,
-                &mut function.source_positions, &old);
+            super::rewrite::relocate(
+                &mut code,
+                &mut function.wide,
+                &*map,
+                &mut function.handlers,
+                &mut function.parameter_end_pc,
+                &mut function.binding_sites,
+                &mut function.source_positions,
+                &old,
+            );
             let next = map[pc] + usize::from(width);
             function.code = code;
             scratch.recycle_code(old);
             function.registers += width;
             pc = next;
-        } else { pc += 1; }
+        } else {
+            pc += 1;
+        }
     }
 }
 
@@ -70,63 +87,108 @@ fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[u16; 4]>> {
 
 /// The registers that may and must hold an alias of the allocation's object at each instruction,
 /// to a fixed point over the function's control flow.
-fn propagate_aliases(function: &Function, allocation: usize, make: Instr, scratch: &mut CompileScratch) {
+fn propagate_aliases(
+    function: &Function,
+    allocation: usize,
+    make: Instr,
+    scratch: &mut CompileScratch,
+) {
     loop {
         let mut changed = false;
         for (pc, instruction) in function.instructions().enumerate() {
-            let Some(before) = scratch.incoming[pc] else { continue };
+            let Some(before) = scratch.incoming[pc] else {
+                continue;
+            };
             let definitions = scratch.transfers[pc].1;
-            let mut after = Aliases { may: before.may & !definitions, must: before.must & !definitions };
+            let mut after = Aliases {
+                may: before.may & !definitions,
+                must: before.must & !definitions,
+            };
             if pc == allocation {
                 after.may |= register_bit(make.result_register());
                 after.must |= register_bit(make.result_register());
             } else if instruction.op() == REGISTER_MOVE {
                 let source = register_bit(instruction.b());
                 let destination = register_bit(instruction.result_register());
-                if before.may & source != 0 { after.may |= destination; }
-                if before.must & source != 0 { after.must |= destination; }
+                if before.may & source != 0 {
+                    after.may |= destination;
+                }
+                if before.must & source != 0 {
+                    after.must |= destination;
+                }
             }
             for (target, _) in scratch.successors.at(pc) {
-                let Some(entry) = scratch.incoming.get_mut(target) else { continue };
+                let Some(entry) = scratch.incoming.get_mut(target) else {
+                    continue;
+                };
                 let next = entry.map_or(after, |old| Aliases {
-                    may: old.may | after.may, must: old.must & after.must,
+                    may: old.may | after.may,
+                    must: old.must & after.must,
                 });
                 changed |= *entry != Some(next);
                 *entry = Some(next);
             }
         }
-        if !changed { break; }
+        if !changed {
+            break;
+        }
     }
 }
 
 /// The parameter registers that legacy arguments reflection can observe.
 fn observable_parameter_registers(function: &Function) -> RegisterSet {
-    if function.has_restricted_legacy_caller_access() { RegisterSet::default() } else {
-        function.local_registers.iter().filter(|local| local.local < function.params)
-            .fold(RegisterSet::default(), |mask, local| mask | register_bit(local.register))
+    if function.has_restricted_legacy_caller_access() {
+        RegisterSet::default()
+    } else {
+        function
+            .local_registers
+            .iter()
+            .filter(|local| local.local < function.params)
+            .fold(RegisterSet::default(), |mask, local| {
+                mask | register_bit(local.register)
+            })
     }
 }
 
 fn replacement(
-    function: &Function, allocation: usize, methods: &dyn MethodArguments,
-    fields: &[FieldSite], supers: &[Superinstruction], objects: &[ObjectSite],
+    function: &Function,
+    allocation: usize,
+    methods: &dyn MethodArguments,
+    fields: &[FieldSite],
+    supers: &[Superinstruction],
+    objects: &[ObjectSite],
     scratch: &mut CompileScratch,
 ) -> Option<Vec<Option<smallvec::SmallVec<[Instr; 2]>>>> {
     // Reuse the authoritative register-transfer domain. Exhausting its mask
     // representation leaves the original allocation intact.
     let make = function.code[allocation];
     let values = literal_values(make)?;
-    if function.registers.checked_add(values.len() as u16)? > liveness::ROOT_MAP_REGISTERS { return None; }
-    if make.result_flags() != 0 { return None; }
+    if function.registers.checked_add(values.len() as u16)? > liveness::ROOT_MAP_REGISTERS {
+        return None;
+    }
+    if make.result_flags() != 0 {
+        return None;
+    }
     let atoms = &objects.get(make.object_site_index())?.atoms;
-    let distinct = atoms.iter().enumerate().all(|(index, atom)| !atoms[..index].contains(atom));
-    if atoms.is_empty() || atoms.len() != values.len() || !distinct { return None; }
+    let distinct = atoms
+        .iter()
+        .enumerate()
+        .all(|(index, atom)| !atoms[..index].contains(atom));
+    if atoms.is_empty() || atoms.len() != values.len() || !distinct {
+        return None;
+    }
     // The tables are the scratch's own buffers, filled in place for this function.
-    if !liveness::buffers::transfers_into(function, methods, fields, supers, &mut scratch.transfers) { return None; }
+    if !liveness::buffers::transfers_into(function, methods, fields, supers, &mut scratch.transfers)
+    {
+        return None;
+    }
     scratch.successors.refill(function);
     scratch.incoming.clear();
     scratch.incoming.resize(function.code.len(), None);
-    scratch.incoming[0] = Some(Aliases { may: RegisterSet::default(), must: RegisterSet::default() });
+    scratch.incoming[0] = Some(Aliases {
+        may: RegisterSet::default(),
+        must: RegisterSet::default(),
+    });
     propagate_aliases(function, allocation, make, scratch);
     let observable = observable_parameter_registers(function);
     // An allocation a loop repeats makes a fresh object each time; the promoted registers
@@ -144,35 +206,86 @@ fn replacement(
         let live = liveness::analyze_wide_with(function, &transfers, &successors, scratch);
         scratch.transfers = transfers;
         scratch.successors = successors;
-        if escaping & live[allocation] != 0 { return None; }
+        if escaping & live[allocation] != 0 {
+            return None;
+        }
     }
     let mut replacements = vec![None; function.code.len()];
-    let scalar = |atom| atoms.iter().position(|candidate| *candidate == atom)
-        .map(|index| function.registers + index as u16);
+    let scalar = |atom| {
+        atoms
+            .iter()
+            .position(|candidate| *candidate == atom)
+            .map(|index| function.registers + index as u16)
+    };
     for (pc, instruction) in function.instructions().enumerate() {
-        let Some(aliases) = scratch.incoming[pc] else { continue };
-        if aliases.may & observable != 0 { return None; }
+        let Some(aliases) = scratch.incoming[pc] else {
+            continue;
+        };
+        if aliases.may & observable != 0 {
+            return None;
+        }
         let uses = scratch.transfers[pc].0 & aliases.may;
         if pc == allocation {
-            if uses != 0 || register_bit(make.result_register()) & observable != 0 { return None; }
-            replacements[pc] = Some(values.iter().enumerate()
-                .map(|(index, value)| Instr::new(REGISTER_MOVE, function.registers + index as u16, *value, 0, 0)).collect());
-        } else if uses != 0 {
-            if uses & !aliases.must != 0 { return None; }
-            let op = instruction.op();
-            replacements[pc] = Some(if op == REGISTER_MOVE && instruction.result_flags() == 0
-                && register_bit(instruction.result_register()) & observable == 0 {
-                smallvec::SmallVec::new()
-            } else if op.traits().has(Traits::FIELD_LEAF) && instruction.result_flags() == 0 {
-                let FieldLookup::Atom { atom, base, .. } = instruction.field_lookup()? else { return None };
-                if uses != register_bit(base.register_index()?) { return None; }
-                smallvec::smallvec![Instr::new(REGISTER_MOVE, instruction.result_register(), scalar(atom)?, 0, 0)]
-            } else if op.traits().has(Traits::NAMED_FIELD_WRITE) {
-                if uses != register_bit(instruction.b()) || aliases.may & register_bit(instruction.a()) != 0 { return None; }
-                smallvec::smallvec![Instr::new(REGISTER_MOVE, scalar(instruction.imm())?, instruction.a(), 0, 0)]
-            } else {
+            if uses != 0 || register_bit(make.result_register()) & observable != 0 {
                 return None;
-            });
+            }
+            replacements[pc] = Some(
+                values
+                    .iter()
+                    .enumerate()
+                    .map(|(index, value)| {
+                        Instr::new(
+                            REGISTER_MOVE,
+                            function.registers + index as u16,
+                            *value,
+                            0,
+                            0,
+                        )
+                    })
+                    .collect(),
+            );
+        } else if uses != 0 {
+            if uses & !aliases.must != 0 {
+                return None;
+            }
+            let op = instruction.op();
+            replacements[pc] = Some(
+                if op == REGISTER_MOVE
+                    && instruction.result_flags() == 0
+                    && register_bit(instruction.result_register()) & observable == 0
+                {
+                    smallvec::SmallVec::new()
+                } else if op.traits().has(Traits::FIELD_LEAF) && instruction.result_flags() == 0 {
+                    let FieldLookup::Atom { atom, base, .. } = instruction.field_lookup()? else {
+                        return None;
+                    };
+                    if uses != register_bit(base.register_index()?) {
+                        return None;
+                    }
+                    smallvec::smallvec![Instr::new(
+                        REGISTER_MOVE,
+                        instruction.result_register(),
+                        scalar(atom)?,
+                        0,
+                        0
+                    )]
+                } else if op.traits().has(Traits::NAMED_FIELD_WRITE) {
+                    if uses != register_bit(instruction.b())
+                        || aliases.may & register_bit(instruction.a()) != 0
+                    {
+                        return None;
+                    }
+                    smallvec::smallvec![Instr::new(
+                        REGISTER_MOVE,
+                        scalar(instruction.imm())?,
+                        instruction.a(),
+                        0,
+                        0
+                    )]
+                } else {
+                    return None;
+                },
+            );
         }
     }
     Some(replacements)
@@ -180,7 +293,7 @@ fn replacement(
 
 #[cfg(test)]
 mod tests {
-    
+
     use crate::bytecode::Op;
 
     fn check(source: &str, promoted: bool) {
@@ -189,16 +302,32 @@ mod tests {
                 crate::Engine::specialize_unspecialized(source, "object-registers.js")
             } else {
                 crate::Engine::specialize(source, "object-registers.js")
-            }.unwrap();
-            let id = program.functions.iter().position(|f| f.header().name
-                .is_some_and(|name| &program.atoms[name as usize] == "subject")).unwrap();
+            }
+            .unwrap();
+            let id = program
+                .functions
+                .iter()
+                .position(|f| {
+                    f.header()
+                        .name
+                        .is_some_and(|name| &program.atoms[name as usize] == "subject")
+                })
+                .unwrap();
             let body = program.function(id);
             if !generic {
-                assert_eq!(body.instructions().any(|i| matches!(i.op(), Op::MakeObject2 | Op::MakeObjectLiteral)), !promoted,
-                    "{}", program.disassemble());
+                assert_eq!(
+                    body.instructions()
+                        .any(|i| matches!(i.op(), Op::MakeObject2 | Op::MakeObjectLiteral)),
+                    !promoted,
+                    "{}",
+                    program.disassemble()
+                );
             }
             program.validate().unwrap();
-            for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+            for mode in [
+                crate::ExecutionMode::Interpreted,
+                crate::ExecutionMode::Compiled,
+            ] {
                 let mut runtime = crate::Runtime::new(crate::SystemHost);
                 runtime.set_execution_mode(mode);
                 runtime.execute(&program).unwrap();
@@ -208,8 +337,11 @@ mod tests {
                     .any(|id| program.function(id).has_dynamic_scope_access());
                 let native = crate::NativeJsProgram::compile_eager(program).unwrap();
                 let mut runtime = crate::Runtime::new(crate::SystemHost);
-                runtime.set_execution_mode(if dynamic { crate::ExecutionMode::Compiled }
-                    else { crate::ExecutionMode::NativeOnly });
+                runtime.set_execution_mode(if dynamic {
+                    crate::ExecutionMode::Compiled
+                } else {
+                    crate::ExecutionMode::NativeOnly
+                });
                 runtime.execute_native(&native).unwrap();
             }
         }
@@ -217,7 +349,8 @@ mod tests {
 
     #[test]
     fn promotes_own_fields_through_loop_aliases_and_joins() {
-        check(r#"
+        check(
+            r#"
             function subject(n, seed) {
                 const s = { count: n | 0, control: seed | 0 };
                 while (s.count > 0) {
@@ -235,12 +368,15 @@ mod tests {
             for (let n of [-1,0,1,2,17,257]) for (let seed of [0,1,-1,2147483647,-2147483648]) {
                 if (subject(n,seed) !== reference(n,seed)) throw Error('field state');
             }
-        "#, true);
+        "#,
+            true,
+        );
     }
 
     #[test]
     fn promotes_an_allocation_each_loop_iteration_repeats() {
-        check(r#"
+        check(
+            r#"
             function subject(n) {
                 let s = 0;
                 for (let i = 0; i < n; i++) { const p = { x: i, y: 1 }; p.y = (p.y + i) | 0; s = (s + p.x + p.y) | 0; }
@@ -250,12 +386,15 @@ mod tests {
                 let r = 0; for (let i = 0; i < n; i++) r = (r + i + 1 + i) | 0;
                 if (subject(n) !== r) throw Error('loop allocation ' + n);
             }
-        "#, true);
+        "#,
+            true,
+        );
     }
 
     #[test]
     fn promotes_wider_literals() {
-        check(r#"
+        check(
+            r#"
             function subject(n) {
                 let s = 0;
                 for (let i = 0; i < n; i++) {
@@ -269,24 +408,30 @@ mod tests {
                 let r = 0; for (let i = 0; i < n; i++) r = (r + i + 1 + 2 + i) | 0;
                 if (subject(n) !== r) throw Error('wide literal ' + n);
             }
-        "#, true);
+        "#,
+            true,
+        );
     }
 
     #[test]
     fn keeps_a_literal_read_through_its_prototype() {
-        check(r#"
+        check(
+            r#"
             function subject(n) {
                 let s = '';
                 for (let i = 0; i < n; i++) { const p = { x: i, y: 1, z: 2 }; s = typeof p.toString; }
                 return s;
             }
             if (subject(2) !== 'function') throw Error('prototype read');
-        "#, false);
+        "#,
+            false,
+        );
     }
 
     #[test]
     fn keeps_an_allocation_whose_earlier_instance_stays_live() {
-        check(r#"
+        check(
+            r#"
             function subject(n) {
                 let s = 0, previous = { x: -1, y: -1 };
                 for (let i = 0; i < n; i++) {
@@ -297,12 +442,15 @@ mod tests {
                 return s;
             }
             if (subject(4) !== (-1 + 0 + 1 + 2)) throw Error('earlier instance');
-        "#, false);
+        "#,
+            false,
+        );
     }
 
     #[test]
     fn preserves_initializer_and_field_value_effect_order() {
-        check(r#"
+        check(
+            r#"
             let events = [];
             function subject(value) {
                 'use strict';
@@ -312,26 +460,47 @@ mod tests {
             }
             const value = { valueOf() { events.push('coerce'); return 5; } };
             if (subject(value) !== 7 || events.join(',') !== 'a,b,coerce') throw Error('order');
-        "#, true);
+        "#,
+            true,
+        );
     }
 
     #[test]
     fn retains_escaping_or_observable_objects() {
         for (body, assertion) in [
             ("return s;", "if (subject().a !== 1) throw Error('return');"),
-            ("return (() => s)();", "if (subject().a !== 1) throw Error('capture');"),
-            ("eval('s.a = 9'); return s.a | 0;", "if (subject() !== 9) throw Error('eval');"),
-            ("Object.defineProperty(s, 'a', {get(){return 9}}); return s.a | 0;", "if (subject() !== 9) throw Error('getter');"),
-            ("delete s.a; return s.a;", "if (subject() !== undefined) throw Error('delete');"),
-            ("s.a = s; return s.a === s;", "if (!subject()) throw Error('identity');"),
+            (
+                "return (() => s)();",
+                "if (subject().a !== 1) throw Error('capture');",
+            ),
+            (
+                "eval('s.a = 9'); return s.a | 0;",
+                "if (subject() !== 9) throw Error('eval');",
+            ),
+            (
+                "Object.defineProperty(s, 'a', {get(){return 9}}); return s.a | 0;",
+                "if (subject() !== 9) throw Error('getter');",
+            ),
+            (
+                "delete s.a; return s.a;",
+                "if (subject() !== undefined) throw Error('delete');",
+            ),
+            (
+                "s.a = s; return s.a === s;",
+                "if (!subject()) throw Error('identity');",
+            ),
         ] {
-            check(&format!("function subject() {{ const s = {{a:1,b:2}}; {body} }} {assertion}"), false);
+            check(
+                &format!("function subject() {{ const s = {{a:1,b:2}}; {body} }} {assertion}"),
+                false,
+            );
         }
     }
 
     #[test]
     fn retains_ambiguous_aliases_at_control_flow_joins() {
-        check(r#"
+        check(
+            r#"
             function subject(flag) {
                 const s = {a:1,b:2};
                 let alias = s;
@@ -340,6 +509,8 @@ mod tests {
                 return (s.a + alias.b) | 0;
             }
             if (subject(false) !== 13 || subject(true) !== 9) throw Error('alias join');
-        "#, false);
+        "#,
+            false,
+        );
     }
 }

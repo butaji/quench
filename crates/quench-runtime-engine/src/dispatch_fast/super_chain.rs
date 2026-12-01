@@ -1,9 +1,11 @@
 //! Constructions of a class whose constructors, up its chain of parents, only construct the
 //! parent and initialize `this`.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use quench_runtime::bytecode::{InitializerConstant, InitializerStore, InitializerValue, SuperForwarded};
+use quench_runtime::bytecode::{
+    InitializerConstant, InitializerStore, InitializerValue, SuperForwarded,
+};
 
 /// The classes of a chain whose stores one construction makes; a longer chain constructs
 /// through its bodies.
@@ -30,12 +32,21 @@ struct SuperArguments<'a> {
 /// `home`, the store's, whose constant index would name another string there.
 fn passed_value(passed: Passed<'_>, parameter: u16, home: ProgramId) -> Option<InitializerValue> {
     let Some(arguments) = passed else {
-        return Some(InitializerValue::Parameter { parameter, fallback: None });
+        return Some(InitializerValue::Parameter {
+            parameter,
+            fallback: None,
+        });
     };
     match arguments.values.get(usize::from(parameter)) {
         None => Some(InitializerValue::Constant(InitializerConstant::Undefined)),
-        Some(InitializerValue::Parameter { parameter, .. }) => passed_value(arguments.below, *parameter, home),
-        Some(InitializerValue::Constant(InitializerConstant::String(_))) if arguments.program != home => None,
+        Some(InitializerValue::Parameter { parameter, .. }) => {
+            passed_value(arguments.below, *parameter, home)
+        }
+        Some(InitializerValue::Constant(InitializerConstant::String(_)))
+            if arguments.program != home =>
+        {
+            None
+        }
         Some(value) => Some(*value),
     }
 }
@@ -43,25 +54,58 @@ fn passed_value(passed: Passed<'_>, parameter: u16, home: ProgramId) -> Option<I
 /// `value` of a class passed `passed`, in the constructed class's parameters; `None` for a
 /// default or a computation of anything but a parameter passed on as it is, which the
 /// bodies make, and for a string literal of another program than `home`, the store's.
-fn rebased(value: InitializerValue, passed: Passed<'_>, home: ProgramId) -> Option<InitializerValue> {
+fn rebased(
+    value: InitializerValue,
+    passed: Passed<'_>,
+    home: ProgramId,
+) -> Option<InitializerValue> {
     let source = |parameter| match passed_value(passed, parameter, home)? {
-        InitializerValue::Parameter { parameter, fallback: None } => Some(parameter),
+        InitializerValue::Parameter {
+            parameter,
+            fallback: None,
+        } => Some(parameter),
         _ => None,
     };
     Some(match value {
         InitializerValue::Constant(_) | InitializerValue::Construct(_) => value,
-        InitializerValue::Parameter { parameter, fallback: None } => passed_value(passed, parameter, home)?,
-        InitializerValue::Parameter { parameter, fallback } => InitializerValue::Parameter { parameter: source(parameter)?, fallback },
-        InitializerValue::Numeric { parameter, operator, constant } => {
-            InitializerValue::Numeric { parameter: source(parameter)?, operator, constant }
-        }
+        InitializerValue::Parameter {
+            parameter,
+            fallback: None,
+        } => passed_value(passed, parameter, home)?,
+        InitializerValue::Parameter {
+            parameter,
+            fallback,
+        } => InitializerValue::Parameter {
+            parameter: source(parameter)?,
+            fallback,
+        },
+        InitializerValue::Numeric {
+            parameter,
+            operator,
+            constant,
+        } => InitializerValue::Numeric {
+            parameter: source(parameter)?,
+            operator,
+            constant,
+        },
     })
 }
 
 /// Appends `own`, the stores of a class passed `passed`, rebased.
-fn append(stores: &mut ChainStores, program: ProgramId, own: &[InitializerStore], passed: Passed<'_>) -> Option<()> {
+fn append(
+    stores: &mut ChainStores,
+    program: ProgramId,
+    own: &[InitializerStore],
+    passed: Passed<'_>,
+) -> Option<()> {
     for store in own {
-        stores.push((program, InitializerStore { value: rebased(store.value, passed, program)?, ..*store }));
+        stores.push((
+            program,
+            InitializerStore {
+                value: rebased(store.value, passed, program)?,
+                ..*store
+            },
+        ));
     }
     Some(())
 }
@@ -91,19 +135,42 @@ fn chain_stores(
     // path's in WSL (each class file its own program; JetStream's WSL reads an undefined type
     // argument from the objects those constructions made), so its chain is left to the general
     // path until that divergence is found.
-    let (program, code) = (*program, vm.programs.residual(*program).filter(|_| *program == vm.active_program)?);
-    let body = code.function_get(*function as usize).filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
+    let (program, code) = (
+        *program,
+        vm.programs
+            .residual(*program)
+            .filter(|_| *program == vm.active_program)?,
+    );
+    let body = code
+        .function_get(*function as usize)
+        .filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
     if !body.derived_constructor {
-        let own = body.initializer_stores(&code.constants).or_else(|| body.only_returns_undefined(&code.constants).then_some(&[]));
-        return append(stores, program, own.filter(|_| Vm::inline_constructible(body))?, passed).map(|()| class);
+        let own = body
+            .initializer_stores(&code.constants)
+            .or_else(|| body.only_returns_undefined(&code.constants).then_some(&[]));
+        return append(
+            stores,
+            program,
+            own.filter(|_| Vm::inline_constructible(body))?,
+            passed,
+        )
+        .map(|()| class);
     }
     let parent = vm.object_data(class)?.proto();
     if body.super_forwarding(&code.atoms, &code.constants) == Some(SuperForwarded::Passed) {
         return chain_stores(vm, parent, passed, stores, classes + 1);
     }
     let initializer = body.super_initializer(&code.atoms, &code.constants)?;
-    let arguments = SuperArguments { values: &initializer.arguments, program, below: passed };
-    let below = if initializer.forwards { passed } else { Some(&arguments) };
+    let arguments = SuperArguments {
+        values: &initializer.arguments,
+        program,
+        below: passed,
+    };
+    let below = if initializer.forwards {
+        passed
+    } else {
+        Some(&arguments)
+    };
     let root = chain_stores(vm, parent, below, stores, classes + 1)?;
     append(stores, program, &initializer.stores, passed).map(|()| root)
 }
@@ -129,7 +196,15 @@ fn add_chain_stores(
         };
         // SAFETY: the program store keeps a residual for as long as the VM runs it.
         let code = unsafe { &*code };
-        added = add_stores_in_lane(vm, code, this, std::slice::from_ref(store), argument, |_, _| None, &mut *each);
+        added = add_stores_in_lane(
+            vm,
+            code,
+            this,
+            std::slice::from_ref(store),
+            argument,
+            |_, _| None,
+            &mut *each,
+        );
         if !added {
             break;
         }
@@ -175,7 +250,11 @@ pub(crate) fn super_construction(
     callee: Value,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.construct_target.is_some()) {
+    if !quench_runtime::staged::call_construct::concrete_admits_construct(
+        unsafe { (*cx).script_calls },
+        unsafe { (*cx).script_constructs },
+        vm.construct_target.is_some(),
+    ) {
         return None;
     }
     if let Some(this) = holding_construct_plan(vm, callee)
@@ -187,7 +266,10 @@ pub(crate) fn super_construction(
     let mut stores = ChainStores::new();
     let root = chain_stores(vm, callee, None, &mut stores, 0).filter(|root| *root != callee)?;
     let argument = construct_argument_in_lane(r, i);
-    let (this, added) = initialize_stores_in_lane(vm, callee, root, Value::UNDEFINED, |vm, this, _, each| add_chain_stores(vm, this, &stores, &argument, each))?;
+    let (this, added) =
+        initialize_stores_in_lane(vm, callee, root, Value::UNDEFINED, |vm, this, _, each| {
+            add_chain_stores(vm, this, &stores, &argument, each)
+        })?;
     added.then(|| {
         plan_super_parent(vm, callee);
         this

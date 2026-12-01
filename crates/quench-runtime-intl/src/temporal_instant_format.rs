@@ -1,12 +1,12 @@
 use crate::intl_prelude::*;
 
-use quench_runtime::units::NANOSECONDS_PER_DAY;
 use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
-use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
-use quench_runtime::units::NANOSECONDS_PER_SECOND;
-use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
+use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
 use crate::temporal_instant_difference::{read_option, read_string_option};
+use quench_runtime::units::NANOSECONDS_PER_DAY;
+use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
+use quench_runtime::units::NANOSECONDS_PER_SECOND;
 const SUBSECOND_COMPONENTS_PER_UNIT: u32 = 1_000;
 pub(crate) const MAX_FRACTIONAL_SECOND_DIGITS: usize = 9;
 pub(crate) const DECIMAL_RADIX: i128 = 10;
@@ -80,7 +80,13 @@ pub(super) fn read_options(
     let smallest_unit = read_string_option(vm, p, value, "smallestUnit")?
         .map(|unit| unit.strip_suffix('s').unwrap_or(&unit).to_owned());
     let time_zone = read_time_zone_option(vm, p, value, show_calendar)?;
-    validate_string_options(vm, p, &calendar_name, &rounding_mode, smallest_unit.as_deref())?;
+    validate_string_options(
+        vm,
+        p,
+        &calendar_name,
+        &rounding_mode,
+        smallest_unit.as_deref(),
+    )?;
     Ok(TemporalStringOptions {
         fractional_second_digits,
         rounding_mode,
@@ -194,7 +200,10 @@ fn rounded_day_and_time(
         quench_temporal::round_temporal_nanoseconds(time, quantum, &options.rounding_mode) * quantum
     });
     if rounded_time >= NANOSECONDS_PER_DAY {
-        Some((day_number.checked_add(1)?, rounded_time - NANOSECONDS_PER_DAY))
+        Some((
+            day_number.checked_add(1)?,
+            rounded_time - NANOSECONDS_PER_DAY,
+        ))
     } else {
         Some((day_number, rounded_time))
     }

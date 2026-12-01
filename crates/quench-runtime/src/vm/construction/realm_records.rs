@@ -21,7 +21,11 @@ impl Vm {
 
     /// `record` as a function created in `realm`: only a realm other than the main one (and an
     /// explicit `Value::NULL`) is stored, as an override.
-    pub(in crate::vm) fn in_realm_record(&mut self, mut record: FunctionRecord, realm: Value) -> FunctionRecord {
+    pub(in crate::vm) fn in_realm_record(
+        &mut self,
+        mut record: FunctionRecord,
+        realm: Value,
+    ) -> FunctionRecord {
         if realm != self.main_realm {
             self.heap.set_function_realm_override(&mut record, realm);
         }
@@ -29,7 +33,11 @@ impl Vm {
     }
 
     /// Allocates `record` as a function created in `realm` (`in_realm_record`).
-    pub(in crate::vm) fn alloc_function_in(&mut self, record: FunctionRecord, realm: Value) -> Value {
+    pub(in crate::vm) fn alloc_function_in(
+        &mut self,
+        record: FunctionRecord,
+        realm: Value,
+    ) -> Value {
         let record = self.in_realm_record(record, realm);
         self.heap.alloc_function(record)
     }

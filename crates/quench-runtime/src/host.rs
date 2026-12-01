@@ -21,18 +21,24 @@ pub enum NativeSourceError {
 
 #[cfg(feature = "native-execution")]
 impl From<String> for NativeSourceError {
-    fn from(message: String) -> Self { Self::InvalidImage(message) }
+    fn from(message: String) -> Self {
+        Self::InvalidImage(message)
+    }
 }
 
 #[cfg(feature = "native-execution")]
 impl From<&str> for NativeSourceError {
-    fn from(message: &str) -> Self { Self::InvalidImage(message.to_owned()) }
+    fn from(message: &str) -> Self {
+        Self::InvalidImage(message.to_owned())
+    }
 }
 
 #[cfg(feature = "native-execution")]
 impl std::fmt::Display for NativeSourceError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::InvalidImage(message) | Self::Syntax(message) => formatter.write_str(message) }
+        match self {
+            Self::InvalidImage(message) | Self::Syntax(message) => formatter.write_str(message),
+        }
     }
 }
 
@@ -92,7 +98,12 @@ pub struct ModuleSource {
 impl ModuleSource {
     /// A module whose bytes are its source text.
     pub fn text(name: impl Into<String>, source: impl Into<std::sync::Arc<str>>) -> Self {
-        Self { name: name.into(), source: source.into(), original_bytes: None, typescript: false }
+        Self {
+            name: name.into(),
+            source: source.into(),
+            original_bytes: None,
+            typescript: false,
+        }
     }
 
     /// A module read as bytes: its source is their UTF-8 decoding, with replacement
@@ -103,7 +114,12 @@ impl ModuleSource {
             Err(error) => {
                 let bytes = error.into_bytes();
                 let source = String::from_utf8_lossy(&bytes).into();
-                Self { name: name.into(), source, original_bytes: Some(bytes.into()), typescript: false }
+                Self {
+                    name: name.into(),
+                    source,
+                    original_bytes: Some(bytes.into()),
+                    typescript: false,
+                }
             }
         }
     }
@@ -114,12 +130,18 @@ impl ModuleSource {
     }
 
     pub fn compilation_goal(&self) -> &'static str {
-        if self.typescript { crate::STATIC_TYPESCRIPT_MODULE_GOAL } else { crate::STATIC_MODULE_GOAL }
+        if self.typescript {
+            crate::STATIC_TYPESCRIPT_MODULE_GOAL
+        } else {
+            crate::STATIC_MODULE_GOAL
+        }
     }
 
     /// The module's bytes, as an import with `type: "bytes"` reads them.
     pub fn bytes(&self) -> &[u8] {
-        self.original_bytes.as_deref().unwrap_or(self.source.as_bytes())
+        self.original_bytes
+            .as_deref()
+            .unwrap_or(self.source.as_bytes())
     }
 }
 
@@ -175,7 +197,11 @@ pub trait Host: core::any::Any {
 
     /// Weak targets have been cleared and VM cleanup has finished. Release native resources
     /// owned by collected values before execution resumes, without running guest code.
-    fn after_collection(_context: &mut crate::CollectionContext<'_>) where Self: Sized {}
+    fn after_collection(_context: &mut crate::CollectionContext<'_>)
+    where
+        Self: Sized,
+    {
+    }
 
     /// A compiled host program kept across runs: the bytes `keep_compiled_program` was given
     /// for compiling `parts` (the program's text, in order) under `name` in this build. The
@@ -191,7 +217,9 @@ pub trait Host: core::any::Any {
     /// image fails admission rather than recompiling behind the host's back.
     #[cfg(feature = "native-execution")]
     fn kept_native_program(
-        &mut self, _name: &str, _parts: &[&str],
+        &mut self,
+        _name: &str,
+        _parts: &[&str],
     ) -> Result<Option<crate::NativeJsProgram>, NativeSourceError> {
         Ok(None)
     }
@@ -284,15 +312,22 @@ pub trait Host: core::any::Any {
     /// descriptor names a global.
     fn global_functions(&self) -> Vec<crate::HostFunctionId> {
         (0..self.function_count())
-            .filter(|&index| self.function_descriptor(index).is_some_and(|descriptor| descriptor.global.is_some()))
+            .filter(|&index| {
+                self.function_descriptor(index)
+                    .is_some_and(|descriptor| descriptor.global.is_some())
+            })
             .filter_map(|index| u32::try_from(index).ok().map(crate::HostFunctionId))
             .collect()
     }
 
     fn function_descriptor(&self, index: usize) -> Option<crate::HostFunctionDescriptor> {
-        self.functions().get(index).map(|binding| crate::HostFunctionDescriptor {
-            name: binding.name, length: binding.length, global: binding.global,
-        })
+        self.functions()
+            .get(index)
+            .map(|binding| crate::HostFunctionDescriptor {
+                name: binding.name,
+                length: binding.length,
+                global: binding.global,
+            })
     }
 
     fn function_callback(&self, index: usize) -> Option<crate::HostCallback> {
@@ -495,7 +530,11 @@ pub trait Host: core::any::Any {
 
     /// Check a resolved module against the type its import requested (`with { type }`,
     /// `"javascript"` when absent): the host owns each module's format.
-    fn validate_module_type(&mut self, _module: &ModuleSource, _module_type: &str) -> Result<(), ModuleLoadError> {
+    fn validate_module_type(
+        &mut self,
+        _module: &ModuleSource,
+        _module_type: &str,
+    ) -> Result<(), ModuleLoadError> {
         Ok(())
     }
 
@@ -558,13 +597,22 @@ pub(crate) struct HostStatics {
     pub kept_bytes_read: fn(&[u8]),
     pub initialize: fn(&mut crate::NativeContext<'_>) -> Result<(), crate::RootedError>,
     pub resume: fn(&mut crate::NativeContext<'_>) -> Result<(), crate::RootedError>,
-    pub initialize_shadow_realm:
-        fn(&mut crate::NativeContext<'_>, crate::RootId) -> Result<Option<crate::RootId>, crate::RootedError>,
-    pub initialize_promise:
-        fn(&mut crate::NativeContext<'_>, crate::RootId, HostExecutionContext) -> Result<(), crate::RootedError>,
-    pub promise_job_boundary:
-        fn(&mut crate::NativeContext<'_>, HostExecutionContext, bool) -> Result<(), crate::RootedError>,
-    pub promise_settled: fn(&mut crate::NativeContext<'_>, HostExecutionContext) -> Result<(), crate::RootedError>,
+    pub initialize_shadow_realm: fn(
+        &mut crate::NativeContext<'_>,
+        crate::RootId,
+    ) -> Result<Option<crate::RootId>, crate::RootedError>,
+    pub initialize_promise: fn(
+        &mut crate::NativeContext<'_>,
+        crate::RootId,
+        HostExecutionContext,
+    ) -> Result<(), crate::RootedError>,
+    pub promise_job_boundary: fn(
+        &mut crate::NativeContext<'_>,
+        HostExecutionContext,
+        bool,
+    ) -> Result<(), crate::RootedError>,
+    pub promise_settled:
+        fn(&mut crate::NativeContext<'_>, HostExecutionContext) -> Result<(), crate::RootedError>,
     pub initialize_import_meta:
         fn(&mut crate::NativeContext<'_>, &str, crate::RootId) -> Result<(), crate::RootedError>,
 }
@@ -587,17 +635,26 @@ impl HostStatics {
     /// The statics of a runtime only ever restored at rest (`Runtime::new_at_rest`): it never
     /// installs its host, so it links neither installation.
     pub(crate) fn at_rest<T: Host>() -> Self {
-        Self { initialize: Self::installed, resume: T::resume_at_rest, ..Self::of::<T>() }
+        Self {
+            initialize: Self::installed,
+            resume: T::resume_at_rest,
+            ..Self::of::<T>()
+        }
     }
 
     /// A runtime only ever restored from its startup snapshot (`Runtime::new_restored`): the
     /// host resumes as from any startup snapshot but never installs itself.
     pub(crate) fn restored<T: Host>() -> Self {
-        Self { initialize: Self::installed, ..Self::of::<T>() }
+        Self {
+            initialize: Self::installed,
+            ..Self::of::<T>()
+        }
     }
 
     fn installed(_: &mut crate::NativeContext<'_>) -> Result<(), crate::RootedError> {
-        Err(crate::RootedError::host("a runtime restored at rest does not install its host"))
+        Err(crate::RootedError::host(
+            "a runtime restored at rest does not install its host",
+        ))
     }
 }
 

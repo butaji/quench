@@ -56,12 +56,17 @@ pub fn note_input(what: &'static str) {
 #[cold]
 #[inline(never)]
 fn note_watched_input(what: &'static str) {
-    FIRST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(what);
+    FIRST_INPUT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get_or_insert(what);
 }
 
 /// The first environment input a watched run read, if any.
 pub fn first_input() -> Option<&'static str> {
-    *FIRST_INPUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    *FIRST_INPUT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Whether the JavaScript-visible clocks are virtual (`QUENCH_DEV=virtual-clock`), read once.
@@ -106,11 +111,17 @@ pub fn unix_millis() -> f64 {
     if !is_virtual() {
         let mut time: libc::timespec = unsafe { std::mem::zeroed() };
         // SAFETY: `time` is a valid out-pointer for the call.
-        if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut time) } == 0 && time.tv_sec >= 0 {
-            return time.tv_sec as f64 * MILLISECONDS_PER_SECOND + time.tv_nsec as f64 / NANOSECONDS_PER_MILLISECOND;
+        if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut time) } == 0 && time.tv_sec >= 0
+        {
+            return time.tv_sec as f64 * MILLISECONDS_PER_SECOND
+                + time.tv_nsec as f64 / NANOSECONDS_PER_MILLISECOND;
         }
     }
-    system_now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * MILLISECONDS_PER_SECOND
+    system_now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * MILLISECONDS_PER_SECOND
 }
 
 /// A monotonic clock in nanoseconds (`CLOCK_MONOTONIC` by default); `None` where unavailable.
@@ -200,8 +211,12 @@ pub fn note_lane_run() {
 /// Adds `units` of work to the work clock (`now_work`); heaps call it once per collection.
 /// A charge that passes the bound (`bound_work`) runs its callback, once.
 pub fn charge_work(units: u64) {
-    let now = WORK.fetch_add(units, Ordering::Relaxed).saturating_add(units);
-    if now > WORK_BOUND.load(Ordering::Relaxed) && WORK_BOUND.swap(u64::MAX, Ordering::Relaxed) != u64::MAX {
+    let now = WORK
+        .fetch_add(units, Ordering::Relaxed)
+        .saturating_add(units);
+    if now > WORK_BOUND.load(Ordering::Relaxed)
+        && WORK_BOUND.swap(u64::MAX, Ordering::Relaxed) != u64::MAX
+    {
         if let Some(reached) = WORK_BOUND_REACHED.get() {
             reached();
         }

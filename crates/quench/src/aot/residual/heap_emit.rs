@@ -7,9 +7,12 @@ use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
-use quench_runtime::bytecode::{ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, WideInstruction};
-use quench_runtime::staged::sealed;
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_runtime::bytecode::{
+    ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow,
+    WideInstruction,
+};
+use quench_runtime::staged::sealed;
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -28,9 +31,13 @@ impl Emitter<'_, '_> {
         }
         for (slot, kind) in self.kinds.params.clone().iter().enumerate() {
             let held = match (kind.rank(), kind.is_pointer()) {
-                (Some(rank), _) => Held::Number(next.next().ok_or("a parameter without its value")?, rank),
+                (Some(rank), _) => {
+                    Held::Number(next.next().ok_or("a parameter without its value")?, rank)
+                }
                 (None, true) => Held::Pointer(next.next().ok_or("a parameter without its value")?),
-                (None, false) if *kind == Val::Boolean => Held::Boolean(next.next().ok_or("a parameter without its value")?),
+                (None, false) if *kind == Val::Boolean => {
+                    Held::Boolean(next.next().ok_or("a parameter without its value")?)
+                }
                 _ => continue,
             };
             self.write(slot, kind, held);
@@ -51,38 +58,79 @@ impl Emitter<'_, '_> {
 
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
     /// named read's place or the value the build holds for it, a named store's place or nothing to do.
-    pub(super) fn plans(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+    pub(super) fn plans(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<ClosedPlans, String> {
         match instruction.op().staged() {
             Some(Decoder::Property) => {}
-            Some(Decoder::Call) => return Ok(ClosedPlans { call: true, ..ClosedPlans::default() }),
+            Some(Decoder::Call) => {
+                return Ok(ClosedPlans {
+                    call: true,
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Generic) => {
                 let number = self.number_plan(pc, state, instruction);
                 if number.is_none() {
-                    if let Some(concat) = self.concat_plan(pc, state, instruction)? { return Ok(concat) }
+                    if let Some(concat) = self.concat_plan(pc, state, instruction)? {
+                        return Ok(concat);
+                    }
                 }
                 // A comparison's facts decide its domain whether it branches or is a value (a boolean).
-                let generic = instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump || (number.is_none() && self.compares(state, instruction));
-                return Ok(ClosedPlans { generic, number, ..ClosedPlans::default() });
+                let generic = instruction.op().control_flow_layout()
+                    == ControlFlowLayout::ConditionalJump
+                    || (number.is_none() && self.compares(state, instruction));
+                return Ok(ClosedPlans {
+                    generic,
+                    number,
+                    ..ClosedPlans::default()
+                });
             }
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
-            Some(Decoder::Names) => return Ok(ClosedPlans { environment: true, ..ClosedPlans::default() }),
+            Some(Decoder::Names) => {
+                return Ok(ClosedPlans {
+                    environment: true,
+                    ..ClosedPlans::default()
+                });
+            }
             Some(Decoder::Literal) => return self.literal_plan(pc, state, instruction),
             Some(Decoder::Element) => return self.element_plan(pc, state, instruction),
             _ => return Ok(ClosedPlans::default()),
         }
         if instruction.op().immediate_role() == ImmediateRole::FieldLookup {
-            return Ok(ClosedPlans { field: Some(self.field_read(pc, state, instruction)?), ..ClosedPlans::default() });
+            return Ok(ClosedPlans {
+                field: Some(self.field_read(pc, state, instruction)?),
+                ..ClosedPlans::default()
+            });
         }
-        Ok(ClosedPlans { store: Some(self.field_store(state, instruction)?), ..ClosedPlans::default() })
+        Ok(ClosedPlans {
+            store: Some(self.field_store(state, instruction)?),
+            ..ClosedPlans::default()
+        })
     }
 
     /// Where a named read of an object's field is: its place, or a method or prototype the build knows
     /// whole (no code), or a host object's value read at the edge (`process.argv.length`).
-    fn field_read(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<FieldAt, String> {
-        let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else { return Err("a field read by site".into()) };
+    fn field_read(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<FieldAt, String> {
+        let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else {
+            return Err("a field read by site".into());
+        };
         let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
-        if matches!(result, Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) { return Ok(FieldAt::Known(None)); }
-        let kind = match base.register_index() { Some(register) => kinds::register(state, register)?, None => self.kinds.this.clone() };
+        if matches!(result, Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) {
+            return Ok(FieldAt::Known(None));
+        }
+        let kind = match base.register_index() {
+            Some(register) => kinds::register(state, register)?,
+            None => self.kinds.this.clone(),
+        };
         if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
             return Ok(FieldAt::Known(match result {
                 Val::Int(_) => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
@@ -95,8 +143,13 @@ impl Emitter<'_, '_> {
     /// Where a named store goes: its field's place, where the value's kind is one the field holds; a
     /// store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
     fn field_store(&self, state: &[Val], instruction: WideInstruction) -> Result<StoreAt, String> {
-        let target = match instruction.field_store_register() { Some(register) => kinds::register(state, register)?, None => self.kinds.this.clone() };
-        if matches!(target, Val::Prototype(_)) { return Ok(StoreAt::Folded); }
+        let target = match instruction.field_store_register() {
+            Some(register) => kinds::register(state, register)?,
+            None => self.kinds.this.clone(),
+        };
+        if matches!(target, Val::Prototype(_)) {
+            return Ok(StoreAt::Folded);
+        }
         let (place, field) = self.field_place(&target, instruction.atom_index())?;
         let value = kinds::register(state, instruction.register_a())?;
         let holds = match (value.rank(), field.rank()) {
@@ -104,14 +157,24 @@ impl Emitter<'_, '_> {
             (None, None) => value.is_pointer() && field.is_pointer(),
             _ => false,
         };
-        if !holds { return Err(format!("a store of {value:?} to a field of {field:?}")); }
+        if !holds {
+            return Err(format!("a store of {value:?} to a field of {field:?}"));
+        }
         Ok(StoreAt::Sealed(place))
     }
 
     /// A construction of a known function: an object of its class from the arena, which the
     /// function then fills as its `this`.
-    pub(super) fn construct(&mut self, pc: usize, state: &[Val], class: Register, window: RegisterWindow) -> Result<Held, String> {
-        let Val::Closure(class) = kinds::register(state, class)? else { return Err("a construction of no known function".into()) };
+    pub(super) fn construct(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        class: Register,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let Val::Closure(class) = kinds::register(state, class)? else {
+            return Err("a construction of no known function".into());
+        };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));
         self.tag(object, class);
         self.call_function(state, class, Some(object), window)?;
@@ -119,16 +182,40 @@ impl Emitter<'_, '_> {
     }
 
     /// A call of a known function with the registers of `window` and, for a constructor, its object.
-    pub(super) fn call_function(&mut self, state: &[Val], function: u32, this: Option<ir::Value>, window: RegisterWindow) -> Result<Held, String> {
-        let callee = self.module.analysis.functions.get(function as usize).and_then(Option::as_ref).ok_or("a call of an unreached function")?;
-        let (index, signature) = self.module.declared.get(function as usize).cloned().flatten().ok_or("a call of an undeclared function")?;
-        let mut arguments: Vec<ir::Value> = this.filter(|_| callee.this.is_pointer()).into_iter().collect();
+    pub(super) fn call_function(
+        &mut self,
+        state: &[Val],
+        function: u32,
+        this: Option<ir::Value>,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let callee = self
+            .module
+            .analysis
+            .functions
+            .get(function as usize)
+            .and_then(Option::as_ref)
+            .ok_or("a call of an unreached function")?;
+        let (index, signature) = self
+            .module
+            .declared
+            .get(function as usize)
+            .cloned()
+            .flatten()
+            .ok_or("a call of an undeclared function")?;
+        let mut arguments: Vec<ir::Value> = this
+            .filter(|_| callee.this.is_pointer())
+            .into_iter()
+            .collect();
         for (at, param) in callee.params.iter().enumerate() {
             if param.rank().is_none() && !param.is_pointer() && *param != Val::Boolean {
                 continue;
             }
             let held = match window.count > at as u16 {
-                true => { let kind = kinds::register(state, window.base + at as u16)?; self.read(usize::from(window.base) + at, &kind) }
+                true => {
+                    let kind = kinds::register(state, window.base + at as u16)?;
+                    self.read(usize::from(window.base) + at, &kind)
+                }
                 false => Held::Known,
             };
             arguments.push(match (held, param.rank()) {
@@ -137,9 +224,20 @@ impl Emitter<'_, '_> {
                 _ => return Err(format!("a parameter of {param:?} passed another kind")),
             });
         }
-        let name = self.b.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index));
+        let name = self
+            .b
+            .func
+            .declare_imported_user_function(ir::UserExternalName::new(
+                NATIVE_FUNCTION_NAMESPACE,
+                index,
+            ));
         let signature = self.b.import_signature(signature);
-        let callee_ref = self.b.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: true, patchable: false });
+        let callee_ref = self.b.import_function(ir::ExtFuncData {
+            name: ir::ExternalName::user(name),
+            signature,
+            colocated: true,
+            patchable: false,
+        });
         let result = code::call(self.b, callee_ref, &arguments).first().copied();
         Ok(match (callee.returns.rank(), result) {
             (Some(rank), Some(value)) => Held::Number(value, rank),
@@ -148,5 +246,4 @@ impl Emitter<'_, '_> {
             _ => Held::Known,
         })
     }
-
 }

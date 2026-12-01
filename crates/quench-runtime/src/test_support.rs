@@ -13,8 +13,12 @@ pub const COMPILE_STACK_BYTES: usize = 8 * 1024 * 1024;
 /// does without asking the harness for `RUST_MIN_STACK`.
 pub fn on_compile_stack<T: Send>(body: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
-        std::thread::Builder::new().stack_size(COMPILE_STACK_BYTES)
-            .spawn_scoped(scope, body).expect("a compile thread").join().expect("the test body")
+        std::thread::Builder::new()
+            .stack_size(COMPILE_STACK_BYTES)
+            .spawn_scoped(scope, body)
+            .expect("a compile thread")
+            .join()
+            .expect("the test body")
     })
 }
 
@@ -38,11 +42,19 @@ pub fn repaying_length(priors: &crate::vm::tier_policy::Priors, share: u64) -> u
 }
 
 /// `ResidualProgram::with_record`: `read` on the function record at `index`.
-pub fn with_record<R>(program: &ResidualProgram, index: usize, read: impl FnOnce(&crate::bytecode::Function) -> R) -> R {
+pub fn with_record<R>(
+    program: &ResidualProgram,
+    index: usize,
+    read: impl FnOnce(&crate::bytecode::Function) -> R,
+) -> R {
     program.with_record(index, read)
 }
 
 /// Runs the host-supplied global `scripts`, then `program`, in one realm, then its jobs.
-pub fn execute_after_scripts(vm: &mut Vm, scripts: &[(&str, &str)], program: &ResidualProgram) -> Result<Value, JsError> {
+pub fn execute_after_scripts(
+    vm: &mut Vm,
+    scripts: &[(&str, &str)],
+    program: &ResidualProgram,
+) -> Result<Value, JsError> {
     vm.execute_after_scripts(scripts, program)
 }

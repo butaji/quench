@@ -34,7 +34,6 @@ const COPIES: [(&str, CopyKind); 3] = [
 /// drops: it upper-cases the code unit after it.
 const WELL_KNOWN_SYMBOL_PREFIX: usize = "Symbol.".len();
 
-
 /// `copyIntrinsicProperties(kind, src, dest, prefix, varargsMethods, uncurryThis, applyBind)`:
 /// the body of the copy declaration named `kind`.
 pub(crate) fn copy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -42,8 +41,13 @@ pub(crate) fn copy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
         return Err(RootedError::host("primordials copy takes seven arguments"));
     };
     let kind = c.string_text(*kind)?;
-    let Some(&(_, kind)) = COPIES.iter().find(|(name, _)| Some(*name) == kind.as_deref()) else {
-        return Err(RootedError::host("primordials copy names no copy declaration"));
+    let Some(&(_, kind)) = COPIES
+        .iter()
+        .find(|(name, _)| Some(*name) == kind.as_deref())
+    else {
+        return Err(RootedError::host(
+            "primordials copy names no copy declaration",
+        ));
     };
     let copier = Copier {
         kind,
@@ -79,7 +83,8 @@ impl Copier {
     fn copy_property(&self, c: &mut Context<'_>, key: RootId) -> Result<(), RootedError> {
         let new_key = new_key(c, key)?;
         let Some(descriptor) = c.own_property_fields_rooted(self.src, key)? else {
-            let error = c.type_error_rooted("Cannot use 'in' operator to search for 'get' in undefined")?;
+            let error =
+                c.type_error_rooted("Cannot use 'in' operator to search for 'get' in undefined")?;
             return Err(c.throw(error));
         };
         // `'get' in desc`: a descriptor object has `get` exactly when it describes an accessor.
@@ -105,7 +110,14 @@ impl Copier {
             value
         };
         let name = [self.prefix.as_slice(), &new_key].concat();
-        self.define(c, &name, DescriptorFields { value: Some(wrapped), ..descriptor })?;
+        self.define(
+            c,
+            &name,
+            DescriptorFields {
+                value: Some(wrapped),
+                ..descriptor
+            },
+        )?;
         if self.varargs.contains(&name) {
             let undefined = c.undefined();
             let applied = match self.kind {
@@ -115,7 +127,14 @@ impl Copier {
                 CopyKind::Prototype => c.call_rooted(self.apply_bind, undefined, &[value])?,
             };
             let name = [name.as_slice(), &units("Apply")].concat();
-            self.define(c, &name, DescriptorFields { value: Some(applied), ..DescriptorFields::default() })?;
+            self.define(
+                c,
+                &name,
+                DescriptorFields {
+                    value: Some(applied),
+                    ..DescriptorFields::default()
+                },
+            )?;
         }
         Ok(())
     }
@@ -135,13 +154,26 @@ impl Copier {
             let Some(accessor) = accessor else { continue };
             let value = c.call_rooted(self.uncurry_this, undefined, &[accessor])?;
             let name = [self.prefix.as_slice(), &units(verb), key].concat();
-            self.define(c, &name, DescriptorFields { value: Some(value), enumerable, ..DescriptorFields::default() })?;
+            self.define(
+                c,
+                &name,
+                DescriptorFields {
+                    value: Some(value),
+                    enumerable,
+                    ..DescriptorFields::default()
+                },
+            )?;
         }
         Ok(())
     }
 
     /// `ReflectDefineProperty(dest, name, descriptor)`, whose result the copies ignore.
-    fn define(&self, c: &mut Context<'_>, name: &[u16], fields: DescriptorFields) -> Result<(), RootedError> {
+    fn define(
+        &self,
+        c: &mut Context<'_>,
+        name: &[u16],
+        fields: DescriptorFields,
+    ) -> Result<(), RootedError> {
         let name = c.string_units_rooted(name);
         c.define_property_fields_rooted(self.dest, name, fields)?;
         Ok(())
@@ -153,12 +185,20 @@ impl Copier {
 fn new_key(c: &mut Context<'_>, key: RootId) -> Result<Vec<u16>, RootedError> {
     let (prefix, name, first) = if c.is_symbol_rooted(key)? {
         let description = c.get_named_property_rooted(key, "description")?;
-        (units("Symbol"), c.string_code_units(description)?, WELL_KNOWN_SYMBOL_PREFIX)
+        (
+            units("Symbol"),
+            c.string_code_units(description)?,
+            WELL_KNOWN_SYMBOL_PREFIX,
+        )
     } else {
         (Vec::new(), c.string_code_units(key)?, 0)
     };
-    let Some((&unit, rest)) = name.as_ref().and_then(|name| name.get(first..)?.split_first()) else {
-        let error = c.type_error_rooted("Cannot read properties of undefined (reading 'toUpperCase')")?;
+    let Some((&unit, rest)) = name
+        .as_ref()
+        .and_then(|name| name.get(first..)?.split_first())
+    else {
+        let error =
+            c.type_error_rooted("Cannot read properties of undefined (reading 'toUpperCase')")?;
         return Err(c.throw(error));
     };
     Ok([prefix.as_slice(), &upper_case_code_unit(unit), rest].concat())
@@ -167,7 +207,11 @@ fn new_key(c: &mut Context<'_>, key: RootId) -> Result<Vec<u16>, RootedError> {
 /// `String.prototype.toUpperCase` of a one-code-unit string: a lone surrogate is unchanged.
 fn upper_case_code_unit(unit: u16) -> Vec<u16> {
     match char::from_u32(u32::from(unit)) {
-        Some(character) => character.to_uppercase().collect::<String>().encode_utf16().collect(),
+        Some(character) => character
+            .to_uppercase()
+            .collect::<String>()
+            .encode_utf16()
+            .collect(),
         None => vec![unit],
     }
 }

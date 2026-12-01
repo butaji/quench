@@ -13,7 +13,12 @@ impl Vm {
         self.with_call_roots([promise], |vm| {
             if let Err(error) = vm.array_from_async_start(p, promise, this, args) {
                 let reason = vm.thrown_value_for(p, error);
-                vm.promise_settle(p, promise, super::super::promise::PromiseState::Rejected, reason)?;
+                vm.promise_settle(
+                    p,
+                    promise,
+                    super::super::promise::PromiseState::Rejected,
+                    reason,
+                )?;
             }
             Ok(promise)
         })
@@ -37,7 +42,10 @@ impl Vm {
             Err(error) if error.to_string() == "value is not iterable" => None,
             Err(error) => return Err(error),
         };
-        let this_arg = args.get(THIS_ARG_ARGUMENT).copied().unwrap_or(Value::UNDEFINED);
+        let this_arg = args
+            .get(THIS_ARG_ARGUMENT)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
         let constructor = if self.is_constructable(constructor) {
             constructor
         } else {
@@ -174,7 +182,10 @@ impl Vm {
                     .heap
                     .root_value(state_root)
                     .expect("rooted Array.fromAsync continuation remains live");
-                let natives = [Native::ArrayFromAsyncFulfilled, Native::ArrayFromAsyncRejected];
+                let natives = [
+                    Native::ArrayFromAsyncFulfilled,
+                    Native::ArrayFromAsyncRejected,
+                ];
                 vm.then_with_natives(p, promise, natives, state_value, ThenCapability::Species)?;
                 Ok(())
             })
@@ -183,7 +194,10 @@ impl Vm {
         result
     }
 
-    pub(super) fn array_from_async_state(&self, state: Value) -> Result<ArrayFromAsyncState, JsError> {
+    pub(super) fn array_from_async_state(
+        &self,
+        state: Value,
+    ) -> Result<ArrayFromAsyncState, JsError> {
         match self.heap.get(state) {
             Some(Cell::ArrayFromAsyncState(state)) => Ok(**state),
             _ => Err(JsError(

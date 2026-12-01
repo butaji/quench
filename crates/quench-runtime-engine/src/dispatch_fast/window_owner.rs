@@ -4,16 +4,12 @@
 //! environment window (`WINDOW_ENVIRONMENT`, `WINDOW_LOCALS`) holds its environment and its
 //! locals, its registers the operands, its record (`FrameRecord`) the dynamic bindings a direct
 //! eval made, and the lane stack its `with` objects (`LaneStack::with_chain`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::vm::var_owner::VarOwner;
 
 pub(crate) use quench_runtime::vm::engine_types::WindowScope;
-
-
-
-
 
 #[quench_macros::ext(DispatchFastWindowOwnerVm)]
 impl Vm {
@@ -27,7 +23,8 @@ impl Vm {
             // SAFETY: the deferred call's lane runs, so its context lives, and the call's record
             // lies in the view of the innermost activation's function.
             let (registers, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc)) };
-            self.running_window = super::scoped_names::window_scope(cx, registers, ip, false).or_else(|| super::scoped_names::plain_scope(cx, registers));
+            self.running_window = super::scoped_names::window_scope(cx, registers, ip, false)
+                .or_else(|| super::scoped_names::plain_scope(cx, registers));
             if self.running_window.is_some() {
                 return VarOwner::Window;
             }

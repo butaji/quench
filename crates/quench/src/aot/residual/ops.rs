@@ -1,9 +1,9 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{constant, operand, register, Context, Piece, Val, INT32, RANK_INT32};
+use super::kinds::{Context, INT32, Piece, RANK_INT32, Val, constant, operand, register};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
-use quench_runtime::staged::{numeric, Domain, NegativeZero, NumberOperation, Overflow};
+use quench_runtime::staged::{Domain, NegativeZero, NumberOperation, Overflow, numeric};
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
@@ -12,29 +12,69 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 /// defines. `truncated`: every use of its value applies ToInt32 (`aot_facts::truncated`). `None` for
 /// an operation whose row would leave on these facts (a remainder, a zero-fill shift by a count that
 /// may be zero), which residual images do not keep.
-pub(super) fn number(instruction: WideInstruction, kinds: (&Val, &Val), constants: [Option<f64>; 2], truncated: bool) -> Option<(NumberOperation, Val)> {
+pub(super) fn number(
+    instruction: WideInstruction,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+    truncated: bool,
+) -> Option<(NumberOperation, Val)> {
     kinds.0.rank().zip(kinds.1.rank())?;
-    let decoded = numeric::binary_operation(instruction.binary_operator(), instruction.result_register(), instruction.operand_b(), instruction.operand_c())?;
+    let decoded = numeric::binary_operation(
+        instruction.binary_operator(),
+        instruction.result_register(),
+        instruction.operand_b(),
+        instruction.operand_c(),
+    )?;
     match decoded {
-        NumberOperation::Arithmetic { destination, left, right, operation, .. } => {
-            let integral = |domain, overflow, zero| NumberOperation::Arithmetic { destination, left, right, operation, domain, overflow, zero };
+        NumberOperation::Arithmetic {
+            destination,
+            left,
+            right,
+            operation,
+            ..
+        } => {
+            let integral = |domain, overflow, zero| NumberOperation::Arithmetic {
+                destination,
+                left,
+                right,
+                operation,
+                domain,
+                overflow,
+                zero,
+            };
             // A product of an int32 and a positive constant is never -0; a truncated one's sign is never read.
-            let zero = if truncated || constants.iter().flatten().all(|constant| *constant > 0.0) { NegativeZero::Ignore } else { NegativeZero::Exit };
+            let zero = if truncated || constants.iter().flatten().all(|constant| *constant > 0.0) {
+                NegativeZero::Ignore
+            } else {
+                NegativeZero::Exit
+            };
             // Every integer of `IntRange::EXACT` is a binary64, so a truncated operation whose exact result stays
             // within it computes as the wrapping int32 one.
             Some(match integer_range(operation, kinds, constants) {
-                Some(range) if range.fits_int32() => (integral(Domain::Int32, Overflow::Impossible, zero), Val::Int(range)),
-                Some(range) if truncated && IntRange::EXACT.contains(range) => (integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore), Val::Wrapped(range)),
+                Some(range) if range.fits_int32() => (
+                    integral(Domain::Int32, Overflow::Impossible, zero),
+                    Val::Int(range),
+                ),
+                Some(range) if truncated && IntRange::EXACT.contains(range) => (
+                    integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore),
+                    Val::Wrapped(range),
+                ),
                 _ => (decoded, Val::Number),
             })
         }
-        NumberOperation::Bitwise { operation, .. } => bitwise(operation, constants).map(|kind| (decoded, kind)),
+        NumberOperation::Bitwise { operation, .. } => {
+            bitwise(operation, constants).map(|kind| (decoded, kind))
+        }
         _ => None,
     }
 }
 
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic).
-fn integer_range(operation: NumberArithmetic, (left, right): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<IntRange> {
+fn integer_range(
+    operation: NumberArithmetic,
+    (left, right): (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<IntRange> {
     let (a, b) = (range(left, constants[0])?, range(right, constants[1])?);
     match operation {
         NumberArithmetic::Add => a.add(b),
@@ -47,7 +87,9 @@ fn integer_range(operation: NumberArithmetic, (left, right): (&Val, &Val), const
 /// The integers an operand may be: its constant where it is a whole one, else its kind's.
 fn range(kind: &Val, constant: Option<f64>) -> Option<IntRange> {
     match constant {
-        Some(constant) if constant == constant.trunc() && constant.abs() <= f64::from(u32::MAX) => Some(IntRange::singleton(constant as i64)),
+        Some(constant) if constant == constant.trunc() && constant.abs() <= f64::from(u32::MAX) => {
+            Some(IntRange::singleton(constant as i64))
+        }
         Some(_) => None,
         None => kind.range(),
     }
@@ -61,12 +103,15 @@ fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val>
     let whole = |constant: &f64| *constant == constant.trunc();
     Some(match operation {
         NumberBitwise::And => match constants[1].or(constants[0]) {
-            Some(mask) if whole(&mask) && (0.0..=f64::from(i32::MAX)).contains(&mask) => Val::Int(IntRange::bounds(0, mask as i64)?),
+            Some(mask) if whole(&mask) && (0.0..=f64::from(i32::MAX)).contains(&mask) => {
+                Val::Int(IntRange::bounds(0, mask as i64)?)
+            }
             _ => INT32,
         },
         NumberBitwise::ShiftRightUnsigned => match constants[1] {
-            Some(count) if whole(&count) && (1.0..f64::from(u32::BITS)).contains(&count) =>
-                Val::Int(IntRange::FULL.shift_right_unsigned(IntRange::singleton(count as i64))?),
+            Some(count) if whole(&count) && (1.0..f64::from(u32::BITS)).contains(&count) => {
+                Val::Int(IntRange::FULL.shift_right_unsigned(IntRange::singleton(count as i64))?)
+            }
             _ => return None,
         },
         _ => INT32,
@@ -82,27 +127,56 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if left.is_pointer() || right.is_pointer() {
         return super::heap::pointer_comparison(operator, left, right);
     }
-    let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b)).ok_or("a comparison of non-numbers")?;
-    let known = [B::LessThan, B::LessEqualThan, B::GreaterThan, B::GreaterEqualThan, B::StrictEquality,
-        B::StrictInequality, B::Equality, B::Inequality];
-    known.iter().any(|op| *op as u32 == operator).then_some(rank).ok_or_else(|| format!("comparison operator {operator}"))
+    let rank = left
+        .rank()
+        .zip(right.rank())
+        .map(|(a, b)| a.max(b))
+        .ok_or("a comparison of non-numbers")?;
+    let known = [
+        B::LessThan,
+        B::LessEqualThan,
+        B::GreaterThan,
+        B::GreaterEqualThan,
+        B::StrictEquality,
+        B::StrictInequality,
+        B::Equality,
+        B::Inequality,
+    ];
+    known
+        .iter()
+        .any(|op| *op as u32 == operator)
+        .then_some(rank)
+        .ok_or_else(|| format!("comparison operator {operator}"))
 }
 
 /// The constant number `operand` names, if it is one.
 pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64> {
-    match (operand.kind(), cx.program.constants.get(usize::from(operand.payload()))) {
-        (Some(OperandKind::Constant), Some(quench_runtime::bytecode::Constant::Number(number))) => Some(*number),
+    match (
+        operand.kind(),
+        cx.program.constants.get(usize::from(operand.payload())),
+    ) {
+        (Some(OperandKind::Constant), Some(quench_runtime::bytecode::Constant::Number(number))) => {
+            Some(*number)
+        }
         _ => None,
     }
 }
 
 /// The value `instruction` at `pc` defines in its result register.
-pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
+pub(super) fn value(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+    state: &[Val],
+) -> Result<Val, String> {
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
         Op::Move => register(state, instruction.register_b())?,
         Op::LoadEnvLocal => env_local(cx, state, instruction)?,
-        Op::Unary => unary(instruction.unary_operator(), register(state, instruction.register_b())?)?,
+        Op::Unary => unary(
+            instruction.unary_operator(),
+            register(state, instruction.register_b())?,
+        )?,
         Op::IncDec => inc_dec(state, instruction)?,
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
@@ -113,12 +187,19 @@ pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, s
 
 /// The value of an environment local, which the frame holds past its registers.
 fn env_local(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
-    state.get(cx.registers + instruction.local_slot()).cloned().ok_or_else(|| "an environment local past the frame".into())
+    state
+        .get(cx.registers + instruction.local_slot())
+        .cloned()
+        .ok_or_else(|| "an environment local past the frame".into())
 }
 
 /// The value of a read of the host: a global name, a field of a host object, or an element of
 /// `process.argv`.
-fn host_value(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+fn host_value(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Val, String> {
     match instruction.op() {
         Op::LoadName => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
@@ -139,7 +220,9 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
 
 /// The host object or number a field read names.
 fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
-    let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else {
+    let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
+        instruction.field_lookup()
+    else {
         return Err("a field read by site".into());
     };
     let base = match base.register_index() {
@@ -155,7 +238,9 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
-        (Val::Argv, Some("length")) => Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL)),
+        (Val::Argv, Some("length")) => {
+            Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
+        }
         (Val::Console, Some("log")) => Val::Log,
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
@@ -163,13 +248,22 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
 
 /// The element of `process.argv` a numeric index reads.
 fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
-    match (operand(cx, state, instruction.operand_b())?, operand(cx, state, instruction.operand_c())?) {
+    match (
+        operand(cx, state, instruction.operand_b())?,
+        operand(cx, state, instruction.operand_c())?,
+    ) {
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
         // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
-        (Val::Array(function, pc), Val::Int(range)) => match static_index(cx, instruction.operand_c()) {
-            Some(index) => Ok(cx.facts.element((function, pc), index).cloned().unwrap_or(Val::Unset)),
-            None => super::union::masked_element(cx, (function, pc), masked(range)?),
-        },
+        (Val::Array(function, pc), Val::Int(range)) => {
+            match static_index(cx, instruction.operand_c()) {
+                Some(index) => Ok(cx
+                    .facts
+                    .element((function, pc), index)
+                    .cloned()
+                    .unwrap_or(Val::Unset)),
+                None => super::union::masked_element(cx, (function, pc), masked(range)?),
+            }
+        }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
         (base, _) => Err(format!("an element of {base:?}")),
     }
@@ -180,22 +274,48 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
 /// out the paths that skip the load), so an element read at it needs no bounds test.
 pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
     let register = operand.register_index()?;
-    let mut writers = cx.bodies.code(cx.function).iter().copied().filter(|instruction| instruction.written_registers().any(|written| written == register));
-    let (writer, None) = (writers.next()?, writers.next()) else { return None };
-    match (writer.op(), cx.program.constants.get(writer.constant_index())) {
-        (Op::LoadConst, Some(quench_runtime::bytecode::Constant::Number(number))) if *number >= 0.0 && *number == number.trunc() => Some(*number as usize),
+    let mut writers = cx
+        .bodies
+        .code(cx.function)
+        .iter()
+        .copied()
+        .filter(|instruction| {
+            instruction
+                .written_registers()
+                .any(|written| written == register)
+        });
+    let (writer, None) = (writers.next()?, writers.next()) else {
+        return None;
+    };
+    match (
+        writer.op(),
+        cx.program.constants.get(writer.constant_index()),
+    ) {
+        (Op::LoadConst, Some(quench_runtime::bytecode::Constant::Number(number)))
+            if *number >= 0.0 && *number == number.trunc() =>
+        {
+            Some(*number as usize)
+        }
         _ => None,
     }
 }
 
 /// The largest index a range of indices reaches, where none is negative.
 pub(super) fn masked(range: IntRange) -> Result<u32, String> {
-    match range.min >= 0 { true => u32::try_from(range.max).map_err(|error| error.to_string()), false => Err("an element at an index the build does not know".into()) }
+    match range.min >= 0 {
+        true => u32::try_from(range.max).map_err(|error| error.to_string()),
+        false => Err("an element at an index the build does not know".into()),
+    }
 }
 
 /// `state` on the branch of a comparison jump where its comparison holds (`taken` false): an int32
 /// found below another int32 (`i < n`, `n > i`) is at most one below the other's largest there.
-pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, taken: bool) -> Vec<Val> {
+pub(super) fn bounded(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    taken: bool,
+) -> Vec<Val> {
     let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse || taken {
         return state;
@@ -206,10 +326,21 @@ pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruct
         op if op == B::GreaterThan as u32 => (instruction.operand_c(), instruction.operand_b()),
         _ => return state,
     };
-    let int32 = |side| operand(cx, &state, side).ok().filter(|kind| kind.rank() == Some(RANK_INT32)).and_then(|kind| kind.range());
-    if let (Some(register), Some(Val::Int(below)), Some(above)) = (low.register_index(), operand(cx, &state, low).ok(), int32(high)) {
+    let int32 = |side| {
+        operand(cx, &state, side)
+            .ok()
+            .filter(|kind| kind.rank() == Some(RANK_INT32))
+            .and_then(|kind| kind.range())
+    };
+    if let (Some(register), Some(Val::Int(below)), Some(above)) = (
+        low.register_index(),
+        operand(cx, &state, low).ok(),
+        int32(high),
+    ) {
         let above = above.intersect(IntRange::FULL).unwrap_or(IntRange::FULL);
-        if let Some(range) = IntRange::bounds(i64::MIN, above.max - 1).and_then(|bound| below.intersect(bound)) {
+        if let Some(range) =
+            IntRange::bounds(i64::MIN, above.max - 1).and_then(|bound| below.intersect(bound))
+        {
             state[usize::from(register)] = Val::Int(range);
         }
     }
@@ -220,15 +351,24 @@ pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruct
 /// branch's bound below another int32, a narrow integer), else a Number.
 pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     let one = IntRange::singleton(1);
-    Ok(match (register(state, instruction.register_b())?, instruction.boolean_flag()) {
-        (Val::Int(range), Some(decrement)) => match if decrement { range.subtract(one) } else { range.add(one) } {
-            Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
-            _ => Val::Number,
+    Ok(
+        match (
+            register(state, instruction.register_b())?,
+            instruction.boolean_flag(),
+        ) {
+            (Val::Int(range), Some(decrement)) => match if decrement {
+                range.subtract(one)
+            } else {
+                range.add(one)
+            } {
+                Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
+                _ => Val::Number,
+            },
+            (Val::Number, Some(_)) => Val::Number,
+            (Val::Unset, _) => Val::Unset,
+            (other, _) => return Err(format!("an update of {other:?}")),
         },
-        (Val::Number, Some(_)) => Val::Number,
-        (Val::Unset, _) => Val::Unset,
-        (other, _) => return Err(format!("an update of {other:?}")),
-    })
+    )
 }
 
 fn unary(operator: u32, operand: Val) -> Result<Val, String> {
@@ -242,8 +382,16 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
 }
 
 /// A binary operator's value: numeric arithmetic, or a string built by `+`.
-fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
-    let (left, right) = (operand(cx, state, instruction.operand_b())?, operand(cx, state, instruction.operand_c())?);
+fn binary(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+    state: &[Val],
+) -> Result<Val, String> {
+    let (left, right) = (
+        operand(cx, state, instruction.operand_b())?,
+        operand(cx, state, instruction.operand_c())?,
+    );
     let operator = instruction.binary_operator();
     // A value no round has solved yet (a call before its callee's return is known).
     if left == Val::Unset || right == Val::Unset {
@@ -253,12 +401,19 @@ fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Va
         if comparison(operator, &left, &right).is_ok() {
             return Ok(Val::Boolean);
         }
-        let constants = [constant_number(cx, instruction.operand_b()), constant_number(cx, instruction.operand_c())];
+        let constants = [
+            constant_number(cx, instruction.operand_b()),
+            constant_number(cx, instruction.operand_c()),
+        ];
         let truncated = cx.bodies.truncated(cx.function, pc);
-        return number(instruction, (&left, &right), constants, truncated).map(|(_, kind)| kind).ok_or_else(|| format!("binary operator {operator}"));
+        return number(instruction, (&left, &right), constants, truncated)
+            .map(|(_, kind)| kind)
+            .ok_or_else(|| format!("binary operator {operator}"));
     }
     if operator != B::Addition as u32 {
-        return Err(format!("binary operator {operator} of {left:?} and {right:?}"));
+        return Err(format!(
+            "binary operator {operator} of {left:?} and {right:?}"
+        ));
     }
     let mut pieces = pieces_of(pc, 0, left)?;
     pieces.extend(pieces_of(pc, 1, right)?);
@@ -271,18 +426,30 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int(_) | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
+        Val::Int(_) | Val::Argument => vec![Piece::Value {
+            pc: pc as u32,
+            side,
+            kind: value,
+        }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
 
 /// The value a call defines: `console.log`'s `undefined`, or what a known closure returns.
-pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: WideInstruction, calls: &mut Vec<super::kinds::Call>) -> Result<Val, String> {
+pub(super) fn call(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+    calls: &mut Vec<super::kinds::Call>,
+) -> Result<Val, String> {
     if instruction.direct_eval() {
         return Err("a direct eval".into());
     }
     let window = instruction.call_window();
-    let arguments = (0..window.count).map(|at| register(state, window.base + at)).collect::<Result<Vec<_>, _>>()?;
+    let arguments = (0..window.count)
+        .map(|at| register(state, window.base + at))
+        .collect::<Result<Vec<_>, _>>()?;
     match register(state, instruction.register_b())? {
         Val::Log => {
             for argument in &arguments {
@@ -292,9 +459,17 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
         }
         Val::Closure(function) => {
             // Its `this`: the receiver register (`undefined` for a plain call), as the engine reads it.
-            let this = if reads_this(cx, function) { register(state, instruction.register_c())? } else { Val::Undefined };
+            let this = if reads_this(cx, function) {
+                register(state, instruction.register_c())?
+            } else {
+                Val::Undefined
+            };
             calls.push((function, arguments, this));
-            Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
+            Ok(cx
+                .functions
+                .get(function as usize)
+                .and_then(Option::as_ref)
+                .map_or(Val::Unset, |known| known.returns.clone()))
         }
         Val::Method(atom) => super::union::call(cx, state, pc, instruction, atom, arguments, calls),
         Val::Unset => Ok(Val::Unset),
@@ -304,13 +479,21 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
 
 /// Whether `function` reads its `this`: the engine's one fact of it (`bytecode::activation_reads_this`).
 pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
-    quench_runtime::bytecode::activation_reads_this(cx.program, cx.program.function(function as usize))
+    quench_runtime::bytecode::activation_reads_this(
+        cx.program,
+        cx.program.function(function as usize),
+    )
 }
 
 /// Whether `console.log` writes `value` as a residual line keeps it.
 pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
-        Val::Text(_) | Val::Concat(_) | Val::Int(_) | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
+        Val::Text(_)
+        | Val::Concat(_)
+        | Val::Int(_)
+        | Val::Argument
+        | Val::Undefined
+        | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }
 }

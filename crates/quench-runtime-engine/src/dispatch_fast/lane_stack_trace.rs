@@ -11,9 +11,9 @@
 //! job's windowed activation as its owner's frame record, and a job's run has no root frame
 //! beneath its activations. A Wasm frame, or a lane in a state the walk does not cover,
 //! declines, and the capture materializes as before.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::vm::activation::{FrameRecord, SuspendKind};
 use quench_runtime::vm::error::FrameSite;
 
@@ -38,12 +38,18 @@ impl Vm {
     /// frames were pushed since the call deferred, or where an activation is no script
     /// activation (Wasm) or its frame's state cannot be read: the caller then materializes.
     pub(crate) fn lane_stack_sites(&mut self) -> Option<LaneSites> {
-        let DeferredLaneCall { cx, call_pc, frames } = self.lane_deferred?;
+        let DeferredLaneCall {
+            cx,
+            call_pc,
+            frames,
+        } = self.lane_deferred?;
         let cx = cx.cast::<LaneContext>();
         // SAFETY: the deferred call's lane runs, so its context lives.
         let (root, innermost_program) = unsafe { ((*cx).root, (*cx).program) };
         if frames != self.frames.len()
-            || root.frame().is_some_and(|root_frame| root_frame + 1 != frames)
+            || root
+                .frame()
+                .is_some_and(|root_frame| root_frame + 1 != frames)
             || self.lane_stack.native_boundary.is_some()
         {
             return None;
@@ -103,8 +109,18 @@ impl Vm {
         if script.completion.is_windowed() {
             let record = self.windowed_record(root, &script)?;
             let (program, function) = (record.program, record.function);
-            let site = FrameSite { program, function, context: record.context, this: record.this(), pc, source_field: None };
-            sites.push(FrameSite { source_field: self.called_field_source(program, function, pc), ..site });
+            let site = FrameSite {
+                program,
+                function,
+                context: record.context,
+                this: record.this(),
+                pc,
+                source_field: None,
+            };
+            sites.push(FrameSite {
+                source_field: self.called_field_source(program, function, pc),
+                ..site
+            });
             return Some(());
         }
         let window = Registers(activation.window_ptr());
@@ -117,7 +133,11 @@ impl Vm {
         sites.push(FrameSite {
             program,
             function,
-            context: if script.completion.constructs() { context.constructed() } else { context },
+            context: if script.completion.constructs() {
+                context.constructed()
+            } else {
+                context
+            },
             this: self.bound_receiver(program, function, this, env)?,
             pc,
             source_field: self.called_field_source(program, function, pc),
@@ -137,8 +157,10 @@ impl Vm {
         // its descriptor's for a native frame (`NativeFrames`), else its side record's.
         let record = activation.record();
         // SAFETY: a native frame's callee outlives the run.
-        let forwarder = unsafe { record.callee.as_ref() }
-            .map_or_else(|| activation.payload().forwarder(), |callee| callee.forwarder)?;
+        let forwarder = unsafe { record.callee.as_ref() }.map_or_else(
+            || activation.payload().forwarder(),
+            |callee| callee.forwarder,
+        )?;
         let forwarder_pc = forwarder.method.call_pc as usize;
         sites.push(FrameSite {
             program,
@@ -157,23 +179,37 @@ impl Vm {
     fn windowed_record(&self, root: LaneRoot, script: &ScriptActivation) -> Option<&FrameRecord> {
         let owner = match root {
             LaneRoot::Job(job) if script.completion == Completion::ResumesJob => match job.kind {
-                SuspendKind::AsyncFunction => return self.heap_reads().await_state(job.object)?.running_frame(),
+                SuspendKind::AsyncFunction => {
+                    return self.heap_reads().await_state(job.object)?.running_frame();
+                }
                 SuspendKind::AsyncGenerator | SuspendKind::Generator => job.object,
             },
             _ => script.callee,
         };
-        self.heap_reads().iterator(owner)?.ext.generator.as_deref()?.windowed_frame()
+        self.heap_reads()
+            .iterator(owner)?
+            .ext
+            .generator
+            .as_deref()?
+            .windowed_frame()
     }
 
     /// The receiver the frame of `function` of `program` binds from its window's `this` over
     /// `env`, as `activate_plain_frame` or `activate_general_frame` binds it: an arrow's
     /// captured `this`, `DELETED` for a derived constructor's general frame, else
     /// `call_this_value`.
-    fn bound_receiver(&mut self, program: ProgramId, function: u32, this: Value, env: Value) -> Option<Value> {
+    fn bound_receiver(
+        &mut self,
+        program: ProgramId,
+        function: u32,
+        this: Value,
+        env: Value,
+    ) -> Option<Value> {
         let (arrow, derived, strict, plain) = {
             let code = self.programs.residual(program)?;
             let body = code.function_get(function as usize)?;
-            let plain = function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);
+            let plain =
+                function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);
             (body.is_arrow, body.derived_constructor, body.strict, plain)
         };
         if arrow {

@@ -5,13 +5,13 @@
 //! the `throw` to find the handler. One no handler of the function covers leaves the body as
 //! `LANE_BODY_THREW`, the exception in `Vm::lane_raised`, which native callers unwind through
 //! the same way and the lane raises where it resumes: no frame is made for the exception.
+use super::super::lane_unit::{Origin, Unit};
+use super::super::object_slots::emit;
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::super::object_slots::emit;
-use quench_runtime::staged::{Region, Stage};
 use quench_runtime::bytecode::{Function, Handler, ThrownValueSlot};
-use super::super::lane_unit::{Origin, Unit};
+use quench_runtime::staged::{Region, Stage};
 
 /// Where a throw continues: the unit PC of its handler's block, and how the entry binds the
 /// thrown value.
@@ -51,7 +51,7 @@ fn unwinds_natively(function: &Function) -> bool {
 /// register of the unit, or a call or construction, whose callee may throw. A call that returns
 /// its result (`RETURN_REGISTER`) raises as any call: its register is untouched on the raise.
 fn raising_instruction(instruction: WideInstruction, registers: Register) -> bool {
-    use quench_runtime::staged::meaning::{means, Meaning};
+    use quench_runtime::staged::meaning::{Meaning, means};
     if means(instruction, Meaning::Throw) {
         instruction.result_flags() == 0 && instruction.register_a() < registers
     } else {
@@ -68,7 +68,9 @@ fn raising_instruction(instruction: WideInstruction, registers: Register) -> boo
 fn slot_parts(unit: &Unit, handler: Handler) -> Option<(Option<Register>, Option<u16>)> {
     match handler.slot {
         None => Some((None, None)),
-        Some(ThrownValueSlot::Register(register)) => (register < unit.registers).then_some((Some(register), None)),
+        Some(ThrownValueSlot::Register(register)) => {
+            (register < unit.registers).then_some((Some(register), None))
+        }
         Some(ThrownValueSlot::Local(slot)) => Some((None, Some(slot))),
     }
 }
@@ -102,8 +104,11 @@ impl Admission<'_> {
     /// body cannot reach (only a loop region reads the activation's locals,
     /// `JsStepDispatch::native_locals`).
     fn settles_frame(&self, handler: Handler, local: Option<u16>) -> bool {
-        handler.with_depth != 0 || self.scoped
-            || local.is_some_and(|slot| !self.region || self.function.local_slot_uses_environment(usize::from(slot)))
+        handler.with_depth != 0
+            || self.scoped
+            || local.is_some_and(|slot| {
+                !self.region || self.function.local_slot_uses_environment(usize::from(slot))
+            })
     }
 
     /// How native code enters `handler`, `None` for one it cannot serve: frame state in a
@@ -111,7 +116,9 @@ impl Admission<'_> {
     fn bind(&self, handler: Handler) -> Option<Bind> {
         let (register, local) = slot_parts(self.unit, handler)?;
         if self.settles_frame(handler, local) {
-            return self.settles_where_it_runs().then_some(Bind::Frame(register));
+            return self
+                .settles_where_it_runs()
+                .then_some(Bind::Frame(register));
         }
         Some(match (register, local) {
             (Some(register), _) => Bind::Register(register),
@@ -129,14 +136,28 @@ pub(crate) type Catches = Vec<Option<Catch>>;
 /// unit PC. One whose handler is not admitted (`Admission::bind`), lies outside the lowered
 /// range, or is not before its handler is not caught natively: a throw leaves at itself, which
 /// the interpreter raises exactly, and a call is made by the lane (`Lowering::raises_from`).
-pub(crate) fn catch_edges(program: &ResidualProgram, function: &Function, unit: &Unit, coverage: Coverage, completion: Completion) -> Catches {
+pub(crate) fn catch_edges(
+    program: &ResidualProgram,
+    function: &Function,
+    unit: &Unit,
+    coverage: Coverage,
+    completion: Completion,
+) -> Catches {
     if !completion.status_and_pc() || function.handlers.is_empty() {
         return Vec::new();
     }
     let mut catches = vec![None; unit.instructions.len()];
-    let admission = Admission { program, function, unit, region: matches!(coverage, Coverage::Loop { .. }), scoped: !function.own_names_resolve_statically(program) };
+    let admission = Admission {
+        program,
+        function,
+        unit,
+        region: matches!(coverage, Coverage::Loop { .. }),
+        scoped: !function.own_names_resolve_statically(program),
+    };
     for (pc, instruction) in unit.instructions.iter().enumerate() {
-        if raising_instruction(*instruction, unit.registers) && let Some(catch) = catch_at(&admission, unit, coverage, pc) {
+        if raising_instruction(*instruction, unit.registers)
+            && let Some(catch) = catch_at(&admission, unit, coverage, pc)
+        {
             catches[pc] = Some(catch);
         }
     }
@@ -146,20 +167,26 @@ pub(crate) fn catch_edges(program: &ResidualProgram, function: &Function, unit: 
 /// The exception edges of `catches` for the type analysis: each caught PC, its handler's block
 /// and the register its entry binds the value to.
 pub(crate) fn raises(catches: &Catches) -> Vec<super::super::facts::Raise> {
-    catches.iter().enumerate().filter_map(|(pc, catch)| {
-        let catch = (*catch)?;
-        let bound = match catch.bind {
-            Bind::Register(register) | Bind::Frame(Some(register)) => Some(register),
-            Bind::Nothing | Bind::Local(_) | Bind::Frame(None) => None,
-        };
-        Some((pc, catch.target, bound))
-    }).collect()
+    catches
+        .iter()
+        .enumerate()
+        .filter_map(|(pc, catch)| {
+            let catch = (*catch)?;
+            let bound = match catch.bind {
+                Bind::Register(register) | Bind::Frame(Some(register)) => Some(register),
+                Bind::Nothing | Bind::Local(_) | Bind::Frame(None) => None,
+            };
+            Some((pc, catch.target, bound))
+        })
+        .collect()
 }
 
 /// The native catch of the raising instruction at unit PC `pc`, where its handler is admitted and
 /// lies after it inside the lowered range.
 fn catch_at(admission: &Admission, unit: &Unit, coverage: Coverage, pc: usize) -> Option<Catch> {
-    if !coverage.lowered(pc) { return None; }
+    if !coverage.lowered(pc) {
+        return None;
+    }
     let (record, inlined) = match unit.origins.get(pc)? {
         Origin::Caller(record) => (*record as usize, false),
         Origin::Inlined { .. } => (inlining_record(admission.program, unit, pc)?, true),
@@ -167,11 +194,18 @@ fn catch_at(admission: &Admission, unit: &Unit, coverage: Coverage, pc: usize) -
     let handler = admission.function.handler_at(record as u32)?;
     let bind = admission.bind(handler)?;
     // The handler's block is the caller's record `handler.target`, at the unit PC that runs it.
-    let target = unit.origins.iter().position(|origin| *origin == Origin::Caller(handler.target))?;
+    let target = unit
+        .origins
+        .iter()
+        .position(|origin| *origin == Origin::Caller(handler.target))?;
     // An own record's handler lies after it; an inlined callee's code follows the caller's, so
     // its handler in the caller lies before it, a block whose state the throw conforms to.
     (handler.target as usize > record && (inlined || target > pc) && coverage.lowered(target))
-        .then_some(Catch { target, bind, record })
+        .then_some(Catch {
+            target,
+            bind,
+            record,
+        })
 }
 
 /// The caller's record of the call that inlined the instruction at unit PC `pc`, where the
@@ -179,10 +213,14 @@ fn catch_at(admission: &Admission, unit: &Unit, coverage: Coverage, pc: usize) -
 /// inlined function covers the instruction or the call its frame makes, and none of them is a
 /// generator, an async function or a function with a dynamic scope (`unwinds_natively`).
 fn inlining_record(program: &ResidualProgram, unit: &Unit, pc: usize) -> Option<usize> {
-    let Some(&Origin::Inlined { mut frame, mut pc }) = unit.origins.get(pc) else { return None };
+    let Some(&Origin::Inlined { mut frame, mut pc }) = unit.origins.get(pc) else {
+        return None;
+    };
     loop {
         let function = program.function(unit.frames[frame].target.function as usize);
-        if function.handler_at(pc).is_some() || !unwinds_natively(function) { return None; }
+        if function.handler_at(pc).is_some() || !unwinds_natively(function) {
+            return None;
+        }
         pc = unit.frames[frame].call;
         match unit.frames[frame].parent {
             Some(parent) => frame = parent,
@@ -197,11 +235,18 @@ impl Lowering<'_, '_> {
     /// may cover it (the interpreter's unwinding would run it); a loop region's only caller is
     /// the lane, which finds the handler of the record it resumes at.
     fn leaves_at(&self, pc: usize) -> Option<u32> {
-        let Some(Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else { return None };
-        let function = self.inputs.program.function(self.inputs.function_id as usize);
+        let Some(Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else {
+            return None;
+        };
+        let function = self
+            .inputs
+            .program
+            .function(self.inputs.function_id as usize);
         let admitted = match (self.analysis.completion, self.analysis.coverage) {
             (Completion::Body, Coverage::Loop { .. }) => true,
-            (Completion::Body, _) => function.handler_at(record).is_none() && unwinds_natively(function),
+            (Completion::Body, _) => {
+                function.handler_at(record).is_none() && unwinds_natively(function)
+            }
             (Completion::Number | Completion::Scalar(_), _) => false,
         };
         admitted.then_some(record)
@@ -224,9 +269,21 @@ impl Lowering<'_, '_> {
     /// handler covers it, the function raises it out of native code (`LANE_BODY_THREW`) after
     /// the registers a handler of the lane's resumption reads are written back. `None` where
     /// it leaves at the throw for the interpreter to raise.
-    pub(crate) fn throw(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        if !raising_instruction(instruction, self.inputs.unit.registers) { return None; }
-        if let Some(Catch { target, bind, record }) = self.catch_of(pc) {
+    pub(crate) fn throw(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<bool> {
+        if !raising_instruction(instruction, self.inputs.unit.registers) {
+            return None;
+        }
+        if let Some(Catch {
+            target,
+            bind,
+            record,
+        }) = self.catch_of(pc)
+        {
             let value = self.tagged(state, instruction.register_a());
             self.bind_caught(state, record, bind, value);
             self.continue_at(state, target);
@@ -246,9 +303,20 @@ impl Lowering<'_, '_> {
     /// an exception (`Vm::lane_raised`), the call's register untouched: the handler's block
     /// with the exception bound as `throw` binds it, the callee having changed any object; else
     /// the function raises it on (`LANE_BODY_THREW`).
-    pub(crate) fn raised_call(&mut self, state: &State, pc: usize, call_pc: u32, raised: ir::Block) {
+    pub(crate) fn raised_call(
+        &mut self,
+        state: &State,
+        pc: usize,
+        call_pc: u32,
+        raised: ir::Block,
+    ) {
         self.builder.switch_to_block(raised);
-        let Some(Catch { target, bind, record }) = self.catch_of(pc) else {
+        let Some(Catch {
+            target,
+            bind,
+            record,
+        }) = self.catch_of(pc)
+        else {
             self.stop_with(LANE_BODY_THREW, call_pc, None);
             return;
         };
@@ -269,15 +337,22 @@ impl Lowering<'_, '_> {
             Bind::Nothing => {}
             Bind::Register(register) => self.set_tagged(state, register, value),
             Bind::Local(slot) => {
-                let address = super::frame::local_slot_address(&mut self.builder, self.values.payload, slot);
+                let address =
+                    super::frame::local_slot_address(&mut self.builder, self.values.payload, slot);
                 self.store_word(regions::frame(), value, address, 0);
             }
             Bind::Frame(register) => {
-                let context = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.lane_context));
+                let context = emit_js_payload_word(
+                    &mut self.builder,
+                    self.values.payload,
+                    std::mem::offset_of!(JsStepDispatch, head.lane_context),
+                );
                 let record = self.raw_const(Lane::I64, pc as i64);
                 self.helper_call(LaneHelper::HandlerEdge, &[context, record, value]);
                 self.allocated(state);
-                if let Some(register) = register { self.set_tagged(state, register, value); }
+                if let Some(register) = register {
+                    self.set_tagged(state, register, value);
+                }
             }
         }
     }
@@ -289,8 +364,13 @@ impl Lowering<'_, '_> {
         self.flow.finishes = true;
         let record = self.raw_const(Lane::I64, i64::from(record));
         let payload = self.values.payload;
-        emit(&mut self.builder).store_u64(Region::Dispatch.mutable(), payload,
-            i32::try_from(std::mem::offset_of!(JsStepDispatch, head.returned_pc)).expect("dispatch offset fits i32"), record);
+        emit(&mut self.builder).store_u64(
+            Region::Dispatch.mutable(),
+            payload,
+            i32::try_from(std::mem::offset_of!(JsStepDispatch, head.returned_pc))
+                .expect("dispatch offset fits i32"),
+            record,
+        );
         let status = self.raw_const(Lane::I32, i64::from(status));
         self.leave_with(status, value);
     }

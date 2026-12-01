@@ -11,7 +11,11 @@ pub(super) fn debt_write(ops: &[String]) -> bool {
 
 /// A debt list's entries: its lines past the header, whitespace-normalised (`op` or `op tier`).
 fn debt_entries(text: &str) -> BTreeSet<String> {
-    text.lines().filter(|line| !line.starts_with('#')).map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|entry| !entry.is_empty()).collect()
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|entry| !entry.is_empty())
+        .collect()
 }
 
 /// What holding a debt list to the faults measured now comes to: the failures, and the entries
@@ -26,17 +30,40 @@ pub(super) struct Debt {
 /// the list does not hold fails. A listed entry for a measured op that no longer faults fails
 /// too, so the list only shrinks; with `write` that entry is removed instead. Nothing is added to
 /// a list that has entries: `write` only seeds an empty (header-only) list with the faults.
-pub(super) fn judge_debt(listed: &BTreeSet<String>, faults: &BTreeSet<String>, measured: &BTreeSet<String>, path: &str, write: bool) -> Debt {
+pub(super) fn judge_debt(
+    listed: &BTreeSet<String>,
+    faults: &BTreeSet<String>,
+    measured: &BTreeSet<String>,
+    path: &str,
+    write: bool,
+) -> Debt {
     if write && listed.is_empty() {
-        return Debt { failures: Vec::new(), kept: faults.clone() };
+        return Debt {
+            failures: Vec::new(),
+            kept: faults.clone(),
+        };
     }
     // An entry names its op first; an entry for an op this run did not measure is not judged.
-    let stale = |entry: &String| !faults.contains(entry) && measured.contains(entry.split(' ').next().unwrap_or_default());
-    let mut failures: Vec<String> = faults.difference(listed).map(|fault| format!("{fault}: not listed in {path}")).collect();
+    let stale = |entry: &String| {
+        !faults.contains(entry) && measured.contains(entry.split(' ').next().unwrap_or_default())
+    };
+    let mut failures: Vec<String> = faults
+        .difference(listed)
+        .map(|fault| format!("{fault}: not listed in {path}"))
+        .collect();
     let kept = if write {
-        listed.iter().filter(|&entry| !stale(entry)).cloned().collect()
+        listed
+            .iter()
+            .filter(|&entry| !stale(entry))
+            .cloned()
+            .collect()
     } else {
-        failures.extend(listed.iter().filter(|&entry| stale(entry)).map(|entry| format!("{entry}: no longer faults; remove it from {path}")));
+        failures.extend(
+            listed
+                .iter()
+                .filter(|&entry| stale(entry))
+                .map(|entry| format!("{entry}: no longer faults; remove it from {path}")),
+        );
         listed.clone()
     };
     Debt { failures, kept }
@@ -44,14 +71,22 @@ pub(super) fn judge_debt(listed: &BTreeSet<String>, faults: &BTreeSet<String>, m
 
 /// Holds the debt list at `path` to the faults measured now (see `judge_debt`). With `write`, the
 /// list is rewritten only when it changes, and only by removing or seeding entries.
-pub(super) fn hold_debt(config: &Config, path: &str, faults: &BTreeSet<String>, measured: &BTreeSet<String>, write: bool) -> Result<Vec<String>, String> {
+pub(super) fn hold_debt(
+    config: &Config,
+    path: &str,
+    faults: &BTreeSet<String>,
+    measured: &BTreeSet<String>,
+    write: bool,
+) -> Result<Vec<String>, String> {
     let file = config.root.join(path);
-    let before = fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let before =
+        fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
     let listed = debt_entries(&before);
     let debt = judge_debt(&listed, faults, measured, path, write);
     if write && debt.kept != listed {
         let body: String = debt.kept.iter().map(|entry| format!("{entry}\n")).collect();
-        fs::write(&file, format!("{}{body}", header(&before))).map_err(|error| format!("{}: {error}", file.display()))?;
+        fs::write(&file, format!("{}{body}", header(&before)))
+            .map_err(|error| format!("{}: {error}", file.display()))?;
     }
     Ok(debt.failures)
 }

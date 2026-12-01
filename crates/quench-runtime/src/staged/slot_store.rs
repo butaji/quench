@@ -3,10 +3,12 @@
 //! stencil row for a site whose storage the hint proved flat (`Form::Arena`) composes them
 //! alone, so its slot operand is the run's byte offset and nothing else.
 
-use super::narrow::packed_form;
-use super::object::{arena_run, flat_run, inline_storage, recorded_shape, storage_form, Form, HALF_BYTES};
-use super::region::Region;
 use super::Stage;
+use super::narrow::packed_form;
+use super::object::{
+    Form, HALF_BYTES, arena_run, flat_run, inline_storage, recorded_shape, storage_form,
+};
+use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::{Representation, Type};
 
@@ -19,10 +21,19 @@ use crate::typed_ir::{Representation, Type};
 /// the values are plain with no test, and the word is the id. Any other `shape` is a recorded
 /// one, which the word equals without its form bits, and the extras bit is tested apart.
 #[inline(always)]
-fn admitted_word<S: Stage>(stage: &mut S, record: S::Word, shape: u32, hinted: bool, miss: S::Miss) -> Option<S::Word> {
+fn admitted_word<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    shape: u32,
+    hinted: bool,
+    miss: S::Miss,
+) -> Option<S::Word> {
     if hinted {
         let id = super::ic::layout_id(stage, record);
-        let same = { let shape = stage.shape_site(shape); stage.eq_imm(id, shape) };
+        let same = {
+            let shape = stage.shape_site(shape);
+            stage.eq_imm(id, shape)
+        };
         stage.guard(same, miss)?;
         // A hint of extras or a narrow run admits no store here: the form is the id's fact,
         // read once the id matched (a cleared hint names no layout).
@@ -33,7 +44,12 @@ fn admitted_word<S: Stage>(stage: &mut S, record: S::Word, shape: u32, hinted: b
         }
         return Some(id);
     }
-    let word = super::object::header_u32(stage, Region::ShapeWord.mutable(), record, OBJECT.auxiliary_offset);
+    let word = super::object::header_u32(
+        stage,
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.auxiliary_offset,
+    );
     let exact = recorded_shape(stage, word);
     let shape = stage.shape_site(shape);
     let same = stage.eq_imm(exact, shape);
@@ -51,7 +67,11 @@ fn admitted_word<S: Stage>(stage: &mut S, record: S::Word, shape: u32, hinted: b
 /// that from the invalidation word its rows test after a call, so no bitset is read here.
 #[allow(dead_code)] // the stencil rows' admission; the interpreter's stores hold no per-store test
 #[inline(always)]
-pub(crate) fn store_admitted<S: Stage>(stage: &mut S, specialized: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn store_admitted<S: Stage>(
+    stage: &mut S,
+    specialized: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let on = stage.ne_imm(specialized, 0u32);
     stage.guard(on, miss)?;
     let _atom = stage.site(0);
@@ -62,8 +82,15 @@ pub(crate) fn store_admitted<S: Stage>(stage: &mut S, specialized: S::Word, miss
 /// proceed: its exact shape is `shape` (`admitted_word`), the store gate admits the write and
 /// its values are plain; `None` (leaving at `miss`) otherwise, changing nothing.
 #[inline(always)]
-pub(crate) fn admitted_payload<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, shape: u32, hinted: bool,
-    value: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn admitted_payload<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    shape: u32,
+    hinted: bool,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     admitted_word(stage, record, shape, hinted, miss)?;
     gated_payload(stage, record, record_id, (value, Type::ANY), miss)
 }
@@ -73,7 +100,12 @@ pub(crate) fn admitted_payload<S: Stage>(stage: &mut S, record: S::Word, record_
 /// record, so it asks only whether old records keep counts (`Stage::immediate_store_open`), under
 /// which overwriting a reference still logs; any other value asks the stage's gate.
 #[inline(always)]
-pub(crate) fn gate_open<S: Stage>(stage: &mut S, record_id: S::Word, (value, fact): (S::Word, Type), miss: S::Miss) -> Option<()> {
+pub(crate) fn gate_open<S: Stage>(
+    stage: &mut S,
+    record_id: S::Word,
+    (value, fact): (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     if fact.is_subtype(Type::IMMEDIATE) {
         let open = stage.immediate_store_open();
         return stage.guard(open, miss);
@@ -85,7 +117,12 @@ pub(crate) fn gate_open<S: Stage>(stage: &mut S, record_id: S::Word, (value, fac
 /// `gate_open` of a store whose value the slot's type holds (`Stage::held_store_gate`): the
 /// barrier's log alone, no slot observation.
 #[inline(always)]
-pub(crate) fn held_gate_open<S: Stage>(stage: &mut S, record_id: S::Word, (value, fact): (S::Word, Type), miss: S::Miss) -> Option<()> {
+pub(crate) fn held_gate_open<S: Stage>(
+    stage: &mut S,
+    record_id: S::Word,
+    (value, fact): (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     if fact.is_subtype(Type::IMMEDIATE) {
         let open = stage.immediate_store_open();
         return stage.guard(open, miss);
@@ -97,17 +134,31 @@ pub(crate) fn held_gate_open<S: Stage>(stage: &mut S, record_id: S::Word, (value
 /// The payload word of the record at `record` once the gate admits `value` (of `fact`) and its
 /// values are plain (no extras); the exact shape is the caller's proof (`property_write::in_place`).
 #[inline(always)]
-pub(crate) fn gated_payload<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, value: (S::Word, Type),
-    miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn gated_payload<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    value: (S::Word, Type),
+    miss: S::Miss,
+) -> Option<S::Word> {
     gate_open(stage, record_id, value, miss)?;
-    Some(stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32))
+    Some(stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    ))
 }
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Stores `value`, a word in `rep`'s encoding, at `slot` of the flat run the plain `payload` word
 /// addresses; the slot is a per-site operand, so its byte offset is a hole.
 #[inline(always)]
-pub(crate) fn store_flat<S: Stage>(stage: &mut S, payload: S::Word, slot: u16, (value, rep): (S::Word, Representation)) {
+pub(crate) fn store_flat<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    slot: u16,
+    (value, rep): (S::Word, Representation),
+) {
     let run = arena_run(stage, payload);
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     let address = stage.add_imm(run, offset);
@@ -118,21 +169,34 @@ pub(crate) fn store_flat<S: Stage>(stage: &mut S, payload: S::Word, slot: u16, (
 /// proved immediate), then the run's slot, or the slot's half where the record keeps its values
 /// packed (`store_packed`); `None` (leaving at `miss`, changing nothing) where a guard fails.
 #[inline(always)]
-pub(crate) fn own_flat_store<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, shape: u32, slot: u16,
-    (value, rep, fact): (S::Word, Representation, Type), miss: S::Miss) -> Option<()> {
+pub(crate) fn own_flat_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    shape: u32,
+    slot: u16,
+    (value, rep, fact): (S::Word, Representation, Type),
+    miss: S::Miss,
+) -> Option<()> {
     let word = admitted_word(stage, record, shape, false, miss)?;
     let payload = gated_payload(stage, record, record_id, (value, fact), miss)?;
     let inline = storage_form(stage, word, OBJECT.inline_form);
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
-    stage.choose_leaving(inline, #[inline(always)] |stage| {
-        store_packed(stage, record, offset, value, miss)?;
-        Some(stage.constant(0))
-    }, #[inline(always)] |stage| {
-        let run = arena_run(stage, payload);
-        let address = stage.add_imm(run, offset);
-        store_word(stage, address, value, rep);
-        Some(stage.constant(0))
-    })?;
+    stage.choose_leaving(
+        inline,
+        #[inline(always)]
+        |stage| {
+            store_packed(stage, record, offset, value, miss)?;
+            Some(stage.constant(0))
+        },
+        #[inline(always)]
+        |stage| {
+            let run = arena_run(stage, payload);
+            let address = stage.add_imm(run, offset);
+            store_word(stage, address, value, rep);
+            Some(stage.constant(0))
+        },
+    )?;
     Some(())
 }
 
@@ -140,14 +204,25 @@ pub(crate) fn own_flat_store<S: Stage>(stage: &mut S, record: S::Word, record_id
 /// flat byte offset is `offset` (a half is half a flat word); `None` (leaving at `miss`, nothing
 /// written) where the value has no narrow form.
 #[inline(always)]
-fn store_packed<S: Stage>(stage: &mut S, record: S::Word, offset: S::Imm, value: S::Word, miss: S::Miss) -> Option<()> {
+fn store_packed<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    offset: S::Imm,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let narrow = super::narrow::narrow_form(stage, value, Type::ANY);
     let narrow = super::narrow::storable_form(stage, narrow, miss)?;
     let zero = stage.constant(0);
     let wide = stage.add_imm(zero, offset);
     let half = stage.shr_imm(wide, 1u64);
     let address = stage.add(record, half);
-    stage.store_u32(Region::Payload.mutable(), address, OBJECT.payload_offset as i32, narrow);
+    stage.store_u32(
+        Region::Payload.mutable(),
+        address,
+        OBJECT.payload_offset as i32,
+        narrow,
+    );
     Some(())
 }
 
@@ -163,35 +238,65 @@ const _: () = assert!(OBJECT.property_value_size as u64 == 2 * HALF_BYTES);
 /// value's narrow form in the slot's half of the payload, leaving where it has none. What the
 /// store to a receiver known to be a direct object runs (`base_region::proofs`).
 #[inline(always)]
-pub(crate) fn proved_known_store<S: Stage>(stage: &mut S, record: S::Word, shape: u32, slot: u16, (value, rep): (S::Word, Representation),
-    miss: S::Miss) -> Option<()> {
-    let word = super::object::header_u32(stage, Region::ShapeWord.mutable(), record, OBJECT.auxiliary_offset);
+pub(crate) fn proved_known_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    shape: u32,
+    slot: u16,
+    (value, rep): (S::Word, Representation),
+    miss: S::Miss,
+) -> Option<()> {
+    let word = super::object::header_u32(
+        stage,
+        Region::ShapeWord.mutable(),
+        record,
+        OBJECT.auxiliary_offset,
+    );
     // The operands in the order the flat rows name them: the shape, then the slot's byte offset.
     let shape = stage.shape_site(shape);
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
     let flat = stage.eq_imm(word, shape);
-    stage.choose_leaving(flat, #[inline(always)] |stage| {
-        let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
-        let run = arena_run(stage, payload);
-        let address = stage.add_imm(run, offset);
-        store_word(stage, address, value, rep);
-        Some(stage.constant(0))
-    }, #[inline(always)] move |stage| {
-        // Not the flat word: the same shape packed, its word the shape with the inline bit alone.
-        let bare = stage.and_imm(word, u64::from(!OBJECT.inline_form));
-        let packed = stage.eq_imm(bare, shape);
-        stage.guard(packed, miss)?;
-        store_packed(stage, record, offset, value, miss)?;
-        Some(stage.constant(0))
-    })?;
+    stage.choose_leaving(
+        flat,
+        #[inline(always)]
+        |stage| {
+            let payload = stage.load_u64(
+                Region::Payload.mutable(),
+                record,
+                OBJECT.payload_offset as i32,
+            );
+            let run = arena_run(stage, payload);
+            let address = stage.add_imm(run, offset);
+            store_word(stage, address, value, rep);
+            Some(stage.constant(0))
+        },
+        #[inline(always)]
+        move |stage| {
+            // Not the flat word: the same shape packed, its word the shape with the inline bit alone.
+            let bare = stage.and_imm(word, u64::from(!OBJECT.inline_form));
+            let packed = stage.eq_imm(bare, shape);
+            stage.guard(packed, miss)?;
+            store_packed(stage, record, offset, value, miss)?;
+            Some(stage.constant(0))
+        },
+    )?;
     Some(())
 }
 
 /// `value` written at flat `slot` of the record at `record`, which a compare proved of the slot's
 /// shape with plain flat values; the value is one the slot's observed type holds, so the store gate does not apply.
 #[inline(always)]
-pub(crate) fn proved_flat_store<S: Stage>(stage: &mut S, record: S::Word, slot: u16, (value, rep): (S::Word, Representation)) {
-    let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
+pub(crate) fn proved_flat_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    slot: u16,
+    (value, rep): (S::Word, Representation),
+) {
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
     store_flat(stage, payload, slot, (value, rep));
 }
 
@@ -203,9 +308,19 @@ pub(crate) fn proved_flat_store<S: Stage>(stage: &mut S, record: S::Word, slot: 
 /// written) where the object is in the other form, a packed slot cannot hold the value, or the
 /// run is narrow (`object::narrow_run`), whose halves take no wide value.
 #[inline(always)]
-pub(crate) fn store_slot<S: Stage>(stage: &mut S, record: S::Word, payload: S::Word, slot: S::Word, form: Form, (value, rep): (S::Word, Representation),
-    miss: S::Miss) -> Option<()> {
-    debug_assert!(rep != Representation::Float64 || form == Form::Arena, "a packed slot holds a narrow value, never a raw double");
+pub(crate) fn store_slot<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    payload: S::Word,
+    slot: S::Word,
+    form: Form,
+    (value, rep): (S::Word, Representation),
+    miss: S::Miss,
+) -> Option<()> {
+    debug_assert!(
+        rep != Representation::Float64 || form == Form::Arena,
+        "a packed slot holds a narrow value, never a raw double"
+    );
     let inline = inline_storage(stage, record);
     match form {
         Form::Packed => stage.guard(inline, miss)?,
@@ -216,27 +331,51 @@ pub(crate) fn store_slot<S: Stage>(stage: &mut S, record: S::Word, payload: S::W
         Form::Either => {}
     }
     // A packed slot needs the value's narrow form; a flat one takes any value.
-    let narrow = if form == Form::Arena { stage.constant(0) } else { packed_form(stage, inline, value, Type::ANY, miss)? };
-    stage.choose_leaving(inline, #[inline(always)] |stage| {
-        let half = stage.mul_imm(slot, HALF_BYTES);
-        let address = stage.add(record, half);
-        stage.store_u32(Region::Payload.mutable(), address, OBJECT.payload_offset as i32, narrow);
-        Some(stage.constant(0))
-    }, #[inline(always)] move |stage| {
-        let run = flat_run(stage, payload, miss)?;
-        let offset = stage.mul_imm(slot, OBJECT.property_value_size as u64);
-        let address = stage.add(run, offset);
-        store_word(stage, address, value, rep);
-        Some(stage.constant(0))
-    })?;
+    let narrow = if form == Form::Arena {
+        stage.constant(0)
+    } else {
+        packed_form(stage, inline, value, Type::ANY, miss)?
+    };
+    stage.choose_leaving(
+        inline,
+        #[inline(always)]
+        |stage| {
+            let half = stage.mul_imm(slot, HALF_BYTES);
+            let address = stage.add(record, half);
+            stage.store_u32(
+                Region::Payload.mutable(),
+                address,
+                OBJECT.payload_offset as i32,
+                narrow,
+            );
+            Some(stage.constant(0))
+        },
+        #[inline(always)]
+        move |stage| {
+            let run = flat_run(stage, payload, miss)?;
+            let offset = stage.mul_imm(slot, OBJECT.property_value_size as u64);
+            let address = stage.add(run, offset);
+            store_word(stage, address, value, rep);
+            Some(stage.constant(0))
+        },
+    )?;
     Some(())
 }
 
 /// `value`, a word in `rep`'s encoding, written at the arena slot `address`.
 #[inline(always)]
-pub(crate) fn store_word<S: Stage>(stage: &mut S, address: S::Word, value: S::Word, rep: Representation) {
+pub(crate) fn store_word<S: Stage>(
+    stage: &mut S,
+    address: S::Word,
+    value: S::Word,
+    rep: Representation,
+) {
     match rep {
-        Representation::Float64 => stage.store_f64(Region::ObjectSlots.mutable(), address, 0, value),
-        Representation::Int32 | Representation::Int64 | Representation::Tagged => stage.store_u64(Region::ObjectSlots.mutable(), address, 0, value),
+        Representation::Float64 => {
+            stage.store_f64(Region::ObjectSlots.mutable(), address, 0, value)
+        }
+        Representation::Int32 | Representation::Int64 | Representation::Tagged => {
+            stage.store_u64(Region::ObjectSlots.mutable(), address, 0, value)
+        }
     }
 }

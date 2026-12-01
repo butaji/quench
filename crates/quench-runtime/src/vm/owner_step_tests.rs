@@ -2,7 +2,7 @@
 //! native callee's activation (`dispatch_fast::vm_steps::owner_step_in`, `Vm::running_owner`)
 //! are made over the activation's window: a chain of compiled callees whose innermost ones make
 //! them leaves none of its runs, and prints what the interpreter prints.
-use crate::vm::catch_tests::{bodies_match_interpreter, BodyRuns};
+use crate::vm::catch_tests::{BodyRuns, bodies_match_interpreter};
 use crate::vm::test_oracle::Tier;
 
 /// Ten chained functions: `c9` reads and writes names (a `typeof` of an unbound name too), `c8` reads

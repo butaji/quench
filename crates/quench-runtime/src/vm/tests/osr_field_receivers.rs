@@ -37,13 +37,25 @@ fn shared_osr_compiles_a_guarded_numeric_field_loop() {
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), ["4999500000"], "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            ["4999500000"],
+            "{policy:?}"
+        );
         let osr = main_osr(&compiled, function_id);
         // Loop sites are analyzed only where the JavaScript tiers run (`PolicyTiers::js_function_tiers`).
         let analyzes = crate::vm::tier_policy::tier_may_run(policy, crate::jit_mode::Tier::ANY);
-        assert_eq!(osr.admitted_sites, usize::from(analyzes), "field loop admission under {policy:?}");
+        assert_eq!(
+            osr.admitted_sites,
+            usize::from(analyzes),
+            "field loop admission under {policy:?}"
+        );
         let compiles = super::super::compiled::loop_tier_compiles(policy);
-        assert_eq!(osr.currently_compiled_sites, usize::from(compiles), "field loop native code under {policy:?}");
+        assert_eq!(
+            osr.currently_compiled_sites,
+            usize::from(compiles),
+            "field loop native code under {policy:?}"
+        );
     }
 }
 
@@ -109,15 +121,24 @@ print(out);
 "#;
     let program = Engine::specialize(source, "osr-int32-facts.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["-15100555 43 18079553300791296"]);
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
+    assert_eq!(
+        interpreted_output.borrow().as_slice(),
+        ["-15100555 43 18079553300791296"]
+    );
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
 }
 
@@ -196,14 +217,20 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
     interpreter.execute(&program).unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["158400", "8", "1", "10", "2", "1", "true"]);
+    assert_eq!(
+        interpreted_output.borrow().as_slice(),
+        ["158400", "8", "1", "10", "2", "1", "true"]
+    );
 
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
 
     // A compiled raw field load embeds a shape ID. Compaction must retire it at
     // the mutation, before another loop admission can use the old descriptor.
@@ -227,23 +254,43 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     let epoch_before_collection = crate::heap::prototype_layout_epoch();
     vm.collect_now(&program);
     assert!(crate::heap::prototype_layout_epoch() > epoch_before_collection);
-    assert!(vm.shapes.len() < shape_count_before_collection, "collection did not compact the test shapes");
-    let views = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-    let view = views.get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap();
-    assert_eq!(view.osr_diagnostics().currently_compiled_sites, 0,
-        "compaction must retire dependent code immediately, without a backedge poll");
+    assert!(
+        vm.shapes.len() < shape_count_before_collection,
+        "collection did not compact the test shapes"
+    );
+    let views = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap();
+    let view = views
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap();
+    assert_eq!(
+        view.osr_diagnostics().currently_compiled_sites,
+        0,
+        "compaction must retire dependent code immediately, without a backedge poll"
+    );
 
     let sum_list_atom = vm.intern_atom("sumList");
-    let sum_list = vm.own_property(vm.realm.globals, sum_list_atom).expect("global sumList function");
+    let sum_list = vm
+        .own_property(vm.realm.globals, sum_list_atom)
+        .expect("global sumList function");
     let head_atom = vm.intern_atom("osrFieldHead");
-    let head = vm.own_property(vm.realm.globals, head_atom).expect("rooted linked-list head");
+    let head = vm
+        .own_property(vm.realm.globals, head_atom)
+        .expect("rooted linked-list head");
     assert_eq!(
-        vm.call_value(&program, sum_list, Value::UNDEFINED, &[head]).unwrap(),
+        vm.call_value(&program, sum_list, Value::UNDEFINED, &[head])
+            .unwrap(),
         Value::number(528.0)
     );
 
     let diagnostics = main_osr(&vm, function_id);
-    assert_eq!(diagnostics.currently_compiled_sites, 1, "OSR diagnostics: {diagnostics:?}");
+    assert_eq!(
+        diagnostics.currently_compiled_sites, 1,
+        "OSR diagnostics: {diagnostics:?}"
+    );
     assert!(
         diagnostics.compile_successes >= 2,
         "shape compaction did not recompile its stale field region: {diagnostics:?}"
@@ -253,8 +300,10 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
         "changing receiver loop never entered native code: {diagnostics:?}"
     );
     assert_eq!(
-        vm.programs
-            .js_jit_field_cache_probes(super::super::program_store::ProgramId::MAIN, function_id as u32),
+        vm.programs.js_jit_field_cache_probes(
+            super::super::program_store::ProgramId::MAIN,
+            function_id as u32
+        ),
         Some(0),
         "the out-of-line changing-receiver loads still called the field probe"
     );
@@ -342,17 +391,38 @@ fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(interpreted_output.clone()));
     interpreter.execute(&program).unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["158400", "527.5", "-Infinity", "527", "true", "8", "1", "10", "2", "1", "true"]);
+    assert_eq!(
+        interpreted_output.borrow().as_slice(),
+        [
+            "158400",
+            "527.5",
+            "-Infinity",
+            "527",
+            "true",
+            "8",
+            "1",
+            "10",
+            "2",
+            "1",
+            "true"
+        ]
+    );
 
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
 
     let diagnostics = main_osr(&vm, function_id);
-    assert_eq!(diagnostics.currently_compiled_sites, 1, "OSR diagnostics: {diagnostics:?}");
+    assert_eq!(
+        diagnostics.currently_compiled_sites, 1,
+        "OSR diagnostics: {diagnostics:?}"
+    );
     assert!(
         diagnostics.native_region_runs > 0,
         "changing receiver loop never entered native code: {diagnostics:?}"

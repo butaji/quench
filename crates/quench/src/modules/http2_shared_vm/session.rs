@@ -4,15 +4,18 @@
 
 use super::connection::{Category, Connection, Event, Refusal, Role};
 use super::faults::{Fault, NghttpCode};
-use super::frame::{self, flags, ErrorCode};
+use super::frame::{self, ErrorCode, flags};
 use super::hpack::Field;
 use super::stream::{self, stream_flags};
 use super::{
-    buffer, class, closure, emit_next_tick, get_slot, handle_of, has_flag, headers, put_slot, put_slot_bool,
-    put_slot_number, set_flag, set_immediate, slot_number, slot_truthy, with_state, Class, SessionHandle, Slot,
+    Class, SessionHandle, Slot, buffer, class, closure, emit_next_tick, get_slot, handle_of,
+    has_flag, headers, put_slot, put_slot_bool, put_slot_number, set_flag, set_immediate,
+    slot_number, slot_truthy, with_state,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
-use crate::modules::js::{call_method, get, is_nullish, is_null, is_undefined, put, Context, Outcome};
+use crate::modules::js::{
+    Context, Outcome, call_method, get, is_null, is_nullish, is_undefined, put,
+};
 use crate::modules::stream_shared_vm::{attempt, emit, next_tick, on, once, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
@@ -59,137 +62,168 @@ const MAX_STREAMS: f64 = u32::MAX as f64;
 /// ALTSVC values and origins share the frame's payload limit (`kMaxALTSVC`).
 const MAX_ALTSVC: usize = (1 << 14) - 2;
 
-members!(Member, "http2Session", [
-    Construct,
-    ServerConstruct,
-    ClientConstruct,
-    Encrypted,
-    AlpnProtocol,
-    OriginSet,
-    Connecting,
-    Closed,
-    Destroyed,
-    Socket,
-    Type,
-    GoawayCode,
-    GoawayLastStreamId,
-    PendingSettingsAck,
-    State,
-    LocalSettings,
-    RemoteSettings,
-    Server,
-    SetNextStreamId,
-    SetLocalWindowSize,
-    Ping,
-    Settings,
-    Goaway,
-    Destroy,
-    Close,
-    Ref,
-    Unref,
-    SetTimeout,
-    OnTimeout,
-    CaptureRejection,
-    Altsvc,
-    Origin,
-    Request,
-    /// `socketOnError` and `socketOnClose`, on the bound socket.
-    SocketError,
-    SocketClose,
-    /// The socket's data, read into the connection.
-    SocketData,
-    /// `setupHandle`, once the socket connects.
-    Setup,
-    /// `submitSettings` and `submitGoaway`, deferred until the session connects.
-    SubmitSettings,
-    SubmitGoaway,
-    /// `requestOnConnect`, and the pending requests' shared `connect` listener.
-    RequestOnConnect,
-    RunPendingRequests,
-    /// `requestOnError(error)`: the stream of a request its session refused.
-    RequestFailed,
-    /// `emitClose(session, error)`.
-    EmitClose,
-    /// `finishSessionClose`'s `socket.end` callback and its deferred `socket.destroy`.
-    SocketEnded,
-    DestroySocket,
-    /// A ping callback answered with `ERR_HTTP2_PING_CANCEL`.
-    PingCancelled,
-    /// The scheduled write of the session's queued frames.
-    FlushWrites,
-    /// The tick delivering the session's next event.
-    ContinueDelivery,
-    /// `session[kMaybeDestroy]()`, deferred from a stream's destruction.
-    MaybeDestroy,
-    /// The timer of `setTimeout`, calling the target's `_onTimeout`.
-    TimerFired,
-    /// A request's abort signal listener.
-    RequestAborted,
-    Inspect,
-    /// The `get`, `set` and `getPrototypeOf` traps of `session.socket` (`proxySocketHandler`).
-    ProxyGet,
-    ProxySet,
-    ProxyPrototype,
-]);
+members!(
+    Member,
+    "http2Session",
+    [
+        Construct,
+        ServerConstruct,
+        ClientConstruct,
+        Encrypted,
+        AlpnProtocol,
+        OriginSet,
+        Connecting,
+        Closed,
+        Destroyed,
+        Socket,
+        Type,
+        GoawayCode,
+        GoawayLastStreamId,
+        PendingSettingsAck,
+        State,
+        LocalSettings,
+        RemoteSettings,
+        Server,
+        SetNextStreamId,
+        SetLocalWindowSize,
+        Ping,
+        Settings,
+        Goaway,
+        Destroy,
+        Close,
+        Ref,
+        Unref,
+        SetTimeout,
+        OnTimeout,
+        CaptureRejection,
+        Altsvc,
+        Origin,
+        Request,
+        /// `socketOnError` and `socketOnClose`, on the bound socket.
+        SocketError,
+        SocketClose,
+        /// The socket's data, read into the connection.
+        SocketData,
+        /// `setupHandle`, once the socket connects.
+        Setup,
+        /// `submitSettings` and `submitGoaway`, deferred until the session connects.
+        SubmitSettings,
+        SubmitGoaway,
+        /// `requestOnConnect`, and the pending requests' shared `connect` listener.
+        RequestOnConnect,
+        RunPendingRequests,
+        /// `requestOnError(error)`: the stream of a request its session refused.
+        RequestFailed,
+        /// `emitClose(session, error)`.
+        EmitClose,
+        /// `finishSessionClose`'s `socket.end` callback and its deferred `socket.destroy`.
+        SocketEnded,
+        DestroySocket,
+        /// A ping callback answered with `ERR_HTTP2_PING_CANCEL`.
+        PingCancelled,
+        /// The scheduled write of the session's queued frames.
+        FlushWrites,
+        /// The tick delivering the session's next event.
+        ContinueDelivery,
+        /// `session[kMaybeDestroy]()`, deferred from a stream's destruction.
+        MaybeDestroy,
+        /// The timer of `setTimeout`, calling the target's `_onTimeout`.
+        TimerFired,
+        /// A request's abort signal listener.
+        RequestAborted,
+        Inspect,
+        /// The `get`, `set` and `getPrototypeOf` traps of `session.socket` (`proxySocketHandler`).
+        ProxyGet,
+        ProxySet,
+        ProxyPrototype,
+    ]
+);
 
 /// The socket members `session.socket` answers with the session's own.
 const SESSION_OWNED: [&str; 4] = ["setTimeout", "ref", "unref", "destroy"];
 /// The socket members `session.socket` refuses: the session alone reads and writes it.
-const SOCKET_MANIPULATION: [&str; 9] =
-    ["emit", "end", "pause", "read", "resume", "write", "setEncoding", "setKeepAlive", "setNoDelay"];
+const SOCKET_MANIPULATION: [&str; 9] = [
+    "emit",
+    "end",
+    "pause",
+    "read",
+    "resume",
+    "write",
+    "setEncoding",
+    "setKeepAlive",
+    "setNoDelay",
+];
 
 /// Install the session classes.
 pub(super) fn build(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(crate::modules::stream_shared_vm::Class::Emitter))?;
+    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| {
+        i.class(crate::modules::stream_shared_vm::Class::Emitter)
+    })?;
     let session = constructor(c, Member::Construct, "Http2Session")?;
     crate::modules::stream_shared_vm::inherit(c, session, emitter)?;
     let prototype = get(c, session, "prototype")?;
-    accessors(c, prototype, &[
-        ("encrypted", Member::Encrypted, None),
-        ("alpnProtocol", Member::AlpnProtocol, None),
-        ("originSet", Member::OriginSet, None),
-        ("connecting", Member::Connecting, None),
-        ("closed", Member::Closed, None),
-        ("destroyed", Member::Destroyed, None),
-        ("socket", Member::Socket, None),
-        ("type", Member::Type, None),
-        ("goawayCode", Member::GoawayCode, None),
-        ("goawayLastStreamID", Member::GoawayLastStreamId, None),
-        ("pendingSettingsAck", Member::PendingSettingsAck, None),
-        ("state", Member::State, None),
-        ("localSettings", Member::LocalSettings, None),
-        ("remoteSettings", Member::RemoteSettings, None),
-    ])?;
-    super::class_methods(c, prototype, &[
-        ("setNextStreamID", Member::SetNextStreamId),
-        ("setLocalWindowSize", Member::SetLocalWindowSize),
-        ("ping", Member::Ping),
-        ("settings", Member::Settings),
-        ("goaway", Member::Goaway),
-        ("destroy", Member::Destroy),
-        ("close", Member::Close),
-        ("_onTimeout", Member::OnTimeout),
-        ("ref", Member::Ref),
-        ("unref", Member::Unref),
-    ])?;
+    accessors(
+        c,
+        prototype,
+        &[
+            ("encrypted", Member::Encrypted, None),
+            ("alpnProtocol", Member::AlpnProtocol, None),
+            ("originSet", Member::OriginSet, None),
+            ("connecting", Member::Connecting, None),
+            ("closed", Member::Closed, None),
+            ("destroyed", Member::Destroyed, None),
+            ("socket", Member::Socket, None),
+            ("type", Member::Type, None),
+            ("goawayCode", Member::GoawayCode, None),
+            ("goawayLastStreamID", Member::GoawayLastStreamId, None),
+            ("pendingSettingsAck", Member::PendingSettingsAck, None),
+            ("state", Member::State, None),
+            ("localSettings", Member::LocalSettings, None),
+            ("remoteSettings", Member::RemoteSettings, None),
+        ],
+    )?;
+    super::class_methods(
+        c,
+        prototype,
+        &[
+            ("setNextStreamID", Member::SetNextStreamId),
+            ("setLocalWindowSize", Member::SetLocalWindowSize),
+            ("ping", Member::Ping),
+            ("settings", Member::Settings),
+            ("goaway", Member::Goaway),
+            ("destroy", Member::Destroy),
+            ("close", Member::Close),
+            ("_onTimeout", Member::OnTimeout),
+            ("ref", Member::Ref),
+            ("unref", Member::Unref),
+        ],
+    )?;
     crate::modules::host_members::methods(c, prototype, &[("setTimeout", Member::SetTimeout)])?;
-    let capture = crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
+    let capture =
+        crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.rejection")?;
     let rejection = closure(c, Member::CaptureRejection, &[])?;
     c.define_data_property_rooted(prototype, capture, rejection, true, false, true)?;
     super::install_inspect(c, prototype, Member::Inspect)?;
     super::set_class(c, Class::Http2Session, session)?;
-    let handler = super::proxy_handler(c, &[
-        ("get", Member::ProxyGet),
-        ("set", Member::ProxySet),
-        ("getPrototypeOf", Member::ProxyPrototype),
-    ])?;
+    let handler = super::proxy_handler(
+        c,
+        &[
+            ("get", Member::ProxyGet),
+            ("set", Member::ProxySet),
+            ("getPrototypeOf", Member::ProxyPrototype),
+        ],
+    )?;
     super::set_class(c, Class::SessionSocketHandler, handler)?;
 
     let server = constructor(c, Member::ServerConstruct, "ServerHttp2Session")?;
     crate::modules::stream_shared_vm::inherit(c, server, session)?;
     let prototype = get(c, server, "prototype")?;
     accessors(c, prototype, &[("server", Member::Server, None)])?;
-    super::class_methods(c, prototype, &[("altsvc", Member::Altsvc), ("origin", Member::Origin)])?;
+    super::class_methods(
+        c,
+        prototype,
+        &[("altsvc", Member::Altsvc), ("origin", Member::Origin)],
+    )?;
     super::set_class(c, Class::ServerHttp2Session, server)?;
 
     let client = constructor(c, Member::ClientConstruct, "ClientHttp2Session")?;
@@ -209,7 +243,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match current::<Member>(c)? {
         Member::Construct => {
-            let session_type = if c.to_number(at(0))? == SessionType::Server as u8 as f64 { SessionType::Server } else { SessionType::Client };
+            let session_type = if c.to_number(at(0))? == SessionType::Server as u8 as f64 {
+                SessionType::Server
+            } else {
+                SessionType::Client
+            };
             initialize(c, this, session_type, at(1), at(2))?;
             Ok(undefined)
         }
@@ -258,7 +296,13 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let fields = c.object_rooted()?;
             let session_type = get_slot(c, this, Slot::Type)?;
             put(c, fields, "type", session_type)?;
-            for name in ["closed", "destroyed", "state", "localSettings", "remoteSettings"] {
+            for name in [
+                "closed",
+                "destroyed",
+                "state",
+                "localSettings",
+                "remoteSettings",
+            ] {
                 let value = get(c, this, name)?;
                 put(c, fields, name, value)?;
             }
@@ -272,7 +316,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
                     let value = get(c, session, name)?;
                     super::bound(c, value, session)
                 }
-                Some(name) if SOCKET_MANIPULATION.contains(&name) => Err(super::throw(c, Fault::NoSocketManipulation, &[])),
+                Some(name) if SOCKET_MANIPULATION.contains(&name) => {
+                    Err(super::throw(c, Fault::NoSocketManipulation, &[]))
+                }
                 _ => {
                     let socket = bound_socket(c, session)?;
                     let value = c.get_property_rooted(socket, property)?;
@@ -285,7 +331,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let name = c.string_text(property)?;
             match name.as_deref() {
                 Some(name) if SESSION_OWNED.contains(&name) => put(c, session, name, value)?,
-                Some(name) if SOCKET_MANIPULATION.contains(&name) => return Err(super::throw(c, Fault::NoSocketManipulation, &[])),
+                Some(name) if SOCKET_MANIPULATION.contains(&name) => {
+                    return Err(super::throw(c, Fault::NoSocketManipulation, &[]));
+                }
                 _ => {
                     let socket = bound_socket(c, session)?;
                     c.set_property_rooted(socket, property, value, socket)?;
@@ -300,11 +348,19 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Type => get_slot(c, this, Slot::Type),
         Member::GoawayCode => {
             let code = get_slot(c, this, Slot::GoawayCode)?;
-            if c.truthy_rooted(code)? { Ok(code) } else { Ok(c.number(f64::from(ErrorCode::NoError as u32))) }
+            if c.truthy_rooted(code)? {
+                Ok(code)
+            } else {
+                Ok(c.number(f64::from(ErrorCode::NoError as u32)))
+            }
         }
         Member::GoawayLastStreamId => {
             let last = get_slot(c, this, Slot::GoawayLastStreamId)?;
-            if c.truthy_rooted(last)? { Ok(last) } else { Ok(c.number(0.0)) }
+            if c.truthy_rooted(last)? {
+                Ok(last)
+            } else {
+                Ok(c.number(0.0))
+            }
         }
         Member::PendingSettingsAck => {
             let pending = slot_number(c, this, Slot::PendingAck)? > 0.0;
@@ -321,13 +377,17 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
                 let range = format!("> 0 and <= {}", super::number_text(MAX_STREAMS));
                 return Err(out_of_range(c, "id", &range, at(0))?);
             }
-            with_connection(c, this, |connection| connection.set_next_stream_id(id as u32))?;
+            with_connection(c, this, |connection| {
+                connection.set_next_stream_id(id as u32)
+            })?;
             Ok(undefined)
         }
         Member::SetLocalWindowSize => {
             ensure_live(c, this)?;
             let size = super::validate_integer(c, at(0), "windowSize", 0.0, f64::from(i32::MAX))?;
-            with_connection(c, this, |connection| connection.set_local_window_size(size as i64))?;
+            with_connection(c, this, |connection| {
+                connection.set_local_window_size(size as i64)
+            })?;
             drive_object(c, this)?;
             Ok(undefined)
         }
@@ -351,7 +411,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Ref | Member::Unref => {
             let socket = get_slot(c, this, Slot::Socket)?;
             if c.truthy_rooted(socket)? {
-                let name = if matches!(current::<Member>(c)?, Member::Ref) { "ref" } else { "unref" };
+                let name = if matches!(current::<Member>(c)?, Member::Ref) {
+                    "ref"
+                } else {
+                    "unref"
+                };
                 call_method(c, socket, name, &[])?;
             }
             Ok(undefined)
@@ -401,7 +465,9 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             } else {
                 SessionType::Client
             };
-            if let Err(exception) = attempt(setup_handle(c, session, socket, session_type, options))? {
+            if let Err(exception) =
+                attempt(setup_handle(c, session, socket, session_type, options))?
+            {
                 call_method(c, socket, "destroy", &[exception])?;
             }
             Ok(undefined)
@@ -513,9 +579,15 @@ fn bound_socket(c: &mut Context<'_>, session: RootId) -> Outcome {
     Ok(socket)
 }
 
-fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> Result<RootedError, RootedError> {
+fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    range: &str,
+    value: RootId,
+) -> Result<RootedError, RootedError> {
     let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-    let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
+    let message =
+        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
     Ok(crate::modules::http_shared_vm::throw_coded(
         c,
         crate::modules::http_shared_vm::ErrorClass::RangeError,
@@ -555,33 +627,76 @@ fn ensure_live(c: &mut Context<'_>, session: RootId) -> Result<(), RootedError> 
     Ok(())
 }
 
-pub(super) fn session_type(c: &mut Context<'_>, session: RootId) -> Result<SessionType, RootedError> {
+pub(super) fn session_type(
+    c: &mut Context<'_>,
+    session: RootId,
+) -> Result<SessionType, RootedError> {
     let value = slot_number(c, session, Slot::Type)?;
-    Ok(if value == SessionType::Server as u8 as f64 { SessionType::Server } else { SessionType::Client })
+    Ok(if value == SessionType::Server as u8 as f64 {
+        SessionType::Server
+    } else {
+        SessionType::Client
+    })
 }
 
 /// Run `f` over the session's connection, when it has one.
-pub(super) fn with_connection<T>(c: &mut Context<'_>, session: RootId, f: impl FnOnce(&mut Connection) -> T) -> Result<Option<T>, RootedError> {
-    let Some(key) = handle_of(c, session)? else { return Ok(None) };
-    Ok(with_state(c, |state| state.sessions.get_mut(&key).and_then(|handle| handle.connection.as_mut()).map(f)))
+pub(super) fn with_connection<T>(
+    c: &mut Context<'_>,
+    session: RootId,
+    f: impl FnOnce(&mut Connection) -> T,
+) -> Result<Option<T>, RootedError> {
+    let Some(key) = handle_of(c, session)? else {
+        return Ok(None);
+    };
+    Ok(with_state(c, |state| {
+        state
+            .sessions
+            .get_mut(&key)
+            .and_then(|handle| handle.connection.as_mut())
+            .map(f)
+    }))
 }
 
 /// The objects of the session's streams with ids and of its pending streams.
-pub(super) fn stream_objects(c: &mut Context<'_>, session: RootId) -> Result<(Vec<RootId>, Vec<RootId>), RootedError> {
-    let Some(key) = handle_of(c, session)? else { return Ok((Vec::new(), Vec::new())) };
+pub(super) fn stream_objects(
+    c: &mut Context<'_>,
+    session: RootId,
+) -> Result<(Vec<RootId>, Vec<RootId>), RootedError> {
+    let Some(key) = handle_of(c, session)? else {
+        return Ok((Vec::new(), Vec::new()));
+    };
     Ok(with_state(c, |state| {
-        let Some(handle) = state.sessions.get(&key) else { return (Vec::new(), Vec::new()) };
+        let Some(handle) = state.sessions.get(&key) else {
+            return (Vec::new(), Vec::new());
+        };
         let mut ids: Vec<(&u32, &u64)> = handle.streams.iter().collect();
         ids.sort();
-        let open = ids.into_iter().filter_map(|(_, key)| state.streams.get(key)).map(|stream| stream.object).collect();
-        let pending = handle.pending.iter().filter_map(|key| state.streams.get(key)).map(|stream| stream.object).collect();
+        let open = ids
+            .into_iter()
+            .filter_map(|(_, key)| state.streams.get(key))
+            .map(|stream| stream.object)
+            .collect();
+        let pending = handle
+            .pending
+            .iter()
+            .filter_map(|key| state.streams.get(key))
+            .map(|stream| stream.object)
+            .collect();
         (open, pending)
     }))
 }
 
 /// `new Http2Session(type, options, socket)`.
-fn initialize(c: &mut Context<'_>, this: RootId, session_type: SessionType, options: RootId, socket: RootId) -> Result<(), RootedError> {
-    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| i.class(crate::modules::stream_shared_vm::Class::Emitter))?;
+fn initialize(
+    c: &mut Context<'_>,
+    this: RootId,
+    session_type: SessionType,
+    options: RootId,
+    socket: RootId,
+) -> Result<(), RootedError> {
+    let emitter = crate::modules::stream_shared_vm::intrinsic(c, |i| {
+        i.class(crate::modules::stream_shared_vm::Class::Emitter)
+    })?;
     c.call_rooted(emitter, this, &[])?;
     let bound = get_slot(c, socket, Slot::BoundSession)?;
     if !is_undefined(c, bound) {
@@ -593,7 +708,12 @@ fn initialize(c: &mut Context<'_>, this: RootId, session_type: SessionType, opti
     let socket_close = class(c, Class::SocketClose)?;
     on(c, socket, "close", socket_close)?;
     put_slot_number(c, this, Slot::Flags, 0.0)?;
-    put_slot_number(c, this, Slot::DestroyCode, f64::from(ErrorCode::NoError as u32))?;
+    put_slot_number(
+        c,
+        this,
+        Slot::DestroyCode,
+        f64::from(ErrorCode::NoError as u32),
+    )?;
     let null = c.null();
     put_slot(c, this, Slot::GoawayCode, null)?;
     put_slot(c, this, Slot::GoawayLastStreamId, null)?;
@@ -610,19 +730,22 @@ fn initialize(c: &mut Context<'_>, this: RootId, session_type: SessionType, opti
     let retained_socket = c.retain(socket)?;
     let key = with_state(c, |state| {
         let key = state.allocate();
-        state.sessions.insert(key, SessionHandle {
-            object,
-            socket: retained_socket,
-            connection: None,
-            streams: Default::default(),
-            pending: Vec::new(),
-            settings_callbacks: Default::default(),
-            ping_callbacks: Default::default(),
-            driving: false,
-            write_scheduled: false,
-            deferred: Default::default(),
-            continuation_scheduled: false,
-        });
+        state.sessions.insert(
+            key,
+            SessionHandle {
+                object,
+                socket: retained_socket,
+                connection: None,
+                streams: Default::default(),
+                pending: Vec::new(),
+                settings_callbacks: Default::default(),
+                ping_callbacks: Default::default(),
+                driving: false,
+                write_scheduled: false,
+                deferred: Default::default(),
+                continuation_scheduled: false,
+            },
+        );
         key
     });
     put_slot_number(c, this, Slot::Handle, key as f64)?;
@@ -637,7 +760,11 @@ fn initialize(c: &mut Context<'_>, this: RootId, session_type: SessionType, opti
     let type_value = c.number(f64::from(session_type as u8));
     let setup = closure(c, Member::Setup, &[this, socket, type_value, options])?;
     if truthy_member(c, socket, "connecting")? || truthy_member(c, socket, "secureConnecting")? {
-        let event = if truthy_member(c, socket, "encrypted")? { "secureConnect" } else { "connect" };
+        let event = if truthy_member(c, socket, "encrypted")? {
+            "secureConnect"
+        } else {
+            "connect"
+        };
         once(c, socket, event, setup)?;
     } else {
         c.call_rooted(setup, undefined, &[])?;
@@ -646,13 +773,21 @@ fn initialize(c: &mut Context<'_>, this: RootId, session_type: SessionType, opti
 }
 
 /// `setupHandle(socket, type, options)`.
-fn setup_handle(c: &mut Context<'_>, session: RootId, socket: RootId, session_type: SessionType, options: RootId) -> Result<(), RootedError> {
+fn setup_handle(
+    c: &mut Context<'_>,
+    session: RootId,
+    socket: RootId,
+    session_type: SessionType,
+    options: RootId,
+) -> Result<(), RootedError> {
     if destroyed(c, session)? {
         return emit_next_tick(c, session, "connect", &[session, socket]);
     }
     set_flag(c, session, session_flags::READY, true)?;
     let connection = Connection::new(session_type.role());
-    let Some(key) = handle_of(c, session)? else { return Ok(()) };
+    let Some(key) = handle_of(c, session)? else {
+        return Ok(());
+    };
     with_state(c, |state| {
         if let Some(handle) = state.sessions.get_mut(&key) {
             handle.connection = Some(connection);
@@ -670,11 +805,17 @@ fn setup_handle(c: &mut Context<'_>, session: RootId, socket: RootId, session_ty
         put_slot_bool(c, session, Slot::Encrypted, false)?;
     }
     let given = get(c, options, "settings")?;
-    let settings = if c.is_object_rooted(given)? { given } else { c.object_rooted()? };
+    let settings = if c.is_object_rooted(given)? {
+        given
+    } else {
+        c.object_rooted()?
+    };
     call_method(c, session, "settings", &[settings])?;
     let window = get(c, options, "connectionWindowSize")?;
     if let Some(window) = c.rooted_value(window).and_then(|value| value.as_number()) {
-        with_connection(c, session, |connection| connection.set_local_window_size(window as i64))?;
+        with_connection(c, session, |connection| {
+            connection.set_local_window_size(window as i64)
+        })?;
     }
     if session_type == SessionType::Server {
         let origins = get(c, options, "origins")?;
@@ -690,7 +831,9 @@ fn receive(c: &mut Context<'_>, session: RootId, chunk: RootId) -> Result<(), Ro
     if destroyed(c, session)? {
         return Ok(());
     }
-    let Some(bytes) = c.view_bytes_rooted(chunk) else { return Ok(()) };
+    let Some(bytes) = c.view_bytes_rooted(chunk) else {
+        return Ok(());
+    };
     update_timer(c, session)?;
     if with_connection(c, session, |connection| connection.receive(&bytes))?.is_none() {
         return Ok(());
@@ -748,12 +891,19 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
         let event = handle.deferred.pop_front()?;
         Some((event, handle.object))
     });
-    let Some((event, session)) = step else { return Ok(()) };
+    let Some((event, session)) = step else {
+        return Ok(());
+    };
     dispatch(c, session, event)?;
     let continuation = with_state(c, |state| {
         let handle = state.sessions.get_mut(&key)?;
-        let more = !handle.deferred.is_empty() || handle.connection.as_ref().is_some_and(Connection::has_events);
-        (more && !std::mem::replace(&mut handle.continuation_scheduled, true)).then_some(handle.object)
+        let more = !handle.deferred.is_empty()
+            || handle
+                .connection
+                .as_ref()
+                .is_some_and(Connection::has_events);
+        (more && !std::mem::replace(&mut handle.continuation_scheduled, true))
+            .then_some(handle.object)
     });
     if let Some(session) = continuation {
         let resume = closure(c, Member::ContinueDelivery, &[session])?;
@@ -770,7 +920,9 @@ fn schedule_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
         let wants = handle.connection.as_ref()?.wants_write();
         (wants && !std::mem::replace(&mut handle.write_scheduled, true)).then_some(handle.object)
     });
-    let Some(session) = session else { return Ok(()) };
+    let Some(session) = session else {
+        return Ok(());
+    };
     let flush = closure(c, Member::FlushWrites, &[session])?;
     set_immediate(c, flush, &[])
 }
@@ -784,7 +936,9 @@ fn flush_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
         let output = handle.connection.as_mut()?.take_output();
         Some((output, handle.socket, handle.object))
     });
-    let Some((output, socket, session)) = step else { return Ok(()) };
+    let Some((output, socket, session)) = step else {
+        return Ok(());
+    };
     write_socket(c, socket, output)?;
     drive(c, key)?;
     if closed(c, session)? {
@@ -795,7 +949,10 @@ fn flush_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
 }
 
 fn write_socket(c: &mut Context<'_>, socket: RootId, output: Vec<u8>) -> Result<(), RootedError> {
-    if output.is_empty() || truthy_member(c, socket, "destroyed")? || !truthy_member(c, socket, "writable")? {
+    if output.is_empty()
+        || truthy_member(c, socket, "destroyed")?
+        || !truthy_member(c, socket, "writable")?
+    {
         return Ok(());
     }
     let chunk = buffer(c, output)?;
@@ -803,8 +960,14 @@ fn write_socket(c: &mut Context<'_>, socket: RootId, output: Vec<u8>) -> Result<
 }
 
 /// The stream object for protocol stream `id`, while it is live.
-pub(super) fn stream_object(c: &mut Context<'_>, session: RootId, id: u32) -> Result<Option<RootId>, RootedError> {
-    let Some(key) = handle_of(c, session)? else { return Ok(None) };
+pub(super) fn stream_object(
+    c: &mut Context<'_>,
+    session: RootId,
+    id: u32,
+) -> Result<Option<RootId>, RootedError> {
+    let Some(key) = handle_of(c, session)? else {
+        return Ok(None);
+    };
     Ok(with_state(c, |state| {
         let stream = state.sessions.get(&key)?.streams.get(&id)?;
         state.streams.get(stream).map(|stream| stream.object)
@@ -812,13 +975,22 @@ pub(super) fn stream_object(c: &mut Context<'_>, session: RootId, id: u32) -> Re
 }
 
 fn dispatch(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), RootedError> {
-    if destroyed(c, session)? && !matches!(event, Event::StreamClosed { .. } | Event::WriteDone { .. }) {
+    if destroyed(c, session)?
+        && !matches!(event, Event::StreamClosed { .. } | Event::WriteDone { .. })
+    {
         return Ok(());
     }
     match event {
-        Event::Headers { stream, category, flags, fields } => on_headers(c, session, stream, category, flags, &fields),
+        Event::Headers {
+            stream,
+            category,
+            flags,
+            fields,
+        } => on_headers(c, session, stream, category, flags, &fields),
         Event::Data { stream, bytes, end } => {
-            let Some(object) = stream_object(c, session, stream)? else { return Ok(()) };
+            let Some(object) = stream_object(c, session, stream)? else {
+                return Ok(());
+            };
             if stream::destroyed(c, object)? {
                 return Ok(());
             }
@@ -833,7 +1005,11 @@ fn dispatch(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), Ro
             }
             Ok(())
         }
-        Event::StreamClosed { stream, code, peer_reset } => match stream_object(c, session, stream)? {
+        Event::StreamClosed {
+            stream,
+            code,
+            peer_reset,
+        } => match stream_object(c, session, stream)? {
             Some(object) => stream::on_close(c, object, code, peer_reset),
             None => Ok(()),
         },
@@ -853,7 +1029,8 @@ fn dispatch(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), Ro
             emit(c, session, "remoteSettings", &[settings]).map(drop)
         }
         Event::SettingsAck { duration } => {
-            let callback = take_callback(c, session, |handle| handle.settings_callbacks.pop_front())?;
+            let callback =
+                take_callback(c, session, |handle| handle.settings_callbacks.pop_front())?;
             settings_answered(c, session, callback, Some(duration))
         }
         Event::Ping { payload } => {
@@ -863,31 +1040,46 @@ fn dispatch(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), Ro
         }
         Event::PingAck { payload, duration } => {
             let callback = take_callback(c, session, |handle| handle.ping_callbacks.pop_front())?;
-            let Some(callback) = callback else { return Ok(()) };
+            let Some(callback) = callback else {
+                return Ok(());
+            };
             let null = c.null();
             let duration = c.number(duration);
             let payload = buffer(c, payload.to_vec())?;
             let undefined = c.undefined();
-            c.call_rooted(callback, undefined, &[null, duration, payload]).map(drop)
+            c.call_rooted(callback, undefined, &[null, duration, payload])
+                .map(drop)
         }
-        Event::Goaway { code, last_stream, data } => on_goaway(c, session, code, last_stream, data),
-        Event::AltSvc { stream, origin, value } => {
+        Event::Goaway {
+            code,
+            last_stream,
+            data,
+        } => on_goaway(c, session, code, last_stream, data),
+        Event::AltSvc {
+            stream,
+            origin,
+            value,
+        } => {
             let value = super::latin1_string(c, &value);
             let origin = super::latin1_string(c, &origin);
             let stream = c.number(f64::from(stream));
             emit(c, session, "altsvc", &[value, origin, stream]).map(drop)
         }
         Event::Origin { origins } => {
-            let origins: Vec<RootId> = origins.iter().map(|origin| super::latin1_string(c, origin)).collect();
+            let origins: Vec<RootId> = origins
+                .iter()
+                .map(|origin| super::latin1_string(c, origin))
+                .collect();
             let origins = c.array_rooted(&origins)?;
             emit(c, session, "origin", &[origins]).map(drop)
         }
         Event::ConnectionError { code } => {
-            let reason = if code == ErrorCode::ProtocolError as u32 && connecting_preface(c, session)? {
-                NghttpCode::BadClientMagic
-            } else {
-                NghttpCode::Protocol
-            };
+            let reason =
+                if code == ErrorCode::ProtocolError as u32 && connecting_preface(c, session)? {
+                    NghttpCode::BadClientMagic
+                } else {
+                    NghttpCode::Protocol
+                };
             let error = reason.error(c)?;
             call_method(c, session, "destroy", &[error]).map(drop)
         }
@@ -897,12 +1089,21 @@ fn dispatch(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(), Ro
 /// Whether a server session failed before the client preface completed.
 fn connecting_preface(c: &mut Context<'_>, session: RootId) -> Result<bool, RootedError> {
     Ok(session_type(c, session)? == SessionType::Server
-        && with_connection(c, session, |connection| connection.session_state().last_proc_stream_id == 0.0)?.unwrap_or(false))
+        && with_connection(c, session, |connection| {
+            connection.session_state().last_proc_stream_id == 0.0
+        })?
+        .unwrap_or(false))
 }
 
 /// The retained callback `take` removes from the session's handle, released to a local root.
-fn take_callback(c: &mut Context<'_>, session: RootId, take: impl FnOnce(&mut SessionHandle) -> Option<RootId>) -> Result<Option<RootId>, RootedError> {
-    let Some(key) = handle_of(c, session)? else { return Ok(None) };
+fn take_callback(
+    c: &mut Context<'_>,
+    session: RootId,
+    take: impl FnOnce(&mut SessionHandle) -> Option<RootId>,
+) -> Result<Option<RootId>, RootedError> {
+    let Some(key) = handle_of(c, session)? else {
+        return Ok(None);
+    };
     let retained = with_state(c, |state| state.sessions.get_mut(&key).and_then(take));
     Ok(retained.map(|retained| release_to_local(c, retained)))
 }
@@ -915,7 +1116,12 @@ pub(super) fn release_to_local(c: &mut Context<'_>, retained: RootId) -> RootId 
 }
 
 /// `settingsCallback(cb, ack, duration)`.
-fn settings_answered(c: &mut Context<'_>, session: RootId, callback: Option<RootId>, duration: Option<f64>) -> Result<(), RootedError> {
+fn settings_answered(
+    c: &mut Context<'_>,
+    session: RootId,
+    callback: Option<RootId>,
+    duration: Option<f64>,
+) -> Result<(), RootedError> {
     let pending = slot_number(c, session, Slot::PendingAck)?;
     put_slot_number(c, session, Slot::PendingAck, pending - 1.0)?;
     let undefined = c.undefined();
@@ -942,7 +1148,14 @@ fn settings_answered(c: &mut Context<'_>, session: RootId, callback: Option<Root
 }
 
 /// `onSessionHeaders(handle, id, cat, flags, headers, sensitiveHeaders)`.
-fn on_headers(c: &mut Context<'_>, session: RootId, id: u32, category: Category, flags: u8, fields: &[Field]) -> Result<(), RootedError> {
+fn on_headers(
+    c: &mut Context<'_>,
+    session: RootId,
+    id: u32,
+    category: Category,
+    flags: u8,
+    fields: &[Field],
+) -> Result<(), RootedError> {
     update_timer(c, session)?;
     let end_of_stream = flags & flags::END_STREAM != 0;
     let (object, raw) = headers::received(c, fields)?;
@@ -953,7 +1166,10 @@ fn on_headers(c: &mut Context<'_>, session: RootId, id: u32, category: Category,
             let status = get(c, object, headers::STATUS)?;
             let status = c.rooted_value(status).and_then(|value| value.as_number());
             let event = match category {
-                Category::Response if !end_of_stream && status.is_some_and(|status| INFORMATIONAL.contains(&status)) => {
+                Category::Response
+                    if !end_of_stream
+                        && status.is_some_and(|status| INFORMATIONAL.contains(&status)) =>
+                {
                     "headers"
                 }
                 Category::Response => "response",
@@ -967,7 +1183,9 @@ fn on_headers(c: &mut Context<'_>, session: RootId, id: u32, category: Category,
         }
         None => {
             if closed(c, session)? {
-                with_connection(c, session, |connection| connection.rst_stream(id, ErrorCode::RefusedStream as u32))?;
+                with_connection(c, session, |connection| {
+                    connection.rst_stream(id, ErrorCode::RefusedStream as u32)
+                })?;
                 return Ok(());
             }
             let undefined = c.undefined();
@@ -976,7 +1194,11 @@ fn on_headers(c: &mut Context<'_>, session: RootId, id: u32, category: Category,
             let stream = match session_type(c, session)? {
                 SessionType::Server => {
                     let class = class(c, Class::ServerHttp2Stream)?;
-                    let stream = c.construct_rooted(class, class, &[session, undefined, id_value, empty, object])?;
+                    let stream = c.construct_rooted(
+                        class,
+                        class,
+                        &[session, undefined, id_value, empty, object],
+                    )?;
                     if end_of_stream {
                         call_method(c, stream, "push", &[null])?;
                     }
@@ -989,7 +1211,8 @@ fn on_headers(c: &mut Context<'_>, session: RootId, id: u32, category: Category,
                 }
                 SessionType::Client => {
                     let class = class(c, Class::ClientHttp2Stream)?;
-                    let stream = c.construct_rooted(class, class, &[session, undefined, id_value, empty])?;
+                    let stream =
+                        c.construct_rooted(class, class, &[session, undefined, id_value, empty])?;
                     if end_of_stream {
                         call_method(c, stream, "push", &[null])?;
                     }
@@ -1011,7 +1234,13 @@ fn on_headers(c: &mut Context<'_>, session: RootId, id: u32, category: Category,
 }
 
 /// `onGoawayData(code, lastStreamID, buf)`.
-fn on_goaway(c: &mut Context<'_>, session: RootId, code: u32, last_stream: u32, data: Vec<u8>) -> Result<(), RootedError> {
+fn on_goaway(
+    c: &mut Context<'_>,
+    session: RootId,
+    code: u32,
+    last_stream: u32,
+    data: Vec<u8>,
+) -> Result<(), RootedError> {
     put_slot_number(c, session, Slot::GoawayCode, f64::from(code))?;
     put_slot_number(c, session, Slot::GoawayLastStreamId, f64::from(last_stream))?;
     let code_value = c.number(f64::from(code));
@@ -1037,7 +1266,12 @@ pub(super) fn update_timer(c: &mut Context<'_>, target: RootId) -> Result<(), Ro
 }
 
 /// `setStreamTimeout(msecs, callback)`, shared by sessions and streams.
-pub(super) fn set_timeout(c: &mut Context<'_>, this: RootId, msecs: RootId, callback: RootId) -> Outcome {
+pub(super) fn set_timeout(
+    c: &mut Context<'_>,
+    this: RootId,
+    msecs: RootId,
+    callback: RootId,
+) -> Outcome {
     if truthy_member(c, this, "destroyed")? {
         return Ok(this);
     }
@@ -1102,9 +1336,14 @@ fn session_state(c: &mut Context<'_>, session: RootId) -> Outcome {
     if connecting(c, session)? || destroyed(c, session)? {
         return Ok(object);
     }
-    let Some(state) = with_connection(c, session, |connection| connection.session_state())? else { return Ok(object) };
+    let Some(state) = with_connection(c, session, |connection| connection.session_state())? else {
+        return Ok(object);
+    };
     let fields = [
-        ("effectiveLocalWindowSize", state.effective_local_window_size),
+        (
+            "effectiveLocalWindowSize",
+            state.effective_local_window_size,
+        ),
         ("effectiveRecvDataLength", state.effective_recv_data_length),
         ("nextStreamID", state.next_stream_id),
         ("localWindowSize", state.local_window_size),
@@ -1130,7 +1369,14 @@ fn settings_of(c: &mut Context<'_>, session: RootId, cache: Slot) -> Outcome {
         return c.object_rooted();
     }
     let remote = matches!(cache, Slot::RemoteSettings);
-    let Some(settings) = with_connection(c, session, |connection| if remote { connection.remote } else { connection.local })? else {
+    let Some(settings) = with_connection(c, session, |connection| {
+        if remote {
+            connection.remote
+        } else {
+            connection.local
+        }
+    })?
+    else {
         return c.object_rooted();
     };
     let object = super::settings::object(c, &settings)?;
@@ -1141,18 +1387,26 @@ fn settings_of(c: &mut Context<'_>, session: RootId, cache: Slot) -> Outcome {
 /// `session.ping([payload, ]callback)`.
 fn ping(c: &mut Context<'_>, session: RootId, payload: RootId, callback: RootId) -> Outcome {
     ensure_live(c, session)?;
-    let (payload, callback) = if c.is_callable_rooted(payload)? { (c.undefined(), payload) } else { (payload, callback) };
+    let (payload, callback) = if c.is_callable_rooted(payload)? {
+        (c.undefined(), payload)
+    } else {
+        (payload, callback)
+    };
     let mut bytes = [0u8; frame::PING_LENGTH];
     if c.truthy_rooted(payload)? {
         let Some(given) = c.view_bytes_rooted(payload) else {
-            return Err(crate::modules::util_shared_vm::argument_type_error_with_expected(
-                c,
-                payload,
-                "payload",
-                &super::types_expectation("Buffer,TypedArray,DataView"),
-            )?);
+            return Err(
+                crate::modules::util_shared_vm::argument_type_error_with_expected(
+                    c,
+                    payload,
+                    "payload",
+                    &super::types_expectation("Buffer,TypedArray,DataView"),
+                )?,
+            );
         };
-        bytes = given.try_into().map_err(|_| super::throw(c, Fault::PingLength, &[]))?;
+        bytes = given
+            .try_into()
+            .map_err(|_| super::throw(c, Fault::PingLength, &[]))?;
     }
     super::validate_function(c, callback, "callback")?;
     if connecting(c, session)? || closed(c, session)? {
@@ -1176,7 +1430,12 @@ fn ping(c: &mut Context<'_>, session: RootId, payload: RootId, callback: RootId)
 }
 
 /// `session.settings(settings, callback)`.
-fn settings(c: &mut Context<'_>, session: RootId, settings: RootId, callback: RootId) -> Result<(), RootedError> {
+fn settings(
+    c: &mut Context<'_>,
+    session: RootId,
+    settings: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     ensure_live(c, session)?;
     super::assert_is_object(c, settings, "settings", "Object")?;
     super::settings::validate(c, settings)?;
@@ -1196,7 +1455,12 @@ fn settings(c: &mut Context<'_>, session: RootId, settings: RootId, callback: Ro
 }
 
 /// `submitSettings(settings, callback)`.
-fn submit_settings(c: &mut Context<'_>, session: RootId, settings: RootId, callback: RootId) -> Result<(), RootedError> {
+fn submit_settings(
+    c: &mut Context<'_>,
+    session: RootId,
+    settings: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     if destroyed(c, session)? {
         return Ok(());
     }
@@ -1221,8 +1485,13 @@ fn submit_settings(c: &mut Context<'_>, session: RootId, settings: RootId, callb
 fn goaway(c: &mut Context<'_>, session: RootId, args: &[RootId]) -> Result<(), RootedError> {
     ensure_live(c, session)?;
     let undefined = c.undefined();
-    let given: Vec<Option<RootId>> =
-        (0..3).map(|index| args.get(index).copied().filter(|value| !is_undefined(c, *value))).collect();
+    let given: Vec<Option<RootId>> = (0..3)
+        .map(|index| {
+            args.get(index)
+                .copied()
+                .filter(|value| !is_undefined(c, *value))
+        })
+        .collect();
     let code = match given[0] {
         Some(code) => code,
         None => c.number(f64::from(ErrorCode::NoError as u32)),
@@ -1233,12 +1502,14 @@ fn goaway(c: &mut Context<'_>, session: RootId, args: &[RootId]) -> Result<(), R
     };
     let data = given[2].unwrap_or(undefined);
     if !is_undefined(c, data) && c.view_bytes_rooted(data).is_none() {
-        return Err(crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            data,
-            "opaqueData",
-            &super::types_expectation("Buffer,TypedArray,DataView"),
-        )?);
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                data,
+                "opaqueData",
+                &super::types_expectation("Buffer,TypedArray,DataView"),
+            )?,
+        );
     }
     super::validate_number(c, code, "code")?;
     super::validate_number(c, last, "lastStreamID")?;
@@ -1250,7 +1521,13 @@ fn goaway(c: &mut Context<'_>, session: RootId, args: &[RootId]) -> Result<(), R
     }
 }
 
-fn submit_goaway(c: &mut Context<'_>, session: RootId, code: RootId, last: RootId, data: RootId) -> Result<(), RootedError> {
+fn submit_goaway(
+    c: &mut Context<'_>,
+    session: RootId,
+    code: RootId,
+    last: RootId,
+    data: RootId,
+) -> Result<(), RootedError> {
     if destroyed(c, session)? {
         return Ok(());
     }
@@ -1258,7 +1535,9 @@ fn submit_goaway(c: &mut Context<'_>, session: RootId, code: RootId, last: RootI
     let code = c.to_number(code)? as u32;
     let last = c.to_number(last)?.max(0.0) as u32;
     let data = c.view_bytes_rooted(data).unwrap_or_default();
-    with_connection(c, session, |connection| connection.goaway(code, last, &data))?;
+    with_connection(c, session, |connection| {
+        connection.goaway(code, last, &data)
+    })?;
     drive_object(c, session)
 }
 
@@ -1288,7 +1567,12 @@ fn destroy(c: &mut Context<'_>, session: RootId, args: &[RootId]) -> Result<(), 
 }
 
 /// `closeSession(session, code, error)`.
-pub(super) fn close_session(c: &mut Context<'_>, session: RootId, code: RootId, error: RootId) -> Result<(), RootedError> {
+pub(super) fn close_session(
+    c: &mut Context<'_>,
+    session: RootId,
+    code: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     set_flag(c, session, session_flags::DESTROYED, true)?;
     put_slot(c, session, Slot::DestroyCode, code)?;
     let zero = c.number(0.0);
@@ -1317,8 +1601,13 @@ pub(super) fn close_session(c: &mut Context<'_>, session: RootId, code: RootId, 
         }
     }
     let socket = get_slot(c, session, Slot::Socket)?;
-    let Some(key) = handle_of(c, session)? else { return finish_close(c, session, error) };
-    let wire_code = c.rooted_value(code).and_then(|value| value.as_number()).unwrap_or(0.0) as u32;
+    let Some(key) = handle_of(c, session)? else {
+        return finish_close(c, session, error);
+    };
+    let wire_code = c
+        .rooted_value(code)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0) as u32;
     let socket_destroyed = c.is_object_rooted(socket)? && truthy_member(c, socket, "destroyed")?;
     let teardown = with_state(c, |state| {
         let handle = state.sessions.get_mut(&key)?;
@@ -1398,8 +1687,18 @@ fn cleanup(c: &mut Context<'_>, session: RootId, socket: RootId) -> Result<(), R
     let Some(key) = key else { return Ok(()) };
     let released = with_state(c, |state| state.sessions.remove(&key));
     if let Some(handle) = released {
-        let SessionHandle { object, socket, ping_callbacks, settings_callbacks, .. } = handle;
-        for root in [object, socket].into_iter().chain(ping_callbacks).chain(settings_callbacks) {
+        let SessionHandle {
+            object,
+            socket,
+            ping_callbacks,
+            settings_callbacks,
+            ..
+        } = handle;
+        for root in [object, socket]
+            .into_iter()
+            .chain(ping_callbacks)
+            .chain(settings_callbacks)
+        {
             c.release_root(root);
         }
     }
@@ -1426,15 +1725,24 @@ pub(super) fn maybe_destroy_closure(c: &mut Context<'_>, session: RootId) -> Out
 }
 
 /// `session[kMaybeDestroy](error)`.
-pub(super) fn maybe_destroy(c: &mut Context<'_>, session: RootId, error: RootId) -> Result<(), RootedError> {
+pub(super) fn maybe_destroy(
+    c: &mut Context<'_>,
+    session: RootId,
+    error: RootId,
+) -> Result<(), RootedError> {
     if is_nullish(c, error) {
         let (open, pending) = stream_objects(c, session)?;
-        let pending_data = with_connection(c, session, |connection| connection.has_pending_data())?.unwrap_or(false);
+        let pending_data = with_connection(c, session, |connection| connection.has_pending_data())?
+            .unwrap_or(false);
         if !closed(c, session)? || !open.is_empty() || !pending.is_empty() || pending_data {
             return Ok(());
         }
     }
-    let args: Vec<RootId> = if is_nullish(c, error) { Vec::new() } else { vec![error] };
+    let args: Vec<RootId> = if is_nullish(c, error) {
+        Vec::new()
+    } else {
+        vec![error]
+    };
     call_method(c, session, "destroy", &args).map(drop)
 }
 
@@ -1459,7 +1767,11 @@ fn socket_close(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> 
     if is_undefined(c, session) {
         return Ok(());
     }
-    let error = if connecting(c, session)? { Fault::SocketClosed.error(c, &[])? } else { c.null() };
+    let error = if connecting(c, session)? {
+        Fault::SocketClosed.error(c, &[])?
+    } else {
+        c.null()
+    };
     let (open, pending) = stream_objects(c, session)?;
     let cancel = c.number(f64::from(ErrorCode::Cancel as u32));
     for stream in open.into_iter().chain(pending) {
@@ -1471,7 +1783,12 @@ fn socket_close(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> 
 }
 
 /// `serverSession.altsvc(alt, originOrStream)`.
-fn altsvc(c: &mut Context<'_>, session: RootId, alt: RootId, origin_or_stream: RootId) -> Result<(), RootedError> {
+fn altsvc(
+    c: &mut Context<'_>,
+    session: RootId,
+    alt: RootId,
+    origin_or_stream: RootId,
+) -> Result<(), RootedError> {
     ensure_live(c, session)?;
     let mut stream = 0u32;
     let mut origin = String::new();
@@ -1488,20 +1805,34 @@ fn altsvc(c: &mut Context<'_>, session: RootId, alt: RootId, origin_or_stream: R
         if origin == "null" {
             return Err(super::throw(c, Fault::AltsvcInvalidOrigin, &[]));
         }
-    } else if let Some(number) = c.rooted_value(origin_or_stream).and_then(|value| value.as_number()) {
+    } else if let Some(number) = c
+        .rooted_value(origin_or_stream)
+        .and_then(|value| value.as_number())
+    {
         if number.fract() != 0.0 || number <= 0.0 || number > MAX_STREAMS {
-            return Err(out_of_range(c, "originOrStream", "> 0 && < 4294967296", origin_or_stream)?);
+            return Err(out_of_range(
+                c,
+                "originOrStream",
+                "> 0 && < 4294967296",
+                origin_or_stream,
+            )?);
         }
         stream = number as u32;
     } else if !is_undefined(c, origin_or_stream) {
-        let value = if c.is_object_rooted(origin_or_stream)? { get(c, origin_or_stream, "origin")? } else { c.undefined() };
+        let value = if c.is_object_rooted(origin_or_stream)? {
+            get(c, origin_or_stream, "origin")?
+        } else {
+            c.undefined()
+        };
         let Some(text) = c.string_text(value)? else {
-            return Err(crate::modules::util_shared_vm::argument_type_error_with_expected(
-                c,
-                origin_or_stream,
-                "originOrStream",
-                &super::types_expectation("string,number,URL,Object"),
-            )?);
+            return Err(
+                crate::modules::util_shared_vm::argument_type_error_with_expected(
+                    c,
+                    origin_or_stream,
+                    "originOrStream",
+                    &super::types_expectation("string,number,URL,Object"),
+                )?,
+            );
         };
         if text == "null" || text.is_empty() {
             return Err(super::throw(c, Fault::AltsvcInvalidOrigin, &[]));
@@ -1509,18 +1840,29 @@ fn altsvc(c: &mut Context<'_>, session: RootId, alt: RootId, origin_or_stream: R
         origin = text;
     }
     let Some(value) = c.string_text(alt)? else {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, alt, "alt", "string")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c, alt, "alt", "string",
+        )?);
     };
-    let quoted = value.chars().all(|ch| matches!(ch, '\t' | ' '..='[' | ']'..='~' | '\u{80}'..='\u{ff}'));
+    let quoted = value
+        .chars()
+        .all(|ch| matches!(ch, '\t' | ' '..='[' | ']'..='~' | '\u{80}'..='\u{ff}'));
     if !quoted {
         let message = "The argument 'alt' is invalid";
-        return Err(crate::modules::http_shared_vm::throw_coded(c, crate::modules::http_shared_vm::ErrorClass::TypeError, crate::modules::codes::INVALID_CHAR, message));
+        return Err(crate::modules::http_shared_vm::throw_coded(
+            c,
+            crate::modules::http_shared_vm::ErrorClass::TypeError,
+            crate::modules::codes::INVALID_CHAR,
+            message,
+        ));
     }
     if value.len() + origin.len() > MAX_ALTSVC {
         return Err(super::throw(c, Fault::AltsvcLength, &[]));
     }
     let value = super::latin1(c, alt)?;
-    with_connection(c, session, |connection| connection.altsvc(stream, origin.as_bytes(), &value))?;
+    with_connection(c, session, |connection| {
+        connection.altsvc(stream, origin.as_bytes(), &value)
+    })?;
     drive_object(c, session)
 }
 
@@ -1545,7 +1887,9 @@ fn origin(c: &mut Context<'_>, session: RootId, origins: &[RootId]) -> Result<()
             origin
         };
         let Some(text) = c.string_text(value)? else {
-            return Err(crate::modules::util_shared_vm::argument_type_error(c, value, "origin", "string")?);
+            return Err(crate::modules::util_shared_vm::argument_type_error(
+                c, value, "origin", "string",
+            )?);
         };
         if text == "null" {
             return Err(super::throw(c, Fault::InvalidOrigin, &[]));
@@ -1576,12 +1920,14 @@ fn request(c: &mut Context<'_>, session: RootId, headers: RootId, options: RootI
     } else if c.is_object_rooted(headers)? && !c.is_callable_rooted(headers)? {
         headers
     } else {
-        return Err(crate::modules::util_shared_vm::argument_type_error_with_expected(
-            c,
-            headers,
-            "headers",
-            &super::types_expectation("Object,Array"),
-        )?);
+        return Err(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
+                c,
+                headers,
+                "headers",
+                &super::types_expectation("Object,Array"),
+            )?,
+        );
     };
     let head = headers::request(c, headers, session)?;
     super::assert_is_object(c, options, "options", "Object")?;
@@ -1590,7 +1936,10 @@ fn request(c: &mut Context<'_>, session: RootId, headers: RootId, options: RootI
     let end_stream = get(c, options, "endStream")?;
     let end_stream = if is_undefined(c, end_stream) {
         let method = c.string_text(head.method)?;
-        matches!(method.as_deref(), Some("DELETE" | headers::METHOD_GET | headers::METHOD_HEAD))
+        matches!(
+            method.as_deref(),
+            Some("DELETE" | headers::METHOD_GET | headers::METHOD_HEAD)
+        )
     } else {
         super::validate_boolean(c, end_stream, "options.endStream")?
     };
@@ -1605,7 +1954,11 @@ fn request(c: &mut Context<'_>, session: RootId, headers: RootId, options: RootI
     if let Some(raw) = head.raw {
         put_slot(c, stream, Slot::RawHeaders, raw)?;
     }
-    let origin = format!("{}://{}", c.to_string(head.scheme)?, c.to_string(head.authority)?);
+    let origin = format!(
+        "{}://{}",
+        c.to_string(head.scheme)?,
+        c.to_string(head.authority)?
+    );
     let origin = c.string_rooted(&origin);
     put_slot(c, stream, Slot::Origin, origin)?;
     if end_stream {
@@ -1621,8 +1974,10 @@ fn request(c: &mut Context<'_>, session: RootId, headers: RootId, options: RootI
         if truthy_member(c, signal, "aborted")? {
             c.call_rooted(aborter, undefined, &[])?;
         } else {
-            let disposable = crate::modules::stream_shared_vm::utils::add_abort_listener(c, signal, aborter)?;
-            let dispose = crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.dispose")?;
+            let disposable =
+                crate::modules::stream_shared_vm::utils::add_abort_listener(c, signal, aborter)?;
+            let dispose =
+                crate::modules::stream_shared_vm::utils::registered_symbol(c, "nodejs.dispose")?;
             let dispose = c.get_property_rooted(disposable, dispose)?;
             if c.is_callable_rooted(dispose)? {
                 let bound = call_method(c, dispose, "bind", &[disposable])?;
@@ -1636,7 +1991,15 @@ fn request(c: &mut Context<'_>, session: RootId, headers: RootId, options: RootI
         next_tick(c, fail, &[])?;
         return Ok(stream);
     }
-    stream::set_pending_request(c, stream, PendingRequest { fields: head.fields, end_stream, want_trailers })?;
+    stream::set_pending_request(
+        c,
+        stream,
+        PendingRequest {
+            fields: head.fields,
+            end_stream,
+            want_trailers,
+        },
+    )?;
     let on_connect = closure(c, Member::RequestOnConnect, &[stream])?;
     if connecting(c, session)? {
         let pending = get_slot(c, session, Slot::PendingRequestCalls)?;
@@ -1686,7 +2049,9 @@ fn request_on_connect(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedE
         let error = Fault::GoawaySession.error(c, &[])?;
         return call_method(c, stream, "destroy", &[error]).map(drop);
     }
-    let Some(request) = stream::take_pending_request(c, stream)? else { return Ok(()) };
+    let Some(request) = stream::take_pending_request(c, stream)? else {
+        return Ok(());
+    };
     let submitted = with_connection(c, session, |connection| {
         connection.submit_request(&request.fields, request.end_stream, request.want_trailers)
     })?;
@@ -1704,8 +2069,17 @@ fn request_on_connect(c: &mut Context<'_>, stream: RootId) -> Result<(), RootedE
 }
 
 /// `http2.connect(authority, options, listener)`.
-pub(super) fn connect(c: &mut Context<'_>, authority: RootId, options: RootId, listener: RootId) -> Outcome {
-    let (options, listener) = if c.is_callable_rooted(options)? { (c.undefined(), options) } else { (options, listener) };
+pub(super) fn connect(
+    c: &mut Context<'_>,
+    authority: RootId,
+    options: RootId,
+    listener: RootId,
+) -> Outcome {
+    let (options, listener) = if c.is_callable_rooted(options)? {
+        (c.undefined(), options)
+    } else {
+        (options, listener)
+    };
     super::assert_is_object(c, options, "options", "Object")?;
     let options = super::spread(c, options)?;
     // The origin set holds the session's own origin only, so its bound is just validated.
@@ -1713,10 +2087,19 @@ pub(super) fn connect(c: &mut Context<'_>, authority: RootId, options: RootId, l
     if !is_nullish(c, max_origin_set_size)
         && super::validate_number(c, max_origin_set_size, "options.maxOriginSetSize")? < 0.0
     {
-        return Err(out_of_range(c, "options.maxOriginSetSize", ">= 0", max_origin_set_size)?);
+        return Err(out_of_range(
+            c,
+            "options.maxOriginSetSize",
+            ">= 0",
+            max_origin_set_size,
+        )?);
     }
     super::server::validate_session_options(c, options)?;
-    let authority = if c.string_text(authority)?.is_some() { super::url(c, authority)? } else { authority };
+    let authority = if c.string_text(authority)?.is_some() {
+        super::url(c, authority)?
+    } else {
+        authority
+    };
     super::assert_is_object(c, authority, "authority", "string,Object,URL")?;
     let own_protocol = get(c, authority, "protocol")?;
     let option_protocol = get(c, options, "protocol")?;
@@ -1728,7 +2111,11 @@ pub(super) fn connect(c: &mut Context<'_>, authority: RootId, options: RootId, l
         HTTPS_PROTOCOL.to_owned()
     };
     let port_value = get(c, authority, "port")?;
-    let port_text = if is_undefined(c, port_value) { String::new() } else { c.to_string(port_value)? };
+    let port_text = if is_undefined(c, port_value) {
+        String::new()
+    } else {
+        c.to_string(port_value)?
+    };
     let port = if !port_text.is_empty() {
         port_text
     } else if c.to_string(own_protocol)? == HTTP_PROTOCOL {
@@ -1770,7 +2157,11 @@ pub(super) fn connect(c: &mut Context<'_>, authority: RootId, options: RootId, l
                 let net = crate::host::shared_vm::commonjs::net_module(c)?;
                 let host_root = c.string_rooted(&host);
                 let is_ip = call_method(c, net, "isIP", &[host_root])?;
-                let servername = if c.truthy_rooted(is_ip)? { None } else { Some(host.as_str()) };
+                let servername = if c.truthy_rooted(is_ip)? {
+                    None
+                } else {
+                    Some(host.as_str())
+                };
                 let tls_options = super::server::tls_options(c, options, servername)?;
                 let port_root = c.string_rooted(&port);
                 call_method(c, tls, "connect", &[port_root, host_root, tls_options])?
@@ -1781,7 +2172,11 @@ pub(super) fn connect(c: &mut Context<'_>, authority: RootId, options: RootId, l
     let class = class(c, Class::ClientHttp2Session)?;
     let session = c.construct_rooted(class, class, &[options, socket])?;
     let servername = get(c, options, "servername")?;
-    let name = if c.truthy_rooted(servername)? { c.to_string(servername)? } else { host };
+    let name = if c.truthy_rooted(servername)? {
+        c.to_string(servername)?
+    } else {
+        host
+    };
     let authority_text = c.string_rooted(&format!("{name}:{port}"));
     put_slot(c, session, Slot::Authority, authority_text)?;
     let protocol = c.string_rooted(&protocol);

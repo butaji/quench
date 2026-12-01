@@ -6,10 +6,10 @@
 //! moves (a second run of them is the first, as they read nothing they write). The method's identity is held by the native holder's
 //! exact shape (`Decoded::holder`): a change of its values retires the code, and the row holds that Stable fact, so a call the code
 //! makes that changes it is read through the invalidation word.
+use super::call_plan::{CallForm, CallShape, MAX_NATIVE_ARGUMENTS};
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::call_plan::{CallForm, CallShape, MAX_NATIVE_ARGUMENTS};
 
 /// A field read folded into the call that invokes it: the read's PC, the call's, the call's row (which leaves at the read) and a
 /// returning call's completion.
@@ -32,55 +32,125 @@ impl Fold {
 }
 
 /// The folds of the field reads of `region`, where `plans` takes the calls the stitch plans (`Sites::plans`).
-pub(crate) fn pairs(region: &LoopRegion, known: Known<'_>, plans: impl Fn(WideInstruction) -> bool) -> Vec<Fold> {
+pub(crate) fn pairs(
+    region: &LoopRegion,
+    known: Known<'_>,
+    plans: impl Fn(WideInstruction) -> bool,
+) -> Vec<Fold> {
     let code = region.instructions();
     // The region's instructions some jump lands on: a row entered there would skip the read.
     let mut lands = Bits::default();
-    for instruction in code.iter().filter(|instruction| instruction.op().control_flow_layout().jumps()) {
-        if let Some(local) = (instruction.jump_target() as usize).checked_sub(region.header as usize) {
+    for instruction in code
+        .iter()
+        .filter(|instruction| instruction.op().control_flow_layout().jumps())
+    {
+        if let Some(local) =
+            (instruction.jump_target() as usize).checked_sub(region.header as usize)
+        {
             lands.insert(local);
         }
     }
-    (0..code.len()).filter_map(|k| fold_at(region, known, &plans, &lands, k)).collect()
+    (0..code.len())
+        .filter_map(|k| fold_at(region, known, &plans, &lands, k))
+        .collect()
 }
 
 /// The field read at the instruction `k` of `region`, with the call it folds into, if it is one (see the module's notes).
-fn fold_at(region: &LoopRegion, known: Known<'_>, plans: &impl Fn(WideInstruction) -> bool, lands: &Bits, k: usize) -> Option<Fold> {
+fn fold_at(
+    region: &LoopRegion,
+    known: Known<'_>,
+    plans: &impl Fn(WideInstruction) -> bool,
+    lands: &Bits,
+    k: usize,
+) -> Option<Fold> {
     use quench_runtime::vm::global_facts::GlobalRead;
     let code = region.instructions();
     let read = code[k];
     let pc = region.header + k as u32;
-    (!lands.contains(k) && crate::compiled::meaning_compiled::is_get_field(read) && read.result_flags() == 0).then_some(())?;
-    let &GlobalRead::NativeMember { native, holder, cell, .. } = known.globals?.get(&(pc as usize))? else { return None };
-    (native == quench_runtime::tier_surface::Native::StringCharCodeAt || math_kind(native).is_some()).then_some(())?;
+    (!lands.contains(k)
+        && crate::compiled::meaning_compiled::is_get_field(read)
+        && read.result_flags() == 0)
+        .then_some(())?;
+    let &GlobalRead::NativeMember {
+        native,
+        holder,
+        cell,
+        ..
+    } = known.globals?.get(&(pc as usize))?
+    else {
+        return None;
+    };
+    (native == quench_runtime::tier_surface::Native::StringCharCodeAt
+        || math_kind(native).is_some())
+    .then_some(())?;
     let callee = read.result_register();
-    let Some(FieldLookup::Atom { base, .. }) = read.field_lookup() else { return None };
+    let Some(FieldLookup::Atom { base, .. }) = read.field_lookup() else {
+        return None;
+    };
     let receiver = base.register_index()?;
     (callee != receiver).then_some(())?;
-    let Between { call: j, reads, writes, arithmetic } = between(region, lands, k, plans)?;
+    let Between {
+        call: j,
+        reads,
+        writes,
+        arithmetic,
+    } = between(region, lands, k, plans)?;
     let at = region.header + j as u32;
     let (plain, returning) = code[j].split_return();
-    let shape = CallShape { returning, ..CallShape::of(at, plain, CallForm::Plain) };
+    let shape = CallShape {
+        returning,
+        ..CallShape::of(at, plain, CallForm::Plain)
+    };
     is_read_call(region, &shape, j, callee, receiver).then_some(())?;
     moves_are_independent(&reads, &writes, callee, receiver).then_some(())?;
-    let row = Decoded { holder: Some(holder), cell, ..row_of(native, &shape)? };
-    let completion = shape.returning.then(|| Decoded { a: Some(Source::Register(shape.result)), ..Decoded::step(Step::Return, None) });
-    Some(Fold { read: pc, call: region.header + j as u32, row, completion, arithmetic })
+    let row = Decoded {
+        holder: Some(holder),
+        cell,
+        ..row_of(native, &shape)?
+    };
+    let completion = shape.returning.then(|| Decoded {
+        a: Some(Source::Register(shape.result)),
+        ..Decoded::step(Step::Return, None)
+    });
+    Some(Fold {
+        read: pc,
+        call: region.header + j as u32,
+        row,
+        completion,
+        arithmetic,
+    })
 }
 
 /// Whether the call `shape` at the local index `j` is the one the read's value (`callee`, of `receiver`) is called by: its
 /// callee and `this` those registers, one or two arguments (`row_of` takes exactly the arity the native's operation reads,
 /// `Math.sqrt(x)`, `Math.min(i, 777)`), a later instruction, and the callee dead after it.
-fn is_read_call(region: &LoopRegion, shape: &CallShape, j: usize, callee: Register, receiver: Register) -> bool {
+fn is_read_call(
+    region: &LoopRegion,
+    shape: &CallShape,
+    j: usize,
+    callee: Register,
+    receiver: Register,
+) -> bool {
     let at = region.header + j as u32;
-    shape.callee == callee && shape.this == receiver && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc) && j + 1 < region.instructions().len()
+    shape.callee == callee
+        && shape.this == receiver
+        && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc)
+        && j + 1 < region.instructions().len()
         && !region.is_live(at + 1, callee)
 }
 
 /// Whether the moves and Number rows between the read and the call write neither the receiver nor the callee, and read
 /// nothing they write (so the read's own effects are not seen by them).
-fn moves_are_independent(reads: &[Register], writes: &[Register], callee: Register, receiver: Register) -> bool {
-    reads.iter().all(|register| !writes.contains(register)) && !writes.contains(&receiver) && !writes.contains(&callee) && !reads.contains(&callee)
+fn moves_are_independent(
+    reads: &[Register],
+    writes: &[Register],
+    callee: Register,
+    receiver: Register,
+) -> bool {
+    reads.iter().all(|register| !writes.contains(register))
+        && !writes.contains(&receiver)
+        && !writes.contains(&callee)
+        && !reads.contains(&callee)
 }
 
 /// The instructions between the read at `k` and the call they lead to: the call's index `call`, the registers the moves and
@@ -93,9 +163,19 @@ struct Between {
     arithmetic: Vec<(usize, Decoded)>,
 }
 
-fn between(region: &LoopRegion, lands: &Bits, k: usize, plans: &impl Fn(WideInstruction) -> bool) -> Option<Between> {
+fn between(
+    region: &LoopRegion,
+    lands: &Bits,
+    k: usize,
+    plans: &impl Fn(WideInstruction) -> bool,
+) -> Option<Between> {
     let code = region.instructions();
-    let mut between = Between { call: 0, reads: Vec::new(), writes: Vec::new(), arithmetic: Vec::new() };
+    let mut between = Between {
+        call: 0,
+        reads: Vec::new(),
+        writes: Vec::new(),
+        arithmetic: Vec::new(),
+    };
     for j in k + 1..code.len() {
         if lands.contains(j) {
             return None;
@@ -105,11 +185,23 @@ fn between(region: &LoopRegion, lands: &Bits, k: usize, plans: &impl Fn(WideInst
             return plans(next).then(|| Between { call: j, ..between });
         }
         match () {
-            _ if quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Move) && next.result_flags() == 0 => between.reads.push(next.register_b()),
-            _ if quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::LoadConst) && next.result_flags() == 0 => {}
+            _ if quench_runtime::staged::meaning::means(
+                next,
+                quench_runtime::staged::meaning::Meaning::Move,
+            ) && next.result_flags() == 0 =>
+            {
+                between.reads.push(next.register_b())
+            }
+            _ if quench_runtime::staged::meaning::means(
+                next,
+                quench_runtime::staged::meaning::Meaning::LoadConst,
+            ) && next.result_flags() == 0 => {}
             _ => {
                 let row = leaving_number(region, next)?;
-                between.reads.extend(row.registers().filter(|register| Some(*register) != row.dst));
+                between.reads.extend(
+                    row.registers()
+                        .filter(|register| Some(*register) != row.dst),
+                );
                 between.writes.extend(row.dst);
                 between.arithmetic.push((j, row));
                 continue;
@@ -124,7 +216,10 @@ fn between(region: &LoopRegion, lands: &Bits, k: usize, plans: &impl Fn(WideInst
 /// code: a leave re-runs the folded read from its PC, which is side-effect free. `Add` is excluded, its string variant concatenates.
 fn leaving_number(region: &LoopRegion, instruction: WideInstruction) -> Option<Decoded> {
     let row = super::decode::numeric_row(&|index| region.number_constant(index), instruction)??;
-    (row.kind != Kind::Add && instruction.result_flags() == 0 && super::numbers::self_checking(&row, None)).then_some(row)
+    (row.kind != Kind::Add
+        && instruction.result_flags() == 0
+        && super::numbers::self_checking(&row, None))
+    .then_some(row)
 }
 
 /// The Number operation a native Math method computes (`math_call`'s row), if it is one: the row's
@@ -160,11 +255,24 @@ fn unary_kind(unary: quench_runtime::staged::math::FloatUnary) -> Kind {
 /// method's Number operation on its arguments, if the call takes the arguments it computes.
 fn row_of(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Option<Decoded> {
     if native == quench_runtime::tier_surface::Native::StringCharCodeAt {
-        return (shape.argc == 1).then(|| Decoded::heap(Heap::CharCodeAt, Some(shape.result), Some(Source::Register(shape.this)), Some(Source::Register(shape.window))));
+        return (shape.argc == 1).then(|| {
+            Decoded::heap(
+                Heap::CharCodeAt,
+                Some(shape.result),
+                Some(Source::Register(shape.this)),
+                Some(Source::Register(shape.window)),
+            )
+        });
     }
     let kind = math_kind(native)?;
     let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
     (u16::from(binary) + 1 == shape.argc).then_some(())?;
     let second = binary.then(|| Source::Register(shape.window + 1));
-    Some(Decoded::number(kind, Some(shape.result), Some(Source::Register(shape.window)), second, None))
+    Some(Decoded::number(
+        kind,
+        Some(shape.result),
+        Some(Source::Register(shape.window)),
+        second,
+        None,
+    ))
 }

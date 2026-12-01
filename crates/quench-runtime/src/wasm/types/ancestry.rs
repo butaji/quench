@@ -5,9 +5,9 @@
 //! `target`'s depth, as V8, JSC and Wasmtime check casts.
 
 use super::{Edge, WasmTypes};
-use wasmparser::UnpackedIndex;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
+use wasmparser::UnpackedIndex;
 
 /// A declaration's parent when it declares no supertype.
 const NO_PARENT: u32 = u32::MAX;
@@ -17,12 +17,17 @@ impl WasmTypes {
     /// declarations of one fingerprint (`WasmTypes::fingerprint`) are compared.
     pub(super) fn with_ancestry(mut self) -> Self {
         let declarations = self.0.members.len();
-        let parents: Vec<u32> = (0..declarations).map(|index| self.declared_parent(index)).collect();
+        let parents: Vec<u32> = (0..declarations)
+            .map(|index| self.declared_parent(index))
+            .collect();
         let mut classes: FxHashMap<Option<u64>, Vec<u32>> = FxHashMap::default();
         let mut canonical = Vec::with_capacity(declarations);
         for index in 0..declarations {
             let class = classes.entry(self.fingerprint(index)).or_default();
-            let first = class.iter().copied().find(|&first| self.equivalent(index, &self, first as usize));
+            let first = class
+                .iter()
+                .copied()
+                .find(|&first| self.equivalent(index, &self, first as usize));
             canonical.push(first.unwrap_or_else(|| {
                 class.push(index as u32);
                 index as u32
@@ -61,7 +66,9 @@ impl WasmTypes {
         let (Some(ty), Some((_, member))) = (self.get(index), self.locate(index)) else {
             return NO_PARENT;
         };
-        let parent = ty.supertype_idx.and_then(|supertype| self.edge(supertype.unpack(), index - member));
+        let parent = ty
+            .supertype_idx
+            .and_then(|supertype| self.edge(supertype.unpack(), index - member));
         match parent {
             Some(Edge::Local(parent)) => (index - member + parent) as u32,
             Some(Edge::External { origin, member }) => (origin + member) as u32,
@@ -80,8 +87,12 @@ impl WasmTypes {
     #[inline]
     pub(super) fn ancestry_subtype(&self, index: usize, target: usize) -> Option<bool> {
         let table = &*self.0;
-        let (&(start, depth), &(_, target_depth)) = (table.displays.get(index)?, table.displays.get(target)?);
-        Some(target_depth <= depth && table.ancestors[(start + target_depth) as usize] == table.canonical[target])
+        let (&(start, depth), &(_, target_depth)) =
+            (table.displays.get(index)?, table.displays.get(target)?);
+        Some(
+            target_depth <= depth
+                && table.ancestors[(start + target_depth) as usize] == table.canonical[target],
+        )
     }
 
     /// Where an edge of the group at `origin` leads.

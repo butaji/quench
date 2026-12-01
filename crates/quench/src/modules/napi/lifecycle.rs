@@ -1,9 +1,9 @@
 //! Handle scopes, references, wrapping, finalization and per-environment data.
 
-use super::abi::{node_api, Finalize};
+use super::abi::{Finalize, node_api};
 use super::objects::object;
 use super::values::value_type;
-use super::{api, enter, js_api, out, Context, Env, NapiValue, Status, Thrown, NULL_VALUE};
+use super::{Context, Env, NULL_VALUE, NapiValue, Status, Thrown, api, enter, js_api, out};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, ValueType};
 use std::cell::Cell;
 use std::ffi::c_void;

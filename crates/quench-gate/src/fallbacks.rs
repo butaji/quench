@@ -36,8 +36,14 @@ fn corpus(config: &Config) -> Result<Vec<PathBuf>, String> {
     }
     let mut files = Vec::new();
     for directory in directories {
-        let entries = fs::read_dir(&directory).map_err(|error| format!("{}: {error}", directory.display()))?;
-        files.extend(entries.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|extension| extension == "js")));
+        let entries = fs::read_dir(&directory)
+            .map_err(|error| format!("{}: {error}", directory.display()))?;
+        files.extend(
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|extension| extension == "js")),
+        );
     }
     files.sort();
     Ok(files)
@@ -51,7 +57,10 @@ pub fn offender(line: &str) -> Option<String> {
 }
 
 fn listed(text: &str) -> BTreeSet<String> {
-    text.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_owned).collect()
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
 }
 
 pub fn run(config: &Config) -> Verdict {
@@ -61,11 +70,19 @@ pub fn run(config: &Config) -> Verdict {
     for file in corpus(config)? {
         for mode in MODES {
             let mut command = config.command(&binary);
-            command.env("QUENCH_DEV", DEV).env_remove("NODE_OPTIONS").env_remove("NODE_PATH");
+            command
+                .env("QUENCH_DEV", DEV)
+                .env_remove("NODE_OPTIONS")
+                .env_remove("NODE_PATH");
             command.args(mode).arg(&file);
             let finished = process::run_within(&command, RUN_SECONDS)?;
             if !finished.success {
-                failures.push(format!("{} {}: {}", file.display(), mode.unwrap_or("default"), finished.excerpt()));
+                failures.push(format!(
+                    "{} {}: {}",
+                    file.display(),
+                    mode.unwrap_or("default"),
+                    finished.excerpt()
+                ));
             }
             found.extend(finished.stderr.lines().filter_map(offender));
         }
@@ -77,14 +94,31 @@ pub fn run(config: &Config) -> Verdict {
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<_> = found.difference(&recorded).collect();
     let gone: Vec<_> = recorded.difference(&found).collect();
-    if env::var_os(DEBT_WRITE).is_some_and(|value| value == "1") && (new.is_empty() || recorded.is_empty()) {
+    if env::var_os(DEBT_WRITE).is_some_and(|value| value == "1")
+        && (new.is_empty() || recorded.is_empty())
+    {
         let body: String = found.iter().map(|line| format!("{line}\n")).collect();
-        fs::write(&path, format!("{HEADER}{body}")).map_err(|error| format!("{}: {error}", path.display()))?;
-        return Ok(format!("{} fallbacks written ({} gone)", found.len(), gone.len()));
+        fs::write(&path, format!("{HEADER}{body}"))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        return Ok(format!(
+            "{} fallbacks written ({} gone)",
+            found.len(),
+            gone.len()
+        ));
     }
-    let mut problems: Vec<String> = new.iter().map(|line| format!("new fallback (fix it): {line}")).collect();
-    problems.extend(gone.iter().map(|line| format!("fixed, delete the line (or QUENCH_DEBT_WRITE=1): {line}")));
-    if problems.is_empty() { Ok(format!("{} fallbacks, none new", found.len())) } else { Err(problems.join("\n")) }
+    let mut problems: Vec<String> = new
+        .iter()
+        .map(|line| format!("new fallback (fix it): {line}"))
+        .collect();
+    problems.extend(
+        gone.iter()
+            .map(|line| format!("fixed, delete the line (or QUENCH_DEBT_WRITE=1): {line}")),
+    );
+    if problems.is_empty() {
+        Ok(format!("{} fallbacks, none new", found.len()))
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 #[cfg(test)]
@@ -97,7 +131,10 @@ mod tests {
             offender("QUENCH_FALLBACK deopt GetField (left, shape) bench/a.js:12:5 40").as_deref(),
             Some("deopt GetField (left, shape)")
         );
-        assert_eq!(offender("QUENCH_FALLBACK jit-reject ? (no-unit) a.js f3@0 1").as_deref(), Some("jit-reject ? (no-unit)"));
+        assert_eq!(
+            offender("QUENCH_FALLBACK jit-reject ? (no-unit) a.js f3@0 1").as_deref(),
+            Some("jit-reject ? (no-unit)")
+        );
         assert_eq!(offender("something else"), None);
     }
 }

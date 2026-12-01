@@ -2,29 +2,33 @@
 //! in insertion order, each entry the name as first given and its combined value, with
 //! `set-cookie` values also kept apart; iteration is sorted and lowercase.
 
-use super::{iterator_class, private_slot, required, type_error, usv_or_byte_string, Slot};
+use super::{Slot, iterator_class, private_slot, required, type_error, usv_or_byte_string};
 use crate::modules::host_members::{current, members};
 use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
-    custom_inspect, install, num, put_num, record, ClassMember,
+    ClassMember, custom_inspect, install, num, put_num, record,
 };
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "fetchHeaders", [
-    Construct,
-    Append,
-    Delete,
-    Get,
-    Has,
-    Set,
-    GetSetCookie,
-    Keys,
-    Values,
-    Entries,
-    ForEach,
-    Inspect,
-    IteratorNext,
-]);
+members!(
+    Member,
+    "fetchHeaders",
+    [
+        Construct,
+        Append,
+        Delete,
+        Get,
+        Has,
+        Set,
+        GetSetCookie,
+        Keys,
+        Values,
+        Entries,
+        ForEach,
+        Inspect,
+        IteratorNext,
+    ]
+);
 
 /// Who may change a header list (`guard`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,11 +45,11 @@ mod field {
     pub(super) const MAP: &str = "map";
     pub(super) const COOKIES: &str = "cookies";
     pub(super) const SORTED: &str = "sorted";
-    pub(crate) use crate::modules::keys::NAME;
-    pub(crate) use crate::modules::keys::VALUE;
-    pub(crate) use crate::modules::keys::TARGET;
-    pub(crate) use crate::modules::keys::KIND;
     pub(crate) use crate::modules::keys::INDEX;
+    pub(crate) use crate::modules::keys::KIND;
+    pub(crate) use crate::modules::keys::NAME;
+    pub(crate) use crate::modules::keys::TARGET;
+    pub(crate) use crate::modules::keys::VALUE;
 }
 use field::*;
 
@@ -89,7 +93,10 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Result<RootId, Rooted
 }
 
 fn is_token(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
 }
 
 fn normalize(value: &str) -> &str {
@@ -120,7 +127,11 @@ fn initialize(c: &mut Context<'_>, object: RootId, guard: Guard) -> Outcome {
     Ok(state)
 }
 
-pub(crate) fn set_guard(c: &mut Context<'_>, state: RootId, guard: Guard) -> Result<(), RootedError> {
+pub(crate) fn set_guard(
+    c: &mut Context<'_>,
+    state: RootId,
+    guard: Guard,
+) -> Result<(), RootedError> {
     put_num(c, state, GUARD, guard as usize as f64)
 }
 
@@ -152,18 +163,29 @@ fn entry(c: &mut Context<'_>, state: RootId, lower: &str) -> Result<Option<RootI
 }
 
 /// The validated `(name, value)` of an operation named `operation`.
-fn checked(c: &mut Context<'_>, operation: &str, name: RootId, value: Option<RootId>) -> Result<(String, Option<String>), RootedError> {
+fn checked(
+    c: &mut Context<'_>,
+    operation: &str,
+    name: RootId,
+    value: Option<RootId>,
+) -> Result<(String, Option<String>), RootedError> {
     let name = usv_or_byte_string(c, name)?;
     let value = match value {
         Some(value) => Some(normalize(&usv_or_byte_string(c, value)?).to_owned()),
         None => None,
     };
     if !is_token(&name) {
-        return Err(type_error(c, &format!("{operation}: \"{name}\" is an invalid header name.")));
+        return Err(type_error(
+            c,
+            &format!("{operation}: \"{name}\" is an invalid header name."),
+        ));
     }
     if let Some(value) = &value {
         if !is_valid_value(value) {
-            return Err(type_error(c, &format!("{operation}: \"{value}\" is an invalid header value.")));
+            return Err(type_error(
+                c,
+                &format!("{operation}: \"{value}\" is an invalid header value."),
+            ));
         }
     }
     Ok((name, value))
@@ -177,7 +199,12 @@ fn require_mutable(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError
 }
 
 /// `append(name, value)` on a validated pair.
-pub(crate) fn append_raw(c: &mut Context<'_>, state: RootId, name: &str, value: &str) -> Result<(), RootedError> {
+pub(crate) fn append_raw(
+    c: &mut Context<'_>,
+    state: RootId,
+    name: &str,
+    value: &str,
+) -> Result<(), RootedError> {
     let lower = name.to_ascii_lowercase();
     if let Some(existing) = entry(c, state, &lower)? {
         let previous = get(c, existing, VALUE)?;
@@ -202,7 +229,12 @@ pub(crate) fn append_raw(c: &mut Context<'_>, state: RootId, name: &str, value: 
 }
 
 /// `set(name, value)` on a validated pair.
-pub(crate) fn set_raw(c: &mut Context<'_>, state: RootId, name: &str, value: &str) -> Result<(), RootedError> {
+pub(crate) fn set_raw(
+    c: &mut Context<'_>,
+    state: RootId,
+    name: &str,
+    value: &str,
+) -> Result<(), RootedError> {
     let lower = name.to_ascii_lowercase();
     delete_raw(c, state, &lower)?;
     let name_value = c.string_rooted(name);
@@ -218,7 +250,11 @@ pub(crate) fn set_raw(c: &mut Context<'_>, state: RootId, name: &str, value: &st
     invalidate(c, state)
 }
 
-pub(crate) fn delete_raw(c: &mut Context<'_>, state: RootId, lower: &str) -> Result<(), RootedError> {
+pub(crate) fn delete_raw(
+    c: &mut Context<'_>,
+    state: RootId,
+    lower: &str,
+) -> Result<(), RootedError> {
     let map = get(c, state, MAP)?;
     let key = c.string_rooted(&format!("{KEY_PREFIX}{lower}"));
     c.delete_property_rooted(map, key)?;
@@ -230,14 +266,23 @@ pub(crate) fn delete_raw(c: &mut Context<'_>, state: RootId, lower: &str) -> Res
 }
 
 /// The combined value of `name`, if present.
-pub(crate) fn get_raw(c: &mut Context<'_>, state: RootId, name: &str) -> Result<Option<String>, RootedError> {
-    let Some(existing) = entry(c, state, &name.to_ascii_lowercase())? else { return Ok(None) };
+pub(crate) fn get_raw(
+    c: &mut Context<'_>,
+    state: RootId,
+    name: &str,
+) -> Result<Option<String>, RootedError> {
+    let Some(existing) = entry(c, state, &name.to_ascii_lowercase())? else {
+        return Ok(None);
+    };
     let value = get(c, existing, VALUE)?;
     Ok(Some(c.to_string(value)?))
 }
 
 /// The list in insertion order: each name as first given and its combined value.
-pub(crate) fn raw_entries(c: &mut Context<'_>, state: RootId) -> Result<Vec<(String, String)>, RootedError> {
+pub(crate) fn raw_entries(
+    c: &mut Context<'_>,
+    state: RootId,
+) -> Result<Vec<(String, String)>, RootedError> {
     let map = get(c, state, MAP)?;
     let mut entries = Vec::new();
     for key in c.own_keys_rooted(map)? {
@@ -251,7 +296,10 @@ pub(crate) fn raw_entries(c: &mut Context<'_>, state: RootId) -> Result<Vec<(Str
 
 /// The sort-and-combine of the list: lowercase names in order, `set-cookie` values apart.
 fn sorted(c: &mut Context<'_>, state: RootId) -> Result<Vec<(String, String)>, RootedError> {
-    let mut entries: Vec<(String, String)> = raw_entries(c, state)?.into_iter().map(|(name, value)| (name.to_ascii_lowercase(), value)).collect();
+    let mut entries: Vec<(String, String)> = raw_entries(c, state)?
+        .into_iter()
+        .map(|(name, value)| (name.to_ascii_lowercase(), value))
+        .collect();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     let cookies = get(c, state, COOKIES)?;
     let cookies = c.array_like_values_rooted(cookies)?;
@@ -309,8 +357,12 @@ pub(crate) fn fill(c: &mut Context<'_>, state: RootId, init: RootId) -> Result<(
         let mut index = 0;
         while let Some(pair) = c.iterator_step_rooted(&iterator)? {
             if !c.is_object_rooted(pair)? {
-                let shown = crate::modules::console_format_shared_vm::inspect(c, pair, Default::default())?;
-                return Err(type_error(c, &format!("Headers contructor: init[{index}] ({shown}) is not iterable.")));
+                let shown =
+                    crate::modules::console_format_shared_vm::inspect(c, pair, Default::default())?;
+                return Err(type_error(
+                    c,
+                    &format!("Headers contructor: init[{index}] ({shown}) is not iterable."),
+                ));
             }
             let inner = c.iterator_rooted(pair)?;
             let mut values = Vec::new();
@@ -318,7 +370,13 @@ pub(crate) fn fill(c: &mut Context<'_>, state: RootId, init: RootId) -> Result<(
                 values.push(value);
             }
             if values.len() != 2 {
-                return Err(type_error(c, &format!("Headers constructor: expected name/value pair to be length 2, found {}.", values.len())));
+                return Err(type_error(
+                    c,
+                    &format!(
+                        "Headers constructor: expected name/value pair to be length 2, found {}.",
+                        values.len()
+                    ),
+                ));
             }
             let (name, value) = checked(c, "Headers.append", values[0], Some(values[1]))?;
             append_raw(c, state, &name, &value.unwrap_or_default())?;
@@ -331,7 +389,9 @@ pub(crate) fn fill(c: &mut Context<'_>, state: RootId, init: RootId) -> Result<(
             continue;
         }
         let enumerable = c.own_property_descriptor_rooted(init, key)?;
-        if is_undefined(c, enumerable) || !crate::modules::webstreams_shared_vm::flag(c, enumerable, "enumerable")? {
+        if is_undefined(c, enumerable)
+            || !crate::modules::webstreams_shared_vm::flag(c, enumerable, "enumerable")?
+        {
             continue;
         }
         let value = c.get_property_rooted(init, key)?;
@@ -362,14 +422,21 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let state = initialize(c, this, Guard::None)?;
             let init = arg(c, args, 0);
             if c.rooted_value(init).is_some_and(|value| value.is_null()) {
-                return Err(type_error(c, "Headers constructor: Argument 1 could not be converted to one of: sequence<sequence<ByteString>>, record<ByteString, ByteString>."));
+                return Err(type_error(
+                    c,
+                    "Headers constructor: Argument 1 could not be converted to one of: sequence<sequence<ByteString>>, record<ByteString, ByteString>.",
+                ));
             }
             fill(c, state, init)?;
             Ok(c.undefined())
         }
         Member::Append | Member::Set => {
             let state = slots(c, this)?;
-            let operation = if member == Member::Append { "Headers.append" } else { "Headers.set" };
+            let operation = if member == Member::Append {
+                "Headers.append"
+            } else {
+                "Headers.set"
+            };
             required(c, args, 2, operation)?;
             let (name, value) = checked(c, operation, args[0], Some(args[1]))?;
             require_mutable(c, state)?;
@@ -391,7 +458,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::Get | Member::Has => {
             let state = slots(c, this)?;
-            let operation = if member == Member::Get { "Headers.get" } else { "Headers.has" };
+            let operation = if member == Member::Get {
+                "Headers.get"
+            } else {
+                "Headers.has"
+            };
             required(c, args, 1, operation)?;
             let (name, _) = checked(c, operation, args[0], None)?;
             let value = get_raw(c, state, &name)?;
@@ -414,7 +485,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let state = slots(c, this)?;
             let callback = arg(c, args, 0);
             if !c.is_callable_rooted(callback)? {
-                return Err(type_error(c, "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'Function'."));
+                return Err(type_error(
+                    c,
+                    "Failed to execute 'forEach' on 'Headers': parameter 1 is not of type 'Function'.",
+                ));
             }
             let receiver = arg(c, args, 1);
             let mut index = 0;
@@ -441,7 +515,10 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::IteratorNext => {
             let Some(state) = private_slot::read(c, this, Slot::HeadersIterator)? else {
-                return Err(type_error(c, "'next' called on an object that does not implement interface Headers Iterator."));
+                return Err(type_error(
+                    c,
+                    "'next' called on an object that does not implement interface Headers Iterator.",
+                ));
             };
             let target = get(c, state, TARGET)?;
             let target = slots(c, target)?;

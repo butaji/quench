@@ -10,11 +10,16 @@ const BYTE_STRING_MAX_UNIT: u16 = 0xff;
 /// length when there is none, so the scan raises at that index or makes no step. Its steps
 /// call `x.charCodeAt`; while `String.prototype.charCodeAt` is not the realm's own
 /// (`NativeContext::string_char_code_at_intact`), the scan starts at 0 and makes every call.
-pub(crate) fn byte_string_end(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn byte_string_end(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let text = args.first().copied().unwrap_or(undefined);
     let start = if c.builtins_intact(&[IntactBuiltin::StringCharCodeAt]) {
-        c.string_units_within(text, BYTE_STRING_MAX_UNIT)?.unwrap_or(0)
+        c.string_units_within(text, BYTE_STRING_MAX_UNIT)?
+            .unwrap_or(0)
     } else {
         0
     };
@@ -34,7 +39,8 @@ const HEADER_STEP_BUILTINS: [IntactBuiltin; 4] = [
 /// Whether `unit` is an HTTP token character (RFC 9110, "tchar"): the set undici's
 /// `validTokenChars` and `tokenRegExp` accept in a header name.
 fn is_token_unit(unit: u16) -> bool {
-    u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+    u8::try_from(unit)
+        .is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
 }
 
 /// Whether `unit` is HTTP whitespace (Fetch, "HTTP whitespace"), which undici's
@@ -56,11 +62,17 @@ fn breaks_header_value(unit: u16) -> bool {
 /// value test refuses. The patched methods then skip those steps; `false` sends a call
 /// through them, to convert, normalize or raise. So does any builtin those steps call not
 /// being the realm's own (`HEADER_STEP_BUILTINS`).
-pub(crate) fn header_fields(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let accepted = c.builtins_intact(&HEADER_STEP_BUILTINS) && header_name_kept(c, args.first().copied())? && match args.get(1) {
-        Some(value) => header_value_kept(c, *value)?,
-        None => true,
-    };
+pub(crate) fn header_fields(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let accepted = c.builtins_intact(&HEADER_STEP_BUILTINS)
+        && header_name_kept(c, args.first().copied())?
+        && match args.get(1) {
+            Some(value) => header_value_kept(c, *value)?,
+            None => true,
+        };
     Ok(c.boolean(accepted))
 }
 
@@ -79,7 +91,9 @@ fn header_name_kept(c: &mut Context<'_>, name: Option<RootId>) -> Result<bool, R
 fn header_value_kept(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
     let kept = c.string_units_all(value, |index, unit, length| {
         let end = index == 0 || index + 1 == length;
-        unit <= BYTE_STRING_MAX_UNIT && !breaks_header_value(unit) && !(end && is_http_whitespace(unit))
+        unit <= BYTE_STRING_MAX_UNIT
+            && !breaks_header_value(unit)
+            && !(end && is_http_whitespace(unit))
     })?;
     Ok(kept == Some(true))
 }

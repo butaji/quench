@@ -46,7 +46,9 @@ impl Vm {
         if !current_writable && (next_len != current_len || writable) {
             return Ok(false);
         }
-        if next_len < current_len && !self.shrink_array_elements(target, next_len, current_len, writable) {
+        if next_len < current_len
+            && !self.shrink_array_elements(target, next_len, current_len, writable)
+        {
             return Ok(false);
         }
         self.apply_array_length(target, next_len, writable);

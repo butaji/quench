@@ -168,7 +168,6 @@ pub struct CompiledFunction {
 }
 
 impl CompiledJsFunction {
-
     #[inline]
 
     pub fn mapped_bytes(&self) -> usize {
@@ -178,10 +177,14 @@ impl CompiledJsFunction {
 
 impl CompiledProgram {
     #[inline]
-    pub fn has_function(&self, function: usize) -> bool { self.function(function).is_some() }
+    pub fn has_function(&self, function: usize) -> bool {
+        self.function(function).is_some()
+    }
     /// The functions it holds code for.
     #[inline]
-    pub fn held_functions(&self) -> impl Iterator<Item = usize> + '_ { (0..self.positions.len()).filter(|&function| self.has_function(function)) }
+    pub fn held_functions(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.positions.len()).filter(|&function| self.has_function(function))
+    }
 
     #[inline]
 
@@ -204,7 +207,6 @@ impl CompiledProgram {
 }
 
 impl CodeMemory {
-
     /// The bytes the zone holds for the body: its length rounded to the zone's granule.
     #[inline]
     pub fn length(&self) -> usize {
@@ -213,7 +215,6 @@ impl CodeMemory {
 }
 
 impl CompiledProgram {
-
     /// Module function `index`'s compiled code, if this artifact holds it.
     #[inline]
     pub fn function(&self, index: usize) -> Option<&CompiledFunction> {
@@ -222,11 +223,13 @@ impl CompiledProgram {
 }
 
 impl SidePayload {
-
     /// A forwarder frame's skipped constructor; `None` for a native frame's, its descriptor's.
     #[inline]
     pub fn forwarder(self) -> Option<SkippedForwarder> {
-        match self { Self::Forwarder(skipped) => Some(skipped), _ => None }
+        match self {
+            Self::Forwarder(skipped) => Some(skipped),
+            _ => None,
+        }
     }
 }
 
@@ -370,7 +373,9 @@ unsafe extern "Rust" {
 
 impl Drop for CodeMemory {
     #[inline]
-    fn drop(&mut self) { quench_engine_drop_code_memory(self) }
+    fn drop(&mut self) {
+        quench_engine_drop_code_memory(self)
+    }
 }
 
 /// One reserved region: where code runs from and where the compiler writes it.
@@ -407,5 +412,7 @@ pub fn json_string(value: &str) -> String {
 /// Whether the frame header below `window` carries a side record.
 #[inline(always)]
 pub fn header_sided(window: Registers) -> bool {
-    !crate::staged::call_complete::concrete_frame_completes_plainly(window.0.expose_provenance() as u64)
+    !crate::staged::call_complete::concrete_frame_completes_plainly(
+        window.0.expose_provenance() as u64
+    )
 }

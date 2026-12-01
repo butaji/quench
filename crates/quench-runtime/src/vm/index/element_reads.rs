@@ -36,8 +36,15 @@ impl Vm {
     /// A string's, or its wrapper's, own integer index (String exotic [[GetOwnProperty]]): the
     /// one-unit string at `index`, or `None` past its end, where lookup continues on the
     /// prototype.
-    pub(in crate::vm) fn string_index_value(&mut self, string: Value, index: usize) -> Option<Value> {
-        let text = self.heap.string(string).or_else(|| self.heap.string(self.string_wrapper_primitive(string)?))?;
+    pub(in crate::vm) fn string_index_value(
+        &mut self,
+        string: Value,
+        index: usize,
+    ) -> Option<Value> {
+        let text = self
+            .heap
+            .string(string)
+            .or_else(|| self.heap.string(self.string_wrapper_primitive(string)?))?;
         let unit = text.unit_at(index)?;
         // An ASCII unit's string is shared (`ascii_unit_string`), as `charAt`'s is.
         Some(match self.ascii_unit_string(unit) {
@@ -58,9 +65,9 @@ impl Vm {
             let byte = *bytes.get(usize::try_from(index).ok()?)?;
             return Some(self.ascii_byte_string(byte));
         }
-        let index = key
-            .as_number()
-            .filter(|number| number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(number))?;
+        let index = key.as_number().filter(|number| {
+            number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(number)
+        })?;
         self.string_index_value(string, index as usize)
     }
 
@@ -126,13 +133,21 @@ impl Vm {
                 || data.boxed_primitive().is_some()
                 || data.is_module_namespace()
                 || data.deferred_module().is_some()
-                || self.heap.sparse_get(current, index).is_some_and(|value| !value.is_deleted())
+                || self
+                    .heap
+                    .sparse_get(current, index)
+                    .is_some_and(|value| !value.is_deleted())
                 || self.shape_names_index(data.shape(), index)
             {
                 return None;
             }
             match self.heap.array(current) {
-                Some(array) if array.elements().get(index).is_some_and(|value| !value.is_deleted()) => {
+                Some(array)
+                    if array
+                        .elements()
+                        .get(index)
+                        .is_some_and(|value| !value.is_deleted()) =>
+                {
                     return None;
                 }
                 Some(_) => {}
@@ -157,7 +172,6 @@ impl Vm {
         object
             .elements()
             .get(index)
-            
             .filter(|value| !value.is_deleted())
     }
 }

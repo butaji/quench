@@ -103,7 +103,8 @@ impl Vm {
         Ok(match ty {
             WasmType::I32 | WasmType::F32 | WasmType::F64 => {
                 let number = self.to_number(p, value)?;
-                crate::staged::wasm_activation::import_result(ty, number).expect("a scalar of a Number")
+                crate::staged::wasm_activation::import_result(ty, number)
+                    .expect("a scalar of a Number")
             }
             WasmType::I64 => self.js_to_wasm_i64(p, value)?,
             // A function reference is null or an exported Wasm function's closure, of the type.
@@ -122,10 +123,18 @@ impl Vm {
             // i31-range integer, a Wasm GC object as itself, any other value boxed), and
             // must then have the type.
             WasmType::Reference {
-                kind: crate::WasmReferenceKind::Internal(_) | crate::WasmReferenceKind::DeclaredGc { .. },
+                kind:
+                    crate::WasmReferenceKind::Internal(_) | crate::WasmReferenceKind::DeclaredGc { .. },
                 ..
-            } if !ty.is_exception_reference() => self.js_to_wasm_internal_reference(p, value, ty, declarations)?,
-            _ => return Err(self.type_error(p, "this Wasm value type has no JavaScript conversion".into())),
+            } if !ty.is_exception_reference() => {
+                self.js_to_wasm_internal_reference(p, value, ty, declarations)?
+            }
+            _ => {
+                return Err(self.type_error(
+                    p,
+                    "this Wasm value type has no JavaScript conversion".into(),
+                ));
+            }
         })
     }
 
@@ -163,8 +172,7 @@ impl Vm {
             }
             _ => Err(self.type_error(
                 p,
-                "value must be null or an exported WebAssembly function of the type"
-                    .into(),
+                "value must be null or an exported WebAssembly function of the type".into(),
             )),
         }
     }
@@ -179,10 +187,7 @@ impl Vm {
         declarations: Option<&crate::WasmTypes>,
     ) -> Result<WasmValue, JsError> {
         if !self.wasm_reference_valid_in(value, ty, declarations) {
-            return Err(self.type_error(
-                p,
-                "value does not have the Wasm reference type".into(),
-            ));
+            return Err(self.type_error(p, "value does not have the Wasm reference type".into()));
         }
         Ok(WasmValue::ExternRef(value))
     }
@@ -201,10 +206,7 @@ impl Vm {
             value,
         );
         if !self.wasm_reference_valid_in(internal, ty, declarations) {
-            return Err(self.type_error(
-                p,
-                "value does not have the Wasm reference type".into(),
-            ));
+            return Err(self.type_error(p, "value does not have the Wasm reference type".into()));
         }
         Ok(WasmValue::GcRef(internal))
     }

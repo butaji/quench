@@ -1,8 +1,8 @@
 //! A job's window: the activation over its suspended frame's register file that a job's lane enters,
 //! at its resume point or raising the error a throwing resume delivers there.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::vm::activation::FrameRecord;
 
 /// A job's activation over its frame's register file, ready to enter (`Vm::admit_job`): the

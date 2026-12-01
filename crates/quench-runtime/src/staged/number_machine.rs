@@ -10,14 +10,19 @@ use super::{Domain, NumericStage};
 /// The factor an unsigned range check doubles its limit by.
 const UNSIGNED_RANGE_FACTOR: i64 = 2;
 use crate::vm::operations::{
-    number_truthiness, NumberArithmetic, NumberBitwise, NumberRelation, NumberTruthinessStage,
-    WORD32_SHIFT_MASK,
+    NumberArithmetic, NumberBitwise, NumberRelation, NumberTruthinessStage, WORD32_SHIFT_MASK,
+    number_truthiness,
 };
 
 /// The comparison `relation` makes of two Numbers of `domain`: signed for int32, IEEE order for
 /// binary64; its flag is a word that holds 0 or 1.
-pub fn number_relation<M: MachineScalar>(machine: &mut M, relation: NumberRelation, left: M::Word,
-    right: M::Word, domain: Domain) -> M::Word {
+pub fn number_relation<M: MachineScalar>(
+    machine: &mut M,
+    relation: NumberRelation,
+    left: M::Word,
+    right: M::Word,
+    domain: Domain,
+) -> M::Word {
     let (integer, float) = match relation {
         NumberRelation::Equal => (Relation::Equal, Relation::FloatEqual),
         NumberRelation::NotEqual => (Relation::NotEqual, Relation::FloatNotEqual),
@@ -26,12 +31,23 @@ pub fn number_relation<M: MachineScalar>(machine: &mut M, relation: NumberRelati
         NumberRelation::GreaterThan => (Relation::SignedGreater, Relation::FloatGreater),
         NumberRelation::GreaterEqual => (Relation::SignedGreaterEqual, Relation::FloatGreaterEqual),
     };
-    machine.raw_compare(match domain { Domain::Int32 => integer, Domain::Float64 => float }, left, right)
+    machine.raw_compare(
+        match domain {
+            Domain::Int32 => integer,
+            Domain::Float64 => float,
+        },
+        left,
+        right,
+    )
 }
 
 /// `operation` of two binary64 Numbers.
-pub fn float_arithmetic<M: MachineScalar>(machine: &mut M, operation: NumberArithmetic, left: M::Word,
-    right: M::Word) -> M::Word {
+pub fn float_arithmetic<M: MachineScalar>(
+    machine: &mut M,
+    operation: NumberArithmetic,
+    left: M::Word,
+    right: M::Word,
+) -> M::Word {
     let row = match operation {
         NumberArithmetic::Add => Binary::FloatAdd,
         NumberArithmetic::Subtract => Binary::FloatSub,
@@ -52,22 +68,34 @@ fn integer_row(operation: NumberArithmetic) -> Binary {
 }
 
 /// `operation` of two int32 words: its wrapping result and whether it overflowed.
-pub fn checked_int32_arithmetic<M: MachineScalar>(machine: &mut M, operation: NumberArithmetic,
-    left: M::Word, right: M::Word) -> (M::Word, M::Word) {
+pub fn checked_int32_arithmetic<M: MachineScalar>(
+    machine: &mut M,
+    operation: NumberArithmetic,
+    left: M::Word,
+    right: M::Word,
+) -> (M::Word, M::Word) {
     machine.raw_binary_overflow(integer_row(operation), left, right)
 }
 
 /// `operation` of two integer words of one lane as their wrapping bits: int32 words, where a caller
 /// that proved projecting the Number result commutes with wrapping arithmetic selects it, or 64-bit
 /// words, where a caller that proved the exact result inside the lane does.
-pub fn wrapping_int32_arithmetic<M: MachineScalar>(machine: &mut M, operation: NumberArithmetic,
-    left: M::Word, right: M::Word) -> M::Word {
+pub fn wrapping_int32_arithmetic<M: MachineScalar>(
+    machine: &mut M,
+    operation: NumberArithmetic,
+    left: M::Word,
+    right: M::Word,
+) -> M::Word {
     machine.raw_binary(integer_row(operation), left, right)
 }
 
 /// The int32 bits `operation` makes of two int32 words; a shift's count is its low five bits.
-pub fn int32_bitwise<M: MachineScalar>(machine: &mut M, operation: NumberBitwise, left: M::Word,
-    right: M::Word) -> M::Word {
+pub fn int32_bitwise<M: MachineScalar>(
+    machine: &mut M,
+    operation: NumberBitwise,
+    left: M::Word,
+    right: M::Word,
+) -> M::Word {
     let (row, counted) = match operation {
         NumberBitwise::And => (Binary::And, false),
         NumberBitwise::Or => (Binary::Or, false),
@@ -88,8 +116,12 @@ pub fn int32_bitwise<M: MachineScalar>(machine: &mut M, operation: NumberBitwise
 
 /// `int32_bitwise` as the binary64 Number it denotes: signed, but for a zero-fill shift, whose
 /// bits are unsigned.
-pub fn number_bitwise<M: MachineScalar>(machine: &mut M, operation: NumberBitwise, left: M::Word,
-    right: M::Word) -> M::Word {
+pub fn number_bitwise<M: MachineScalar>(
+    machine: &mut M,
+    operation: NumberBitwise,
+    left: M::Word,
+    right: M::Word,
+) -> M::Word {
     let bits = int32_bitwise(machine, operation, left, right);
     if operation == NumberBitwise::ShiftRightUnsigned {
         let unsigned = machine.raw_unary(Unary::ZeroExtend(Lane::I64), bits);
@@ -103,26 +135,42 @@ pub fn number_bitwise<M: MachineScalar>(machine: &mut M, operation: NumberBitwis
 /// (`vm::operations::integral_remainder`, the interpreter's): both integers of magnitude at most
 /// `SAFE_INTEGER_LIMIT` (converted and converted back each is itself, and the saturated
 /// conversion stays inside the limit; NaN fails both) and the divisor nonzero.
-pub fn integral_remainder_operands<M: MachineScalar>(machine: &mut M, left: M::Word, right: M::Word) -> (M::Word, M::Word, M::Word) {
+pub fn integral_remainder_operands<M: MachineScalar>(
+    machine: &mut M,
+    left: M::Word,
+    right: M::Word,
+) -> (M::Word, M::Word, M::Word) {
     let limit = crate::vm::operations::SAFE_INTEGER_LIMIT;
     let integral = |machine: &mut M, value: M::Word| {
         let integer = machine.raw_unary(Unary::ToSignedSaturating(Lane::I64), value);
         let back = machine.raw_unary(Unary::FromSigned(Lane::F64), integer);
         let exact = machine.raw_compare(Relation::FloatEqual, back, value);
         let shifted = machine.raw_binary_imm(Binary::Add, integer, limit);
-        let small = machine.raw_compare_imm(Relation::UnsignedLessEqual, shifted, UNSIGNED_RANGE_FACTOR * limit);
+        let small = machine.raw_compare_imm(
+            Relation::UnsignedLessEqual,
+            shifted,
+            UNSIGNED_RANGE_FACTOR * limit,
+        );
         (integer, machine.raw_binary(Binary::And, exact, small))
     };
     let (dividend, dividend_ok) = integral(machine, left);
     let (divisor, divisor_ok) = integral(machine, right);
     let nonzero = machine.raw_compare_imm(Relation::NotEqual, divisor, 0);
     let both = machine.raw_binary(Binary::And, dividend_ok, divisor_ok);
-    (dividend, divisor, machine.raw_binary(Binary::And, both, nonzero))
+    (
+        dividend,
+        divisor,
+        machine.raw_binary(Binary::And, both, nonzero),
+    )
 }
 
 /// The integral remainder of operands `integral_remainder_operands` admitted: the i64 remainder (exact, with the
 /// dividend's sign), copied onto the sign of `left` (the dividend's binary64) so a zero one is `-0` for a negative dividend.
-pub fn integral_remainder_value<M: MachineScalar>(machine: &mut M, (dividend, divisor): (M::Word, M::Word), left: M::Word) -> M::Word {
+pub fn integral_remainder_value<M: MachineScalar>(
+    machine: &mut M,
+    (dividend, divisor): (M::Word, M::Word),
+    left: M::Word,
+) -> M::Word {
     let remainder = machine.raw_binary(Binary::RemainderSigned, dividend, divisor);
     let magnitude = machine.raw_unary(Unary::FromSigned(Lane::F64), remainder);
     machine.raw_binary(Binary::FloatCopySign, magnitude, left)
@@ -132,8 +180,16 @@ pub fn integral_remainder_value<M: MachineScalar>(machine: &mut M, (dividend, di
 const REMAINDER_PARAMETERS: [Lane; 2] = [Lane::F64, Lane::F64];
 
 /// The remainder of two binary64 Numbers: a call of the shared leaf, which touches no VM state.
-pub fn float_remainder<M: MachineAccess>(machine: &mut M, left: M::Word, right: M::Word) -> M::Word {
-    machine.call_leaf_lanes(super::machine::RuntimeSlowPath::NumberRemainder, (REMAINDER_PARAMETERS.as_slice(), Lane::F64), &[left, right])
+pub fn float_remainder<M: MachineAccess>(
+    machine: &mut M,
+    left: M::Word,
+    right: M::Word,
+) -> M::Word {
+    machine.call_leaf_lanes(
+        super::machine::RuntimeSlowPath::NumberRemainder,
+        (REMAINDER_PARAMETERS.as_slice(), Lane::F64),
+        &[left, right],
+    )
 }
 
 /// The ToBoolean stage of a machine: `number_truthiness`' predicates as comparison and bitwise rows.
@@ -168,7 +224,12 @@ pub fn number_truthy<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::W
 
 /// Whether the 64-bit integer `word` lies within `min..=max`: its bias by `min` is an unsigned
 /// prefix of the span, one compare.
-pub fn within_word<M: MachineScalar>(machine: &mut M, word: M::Word, min: i64, max: i64) -> M::Word {
+pub fn within_word<M: MachineScalar>(
+    machine: &mut M,
+    word: M::Word,
+    min: i64,
+    max: i64,
+) -> M::Word {
     let biased = machine.raw_binary_imm(Binary::Add, word, -min);
     machine.raw_compare_imm(Relation::UnsignedLessEqual, biased, max - min)
 }
@@ -180,18 +241,32 @@ const PRODUCT_EXACT_BIAS: i64 = 1 << 52;
 /// `left * right` of two int32 words: the low 32 bits of their exact 64-bit product, and whether
 /// the product lies within `PRODUCT_EXACT_BIAS`, where its binary64 is exact, so its ToInt32 is
 /// those low bits. Where it is not, the caller leaves.
-pub fn truncated_int32_product<M: MachineScalar>(machine: &mut M, left: M::Word, right: M::Word) -> (M::Word, M::Word) {
+pub fn truncated_int32_product<M: MachineScalar>(
+    machine: &mut M,
+    left: M::Word,
+    right: M::Word,
+) -> (M::Word, M::Word) {
     let left = machine.raw_unary(Unary::SignExtend(Lane::I64), left);
     let right = machine.raw_unary(Unary::SignExtend(Lane::I64), right);
     let product = machine.raw_binary(Binary::Mul, left, right);
-    let exact = within_word(machine, product, -PRODUCT_EXACT_BIAS, PRODUCT_EXACT_BIAS - 1);
+    let exact = within_word(
+        machine,
+        product,
+        -PRODUCT_EXACT_BIAS,
+        PRODUCT_EXACT_BIAS - 1,
+    );
     (machine.raw_unary(Unary::Narrow(Lane::I32), product), exact)
 }
 
 /// Continues where the int32 `value` stands in `relation` to `bound`; else leaves at `miss`. The
 /// entering-range guard of a loop input (`Lowering::guard_entering_ranges`).
-pub fn guard_int_bound<S: NumericStage>(stage: &mut S, relation: NumberRelation, value: S::Word,
-    bound: i32, miss: S::Miss) -> Option<()> {
+pub fn guard_int_bound<S: NumericStage>(
+    stage: &mut S,
+    relation: NumberRelation,
+    value: S::Word,
+    bound: i32,
+    miss: S::Miss,
+) -> Option<()> {
     let bound = stage.i32_constant(bound);
     let holds = stage.relation(relation, Domain::Int32, value, bound);
     stage.guard(holds, miss)

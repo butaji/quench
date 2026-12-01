@@ -21,7 +21,10 @@ thread_local! {
 }
 
 /// Node's `emitExperimentalWarning(feature)`: one `ExperimentalWarning` per feature.
-pub(crate) fn emit_experimental(c: &mut Context<'_>, feature: &'static str) -> Result<(), RootedError> {
+pub(crate) fn emit_experimental(
+    c: &mut Context<'_>,
+    feature: &'static str,
+) -> Result<(), RootedError> {
     let first = EXPERIMENTAL_WARNED.with_borrow_mut(|warned| {
         let first = !warned.contains(&feature);
         if first {
@@ -32,7 +35,9 @@ pub(crate) fn emit_experimental(c: &mut Context<'_>, feature: &'static str) -> R
     if first {
         let process = process(c)?;
         let emit = get(c, process, "emitWarning")?;
-        let message = c.string_rooted(&format!("{feature} is an experimental feature and might change at any time"));
+        let message = c.string_rooted(&format!(
+            "{feature} is an experimental feature and might change at any time"
+        ));
         let kind = c.string_rooted("ExperimentalWarning");
         c.call_rooted(emit, process, &[message, kind])?;
     }
@@ -40,7 +45,10 @@ pub(crate) fn emit_experimental(c: &mut Context<'_>, feature: &'static str) -> R
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
+    node_state(c)
+        .borrow()
+        .process_module
+        .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 /// Ahead of a warning that follows a release of the compiler's pages; nothing to build.
@@ -50,17 +58,25 @@ pub(crate) fn prepare(_: &mut Context<'_>) -> Result<(), RootedError> {
 
 /// `process.emitWarning`.
 pub(crate) fn emit_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_function_named(crate::host::shared_vm::operation!("processEmitWarning"), "emitWarning")
+    c.host_function_named(
+        crate::host::shared_vm::operation!("processEmitWarning"),
+        "emitWarning",
+    )
 }
 
 /// The default `warning` listener.
 pub(crate) fn on_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_function_named(crate::host::shared_vm::operation!("processOnWarning"), "onWarning")
+    c.host_function_named(
+        crate::host::shared_vm::operation!("processOnWarning"),
+        "onWarning",
+    )
 }
 
 fn validate_string(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
     if c.string_text(value)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, value, name, "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, value, name, "string",
+        )?);
     }
     Ok(())
 }
@@ -102,7 +118,11 @@ pub(crate) fn emit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     }
     if let Some(message) = c.string_text(warning)? {
         warning = c.error_rooted(&message)?;
-        let name = if c.truthy_rooted(kind)? { c.to_string(kind)? } else { DEFAULT_TYPE.to_owned() };
+        let name = if c.truthy_rooted(kind)? {
+            c.to_string(kind)?
+        } else {
+            DEFAULT_TYPE.to_owned()
+        };
         let name = c.string_rooted(&name);
         c.assign_named_property_rooted(warning, "name", name)?;
         if !is_undefined(c, code) {
@@ -116,11 +136,20 @@ pub(crate) fn emit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
         let capture = get(c, error, "captureStackTrace")?;
         if c.is_callable_rooted(capture)? {
             let process = process(c)?;
-            let anchor = if c.is_callable_rooted(constructor)? { constructor } else { get(c, process, "emitWarning")? };
+            let anchor = if c.is_callable_rooted(constructor)? {
+                constructor
+            } else {
+                get(c, process, "emitWarning")?
+            };
             c.call_rooted(capture, error, &[warning, anchor])?;
         }
     } else if !c.is_error_rooted(warning)? {
-        return Err(super::util_shared_vm::argument_type_error_with_expected(c, warning, "warning", "of type string or an instance of Error")?);
+        return Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            warning,
+            "warning",
+            "of type string or an instance of Error",
+        )?);
     }
     let process = process(c)?;
     let name = get(c, warning, "name")?;
@@ -134,13 +163,20 @@ pub(crate) fn emit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
             return Err(c.throw(warning));
         }
     }
-    let dispatch = c.host_function_with_data(crate::host::shared_vm::operation!("processEmitWarningEvent"), warning)?;
+    let dispatch = c.host_function_with_data(
+        crate::host::shared_vm::operation!("processEmitWarningEvent"),
+        warning,
+    )?;
     super::shared_event_loop::queue_next_tick(c, dispatch, undefined, &[])?;
     Ok(undefined)
 }
 
 /// `doEmitWarning(warning)`: `process.emit('warning', warning)`.
-pub(crate) fn emit_event(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn emit_event(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let warning = c.host_function_data()?;
     let process = process(c)?;
     let emit = get(c, process, "emit")?;
@@ -165,10 +201,19 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
     }
     let trace_warnings = get(c, process, "traceProcessWarnings")?;
     let trace_deprecation = get(c, process, "traceDeprecation")?;
-    let trace = c.truthy_rooted(trace_warnings)? || (deprecation && c.truthy_rooted(trace_deprecation)?);
+    let trace =
+        c.truthy_rooted(trace_warnings)? || (deprecation && c.truthy_rooted(trace_deprecation)?);
     let release = get(c, process, "release")?;
-    let runtime = if c.is_object_rooted(release)? { get(c, release, "name")? } else { undefined };
-    let runtime = if c.truthy_rooted(runtime)? { c.to_string(runtime)? } else { "node".to_owned() };
+    let runtime = if c.is_object_rooted(release)? {
+        get(c, release, "name")?
+    } else {
+        undefined
+    };
+    let runtime = if c.truthy_rooted(runtime)? {
+        c.to_string(runtime)?
+    } else {
+        "node".to_owned()
+    };
     let pid = get(c, process, "pid")?;
     let pid = c.to_string(pid)?;
     let mut message = format!("({runtime}:{pid}) ");
@@ -189,15 +234,33 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
     }
     if !trace && !TRACE_HINT_SHOWN.get() {
         TRACE_HINT_SHOWN.set(true);
-        let flag = if deprecation { "--trace-deprecation" } else { "--trace-warnings" };
+        let flag = if deprecation {
+            "--trace-deprecation"
+        } else {
+            "--trace-warnings"
+        };
         let argv0 = get(c, process, "argv0")?;
-        let argv0 = if c.truthy_rooted(argv0)? { c.to_string(argv0)? } else { "node".to_owned() };
-        message.push_str(&format!("\n(Use `{} {flag} ...` to show where the warning was created)", basename(&argv0, ".exe")));
+        let argv0 = if c.truthy_rooted(argv0)? {
+            c.to_string(argv0)?
+        } else {
+            "node".to_owned()
+        };
+        message.push_str(&format!(
+            "\n(Use `{} {flag} ...` to show where the warning was created)",
+            basename(&argv0, ".exe")
+        ));
     }
-    let redirect = node_state(c).borrow().cli_options.string_value("--redirect-warnings").map(str::to_owned);
+    let redirect = node_state(c)
+        .borrow()
+        .cli_options
+        .string_value("--redirect-warnings")
+        .map(str::to_owned);
     match redirect {
         Some(path) if !path.is_empty() => {
-            let written = std::fs::OpenOptions::new().create(true).append(true).open(&path)
+            let written = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
                 .and_then(|mut file| writeln!(file, "{message}"));
             if written.is_err() {
                 eprintln!("{message}");

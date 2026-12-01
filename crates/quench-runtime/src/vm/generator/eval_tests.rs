@@ -42,8 +42,7 @@ fn a_direct_eval_declares_its_vars_in_the_activations_environment_for_later_read
 
 #[test]
 fn a_generator_using_eval_across_yields_makes_no_frame() {
-    let (lines, made) = run(
-        r#"
+    let (lines, made) = run(r#"
         function* gen() {
             var a = 1;
             yield eval("var b = a + 1; b");
@@ -52,8 +51,7 @@ fn a_generator_using_eval_across_yields_makes_no_frame() {
             yield b;
         }
         print([...gen()].join(","));
-        "#,
-    );
+        "#);
     assert_eq!(lines, ["2,12,2"]);
     assert_eq!(made, 0, "a resume made a frame");
 }
@@ -78,8 +76,7 @@ fn a_generator_step_run_by_eval_code_is_a_nested_job_run_in_the_lane() {
     // The eval's code runs above the generator's activation, whose lane stack parks
     // (`Vm::nested_lane_run`); the inner generator's `next` is a job run of its own over a fresh
     // one, in the lane: no frame is made for either generator.
-    let (lines, made) = run(
-        r#"
+    let (lines, made) = run(r#"
         function* inner() { yield 1; yield 2; yield 3; }
         function* outer() {
             const it = inner();
@@ -87,8 +84,7 @@ fn a_generator_step_run_by_eval_code_is_a_nested_job_run_in_the_lane() {
             yield eval("it.next().value");
         }
         print([...outer()].join(","));
-        "#,
-    );
+        "#);
     assert_eq!(lines, ["3,3"]);
     assert_eq!(made, 0, "a resume made a frame");
 }

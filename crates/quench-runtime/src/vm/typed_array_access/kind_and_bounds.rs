@@ -25,13 +25,21 @@ impl Vm {
 
     pub(in crate::vm) fn typed_array_length(&self, object: Value) -> Option<usize> {
         let (buffer, offset, length, kind) = match self.heap.get(object) {
-            Some(Cell::TypedArray { buffer, object, length }) => (*buffer, object.offset, *length, object.native.kind()),
+            Some(Cell::TypedArray {
+                buffer,
+                object,
+                length,
+            }) => (*buffer, object.offset, *length, object.native.kind()),
             _ => return None,
         };
         Some(match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer { bytes, detached: false, .. }) => {
-                length.within(offset, kind.width(), bytes.len()).unwrap_or(0)
-            }
+            Some(Cell::ArrayBuffer {
+                bytes,
+                detached: false,
+                ..
+            }) => length
+                .within(offset, kind.width(), bytes.len())
+                .unwrap_or(0),
             _ => 0,
         })
     }
@@ -61,9 +69,13 @@ impl Vm {
             return false;
         };
         match self.heap.get(*buffer) {
-            Some(Cell::ArrayBuffer { bytes, detached: false, .. }) => {
-                length.within(object.offset, object.native.kind().width(), bytes.len()).is_none()
-            }
+            Some(Cell::ArrayBuffer {
+                bytes,
+                detached: false,
+                ..
+            }) => length
+                .within(object.offset, object.native.kind().width(), bytes.len())
+                .is_none(),
             _ => true,
         }
     }
@@ -110,14 +122,35 @@ impl Vm {
     /// this heap owns is read in place (`BufferBytes::owned`); a shared one through its lock.
     #[inline]
     pub(super) fn typed_field(&self, view: &TypedArrayView, index: usize) -> Option<[u8; 8]> {
-        let Some(Cell::ArrayBuffer { bytes, detached: false, .. }) = self.heap.get(view.buffer) else { return None };
-        let read = |bytes: &[u8]| view.element(index, bytes.len()).map(|start| native_word(&bytes[start..start + view.kind.width()], NATIVE_LITTLE_ENDIAN));
-        match bytes.owned() { Some(owned) => read(owned), None => read(&bytes.read()) }
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            ..
+        }) = self.heap.get(view.buffer)
+        else {
+            return None;
+        };
+        let read = |bytes: &[u8]| {
+            view.element(index, bytes.len()).map(|start| {
+                native_word(
+                    &bytes[start..start + view.kind.width()],
+                    NATIVE_LITTLE_ENDIAN,
+                )
+            })
+        };
+        match bytes.owned() {
+            Some(owned) => read(owned),
+            None => read(&bytes.read()),
+        }
     }
 
     pub(super) fn typed_array_view(&self, object: Value) -> Option<TypedArrayView> {
         match self.heap.get(object) {
-            Some(Cell::TypedArray { object, buffer, length }) => Some(TypedArrayView {
+            Some(Cell::TypedArray {
+                object,
+                buffer,
+                length,
+            }) => Some(TypedArrayView {
                 kind: object.native.kind(),
                 buffer: *buffer,
                 offset: object.offset,
@@ -151,7 +184,12 @@ impl Vm {
                 };
                 bytes = value.to_le_bytes();
             }
-            _ => store_element_number(kind, number, &mut bytes[..kind.width()], NATIVE_LITTLE_ENDIAN),
+            _ => store_element_number(
+                kind,
+                number,
+                &mut bytes[..kind.width()],
+                NATIVE_LITTLE_ENDIAN,
+            ),
         }
         bytes
     }

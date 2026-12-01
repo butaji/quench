@@ -1,7 +1,7 @@
 //! The field stores a loop region writes natively get their slots' addresses at entry.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// The slot addresses of `region`'s field stores, for `entry` (`loop_entry_in_lane`).
 pub(crate) fn loop_field_stores(
@@ -22,7 +22,9 @@ pub(crate) fn loop_field_stores(
     let receiver = |receiver: super::compiled::FieldReceiver| match receiver {
         super::compiled::FieldReceiver::This => Some(unsafe { held_this_in_lane(cx, r) }),
         super::compiled::FieldReceiver::Register(register) => Some(r.get(register)),
-        super::compiled::FieldReceiver::Field(_) | super::compiled::FieldReceiver::Capture(_) => None,
+        super::compiled::FieldReceiver::Field(_) | super::compiled::FieldReceiver::Capture(_) => {
+            None
+        }
     };
     // Every receiver's slots get addresses before the first is taken (`spill_inline_properties`).
     for field in &region.field_store_sites {
@@ -31,7 +33,8 @@ pub(crate) fn loop_field_stores(
     for field in &region.field_store_sites {
         let object = receiver(field.receiver)?;
         let writes = region.field_store_type(field);
-        let pointer = vm.cached_field_store_admission(code, object, field.atom, field.cache_site, writes)?;
+        let pointer =
+            vm.cached_field_store_admission(code, object, field.atom, field.cache_site, writes)?;
         // Numeric cells cannot create heap edges. Reference-capable stores log their
         // owner once at admission; nothing collects before the run ends.
         if !writes.is_subtype(quench_runtime::typed_ir::Type::NUMBER) {

@@ -26,16 +26,12 @@ impl Heap {
             }
         }
         match self.collection_storage_mut(collection) {
-            Some(CollectionStorage::Map(entries)) => {
-                running.into_iter().for_each(|it| {
-                    entries.register_iterator(it);
-                })
-            }
-            Some(CollectionStorage::Set(entries)) => {
-                running.into_iter().for_each(|it| {
-                    entries.register_iterator(it);
-                })
-            }
+            Some(CollectionStorage::Map(entries)) => running.into_iter().for_each(|it| {
+                entries.register_iterator(it);
+            }),
+            Some(CollectionStorage::Set(entries)) => running.into_iter().for_each(|it| {
+                entries.register_iterator(it);
+            }),
             None => {}
         }
     }
@@ -81,10 +77,14 @@ impl Heap {
     }
 
     /// `iterator`, mutably, past the write barrier.
-    #[inline(always)] pub fn iterator_mut(&mut self, value: Value) -> Option<&mut IteratorRecord> {
+    #[inline(always)]
+    pub fn iterator_mut(&mut self, value: Value) -> Option<&mut IteratorRecord> {
         let record_id = value.direct_iterator_index()?;
         // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
-        Some(unsafe { self.iterator_records.get_live_mut(record_id, &self.properties) })
+        Some(unsafe {
+            self.iterator_records
+                .get_live_mut(record_id, &self.properties)
+        })
     }
 
     /// Stores `position` as iterator `value`'s position (`IteratorExt::store_position`) past
@@ -139,7 +139,8 @@ impl Heap {
         value.direct_string_index().is_some()
     }
 
-    #[inline(always)] pub(crate) fn await_state_mut(&mut self, value: Value) -> Option<&mut AwaitState> {
+    #[inline(always)]
+    pub(crate) fn await_state_mut(&mut self, value: Value) -> Option<&mut AwaitState> {
         if let Some(record_id) = value.direct_await_index() {
             // SAFETY: direct-await Values name live records; `&mut self` is exclusive.
             return Some(unsafe { self.await_records.get_live_mut(record_id, &self.properties) });
@@ -151,10 +152,14 @@ impl Heap {
     }
 
     /// `promise`, mutably, past the write barrier.
-    #[inline(always)] pub(crate) fn promise_mut(&mut self, value: Value) -> Option<&mut PromiseCell> {
+    #[inline(always)]
+    pub(crate) fn promise_mut(&mut self, value: Value) -> Option<&mut PromiseCell> {
         if let Some(record_id) = value.direct_promise_index() {
             // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
-            return Some(unsafe { self.promise_records.get_live_mut(record_id, &self.properties) });
+            return Some(unsafe {
+                self.promise_records
+                    .get_live_mut(record_id, &self.properties)
+            });
         }
         match self.get_mut(value)? {
             Cell::Promise(promise) => Some(promise),
@@ -174,10 +179,14 @@ impl Heap {
     pub(crate) fn function_mut(&mut self, value: Value) -> Option<&mut FunctionRecord> {
         let record_id = value.direct_function_index()?;
         // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
-        Some(unsafe { self.function_records.get_live_mut(record_id, &self.properties) })
+        Some(unsafe {
+            self.function_records
+                .get_live_mut(record_id, &self.properties)
+        })
     }
 
-    #[inline(always)] pub fn is_function_value(&self, value: Value) -> bool {
+    #[inline(always)]
+    pub fn is_function_value(&self, value: Value) -> bool {
         self.function(value).is_some()
     }
 
@@ -185,7 +194,8 @@ impl Heap {
     /// reference, so the write passes no write barrier. `None` for any other value.
     #[inline(always)]
     pub(crate) fn buffer_bytes_mut(&mut self, value: Value) -> Option<&mut Cell> {
-        self.get_mut_unbarriered(value).filter(|cell| matches!(cell, Cell::ArrayBuffer { .. }))
+        self.get_mut_unbarriered(value)
+            .filter(|cell| matches!(cell, Cell::ArrayBuffer { .. }))
     }
 
     /// The object part of an array, function or ordinary builtin, whose own layout a held
@@ -193,7 +203,9 @@ impl Heap {
     /// their methods' reads), the rest out of line.
     #[inline(always)]
     pub fn held_other_receiver(&self, value: Value) -> Option<&Object> {
-        if let Some(array) = self.record_array(value) { return Some(array); }
+        if let Some(array) = self.record_array(value) {
+            return Some(array);
+        }
         if let Some(record_id) = value.direct_collection_index() {
             // SAFETY: a direct-collection Value names an initialized collection record.
             return Some(&unsafe { self.collection_records.get_live(record_id) }.object);
@@ -205,7 +217,10 @@ impl Heap {
     /// field guards (`CELL_OWN_SITE`); `None` for any other value.
     #[inline(always)]
     pub fn function_receiver(&self, value: Value) -> Option<&Object> {
-        value.direct_function_index().and_then(|_| self.function(value)).map(|function| &function.object)
+        value
+            .direct_function_index()
+            .and_then(|_| self.function(value))
+            .map(|function| &function.object)
     }
 
     /// `held_other_receiver` of a function, ordinary builtin or typed array. A typed array is held
@@ -215,11 +230,16 @@ impl Heap {
     #[cold]
     #[inline(never)]
     pub(super) fn held_cell_receiver(&self, value: Value) -> Option<&Object> {
-        let function = value.direct_function_index().and_then(|_| self.function(value));
-        function.map(|function| &function.object).or_else(|| self.ordinary_builtin_object(value)).or_else(|| match self.get(value)? {
-            cell @ Cell::TypedArray { .. } => cell.object(),
-            _ => None,
-        })
+        let function = value
+            .direct_function_index()
+            .and_then(|_| self.function(value));
+        function
+            .map(|function| &function.object)
+            .or_else(|| self.ordinary_builtin_object(value))
+            .or_else(|| match self.get(value)? {
+                cell @ Cell::TypedArray { .. } => cell.object(),
+                _ => None,
+            })
     }
 
     /// The base of the function record reservation (`NATIVE_FUNCTION_LAYOUT`).

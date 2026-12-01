@@ -18,14 +18,23 @@ impl FoldedRoots {
     /// heap value is registered here before its word is returned, so the publication that
     /// takes this set keeps it alive for as long as the code can compare it.
     pub fn embed_heap_identity(&mut self, value: Value) -> u64 {
-        if value.is_heap() && let Err(at) = self.0.binary_search_by_key(&value.to_bits(), |held| held.to_bits()) {
+        if value.is_heap()
+            && let Err(at) = self
+                .0
+                .binary_search_by_key(&value.to_bits(), |held| held.to_bits())
+        {
             self.0.insert(at, value);
         }
-        debug_assert!(!value.is_heap() || self.0.contains(&value), "an embedded heap value is registered");
+        debug_assert!(
+            !value.is_heap() || self.0.contains(&value),
+            "an embedded heap value is registered"
+        );
         value.to_bits()
     }
 
-    pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 
     /// Releases the spare capacity the set grew with while code lowered.
     pub fn settled(mut self) -> Self {
@@ -33,7 +42,9 @@ impl FoldedRoots {
         self
     }
 
-    pub(crate) fn extend_roots(&self, roots: &mut Vec<Value>) { roots.extend_from_slice(&self.0) }
+    pub(crate) fn extend_roots(&self, roots: &mut Vec<Value>) {
+        roots.extend_from_slice(&self.0)
+    }
 }
 
 /// A publication whose code embeds heap identities (`PublishedCode::hold_roots`).
@@ -48,11 +59,16 @@ pub trait RootedCode {
 pub(crate) struct FoldedRegistry(Vec<Weak<dyn RootedCode>>);
 
 impl FoldedRegistry {
-    pub(crate) fn register(&mut self, code: &Rc<dyn RootedCode>) { self.0.push(Rc::downgrade(code)) }
+    pub(crate) fn register(&mut self, code: &Rc<dyn RootedCode>) {
+        self.0.push(Rc::downgrade(code))
+    }
 
     pub(crate) fn extend_roots(&mut self, roots: &mut Vec<Value>) {
         self.0.retain(|weak| match weak.upgrade() {
-            Some(code) if code.is_published() => { code.extend_roots(roots); true }
+            Some(code) if code.is_published() => {
+                code.extend_roots(roots);
+                true
+            }
             _ => false,
         });
     }
@@ -65,14 +81,21 @@ mod tests {
 
     struct Code(Cell<bool>, FoldedRoots);
     impl RootedCode for Code {
-        fn is_published(&self) -> bool { self.0.get() }
-        fn extend_roots(&self, roots: &mut Vec<Value>) { self.1.extend_roots(roots) }
+        fn is_published(&self) -> bool {
+            self.0.get()
+        }
+        fn extend_roots(&self, roots: &mut Vec<Value>) {
+            self.1.extend_roots(roots)
+        }
     }
 
     #[test]
     fn embedding_registers_heap_values_once_and_passes_immediates_through() {
         let (mut roots, object) = (FoldedRoots::default(), Value::heap(7));
-        assert_eq!(roots.embed_heap_identity(Value::integer(3)), Value::integer(3).to_bits());
+        assert_eq!(
+            roots.embed_heap_identity(Value::integer(3)),
+            Value::integer(3).to_bits()
+        );
         assert!(roots.is_empty(), "an immediate names no heap record");
         assert_eq!(roots.embed_heap_identity(object), object.to_bits());
         roots.embed_heap_identity(object);
@@ -86,14 +109,23 @@ mod tests {
         let mut roots = FoldedRoots::default();
         let object = Value::heap(9);
         roots.embed_heap_identity(object);
-        let (live, retired, dropped) = (Rc::new(Code(Cell::new(true), roots.clone())),
-            Rc::new(Code(Cell::new(false), roots.clone())), Rc::new(Code(Cell::new(true), roots)));
+        let (live, retired, dropped) = (
+            Rc::new(Code(Cell::new(true), roots.clone())),
+            Rc::new(Code(Cell::new(false), roots.clone())),
+            Rc::new(Code(Cell::new(true), roots)),
+        );
         let mut registry = FoldedRegistry::default();
-        for code in [live.clone() as Rc<dyn RootedCode>, retired, dropped.clone()] { registry.register(&code); }
+        for code in [live.clone() as Rc<dyn RootedCode>, retired, dropped.clone()] {
+            registry.register(&code);
+        }
         drop(dropped);
         let mut rooted = Vec::new();
         registry.extend_roots(&mut rooted);
-        assert_eq!(rooted, [object], "only the published, held code roots its identities");
+        assert_eq!(
+            rooted,
+            [object],
+            "only the published, held code roots its identities"
+        );
         assert_eq!(registry.0.len(), 1);
         live.0.set(false);
         registry.extend_roots(&mut rooted);

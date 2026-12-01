@@ -168,7 +168,9 @@ out.push(junk[12345].t, String.fromCharCode(0).length, String.fromCharCode(127).
 var r = ""; for (var j = 0; j < 300; j++) r += "0123456789abcdef".charAt(j & 15); out.push(r.length, r.slice(250));
 print(out.join("|"));
     "#;
-    let expected = [r#"""|0|"a"|1|"Z"|1|"é"|1|"中"|1|"\ud83d"|1|"\ude00"|1|"~"|1|""|0|""|0|Va|1|1|128|true|b|c|300|abcdef0123456789abcdef0123456789abcdef0123456789ab"#];
+    let expected = [
+        r#"""|0|"a"|1|"Z"|1|"é"|1|"中"|1|"\ud83d"|1|"\ude00"|1|"~"|1|""|0|""|0|Va|1|1|128|true|b|c|300|abcdef0123456789abcdef0123456789abcdef0123456789ab"#,
+    ];
     let program = Engine::specialize(source, "ascii-unit-strings.js").unwrap();
     for mode in [None, Some(crate::ExecutionMode::Compiled)] {
         let output = Rc::new(RefCell::new(Vec::new()));
@@ -224,10 +226,13 @@ fn lane_char_code_at_keeps_its_coercions_and_patched_methods() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-char-code-at.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-char-code-at.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,patched1,98"]
+        [
+            "2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,patched1,98"
+        ]
     );
 }
 
@@ -247,10 +252,13 @@ fn ascii_string_building_keeps_text_across_the_inline_length() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "string-building.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "string-building.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["16|x18|true|15|233|17|x19|true|16|233|18|x20|true|17|233|19|x21|true|18|233|20|x22|true|19|233|21|x23|true|20|233|22|x24|true|21|233|23|x25|true|22|233|24|x26|true|23|233|abcdefghijklmnopqrstuvwxyz0123|30|123||22|23"]
+        [
+            "16|x18|true|15|233|17|x19|true|16|233|18|x20|true|17|233|19|x21|true|18|233|20|x22|true|19|233|21|x23|true|20|233|22|x24|true|21|233|23|x25|true|22|233|24|x26|true|23|233|abcdefghijklmnopqrstuvwxyz0123|30|123||22|23"
+        ]
     );
 }
 
@@ -266,8 +274,12 @@ print(JSON.stringify(Object.keys(o).map((k) => Array.from(k, (ch) => ch.charCode
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "quoted-keys.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["[[97],[55296],[98],[120,9,121],[56320,122]]|4|2|8|9|11,2,2"]);
+    vm.execute(&Engine::specialize(source, "quoted-keys.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["[[97],[55296],[98],[120,9,121],[56320,122]]|4|2|8|9|11,2,2"]
+    );
 }
 
 #[test]
@@ -300,6 +312,10 @@ fn appended_strings_keep_their_text_when_appends_extend_a_shared_buffer() {
          var result = log.join(\"|\");";
     let expected = "31890|1893119096|8:2009183303,6900:2055862346,14301:1906283492,22001:249205826,29701:1813277707|31891|31892|i>A|>BB|</i>|true|true|31900|>Château ok|31902|57207|-153158003|31892|13927|1601758801|true|1|2|1|13926|34890|982673343|true|3335|3336|\"teau ok\"|true|1|31890";
     for policy in crate::MemoryPolicy::ALL {
-        assert_eq!(global_text_under(policy, source, "result"), expected, "{policy:?}");
+        assert_eq!(
+            global_text_under(policy, source, "result"),
+            expected,
+            "{policy:?}"
+        );
     }
 }

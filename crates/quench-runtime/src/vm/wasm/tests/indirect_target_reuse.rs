@@ -115,8 +115,7 @@ fn compiled_wasm_indirect_call_reuses_artifact_local_native_target() {
         .programs
         .compiled(program)
         .flatten()
-        .expect("diagnostic Wasm program")
-        ;
+        .expect("diagnostic Wasm program");
     // A target the artifact compiled is called through its row, so no call reaches the VM's
     // site profile, which only a target to promote needs.
     assert!(
@@ -232,8 +231,7 @@ fn compiled_wasm_indirect_target_roots_across_reentrant_table_mutation_and_gc() 
 
     let mut vm = Vm::new(crate::test_host::TestHost::default().with_test262());
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    let bootstrap =
-        crate::Engine::specialize("void 0", "jit-indirect-gc-bootstrap.js").unwrap();
+    let bootstrap = crate::Engine::specialize("void 0", "jit-indirect-gc-bootstrap.js").unwrap();
     vm.execute(&bootstrap).unwrap();
     let helper = vm
         .compile_embedding_host_script(

@@ -16,9 +16,9 @@
 //! The rows are built with the rest of the library (`wasm_library.rs`), so each has its symbol
 //! `w_<kind>_<op>_<width>_<shape>` and is dispatched from `wasm_rows::run`.
 
-use super::wasm_frame::{read, trap, write};
 use super::StencilMemory;
 use super::WASM_PAGE_BITS;
+use super::wasm_frame::{read, trap, write};
 use crate::staged::wasm_memory::{copy, fill, size};
 use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, Out, S};
 
@@ -36,7 +36,12 @@ pub(crate) unsafe fn memory_size(s: S) -> Out {
 pub(crate) unsafe fn memory_fill(s: S) -> Out {
     unsafe {
         let mut memory = StencilMemory::of(&s);
-        match fill(&mut memory, read::<HOLE_A>(&s), read::<HOLE_B>(&s), read::<HOLE_FOURTH>(&s)) {
+        match fill(
+            &mut memory,
+            read::<HOLE_A>(&s),
+            read::<HOLE_B>(&s),
+            read::<HOLE_FOURTH>(&s),
+        ) {
             Ok(()) => Out::Next(s),
             Err(error) => trap(s, error),
         }
@@ -49,7 +54,12 @@ pub(crate) unsafe fn memory_fill(s: S) -> Out {
 pub(crate) unsafe fn memory_copy(s: S) -> Out {
     unsafe {
         let mut memory = StencilMemory::of(&s);
-        match copy(&mut memory, read::<HOLE_A>(&s), read::<HOLE_B>(&s), read::<HOLE_FOURTH>(&s)) {
+        match copy(
+            &mut memory,
+            read::<HOLE_A>(&s),
+            read::<HOLE_B>(&s),
+            read::<HOLE_FOURTH>(&s),
+        ) {
             Ok(()) => Out::Next(s),
             Err(error) => trap(s, error),
         }

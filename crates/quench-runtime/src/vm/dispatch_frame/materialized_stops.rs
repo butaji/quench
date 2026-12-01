@@ -2,8 +2,8 @@
 //! call instead of leaving the loop: a sync generator's `yield`, and an in-place async
 //! generator request's `await` or `yield` (`CallCompletion::AsyncRequest`).
 
-use super::*;
 use super::super::generator::MaterializedStop;
+use super::*;
 
 impl Vm {
     /// `step` of `frame` at `pc`, made a return of the stopped value to the call `pending`
@@ -19,14 +19,24 @@ impl Vm {
         if !matches!(step, Ok(StepResult::Suspend(_))) {
             return (step, None);
         }
-        let Some(call) = pending.filter(|call| call.caller + 1 == frame) else { return (step, None) };
+        let Some(call) = pending.filter(|call| call.caller + 1 == frame) else {
+            return (step, None);
+        };
         let (value, stop) = match step {
-            Ok(StepResult::Suspend(Suspended::Yield { value, destination, delegated_result }))
-                if call.completion.is_generator() || call.completion.is_async_request() =>
+            Ok(StepResult::Suspend(Suspended::Yield {
+                value,
+                destination,
+                delegated_result,
+            })) if call.completion.is_generator() || call.completion.is_async_request() => (
+                value,
+                MaterializedStop::Yielded {
+                    destination,
+                    delegated_result,
+                },
+            ),
+            Ok(StepResult::Suspend(Suspended::Await { value, destination }))
+                if call.completion.is_async_request() =>
             {
-                (value, MaterializedStop::Yielded { destination, delegated_result })
-            }
-            Ok(StepResult::Suspend(Suspended::Await { value, destination })) if call.completion.is_async_request() => {
                 (value, MaterializedStop::Awaited { destination })
             }
             step => return (step, None),

@@ -252,9 +252,10 @@ fn proxy_reads_root_operands_and_results_through_nested_callbacks() {
                     .collect::<Vec<_>>();
                 let atom = vm.intern_atom("entry");
                 let property = if symbol {
-                    super::super::property_key::PropertyKey::symbol(vm.heap.alloc_symbol(
-                        crate::heap::SymbolData::public(Some("entry".into())),
-                    ))
+                    super::super::property_key::PropertyKey::symbol(
+                        vm.heap
+                            .alloc_symbol(crate::heap::SymbolData::public(Some("entry".into()))),
+                    )
                 } else {
                     super::super::property_key::PropertyKey::string(atom)
                 };
@@ -374,7 +375,10 @@ fn proxy_reads_root_operands_and_results_through_nested_callbacks() {
                 // reuse: the key is gone when its record no longer holds it.
                 assert!(
                     vm.heap.weak_value(key_handle).is_none()
-                        || vm.heap.string(key).is_some_and(|text| text.host_string() != "entry"),
+                        || vm
+                            .heap
+                            .string(key)
+                            .is_some_and(|text| text.host_string() != "entry"),
                     "symbol={symbol} {phase}"
                 );
                 if let Some(handle) = result_handle {

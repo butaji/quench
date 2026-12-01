@@ -103,7 +103,8 @@ fn regexp_construction_roots_protocol_inputs_and_initialization_projections() {
                         Ok(value) => {
                             let owner = vm.heap.root(value);
                             vm.collect_now(&program);
-                            let Some(super::super::Cell::RegExp { object, meta, .. }) = vm.heap.get(value)
+                            let Some(super::super::Cell::RegExp { object, meta, .. }) =
+                                vm.heap.get(value)
                             else {
                                 panic!("constructor returns RegExp");
                             };
@@ -235,7 +236,8 @@ fn regexp_entrypoints_root_receivers_and_arguments_through_callbacks() {
                             match kind {
                                 "compile" => {
                                     assert_eq!(value, values[0]);
-                                    let Some(super::super::Cell::RegExp { meta, .. }) = vm.heap.get(value)
+                                    let Some(super::super::Cell::RegExp { meta, .. }) =
+                                        vm.heap.get(value)
                                     else {
                                         panic!("compiled receiver retained");
                                     };

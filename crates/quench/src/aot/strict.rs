@@ -2,7 +2,7 @@
 //! only what the evaluation left. A program that reads no dynamic input leaves its effects
 //! alone, which an image of a few kilobytes replays with no engine linked.
 use super::prefix::Residual;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
 /// The compile worker option that evaluates an entry at build time.
@@ -41,18 +41,29 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
     };
     let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
     // Interpreted, so the run's work bound falls at the same point everywhere (`prefix::bound`).
-    let completion = crate::shared_run::execute_shared_with_execution_mode(input, argv, quench_runtime::ExecutionMode::Interpreted);
+    let completion = crate::shared_run::execute_shared_with_execution_mode(
+        input,
+        argv,
+        quench_runtime::ExecutionMode::Interpreted,
+    );
     let dynamic = |input: String| json!({"status": "dynamic", "input": input});
     let report = match (completion, super::prefix::finish()) {
         (_, Residual::Dynamic(input)) => dynamic(input),
-        (_, Residual::Question(question)) => return Err(format!("build-time evaluation ended at question {} it answers no to", question.key())),
+        (_, Residual::Question(question)) => {
+            return Err(format!(
+                "build-time evaluation ended at question {} it answers no to",
+                question.key()
+            ));
+        }
         (_, Residual::Waiting(effects, rest, _)) => {
             let path = journal.with_extension("rest");
             fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
             json!({"status": "waiting", "effects": effects, "rest": path, "rest_bytes": rest.len()})
         }
         (Err(error), _) => dynamic(format!("an uncaught error ({error})")),
-        (Ok(crate::shared_run::SharedCompletion::PendingTopLevelAwait), _) => dynamic("a top-level await that never settles".into()),
+        (Ok(crate::shared_run::SharedCompletion::PendingTopLevelAwait), _) => {
+            dynamic("a top-level await that never settles".into())
+        }
         (Ok(completion), Residual::Effects(effects)) => {
             let status = match completion {
                 crate::shared_run::SharedCompletion::GuestExit { code } => code,
@@ -62,8 +73,14 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
         }
     };
     let mut report = report;
-    report["unasked"] = json!(super::prefix::unasked().iter().map(super::prefix::Question::key).collect::<Vec<_>>());
-    fs::write(journal, report.to_string()).map_err(|error| format!("{}: {error}", journal.display()))
+    report["unasked"] = json!(
+        super::prefix::unasked()
+            .iter()
+            .map(super::prefix::Question::key)
+            .collect::<Vec<_>>()
+    );
+    fs::write(journal, report.to_string())
+        .map_err(|error| format!("{}: {error}", journal.display()))
 }
 
 /// The input a run waits for, beside a run that completes under another answer.
@@ -71,10 +88,15 @@ const WAITED_INPUT: &str = "standard input, after it waits for it";
 
 /// The answers a worker's `QUESTION=0|1` arguments assume.
 pub(super) fn parse_assumptions(assumptions: &[String]) -> Result<Answers, String> {
-    assumptions.iter().map(|assumption| {
-        let (key, value) = assumption.rsplit_once('=').ok_or("evaluation assumption must be QUESTION=0|1")?;
-        Ok((super::prefix::Question::of_key(key)?, value == "1"))
-    }).collect()
+    assumptions
+        .iter()
+        .map(|assumption| {
+            let (key, value) = assumption
+                .rsplit_once('=')
+                .ok_or("evaluation assumption must be QUESTION=0|1")?;
+            Ok((super::prefix::Question::of_key(key)?, value == "1"))
+        })
+        .collect()
 }
 
 /// The most questions whose answers one image specializes on.
@@ -106,7 +128,12 @@ pub(super) type Answers = Vec<(super::prefix::Question, bool)>;
 
 /// Compiles `entry` to a strict image at `output`, in the build directory `work`; `report`
 /// gains what the evaluations left.
-pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Value) -> Result<Outcome, String> {
+pub(super) fn compile(
+    entry: &Path,
+    output: &Path,
+    work: &Path,
+    report: &mut Value,
+) -> Result<Outcome, String> {
     let mut variants = Vec::new();
     if let Some(input) = explore_variants(entry, work, Vec::new(), &mut variants)? {
         report["strict"] = json!({"status": "dynamic_input", "input": input});
@@ -117,7 +144,12 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
     if variants.iter().all(|variant| variant.waits) {
         report["strict"] = json!({"status": "waits_for_input", "runs": variants.iter().map(|variant|
             variant.answers.iter().map(|(question, answer)| (question.key(), *answer)).collect::<Vec<_>>()).collect::<Vec<_>>()});
-        return Ok(Outcome::Waits(variants.into_iter().map(|variant| variant.answers).collect()));
+        return Ok(Outcome::Waits(
+            variants
+                .into_iter()
+                .map(|variant| variant.answers)
+                .collect(),
+        ));
     }
     if variants.iter().any(|variant| variant.waits) {
         report["strict"] = json!({"status": "dynamic_input", "input": WAITED_INPUT});
@@ -135,32 +167,82 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
 /// Evaluates `entry` under `answers`, and once per answer of each question the run asks,
 /// adding each run that completes or waits for input to `variants`; or the first dynamic input
 /// a run read.
-fn explore_variants(entry: &Path, work: &Path, answers: Answers, variants: &mut Vec<Variant>) -> Result<Option<String>, String> {
+fn explore_variants(
+    entry: &Path,
+    work: &Path,
+    answers: Answers,
+    variants: &mut Vec<Variant>,
+) -> Result<Option<String>, String> {
     let journal = work.join(format!("evaluation-{}.json", variants.len()));
-    let mut worker = Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
-    worker.args(["compile", EVALUATION_WORKER_OPTION]).arg(entry).arg(&journal)
-        .args(answers.iter().map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))));
+    let mut worker =
+        Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
+    worker
+        .args(["compile", EVALUATION_WORKER_OPTION])
+        .arg(entry)
+        .arg(&journal)
+        .args(
+            answers
+                .iter()
+                .map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))),
+        );
     crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
     quench_runtime::native_link::checked_output(&mut worker, "build-time evaluation")?;
-    let left: Value = serde_json::from_slice(&fs::read(&journal).map_err(|error| error.to_string())?)
-        .map_err(|error| format!("build-time evaluation journal: {error}"))?;
+    let left: Value =
+        serde_json::from_slice(&fs::read(&journal).map_err(|error| error.to_string())?)
+            .map_err(|error| format!("build-time evaluation journal: {error}"))?;
     // The run answered no to each question it assumed no answer to: its variant assumes those
     // noes, and each yes, after the noes asked before it, is a run of its own.
-    let unasked = left["unasked"].as_array().into_iter().flatten()
+    let unasked = left["unasked"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .map(|key| super::prefix::Question::of_key(key.as_str().unwrap_or_default()))
         .collect::<Result<Vec<_>, _>>()?;
     if answers.len() + unasked.len() > MOST_QUESTIONS {
-        return Ok(Some(format!("more than {MOST_QUESTIONS} yes-or-no inputs ({})", unasked.last().map(super::prefix::Question::key).unwrap_or_default())));
+        return Ok(Some(format!(
+            "more than {MOST_QUESTIONS} yes-or-no inputs ({})",
+            unasked
+                .last()
+                .map(super::prefix::Question::key)
+                .unwrap_or_default()
+        )));
     }
-    let assumed: Answers = answers.iter().cloned().chain(unasked.iter().map(|question| (question.clone(), false))).collect();
+    let assumed: Answers = answers
+        .iter()
+        .cloned()
+        .chain(unasked.iter().map(|question| (question.clone(), false)))
+        .collect();
     match left["status"].as_str() {
         Some("effects") => {
-            let effects = serde_json::from_value(left["effects"].clone()).map_err(|error| error.to_string())?;
-            variants.push(Variant { answers: assumed.clone(), waits: false, effects, exit: left["exit"].as_i64().unwrap_or(0) as i32 });
+            let effects = serde_json::from_value(left["effects"].clone())
+                .map_err(|error| error.to_string())?;
+            variants.push(Variant {
+                answers: assumed.clone(),
+                waits: false,
+                effects,
+                exit: left["exit"].as_i64().unwrap_or(0) as i32,
+            });
         }
-        Some("waiting") => variants.push(Variant { answers: assumed.clone(), waits: true, effects: Vec::new(), exit: 0 }),
-        Some("dynamic") => return Ok(Some(left["input"].as_str().unwrap_or("an unnamed input").to_owned())),
-        _ => return Err(format!("build-time evaluation journal: unknown status {}", left["status"])),
+        Some("waiting") => variants.push(Variant {
+            answers: assumed.clone(),
+            waits: true,
+            effects: Vec::new(),
+            exit: 0,
+        }),
+        Some("dynamic") => {
+            return Ok(Some(
+                left["input"]
+                    .as_str()
+                    .unwrap_or("an unnamed input")
+                    .to_owned(),
+            ));
+        }
+        _ => {
+            return Err(format!(
+                "build-time evaluation journal: unknown status {}",
+                left["status"]
+            ));
+        }
     }
     for (asked, question) in unasked.iter().enumerate() {
         let mut yes = assumed[..answers.len() + asked].to_vec();
@@ -176,10 +258,18 @@ fn explore_variants(entry: &Path, work: &Path, answers: Answers, variants: &mut 
 /// support object this compiler carries and, where it needs one, the C library, stripped of symbols and of
 /// sections no call reaches.
 fn link(variants: &[Variant], output: &Path, work: &Path) -> Result<(), String> {
-    let runs: Vec<super::replay::Run<'_>> = variants.iter()
-        .map(|variant| super::replay::Run { answers: &variant.answers, effects: &variant.effects, exit: variant.exit })
+    let runs: Vec<super::replay::Run<'_>> = variants
+        .iter()
+        .map(|variant| super::replay::Run {
+            answers: &variant.answers,
+            effects: &variant.effects,
+            exit: variant.exit,
+        })
         .collect();
-    let object = super::replay::object(&runs, &quench_runtime::vm::jit_backend::NativeTarget::default())?;
+    let object = super::replay::object(
+        &runs,
+        &quench_runtime::vm::jit_backend::NativeTarget::default(),
+    )?;
     link_object(&object, output, work)
 }
 
@@ -188,10 +278,13 @@ fn link(variants: &[Variant], output: &Path, work: &Path) -> Result<(), String> 
 pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(), String> {
     let (entry, support) = (work.join("strict_image.o"), work.join("replay_support.o"));
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
-    fs::write(&support, super::replay::SUPPORT).map_err(|error| format!("{}: {error}", support.display()))?;
+    fs::write(&support, super::replay::SUPPORT)
+        .map_err(|error| format!("{}: {error}", support.display()))?;
     // The linker `cc` runs, as this compiler's build recorded it, while its files are there.
     if let Some((linker, arguments)) = STRICT_LINK.linker.filter(|(linker, arguments)| {
-        std::iter::once(linker).chain(arguments.iter()).all(|word| !word.starts_with('/') || Path::new(word).exists())
+        std::iter::once(linker)
+            .chain(arguments.iter())
+            .all(|word| !word.starts_with('/') || Path::new(word).exists())
     }) {
         let mut link = Command::new(linker);
         for argument in arguments {
@@ -208,7 +301,11 @@ pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(
         }
     }
     let mut cc = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()));
-    cc.arg("-o").arg(output).arg(&entry).arg(&support).args(STRICT_LINK.options);
+    cc.arg("-o")
+        .arg(output)
+        .arg(&entry)
+        .arg(&support)
+        .args(STRICT_LINK.options);
     quench_runtime::native_link::checked_output(&mut cc, "strict image link")?;
     Ok(())
 }

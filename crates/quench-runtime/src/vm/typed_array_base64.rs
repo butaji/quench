@@ -31,17 +31,27 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::Uint8ArrayFromBase64 | Native::Uint8ArrayFromHex => self.base64_from(p, native, args),
-            Native::Uint8ArraySetFromBase64 | Native::Uint8ArraySetFromHex => self.base64_set_from(p, native, this, args),
-            Native::Uint8ArrayToBase64 | Native::Uint8ArrayToHex => self.base64_to(p, native, this, args),
+            Native::Uint8ArrayFromBase64 | Native::Uint8ArrayFromHex => {
+                self.base64_from(p, native, args)
+            }
+            Native::Uint8ArraySetFromBase64 | Native::Uint8ArraySetFromHex => {
+                self.base64_set_from(p, native, this, args)
+            }
+            Native::Uint8ArrayToBase64 | Native::Uint8ArrayToHex => {
+                self.base64_to(p, native, this, args)
+            }
             _ => unreachable!("base64 native dispatch is exhaustive"),
         }
     }
 
     /// `Uint8Array.fromBase64` and `fromHex`: a new array of the decoded bytes.
-    fn base64_from(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
-        let input =
-            self.base64_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+    fn base64_from(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let input = self.base64_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let decoded = if native == Native::Uint8ArrayFromBase64 {
             let options = self.base64_decode_options(p, args.get(1).copied())?;
             decode_base64(&input, options, usize::MAX)
@@ -65,10 +75,15 @@ impl Vm {
     }
 
     /// `setFromBase64` and `setFromHex`: decodes into this array and reports read and written counts.
-    fn base64_set_from(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn base64_set_from(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let (buffer, length) = self.uint8_base64_receiver(p, this)?;
-        let input =
-            self.base64_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let input = self.base64_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         if matches!(
             self.heap.get(buffer),
             Some(Cell::ArrayBuffer {
@@ -104,7 +119,13 @@ impl Vm {
     }
 
     /// `toBase64` and `toHex`: the array's bytes encoded as a string.
-    fn base64_to(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn base64_to(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let (buffer, length) = self.uint8_base64_receiver(p, this)?;
         if native == Native::Uint8ArrayToHex {
             self.ensure_array_buffer_attached(p, buffer)?;
@@ -143,9 +164,10 @@ impl Vm {
         p: &ResidualProgram,
         receiver: Value,
     ) -> Result<(Value, usize), JsError> {
-        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(receiver).filter(|cell| matches!(cell,
-            Cell::TypedArray { object, .. } if object.native.kind() == TypedArrayKind::Uint8))
-        else {
+        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(receiver).filter(|cell| {
+            matches!(cell,
+            Cell::TypedArray { object, .. } if object.native.kind() == TypedArrayKind::Uint8)
+        }) else {
             return Err(self.type_error(
                 p,
                 "Uint8Array base64/hex method requires a Uint8Array receiver".into(),
@@ -228,7 +250,11 @@ impl Vm {
     }
 
     /// The `alphabet` option both directions share.
-    fn base64_alphabet(&mut self, p: &ResidualProgram, options: Value) -> Result<&'static [u8; 64], JsError> {
+    fn base64_alphabet(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<&'static [u8; 64], JsError> {
         let alphabet = self.base64_option(p, options, "alphabet")?;
         if alphabet.is_undefined() {
             return Ok(BASE64);

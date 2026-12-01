@@ -1,6 +1,6 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{get, set};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn method(

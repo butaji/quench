@@ -24,12 +24,20 @@ impl Vm {
         let space = argument(JSON_SPACE_ARGUMENT);
         let (replacer, property_list) = self.json_replacer(p, argument(JSON_REPLACER_ARGUMENT))?;
         let gap = self.with_call_roots([space], |vm| vm.json_gap(p, space))?;
-        let options = JsonOptions { replacer, property_list, gap };
-        self.json_run(Some(p), args.first().copied().unwrap_or(Value::UNDEFINED), options)
-            .map_err(|stop| match stop {
-                JsonStop::Thrown(error) => error,
-                JsonStop::Plain => unreachable!("a run with a program takes every step"),
-            })
+        let options = JsonOptions {
+            replacer,
+            property_list,
+            gap,
+        };
+        self.json_run(
+            Some(p),
+            args.first().copied().unwrap_or(Value::UNDEFINED),
+            options,
+        )
+        .map_err(|stop| match stop {
+            JsonStop::Thrown(error) => error,
+            JsonStop::Plain => unreachable!("a run with a program takes every step"),
+        })
     }
 
     pub(super) fn json_replacer(
@@ -79,7 +87,11 @@ impl Vm {
             })
     }
 
-    pub(super) fn json_gap(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    pub(super) fn json_gap(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
         let brand = self.boxed_primitive_data(value).map(|(brand, _)| brand);
         let number_box = brand == Some(crate::BuiltinBrand::NumberObject);
         let string_box = brand == Some(crate::BuiltinBrand::StringObject);
@@ -101,7 +113,10 @@ impl Vm {
         }
         if let Some(text) = self.heap.string(value) {
             return Ok(String::from_utf16_lossy(
-                &text.units().slice(0..text.units().len().min(MAX_GAP_UNITS)).wide(),
+                &text
+                    .units()
+                    .slice(0..text.units().len().min(MAX_GAP_UNITS))
+                    .wide(),
             ));
         }
         Ok(String::new())
@@ -141,7 +156,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let value = match (value, key) {
             (Some(value), _) => value,
-            (None, JsonKey::Index(index)) => self.get_index(p, holder, Value::number(index as f64))?,
+            (None, JsonKey::Index(index)) => {
+                self.get_index(p, holder, Value::number(index as f64))?
+            }
             (None, JsonKey::Name(atom)) => self.get_property(p, holder, atom)?,
         };
         let value = self.with_call_roots([value], |vm| vm.json_to_json(p, key, value, to_json))?;
@@ -214,11 +231,15 @@ impl Vm {
         match key {
             // A pre-built index atom keeps its string; a larger index stays a transient
             // string, so stringifying a long array does not grow the atom table.
-            JsonKey::Index(index) => match u32::try_from(index).ok().and_then(|small| self.array_index_atoms.get(small)) {
+            JsonKey::Index(index) => match u32::try_from(index)
+                .ok()
+                .and_then(|small| self.array_index_atoms.get(small))
+            {
                 Some(atom) => self.atom_string(atom),
                 None => {
                     let mut buffer = itoa::Buffer::new();
-                    self.heap.alloc_string(JsString::from_str(buffer.format(index)))
+                    self.heap
+                        .alloc_string(JsString::from_str(buffer.format(index)))
                 }
             },
             JsonKey::Name(atom) => {
@@ -267,18 +288,21 @@ impl Vm {
         value: Value,
         w: &mut JsonWriter,
     ) -> JsonStep {
-        let is_array = if self.heap.object_record(value).is_some() || self.heap.promise(value).is_some() {
-            false
-        } else if let Some(array) = self.heap.array(value) {
-            // An arguments object is an ordinary object to IsArray, so it serializes as one.
-            !array.is_arguments_object()
-        } else {
-            match json_cell_form(self.heap.get(value)) {
-                JsonForm::BigInt => return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into()),
-                JsonForm::Omitted => return Ok(false),
-                JsonForm::Object => self.is_array(p, value)?,
-            }
-        };
+        let is_array =
+            if self.heap.object_record(value).is_some() || self.heap.promise(value).is_some() {
+                false
+            } else if let Some(array) = self.heap.array(value) {
+                // An arguments object is an ordinary object to IsArray, so it serializes as one.
+                !array.is_arguments_object()
+            } else {
+                match json_cell_form(self.heap.get(value)) {
+                    JsonForm::BigInt => {
+                        return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
+                    }
+                    JsonForm::Omitted => return Ok(false),
+                    JsonForm::Object => self.is_array(p, value)?,
+                }
+            };
         let written = if is_array {
             self.json_write_array(Some(p), value, w)
         } else {
@@ -287,7 +311,11 @@ impl Vm {
         written.map(|()| true)
     }
 
-    pub(super) fn json_unbox(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
+    pub(super) fn json_unbox(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Value, JsError> {
         use crate::BuiltinBrand as B;
         match self.boxed_primitive_data(value) {
             Some((B::StringObject, _)) => {
@@ -305,7 +333,9 @@ impl Vm {
             return None;
         }
         let raw = self.lookup_atom("rawJSON")?;
-        self.heap.string(self.own_property(value, raw)?).map(|text| text.host_string().to_owned())
+        self.heap
+            .string(self.own_property(value, raw)?)
+            .map(|text| text.host_string().to_owned())
     }
 
     /// QuoteJSONString of the property name `atom`, written from the atom's own text.

@@ -34,7 +34,12 @@ impl InlineSource {
 }
 
 #[cfg(feature = "native-execution")]
-pub type NativeProgramResolver = dyn FnMut(&str, &[&str]) -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError>;
+pub type NativeProgramResolver =
+    dyn FnMut(
+        &str,
+        &[&str],
+    )
+        -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError>;
 
 /// One I/O source the event loop polls, in the host's terms: a compiled image's catalog names
 /// the sources its program can reach, so a program that cannot create a socket links no
@@ -121,7 +126,16 @@ pub struct NodeHost {
 impl NodeHost {
     /// Resolve linked code by the loader's exact name, source and shaping inputs.
     #[cfg(feature = "native-execution")]
-    pub fn with_native_programs(mut self, resolver: impl FnMut(&str, &[&str]) -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError> + 'static) -> Self {
+    pub fn with_native_programs(
+        mut self,
+        resolver: impl FnMut(
+            &str,
+            &[&str],
+        ) -> Result<
+            Option<quench_runtime::NativeJsProgram>,
+            quench_runtime::NativeSourceError,
+        > + 'static,
+    ) -> Self {
         self.native_program_resolver = Some(Box::new(resolver));
         self
     }
@@ -170,7 +184,9 @@ impl SharedNodeState {
             self.crypto_hashes.hooks(),
             #[cfg(quench_openssl_provider)]
             self.crypto.hooks(),
-        ].into_iter().flatten()
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -248,7 +264,8 @@ pub(crate) struct SharedNodeState {
     /// The `stream` module's symbols, classes and scheduled operations (`stream_shared_vm`).
     pub(crate) stream_intrinsics: Option<crate::modules::stream_shared_vm::Intrinsics>,
     /// The high water marks `stream.getDefaultHighWaterMark` returns.
-    pub(crate) stream_high_water_marks: crate::modules::stream_shared_vm::state::DefaultHighWaterMarks,
+    pub(crate) stream_high_water_marks:
+        crate::modules::stream_shared_vm::state::DefaultHighWaterMarks,
     pub(crate) timer_duration_warnings: crate::modules::timers_shared_vm::TimerDurationWarnings,
     /// Invocation flags supplied by the embedder for this logical process.
     pub(crate) exec_argv: Vec<String>,
@@ -549,7 +566,8 @@ impl NodeHost {
     #[cfg(feature = "native-execution")]
     pub(crate) fn accepts_native_bootstrap(&self) -> bool {
         let state = self.shared_state.borrow();
-        state.exec_argv.is_empty() && state.initial_node_options.is_none()
+        state.exec_argv.is_empty()
+            && state.initial_node_options.is_none()
             && !state.initial_pending_deprecation
             && crate::host::startup_snapshot::native_bootstrap_environment_is_compatible()
     }
@@ -709,9 +727,13 @@ impl NodeHost {
 /// The callback of a host operation an image did not link: its program was compiled as one
 /// that cannot reach it (`aot::operations`).
 pub fn unlinked_operation(
-    _: &mut quench_runtime::NativeContext<'_>, _: quench_runtime::RootId, _: &[quench_runtime::RootId],
+    _: &mut quench_runtime::NativeContext<'_>,
+    _: quench_runtime::RootId,
+    _: &[quench_runtime::RootId],
 ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-    Err(quench_runtime::RootedError::host("this host operation is not linked into the compiled image"))
+    Err(quench_runtime::RootedError::host(
+        "this host operation is not linked into the compiled image",
+    ))
 }
 
 /// A module's state, made on the module's first use and dropped through its own vtable: a
@@ -727,6 +749,9 @@ impl LazyState {
 
     /// The state, made now if the module has not made it.
     pub(crate) fn get_or_default<T: Default + 'static>(&mut self) -> &mut T {
-        self.0.get_or_insert_with(|| Box::new(T::default())).downcast_mut().expect("a lazy state slot holds one module's state")
+        self.0
+            .get_or_insert_with(|| Box::new(T::default()))
+            .downcast_mut()
+            .expect("a lazy state slot holds one module's state")
     }
 }

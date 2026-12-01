@@ -10,7 +10,10 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            let method = super::super::native_rows::method_name(super::super::native_rows::Holder::TypedArrayPrototype, native);
+            let method = super::super::native_rows::method_name(
+                super::super::native_rows::Holder::TypedArrayPrototype,
+                native,
+            );
             let message = if matches!(native, Native::Uint8ArrayJoin | Native::Uint8ArraySlice) {
                 let receiver = self.typed_array_receiver_diagnostic(p, this)?;
                 format!(
@@ -26,7 +29,10 @@ impl Vm {
         };
         let buffer = *buffer;
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer) {
-            let method = super::super::native_rows::method_name(super::super::native_rows::Holder::TypedArrayPrototype, native);
+            let method = super::super::native_rows::method_name(
+                super::super::native_rows::Holder::TypedArrayPrototype,
+                native,
+            );
             let message = if let Some(method) = method {
                 let state = if native == Native::Uint8ArrayKeys {
                     "detached"
@@ -64,7 +70,11 @@ impl Vm {
     }
 
     /// The diagnostic text of a receiver that is a heap cell, a symbol, or a primitive.
-    fn heap_receiver_diagnostic(&mut self, p: &ResidualProgram, this: Value) -> Result<String, JsError> {
+    fn heap_receiver_diagnostic(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<String, JsError> {
         Ok(match self.heap.get(this) {
             Some(Cell::DataView { .. }) => "#<DataView>".to_owned(),
             Some(Cell::Date { .. }) => "[object Date]".to_owned(),

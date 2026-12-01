@@ -127,15 +127,23 @@ const CRYPTO: &str = "crypto";
 /// `globalThis.crypto` stays WebCrypto: Node binds it around source naming `crypto` as a
 /// word (`/\bcrypto\b/`), and source declaring its own top-level `crypto` shadows that.
 pub(crate) fn binds_crypto(source: &str) -> bool {
-    let word = |character: Option<char>| character.is_some_and(|character| character.is_ascii_alphanumeric() || character == '_');
+    let word = |character: Option<char>| {
+        character.is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+    };
     let names = source.match_indices(CRYPTO).any(|(index, _)| {
-        !word(source[..index].chars().next_back()) && !word(source[index + CRYPTO.len()..].chars().next())
+        !word(source[..index].chars().next_back())
+            && !word(source[index + CRYPTO.len()..].chars().next())
     });
     names && {
         let allocator = oxc_allocator::Allocator::default();
-        let parsed = oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::cjs()).parse();
+        let parsed =
+            oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::cjs()).parse();
         let semantic = oxc_semantic::SemanticBuilder::new().build(&parsed.program);
-        semantic.semantic.scoping().get_root_binding(CRYPTO.into()).is_none()
+        semantic
+            .semantic
+            .scoping()
+            .get_root_binding(CRYPTO.into())
+            .is_none()
     }
 }
 
@@ -159,7 +167,10 @@ pub(crate) fn print(c: &mut Context<'_>, source: &str, name: &str) -> Result<(),
         get(c, console, "log")
     })?;
     let data = c.array_rooted(&[log, result])?;
-    let listener = c.host_function_with_data(crate::host::shared_vm::operation!("nodePrintEvalResult"), data)?;
+    let listener = c.host_function_with_data(
+        crate::host::shared_vm::operation!("nodePrintEvalResult"),
+        data,
+    )?;
     let process = node_state(c)
         .borrow()
         .process_module
@@ -171,7 +182,11 @@ pub(crate) fn print(c: &mut Context<'_>, source: &str, name: &str) -> Result<(),
 }
 
 /// The `--print` exit listener: `log(result)`.
-pub(crate) fn print_result(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn print_result(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let log = get(c, data, "0")?;
     let result = get(c, data, "1")?;

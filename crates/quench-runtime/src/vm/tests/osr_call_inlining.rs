@@ -63,7 +63,10 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
             assert!(
                 diagnostics.compile_successes > 0
                     && diagnostics.native_region_runs > 0
-                    && diagnostics.sites.iter().any(|site| !site.call_boundary_pcs.is_empty()),
+                    && diagnostics
+                        .sites
+                        .iter()
+                        .any(|site| !site.call_boundary_pcs.is_empty()),
                 "scoped={scoped} captured={captured}: exact-PC call boundary must run natively: {diagnostics:?}"
             );
             assert_eq!(
@@ -112,22 +115,52 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
         "#;
         let source = source.replace("'use strict';", if strict { "'use strict';" } else { "" });
         let program = Engine::specialize(&source, "captured-inline-identity.js").unwrap();
-        let function = program.functions.iter().position(|function| {
-            function.header().name.is_some_and(|name| &program.atoms[name as usize] == "callShape")
-        }).unwrap();
+        let function = program
+            .functions
+            .iter()
+            .position(|function| {
+                function
+                    .header()
+                    .name
+                    .is_some_and(|name| &program.atoms[name as usize] == "callShape")
+            })
+            .unwrap();
         let expected = Rc::new(RefCell::new(Vec::new()));
-        Vm::new(TestHost::writing_to(expected.clone()).with_test262()).execute(&program).unwrap();
-        assert_eq!(expected.borrow().as_slice(), ["160000", "21474836470", "30", "10", "180", "33", "true", "1", "220"]);
+        Vm::new(TestHost::writing_to(expected.clone()).with_test262())
+            .execute(&program)
+            .unwrap();
+        assert_eq!(
+            expected.borrow().as_slice(),
+            [
+                "160000",
+                "21474836470",
+                "30",
+                "10",
+                "180",
+                "33",
+                "true",
+                "1",
+                "220"
+            ]
+        );
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(crate::ExecutionMode::Compiled);
         vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(*output.borrow(), *expected.borrow());
-        let diagnostics = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
-            .get(function).and_then(super::super::program_store::derived_lane_view).unwrap().osr_diagnostics();
-        assert!(diagnostics.native_region_runs > diagnostics.exits + 20,
-            "captured callee must execute completed native bodies, not call-boundary exits: {diagnostics:?}");
+        let diagnostics = vm
+            .programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap()
+            .get(function)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics();
+        assert!(
+            diagnostics.native_region_runs > diagnostics.exits + 20,
+            "captured callee must execute completed native bodies, not call-boundary exits: {diagnostics:?}"
+        );
     }
 }
 
@@ -247,10 +280,17 @@ print(t + " " + w.array[5] + " " + w.array[77]);
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "sq"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "sq")
+        })
         .unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
@@ -259,11 +299,23 @@ print(t + " " + w.array[5] + " " + w.array[77]);
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
         let osr = main_osr(&compiled, function_id);
         let compiles = super::super::compiled::loop_tier_compiles(policy);
-        assert_eq!(osr.currently_compiled_sites, usize::from(compiles), "inlining loop native code under {policy:?}");
-        assert_eq!(osr.native_region_runs > 0, compiles, "inlining loop native runs under {policy:?}");
+        assert_eq!(
+            osr.currently_compiled_sites,
+            usize::from(compiles),
+            "inlining loop native code under {policy:?}"
+        );
+        assert_eq!(
+            osr.native_region_runs > 0,
+            compiles,
+            "inlining loop native runs under {policy:?}"
+        );
     }
 }
 
@@ -306,10 +358,17 @@ print(total + " " + w.arr.slice(35, 50).join(","));
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "drive"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "drive")
+        })
         .unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
@@ -318,13 +377,28 @@ print(total + " " + w.arr.slice(35, 50).join(","));
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
         let osr = main_osr(&compiled, function_id);
         let compiles = super::super::compiled::loop_tier_compiles(policy);
-        assert_eq!(osr.currently_compiled_sites, usize::from(compiles), "inlining loop native code under {policy:?}");
-        assert_eq!(osr.native_region_runs > 0, compiles, "inlining loop native runs under {policy:?}");
+        assert_eq!(
+            osr.currently_compiled_sites,
+            usize::from(compiles),
+            "inlining loop native code under {policy:?}"
+        );
+        assert_eq!(
+            osr.native_region_runs > 0,
+            compiles,
+            "inlining loop native runs under {policy:?}"
+        );
         if compiles {
-            assert!(osr.exits > 0, "no exit left an inlined callee under {policy:?}");
+            assert!(
+                osr.exits > 0,
+                "no exit left an inlined callee under {policy:?}"
+            );
         }
     }
 }
@@ -378,12 +452,19 @@ print(t);
         program
             .functions
             .iter()
-            .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == wanted))
+            .position(|function| {
+                function
+                    .header()
+                    .name
+                    .is_some_and(|name| &program.atoms[name as usize] == wanted)
+            })
             .unwrap()
     };
     let (am3, reduce) = (function("am3"), function("reduce"));
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     assert_eq!(interpreted_output.borrow().as_slice(), ["-1925714172"]);
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
@@ -393,13 +474,20 @@ print(t);
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
         if !super::super::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = |function: usize| main_osr(&compiled, function);
         let (callee, caller) = (osr(am3), osr(reduce));
-        assert!(caller.native_region_runs > 0, "no native caller run under {policy:?}: {caller:?}");
+        assert!(
+            caller.native_region_runs > 0,
+            "no native caller run under {policy:?}: {caller:?}"
+        );
         // Out of line, am3's loop would run once per call, 2000 reductions of 30 calls; the
         // caller enters native code at its first backward jump, so a reduction's first
         // call still runs out of line.

@@ -8,8 +8,8 @@
 //! declarations are compiled before the body (`CaptureScope::folds`).
 
 use oxc_ast::ast::{
-    BindingPattern, CallExpression, Expression, FormalParameters, SimpleAssignmentTarget, Statement,
-    UnaryExpression, VariableDeclarationKind,
+    BindingPattern, CallExpression, Expression, FormalParameters, SimpleAssignmentTarget,
+    Statement, UnaryExpression, VariableDeclarationKind,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -27,7 +27,12 @@ pub(super) struct Owner<'o, 'a> {
 impl Owner<'_, '_> {
     /// The declarations of the function's literal singletons, by their binding's source
     /// position, sorted.
-    pub(super) fn declarations(&self, atoms: &super::atoms::CompilerAtoms<'_>, params: &[Atom], body: &[Statement<'_>]) -> Vec<u32> {
+    pub(super) fn declarations(
+        &self,
+        atoms: &super::atoms::CompilerAtoms<'_>,
+        params: &[Atom],
+        body: &[Statement<'_>],
+    ) -> Vec<u32> {
         let options = self.options;
         if self.parent.is_none()
             || self.binds_dynamically
@@ -44,12 +49,17 @@ impl Owner<'_, '_> {
         if candidates.is_empty() {
             return Vec::new();
         }
-        let mut writes = Writes { names: candidates.iter().map(|(name, _)| *name).collect(), ..Writes::default() };
+        let mut writes = Writes {
+            names: candidates.iter().map(|(name, _)| *name).collect(),
+            ..Writes::default()
+        };
         writes.visit(options.defaults, body);
         let mut found: Vec<u32> = candidates
             .iter()
             .enumerate()
-            .filter(|(index, _)| !writes.dynamic && writes.bindings[*index] == 1 && writes.assignments[*index] == 0)
+            .filter(|(index, _)| {
+                !writes.dynamic && writes.bindings[*index] == 1 && writes.assignments[*index] == 0
+            })
             .map(|(_, (_, start))| *start)
             .collect();
         found.sort_unstable();
@@ -61,7 +71,9 @@ impl Owner<'_, '_> {
 fn candidates<'b>(body: &'b [Statement<'b>]) -> impl Iterator<Item = (&'b str, u32)> {
     body.iter()
         .filter_map(|statement| match statement {
-            Statement::VariableDeclaration(declaration) if declaration.kind == VariableDeclarationKind::Var => {
+            Statement::VariableDeclaration(declaration)
+                if declaration.kind == VariableDeclarationKind::Var =>
+            {
                 Some(declaration.declarations.iter())
             }
             _ => None,
@@ -70,7 +82,10 @@ fn candidates<'b>(body: &'b [Statement<'b>]) -> impl Iterator<Item = (&'b str, u
         .filter_map(|item| match &item.id {
             BindingPattern::BindingIdentifier(name)
                 if name.name != super::early::ARGUMENTS
-                    && item.init.as_ref().is_some_and(|init| super::binding_time::expression(init).is_some()) =>
+                    && item
+                        .init
+                        .as_ref()
+                        .is_some_and(|init| super::binding_time::expression(init).is_some()) =>
             {
                 Some((name.name.as_str(), name.span.start))
             }
@@ -146,7 +161,10 @@ impl<'a> Visit<'a> for Writes<'_> {
 
     fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
         self.dynamic |= expression.operator == oxc_syntax::operator::UnaryOperator::Delete
-            && matches!(expression.argument.without_parentheses(), Expression::Identifier(_));
+            && matches!(
+                expression.argument.without_parentheses(),
+                Expression::Identifier(_)
+            );
         walk::walk_unary_expression(self, expression);
     }
 }

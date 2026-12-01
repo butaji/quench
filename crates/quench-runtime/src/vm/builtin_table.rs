@@ -24,8 +24,14 @@ impl BuiltinFamilies {
     pub const SHADOW_REALM: Self = Self(1 << 7);
     pub const NONE: Self = Self(0);
     pub const ALL: Self = Self(
-        Self::REGEXP.0 | Self::TYPED_MEMORY.0 | Self::COLLECTIONS.0 | Self::DATE.0
-            | Self::BIGINT.0 | Self::JSON.0 | Self::PROMISE_ASYNC.0 | Self::SHADOW_REALM.0,
+        Self::REGEXP.0
+            | Self::TYPED_MEMORY.0
+            | Self::COLLECTIONS.0
+            | Self::DATE.0
+            | Self::BIGINT.0
+            | Self::JSON.0
+            | Self::PROMISE_ASYNC.0
+            | Self::SHADOW_REALM.0,
     );
 
     pub const fn from_bits(bits: u32) -> Self {
@@ -43,7 +49,6 @@ impl BuiltinFamilies {
     pub const fn contains(self, family: Self) -> bool {
         self.0 & family.0 == family.0
     }
-
 }
 
 /// A realm installer: it defines the family's globals, constructors and prototypes.
@@ -112,7 +117,10 @@ fn install_shadow_realm(vm: &mut Vm, program: &ResidualProgram) -> Result<(), Js
 /// The installers the generated catalog names when its program reaches a family: naming one
 /// is what links its code.
 pub mod installers {
-    use super::{install_collections, install_date, install_json, install_promise, install_regexp, install_shadow_realm, install_typed_memory, Installer};
+    use super::{
+        Installer, install_collections, install_date, install_json, install_promise,
+        install_regexp, install_shadow_realm, install_typed_memory,
+    };
 
     pub const REGEXP: Installer = install_regexp;
     pub const TYPED_MEMORY: Installer = install_typed_memory;
@@ -126,21 +134,39 @@ pub mod installers {
 impl Vm {
     /// The family's global and intrinsic symbols, after every family has installed: each
     /// family's post-installation links run only where it installed.
-    pub(super) fn install_family_symbols(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(super) fn install_family_symbols(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         if self.builtins.collections.is_some() {
             let native_map = self.native_value(Native::Map);
             let native_set = self.native_value(Native::Set);
-            self.install_collection_symbols(native_map, self.map_proto, native_set, self.set_proto, self.weak_map_proto, self.weak_set_proto)?;
+            self.install_collection_symbols(
+                native_map,
+                self.map_proto,
+                native_set,
+                self.set_proto,
+                self.weak_map_proto,
+                self.weak_set_proto,
+            )?;
         }
         if self.builtins.typed_memory.is_some() {
             self.install_typed_array_iterator_symbol(program)?;
             let native_typed_array = self.native_value(Native::TypedArray);
-            self.install_typed_array_species(native_typed_array, self.typed_array_proto, self.realm.globals)?;
+            self.install_typed_array_species(
+                native_typed_array,
+                self.typed_array_proto,
+                self.realm.globals,
+            )?;
             self.install_array_buffer_species()?;
         }
         if self.builtins.regexp.is_some() {
             let native_reg_exp = self.native_value(Native::RegExp);
-            self.install_regexp_symbol_properties(native_reg_exp, self.regexp_proto, self.realm.globals)?;
+            self.install_regexp_symbol_properties(
+                native_reg_exp,
+                self.regexp_proto,
+                self.realm.globals,
+            )?;
         }
         if self.builtins.shadow_realm.is_some() {
             self.install_shadow_realm_tag(self.shadow_realm_proto)?;

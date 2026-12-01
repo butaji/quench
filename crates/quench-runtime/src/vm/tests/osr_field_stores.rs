@@ -57,15 +57,33 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
 
-    assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
-    assert_eq!(compiled_output.borrow().as_slice(), ["162010 10 10 true 10 5 3"]);
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        ["162010 10 10 true 10 5 3"]
+    );
     let osr = main_osr(&compiled, function_id);
-    assert!(osr.currently_compiled_sites > 0, "field-store loop did not compile: {osr:?}");
-    assert!(osr.native_region_runs > 0, "field-store loop never ran natively: {osr:?}");
+    assert!(
+        osr.currently_compiled_sites > 0,
+        "field-store loop did not compile: {osr:?}"
+    );
+    assert!(
+        osr.native_region_runs > 0,
+        "field-store loop never ran natively: {osr:?}"
+    );
     let reference_id = function_named(&program, "fillReference");
     let reference_osr = main_osr(&compiled, reference_id);
-    assert!(reference_osr.currently_compiled_sites > 0, "reference field-store loop did not compile: {reference_osr:?}");
-    assert!(reference_osr.native_region_runs > 0, "reference field-store loop never ran natively: {reference_osr:?}");
+    assert!(
+        reference_osr.currently_compiled_sites > 0,
+        "reference field-store loop did not compile: {reference_osr:?}"
+    );
+    assert!(
+        reference_osr.native_region_runs > 0,
+        "reference field-store loop never ran natively: {reference_osr:?}"
+    );
 }
 
 #[test]
@@ -127,8 +145,15 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
       print(total + ' ' + reads + ' ' + writes + ' ' + value + ' ' + aliased.value);
     "#;
     let program = Engine::specialize(source, "osr-field-cell.js").unwrap();
-    let id = program.functions.iter().position(|body| body.header().name
-        .is_some_and(|atom| &program.atoms[atom as usize] == "update")).unwrap();
+    let id = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "update")
+        })
+        .unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     let mut oracle = Vm::new(TestHost::writing_to(interpreted.clone()));
     oracle.set_execution_mode(crate::ExecutionMode::Interpreted);
@@ -140,10 +165,19 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
-    let views = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-    let diagnostics = views.get(id).and_then(super::super::program_store::derived_lane_view)
-        .unwrap().osr_diagnostics();
-    assert!(diagnostics.native_region_runs > 0, "mutable field stayed in the lane: {diagnostics:?}");
+    let views = vm
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap();
+    let diagnostics = views
+        .get(id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .unwrap()
+        .osr_diagnostics();
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "mutable field stayed in the lane: {diagnostics:?}"
+    );
 }
 
 #[test]
@@ -176,12 +210,19 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
     "#;
     let program = Engine::specialize(source, "osr-dynamic-store.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
     let expected = interpreted.borrow().clone();
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "walk"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "walk")
+        })
         .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
@@ -195,6 +236,9 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
             continue;
         }
         let osr = main_osr(&compiled, function_id);
-        assert!(osr.native_region_runs > 0, "no native walk under {policy:?}: {osr:?}");
+        assert!(
+            osr.native_region_runs > 0,
+            "no native walk under {policy:?}: {osr:?}"
+        );
     }
 }

@@ -95,16 +95,24 @@ impl Vm {
         source: &str,
         nodes: &StaticModuleNodes,
     ) -> Result<Option<ModuleSource>, JsError> {
-        let node = nodes.get(&crate::module_identity::normalize(std::path::Path::new(&module.name))).cloned();
+        let node = nodes
+            .get(&crate::module_identity::normalize(std::path::Path::new(
+                &module.name,
+            )))
+            .cloned();
         if let Some(node) = &node
             && let Some(name) = node.dependencies.borrow().get(source)
-            && nodes.contains_key(&crate::module_identity::normalize(std::path::Path::new(name)))
+            && nodes.contains_key(&crate::module_identity::normalize(std::path::Path::new(
+                name,
+            )))
         {
             return Ok(Some(ModuleSource::text(name.clone(), "")));
         }
         let dependency = self.static_module_dependency(p, &module.name, source)?;
         if let (Some(node), Some(dependency)) = (&node, &dependency) {
-            node.dependencies.borrow_mut().insert(source.to_owned(), dependency.name.clone());
+            node.dependencies
+                .borrow_mut()
+                .insert(source.to_owned(), dependency.name.clone());
         }
         Ok(dependency)
     }
@@ -161,9 +169,15 @@ impl Vm {
             };
             let position = index.dependencies.len();
             for name in names.iter() {
-                index.exporters.entry(name.clone()).or_default().push(position);
+                index
+                    .exporters
+                    .entry(name.clone())
+                    .or_default()
+                    .push(position);
             }
-            index.dependencies.push(ModuleSource::text(dependency.name, ""));
+            index
+                .dependencies
+                .push(ModuleSource::text(dependency.name, ""));
         }
         let index = complete.then(|| Rc::new(index));
         Ok(node.stars.get_or_init(|| index).clone())
@@ -194,7 +208,13 @@ impl Vm {
                 ));
             }
             Some(StaticExportSite::Reexport(index)) => {
-                return self.resolve_reexport(p, module, &node.reexports[index], nodes, resolve_set);
+                return self.resolve_reexport(
+                    p,
+                    module,
+                    &node.reexports[index],
+                    nodes,
+                    resolve_set,
+                );
             }
             None => {}
         }
@@ -219,7 +239,9 @@ impl Vm {
         resolve_set: &mut StaticModuleResolveSet,
     ) -> Result<StaticModuleResolution, JsError> {
         match reexport {
-            crate::compile::StaticModuleReexport::Named { source, imported, .. } => {
+            crate::compile::StaticModuleReexport::Named {
+                source, imported, ..
+            } => {
                 let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
                 else {
                     return Ok(StaticModuleResolution::Missing);
@@ -244,8 +266,7 @@ impl Vm {
         source: &String,
         nodes: &mut StaticModuleNodes,
     ) -> Result<StaticModuleResolution, JsError> {
-        let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
-        else {
+        let Some(dependency) = self.static_node_dependency(p, module, source, nodes)? else {
             return Ok(StaticModuleResolution::Missing);
         };
         if let Some(namespace) = self.cached_dependency_namespace(&dependency) {
@@ -253,12 +274,8 @@ impl Vm {
                 namespace,
             )));
         }
-        let Some(names) = self.static_module_export_names(
-            p,
-            &dependency,
-            nodes,
-            &mut FxHashSet::default(),
-        )?
+        let Some(names) =
+            self.static_module_export_names(p, &dependency, nodes, &mut FxHashSet::default())?
         else {
             return Ok(StaticModuleResolution::Unsupported);
         };
@@ -302,15 +319,17 @@ impl Vm {
     /// The namespace a dependency's record already holds, when it has one.
     fn cached_dependency_namespace(&self, dependency: &ModuleSource) -> Option<Value> {
         let key = module_cache_key(&dependency.name, "javascript");
-        self.realm.promise.modules.get(&key).and_then(|record| {
-            match record.outcome {
+        self.realm
+            .promise
+            .modules
+            .get(&key)
+            .and_then(|record| match record.outcome {
                 ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace) => {
                     Some(namespace)
                 }
                 ModuleOutcome::Pending(_) => record.pending_namespace(),
                 ModuleOutcome::Errored(_) => None,
-            }
-        })
+            })
     }
 
     /// The star modules that can provide `name`, in source order: those GetExportedNames finds
@@ -328,7 +347,10 @@ impl Vm {
                 .exporters
                 .get(name)
                 .map_or_else(Vec::new, |positions| {
-                    positions.iter().map(|&position| index.dependencies[position].clone()).collect()
+                    positions
+                        .iter()
+                        .map(|&position| index.dependencies[position].clone())
+                        .collect()
                 }),
             None => {
                 let mut candidates = Vec::new();
@@ -336,7 +358,8 @@ impl Vm {
                     let crate::compile::StaticModuleReexport::Star { source } = reexport else {
                         continue;
                     };
-                    let Some(dependency) = self.static_node_dependency(p, module, source, nodes)? else {
+                    let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
+                    else {
                         return Ok(None);
                     };
                     if !self
@@ -387,7 +410,10 @@ impl Vm {
         ))
     }
 
-    pub(in crate::vm) fn cached_static_exports(&self, namespace: Value) -> Option<Vec<(String, StaticModuleValue)>> {
+    pub(in crate::vm) fn cached_static_exports(
+        &self,
+        namespace: Value,
+    ) -> Option<Vec<(String, StaticModuleValue)>> {
         let object = self.object_data(namespace)?;
         let bindings = object
             .module_bindings()

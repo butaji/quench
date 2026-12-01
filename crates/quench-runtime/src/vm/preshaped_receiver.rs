@@ -112,7 +112,12 @@ impl PreshapedReceiver {
 
     /// An entry that gives the receiver nothing.
     fn none(constructor: Value, start: u32) -> Self {
-        Self { constructor, start, shape: start, ..Self::EMPTY }
+        Self {
+            constructor,
+            start,
+            shape: start,
+            ..Self::EMPTY
+        }
     }
 }
 
@@ -177,7 +182,13 @@ impl Vm {
     /// learned to reach (`reserve_learned_receiver`); a constructor with no layout leaves its
     /// shape as it is.
     #[inline]
-    pub(super) fn preshape_receiver(&mut self, this: Value, start: u32, constructor: Value, new_target: Value) {
+    pub(super) fn preshape_receiver(
+        &mut self,
+        this: Value,
+        start: u32,
+        constructor: Value,
+        new_target: Value,
+    ) {
         let index = PreshapedReceiver::index(constructor, start);
         let entry = &self.preshaped_receivers[index];
         if entry.constructor != constructor || entry.start != start {
@@ -192,7 +203,8 @@ impl Vm {
             // Storage sized for the whole layout at once: no inline-to-arena move or regrowth
             // as the fields arrive.
             let entry = &self.preshaped_receivers[index];
-            self.heap.initialize_object_properties(this, entry.shape, &entry.values[..len]);
+            self.heap
+                .initialize_object_properties(this, entry.shape, &entry.values[..len]);
         }
         // As each add would (`create_shape_data_property`), though a fresh receiver is no
         // prototype any cached method was found on.
@@ -236,7 +248,14 @@ impl Vm {
         };
         let entry = &self.preshaped_receivers[index];
         let heap = &mut self.heap;
-        (0..usize::from(entry.len)).all(|slot| heap.record_property_append_reserved(record_id, slot, entry.values[slot], entry.shapes[slot]))
+        (0..usize::from(entry.len)).all(|slot| {
+            heap.record_property_append_reserved(
+                record_id,
+                slot,
+                entry.values[slot],
+                entry.shapes[slot],
+            )
+        })
     }
 
     /// Gives `this`, a just-allocated receiver of a construction with `new_target` that no code
@@ -246,7 +265,12 @@ impl Vm {
     /// first learns from the previous receiver. Its shape and properties stay as they are (still
     /// none: the layout is given after); whether the run was reserved.
     #[inline]
-    fn reserve_learned_receiver(&mut self, this: Value, new_target: Value, preshaped: usize) -> bool {
+    fn reserve_learned_receiver(
+        &mut self,
+        this: Value,
+        new_target: Value,
+        preshaped: usize,
+    ) -> bool {
         let index = LearnedReceiver::index(new_target);
         let mut entry = self.learned_receivers[index];
         if entry.new_target != new_target || entry.samples < LEARNED_SAMPLES {
@@ -256,7 +280,10 @@ impl Vm {
         if slots <= INLINE_PROPERTY_COUNT.max(preshaped) {
             return false;
         }
-        if self.heap.reserve_receiver_run(this, entry.template, entry.header, slots) {
+        if self
+            .heap
+            .reserve_receiver_run(this, entry.template, entry.header, slots)
+        {
             return true;
         }
         self.reserve_learned_template(index, this, slots)
@@ -268,7 +295,9 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn reserve_learned_template(&mut self, index: usize, this: Value, slots: usize) -> bool {
-        let Some(data) = self.object_data(this) else { return false };
+        let Some(data) = self.object_data(this) else {
+            return false;
+        };
         let (layout, prototype, shape) = (data.layout_id(), data.proto(), data.shape());
         if layout == self.learned_receivers[index].template
             || data.inline_properties().is_none()
@@ -293,15 +322,27 @@ impl Vm {
     /// count and the next ones raise it, so the count follows what the constructor builds now.
     #[cold]
     #[inline(never)]
-    fn sample_learned_receiver(&mut self, index: usize, this: Value, new_target: Value) -> LearnedReceiver {
+    fn sample_learned_receiver(
+        &mut self,
+        index: usize,
+        this: Value,
+        new_target: Value,
+    ) -> LearnedReceiver {
         let mut entry = self.learned_receivers[index];
         if entry.new_target != new_target {
-            entry = LearnedReceiver { new_target, ..LearnedReceiver::EMPTY };
+            entry = LearnedReceiver {
+                new_target,
+                ..LearnedReceiver::EMPTY
+            };
         }
         let last = std::mem::replace(&mut entry.last, this);
         if let Some(observed) = self.receiver_storage_len(last) {
             let observed = observed.min(LEARNED_SLOTS_MAX) as u8;
-            entry.slots = if entry.samples == 0 { observed } else { entry.slots.max(observed) };
+            entry.slots = if entry.samples == 0 {
+                observed
+            } else {
+                entry.slots.max(observed)
+            };
             entry.samples += 1;
         }
         self.learned_receivers[index] = entry;
@@ -355,7 +396,11 @@ impl Vm {
     #[inline(never)]
     fn derive_preshaped_receiver(&mut self, constructor: Value, start: u32) -> PreshapedReceiver {
         let none = PreshapedReceiver::none(constructor, start);
-        let Some(FunctionRecord { kind: FunctionKind::User(program_id, id), .. }) = self.heap.function(constructor) else {
+        let Some(FunctionRecord {
+            kind: FunctionKind::User(program_id, id),
+            ..
+        }) = self.heap.function(constructor)
+        else {
             return none;
         };
         let (program_id, id) = (*program_id, *id);
@@ -363,20 +408,33 @@ impl Vm {
             return none;
         }
         let fields = {
-            let Some(program) = self.programs.residual(program_id) else { return none };
-            let Some(body) = program.function_get(id as usize) else { return none };
+            let Some(program) = self.programs.residual(program_id) else {
+                return none;
+            };
+            let Some(body) = program.function_get(id as usize) else {
+                return none;
+            };
             // A derived constructor binds no receiver of its own; its base's construction makes it.
             if !body.is_class_constructor || body.derived_constructor {
                 return none;
             }
             let declared = program.declared_types.as_deref();
             let class_start = body.source_span.map(|span| span.start);
-            let seed = |name: &str| declared_slot_seed(declared.zip(class_start).and_then(|(declared, class)| declared.declared_field(class, name)));
+            let seed = |name: &str| {
+                declared_slot_seed(
+                    declared
+                        .zip(class_start)
+                        .and_then(|(declared, class)| declared.declared_field(class, name)),
+                )
+            };
             if !body.constant_fields.is_empty() {
-                let mut fields = Vec::with_capacity(body.constant_fields.len().min(PRESHAPED_FIELDS));
+                let mut fields =
+                    Vec::with_capacity(body.constant_fields.len().min(PRESHAPED_FIELDS));
                 for field in body.constant_fields.iter().take(PRESHAPED_FIELDS) {
                     // A program's atom ids are the VM's: the defines name these very atoms.
-                    let Some(name) = program.atoms.get(field.atom as usize) else { return none };
+                    let Some(name) = program.atoms.get(field.atom as usize) else {
+                        return none;
+                    };
                     if let FieldConstant::String(text) = field.value
                         && program.atoms.get(text as usize).is_none()
                     {
@@ -386,11 +444,25 @@ impl Vm {
                 }
                 fields
             } else {
-                let Some(names) = declared.zip(class_start).and_then(|(declared, class)| declared.declared_layout(class)) else { return none };
+                let Some(names) = declared
+                    .zip(class_start)
+                    .and_then(|(declared, class)| declared.declared_layout(class))
+                else {
+                    return none;
+                };
                 if names.is_empty() || names.len() > PRESHAPED_FIELDS {
                     return none;
                 }
-                names.iter().map(|name| (LayoutName::Text(name.clone()), FieldConstant::Undefined, seed(&**name))).collect::<Vec<_>>()
+                names
+                    .iter()
+                    .map(|name| {
+                        (
+                            LayoutName::Text(name.clone()),
+                            FieldConstant::Undefined,
+                            seed(&**name),
+                        )
+                    })
+                    .collect::<Vec<_>>()
             }
         };
         let mut entry = none;
@@ -404,7 +476,9 @@ impl Vm {
                 return none;
             }
             shape = self.transition_shape(shape, atom);
-            if self.shape_is_dictionary(shape) || self.shapes[shape as usize].storage_len() != slot + 1 {
+            if self.shape_is_dictionary(shape)
+                || self.shapes[shape as usize].storage_len() != slot + 1
+            {
                 return none;
             }
             let initial = self.field_constant_value(value);

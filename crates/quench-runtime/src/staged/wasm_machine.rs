@@ -5,18 +5,18 @@
 //! `ConcreteInstance` adds the globals over borrowed cells, which the interpreter's global steps
 //! and the tests of the tier's instance primitives run.
 
-use super::wasm_concrete::scalar_stage;
 use super::wasm_call::WasmTable;
+use super::wasm_concrete::scalar_stage;
 use super::wasm_instance::{Storage, WasmInstance};
 #[cfg(not(stencil_build))]
 use super::wasm_memory::WasmMemoryPair;
 use super::wasm_memory::{Access, WasmMemory, WasmMemoryWrite};
+use crate::Value;
 use crate::heap::TableTarget;
+use crate::wasm::V128_BYTES;
 #[cfg(not(stencil_build))]
 use crate::wasm::memory::MemoryStorage;
 use crate::wasm::memory::checked_range;
-use crate::wasm::V128_BYTES;
-use crate::Value;
 
 /// A stage over a linear memory's bytes, which it reads.
 pub(crate) struct ConcreteBytes<'a> {
@@ -95,7 +95,11 @@ impl WasmTable for ConcreteTable<'_> {
         expected: u64,
         otherwise: impl FnOnce(&mut Self) -> Result<u64, Self::Exit>,
     ) -> Result<u64, Self::Exit> {
-        if signature == expected { Ok(1) } else { otherwise(self) }
+        if signature == expected {
+            Ok(1)
+        } else {
+            otherwise(self)
+        }
     }
 }
 

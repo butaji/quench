@@ -3,69 +3,74 @@
 //! readable/writable pair a compression stream wraps around a zlib stream.
 
 use super::readable::field::{CLOSED, CONTROLLER, PROMISE};
-use super::readable::{self, new_request, ReadSteps};
+use super::readable::{self, ReadSteps, new_request};
 use super::writable::{self, field::READY};
 use super::{
-    arg, deferred, fail, flag, get, is_nullish, is_undefined, literal, put, put_flag, record, resolved_undefined,
-    settle_undefined, slots, state_of, throw, then, Brand, Context, Done, Outcome, WebError,
+    Brand, Context, Done, Outcome, WebError, arg, deferred, fail, flag, get, is_nullish,
+    is_undefined, literal, put, put_flag, record, resolved_undefined, settle_undefined, slots,
+    state_of, then, throw,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::stream_shared_vm::{destroy::destroyer, utils};
 use quench_runtime::{RootId, RootedError};
 
-members!(Member, "webAdapters", [
-    ReadableToWeb,
-    ReadableFromWeb,
-    WritableToWeb,
-    WritableFromWeb,
-    DuplexToWeb,
-    DuplexFromWeb,
-    // newReadableStreamFromStreamReadable
-    SourceStart,
-    SourcePull,
-    SourceCancel,
-    SourceData,
-    SourceFinished,
-    // newWritableStreamFromStreamWritable
-    SinkStart,
-    SinkWrite,
-    SinkAbort,
-    SinkClose,
-    SinkDrain,
-    SinkFinished,
-    SinkBackpressureFulfilled,
-    SinkBackpressureRejected,
-    // newStreamReadableFromReadableStream and the readable side of a duplex
-    NodeRead,
-    NodeReadResult,
-    NodeReadFailed,
-    NodeReaderClosed,
-    NodeReaderFailed,
-    // newStreamWritableFromWritableStream and the writable side of a duplex
-    NodeWrite,
-    NodeWritev,
-    NodeFinal,
-    NodeWriteReady,
-    NodeWritevReady,
-    NodeWriteDone,
-    NodeWritevDone,
-    NodeWriterClosed,
-    NodeWriterFailed,
-    NodeDestroy,
-    NodeDestroyDone,
-    NodeDestroyLater,
-    NodeThrowLater,
-    Ignore,
-    // pipeline's pumpToWeb
-    PumpResult,
-    PumpSyncValue,
-    PumpReady,
-    PumpDrained,
-    PumpClosed,
-    PumpFailed,
-    PumpAborted,
-    PumpAbortFailed,
-]);
+members!(
+    Member,
+    "webAdapters",
+    [
+        ReadableToWeb,
+        ReadableFromWeb,
+        WritableToWeb,
+        WritableFromWeb,
+        DuplexToWeb,
+        DuplexFromWeb,
+        // newReadableStreamFromStreamReadable
+        SourceStart,
+        SourcePull,
+        SourceCancel,
+        SourceData,
+        SourceFinished,
+        // newWritableStreamFromStreamWritable
+        SinkStart,
+        SinkWrite,
+        SinkAbort,
+        SinkClose,
+        SinkDrain,
+        SinkFinished,
+        SinkBackpressureFulfilled,
+        SinkBackpressureRejected,
+        // newStreamReadableFromReadableStream and the readable side of a duplex
+        NodeRead,
+        NodeReadResult,
+        NodeReadFailed,
+        NodeReaderClosed,
+        NodeReaderFailed,
+        // newStreamWritableFromWritableStream and the writable side of a duplex
+        NodeWrite,
+        NodeWritev,
+        NodeFinal,
+        NodeWriteReady,
+        NodeWritevReady,
+        NodeWriteDone,
+        NodeWritevDone,
+        NodeWriterClosed,
+        NodeWriterFailed,
+        NodeDestroy,
+        NodeDestroyDone,
+        NodeDestroyLater,
+        NodeThrowLater,
+        Ignore,
+        // pipeline's pumpToWeb
+        PumpResult,
+        PumpSyncValue,
+        PumpReady,
+        PumpDrained,
+        PumpClosed,
+        PumpFailed,
+        PumpAborted,
+        PumpAbortFailed,
+    ]
+);
 
 /// The adapters' closure state.
 mod field {
@@ -87,7 +92,14 @@ use field::*;
 
 /// The `code`s of zlib failures (`ZLIB_FAILURES`): the negative zlib and brotli results and
 /// `Z_NEED_DICT`.
-const ZLIB_FAILURES: [&str; 6] = ["Z_NEED_DICT", "Z_ERRNO", "Z_STREAM_ERROR", "Z_DATA_ERROR", "Z_MEM_ERROR", "Z_BUF_ERROR"];
+const ZLIB_FAILURES: [&str; 6] = [
+    "Z_NEED_DICT",
+    "Z_ERRNO",
+    "Z_STREAM_ERROR",
+    "Z_DATA_ERROR",
+    "Z_MEM_ERROR",
+    "Z_BUF_ERROR",
+];
 const ZLIB_VERSION_ERROR: &str = "Z_VERSION_ERROR";
 const BROTLI_ERROR_PREFIX: &str = "BROTLI_DECODER_ERROR_";
 
@@ -115,11 +127,16 @@ fn known_internal_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
         return Ok(cause);
     }
     let code = get(c, cause, "code")?;
-    let Some(code) = c.string_text(code)? else { return Ok(cause) };
+    let Some(code) = c.string_text(code)? else {
+        return Ok(cause);
+    };
     if code == crate::modules::codes::STREAM_PREMATURE_CLOSE {
         return crate::modules::stream_shared_vm::errors::abort_error(c, Some(cause));
     }
-    if ZLIB_FAILURES.contains(&code.as_str()) || code == ZLIB_VERSION_ERROR || code.starts_with(BROTLI_ERROR_PREFIX) {
+    if ZLIB_FAILURES.contains(&code.as_str())
+        || code == ZLIB_VERSION_ERROR
+        || code.starts_with(BROTLI_ERROR_PREFIX)
+    {
         let global = c.global_root()?;
         let type_error = get(c, global, "TypeError")?;
         let options = literal(c, &["cause"], &[cause])?;
@@ -181,9 +198,18 @@ fn high_water_strategy(c: &mut Context<'_>, brand: Brand, high_water_mark: RootI
 
 /// `newReadableStreamFromStreamReadable(streamReadable, options)`.
 pub(crate) fn readable_from_node(c: &mut Context<'_>, node: RootId, options: RootId) -> Outcome {
-    let state_object = if is_nullish(c, node) { c.undefined() } else { get(c, node, "_readableState")? };
+    let state_object = if is_nullish(c, node) {
+        c.undefined()
+    } else {
+        get(c, node, "_readableState")?
+    };
     if !c.is_object_rooted(state_object)? || is_nullish(c, state_object) {
-        let error = crate::modules::util_shared_vm::argument_type_error_with_expected(c, node, "streamReadable", "an stream.Readable")?;
+        let error = crate::modules::util_shared_vm::argument_type_error_with_expected(
+            c,
+            node,
+            "streamReadable",
+            "an stream.Readable",
+        )?;
         return Err(error);
     }
     stream_module(c)?;
@@ -210,7 +236,15 @@ pub(crate) fn readable_from_node(c: &mut Context<'_>, node: RootId, options: Roo
     put(c, state, CLEANUP, cleanup)?;
     let data = function(c, Member::SourceData, "onData", &[state])?;
     on(c, node, "data", data)?;
-    let source = methods(c, state, &[("start", Member::SourceStart), ("pull", Member::SourcePull), ("cancel", Member::SourceCancel)])?;
+    let source = methods(
+        c,
+        state,
+        &[
+            ("start", Member::SourceStart),
+            ("pull", Member::SourcePull),
+            ("cancel", Member::SourceCancel),
+        ],
+    )?;
     construct_web(c, Brand::ReadableStream, &[source, strategy])
 }
 
@@ -222,7 +256,12 @@ pub(crate) fn writable_from_node(c: &mut Context<'_>, node: RootId) -> Outcome {
         c.is_callable_rooted(write)? && c.is_callable_rooted(listen)?
     };
     if !valid {
-        let error = crate::modules::util_shared_vm::argument_type_error_with_expected(c, node, "streamWritable", "an stream.Writable")?;
+        let error = crate::modules::util_shared_vm::argument_type_error_with_expected(
+            c,
+            node,
+            "streamWritable",
+            "an stream.Writable",
+        )?;
         return Err(error);
     }
     stream_module(c)?;
@@ -245,20 +284,36 @@ pub(crate) fn writable_from_node(c: &mut Context<'_>, node: RootId) -> Outcome {
     let sink = methods(
         c,
         state,
-        &[("start", Member::SinkStart), ("write", Member::SinkWrite), ("abort", Member::SinkAbort), ("close", Member::SinkClose)],
+        &[
+            ("start", Member::SinkStart),
+            ("write", Member::SinkWrite),
+            ("abort", Member::SinkAbort),
+            ("close", Member::SinkClose),
+        ],
     )?;
     construct_web(c, Brand::WritableStream, &[sink, strategy])
 }
 
 /// `newReadableWritablePairFromDuplex(duplex)`: the `(readable, writable)` web streams.
-pub(crate) fn pair_from_duplex(c: &mut Context<'_>, duplex: RootId) -> Result<(RootId, RootId), RootedError> {
+pub(crate) fn pair_from_duplex(
+    c: &mut Context<'_>,
+    duplex: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let has_states = !is_nullish(c, duplex) && {
         let writable_state = get(c, duplex, "_writableState")?;
         let readable_state = get(c, duplex, "_readableState")?;
-        c.is_object_rooted(writable_state)? && !is_nullish(c, writable_state) && c.is_object_rooted(readable_state)? && !is_nullish(c, readable_state)
+        c.is_object_rooted(writable_state)?
+            && !is_nullish(c, writable_state)
+            && c.is_object_rooted(readable_state)?
+            && !is_nullish(c, readable_state)
     };
     if !has_states {
-        let error = crate::modules::util_shared_vm::argument_type_error_with_expected(c, duplex, "duplex", "an stream.Duplex")?;
+        let error = crate::modules::util_shared_vm::argument_type_error_with_expected(
+            c,
+            duplex,
+            "duplex",
+            "an stream.Duplex",
+        )?;
         return Err(error);
     }
     stream_module(c)?;
@@ -282,7 +337,10 @@ pub(crate) fn pair_from_duplex(c: &mut Context<'_>, duplex: RootId) -> Result<(R
 }
 
 fn validate_boolean(c: &mut Context<'_>, value: RootId, name: &str) -> Done {
-    if c.rooted_value(value).and_then(|value| value.as_bool()).is_none() {
+    if c.rooted_value(value)
+        .and_then(|value| value.as_bool())
+        .is_none()
+    {
         return Err(throw(c, WebError::ArgType(name, "boolean", value)));
     }
     Ok(())
@@ -291,7 +349,11 @@ fn validate_boolean(c: &mut Context<'_>, value: RootId, name: &str) -> Done {
 /// An option of `options`, or `default` when it is `undefined`.
 fn option_or(c: &mut Context<'_>, options: RootId, name: &str, default: bool) -> Outcome {
     let value = get(c, options, name)?;
-    Ok(if is_undefined(c, value) { c.boolean(default) } else { value })
+    Ok(if is_undefined(c, value) {
+        c.boolean(default)
+    } else {
+        value
+    })
 }
 
 fn validate_encoding(c: &mut Context<'_>, encoding: RootId) -> Done {
@@ -310,7 +372,14 @@ fn validate_encoding(c: &mut Context<'_>, encoding: RootId) -> Done {
 }
 
 /// The options a Node stream wrapping a web stream is constructed with.
-fn node_options(c: &mut Context<'_>, state: RootId, options: RootId, names: &'static [&'static str], values: &[RootId], handlers: &[(&str, Member)]) -> Outcome {
+fn node_options(
+    c: &mut Context<'_>,
+    state: RootId,
+    options: RootId,
+    names: &'static [&'static str],
+    values: &[RootId],
+    handlers: &[(&str, Member)],
+) -> Outcome {
     let object = literal(c, names, values)?;
     for name in ["highWaterMark", "signal"] {
         let value = get(c, options, name)?;
@@ -336,7 +405,10 @@ fn options_object(c: &mut Context<'_>, args: &[RootId], index: usize) -> Outcome
 fn node_readable_from_web(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let web = arg(c, args, 0);
     let Some(stream) = state_of(c, web, Brand::ReadableStream)? else {
-        return Err(throw(c, WebError::ArgType("readableStream", "ReadableStream", web)));
+        return Err(throw(
+            c,
+            WebError::ArgType("readableStream", "ReadableStream", web),
+        ));
     };
     let options = options_object(c, args, 1)?;
     let encoding = get(c, options, "encoding")?;
@@ -351,7 +423,8 @@ fn node_readable_from_web(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
         c,
         state,
         options,
-        &["objectMode", "encoding"], &[object_mode, encoding],
+        &["objectMode", "encoding"],
+        &[object_mode, encoding],
         &[("read", Member::NodeRead), ("destroy", Member::NodeDestroy)],
     )?;
     let readable_class = class(c, "Readable")?;
@@ -379,7 +452,10 @@ fn watch_writer(c: &mut Context<'_>, state: RootId, writer: RootId) -> Done {
 fn node_writable_from_web(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let web = arg(c, args, 0);
     let Some(stream) = state_of(c, web, Brand::WritableStream)? else {
-        return Err(throw(c, WebError::ArgType("writableStream", "WritableStream", web)));
+        return Err(throw(
+            c,
+            WebError::ArgType("writableStream", "WritableStream", web),
+        ));
     };
     let options = options_object(c, args, 1)?;
     let decode_strings = option_or(c, options, "decodeStrings", true)?;
@@ -389,15 +465,26 @@ fn node_writable_from_web(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let writer = writable::writer(c, stream)?;
     let state = record(c, &[WRITER], &[writer])?;
     put_flag(c, state, WRITABLE_CLOSED, false)?;
-    put_flag(c, state, OBJECT_MODE, c.rooted_value(object_mode).and_then(|v| v.as_bool()) == Some(true))?;
+    put_flag(
+        c,
+        state,
+        OBJECT_MODE,
+        c.rooted_value(object_mode).and_then(|v| v.as_bool()) == Some(true),
+    )?;
     let decode = c.truthy_rooted(decode_strings)?;
     put_flag(c, state, DECODE_STRINGS, decode)?;
     let node_options = node_options(
         c,
         state,
         options,
-        &["objectMode", "decodeStrings"], &[object_mode, decode_strings],
-        &[("writev", Member::NodeWritev), ("write", Member::NodeWrite), ("destroy", Member::NodeDestroy), ("final", Member::NodeFinal)],
+        &["objectMode", "decodeStrings"],
+        &[object_mode, decode_strings],
+        &[
+            ("writev", Member::NodeWritev),
+            ("write", Member::NodeWrite),
+            ("destroy", Member::NodeDestroy),
+            ("final", Member::NodeFinal),
+        ],
     )?;
     let writable_class = class(c, "Writable")?;
     let node = c.construct_rooted(writable_class, writable_class, &[node_options])?;
@@ -409,15 +496,25 @@ fn node_writable_from_web(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
 /// `newStreamDuplexFromReadableWritablePair(pair, options)`.
 fn duplex_from_pair(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let pair = arg(c, args, 0);
-    let pair = if is_undefined(c, pair) { c.object_rooted()? } else { pair };
+    let pair = if is_undefined(c, pair) {
+        c.object_rooted()?
+    } else {
+        pair
+    };
     super::validate_dictionary(c, pair, "pair", super::Dictionary::Plain)?;
     let readable_web = get(c, pair, "readable")?;
     let writable_web = get(c, pair, "writable")?;
     let Some(readable_stream) = state_of(c, readable_web, Brand::ReadableStream)? else {
-        return Err(throw(c, WebError::ArgType("pair.readable", "ReadableStream", readable_web)));
+        return Err(throw(
+            c,
+            WebError::ArgType("pair.readable", "ReadableStream", readable_web),
+        ));
     };
     let Some(writable_stream) = state_of(c, writable_web, Brand::WritableStream)? else {
-        return Err(throw(c, WebError::ArgType("pair.writable", "WritableStream", writable_web)));
+        return Err(throw(
+            c,
+            WebError::ArgType("pair.writable", "WritableStream", writable_web),
+        ));
     };
     let options = options_object(c, args, 1)?;
     let allow_half_open = option_or(c, options, "allowHalfOpen", false)?;
@@ -432,14 +529,20 @@ fn duplex_from_pair(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let state = record(c, &[WRITER, READER], &[writer, reader])?;
     put_flag(c, state, WRITABLE_CLOSED, false)?;
     put_flag(c, state, READABLE_CLOSED, false)?;
-    put_flag(c, state, OBJECT_MODE, c.rooted_value(object_mode).and_then(|v| v.as_bool()) == Some(true))?;
+    put_flag(
+        c,
+        state,
+        OBJECT_MODE,
+        c.rooted_value(object_mode).and_then(|v| v.as_bool()) == Some(true),
+    )?;
     let decode = c.truthy_rooted(decode_strings)?;
     put_flag(c, state, DECODE_STRINGS, decode)?;
     let node_options = node_options(
         c,
         state,
         options,
-        &["allowHalfOpen", "objectMode", "encoding", "decodeStrings"], &[allow_half_open, object_mode, encoding, decode_strings],
+        &["allowHalfOpen", "objectMode", "encoding", "decodeStrings"],
+        &[allow_half_open, object_mode, encoding, decode_strings],
         &[
             ("writev", Member::NodeWritev),
             ("write", Member::NodeWrite),
@@ -458,10 +561,25 @@ fn duplex_from_pair(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
 
 /// Calls a Node stream callback; a throw destroys the stream on the next tick (or rethrows
 /// there, for `destroy`'s callback).
-fn invoke_callback(c: &mut Context<'_>, state: RootId, callback: RootId, error: RootId, rethrow: bool) -> Done {
+fn invoke_callback(
+    c: &mut Context<'_>,
+    state: RootId,
+    callback: RootId,
+    error: RootId,
+    rethrow: bool,
+) -> Done {
     let undefined = c.undefined();
     if let Err(thrown) = super::attempt(c.call_rooted(callback, undefined, &[error]))? {
-        let task = function(c, if rethrow { Member::NodeThrowLater } else { Member::NodeDestroyLater }, "", &[state, thrown])?;
+        let task = function(
+            c,
+            if rethrow {
+                Member::NodeThrowLater
+            } else {
+                Member::NodeDestroyLater
+            },
+            "",
+            &[state, thrown],
+        )?;
         crate::modules::shared_event_loop::queue_next_tick(c, task, undefined, &[])?;
     }
     Ok(())
@@ -469,18 +587,26 @@ fn invoke_callback(c: &mut Context<'_>, state: RootId, callback: RootId, error: 
 
 /// A string chunk as the writable side converts it (`encoder.encode` or `Buffer.from`).
 fn convert_chunk(c: &mut Context<'_>, state: RootId, chunk: RootId, encoding: RootId) -> Outcome {
-    let is_string = matches!(c.value_type_rooted(chunk), Some(quench_runtime::ValueType::String));
+    let is_string = matches!(
+        c.value_type_rooted(chunk),
+        Some(quench_runtime::ValueType::String)
+    );
     if !is_string || !flag(c, state, DECODE_STRINGS)? || flag(c, state, OBJECT_MODE)? {
         return Ok(chunk);
     }
-    let encoding_text = if is_undefined(c, encoding) { "utf8".to_owned() } else { c.to_string(encoding)?.to_ascii_lowercase() };
+    let encoding_text = if is_undefined(c, encoding) {
+        "utf8".to_owned()
+    } else {
+        c.to_string(encoding)?.to_ascii_lowercase()
+    };
     if matches!(encoding_text.as_str(), "utf8" | "utf-8") {
         let units = c.string_code_units(chunk)?.unwrap_or_default();
         return c.uint8_array_from_rooted(String::from_utf16_lossy(&units).into_bytes());
     }
     let buffer = super::intrinsic(c, super::key::BUFFER)?;
     let bytes = call(c, buffer, "from", &[chunk, encoding])?;
-    let parts = super::view_parts(c, bytes)?.ok_or_else(|| RootedError::host("Buffer.from made no view"))?;
+    let parts = super::view_parts(c, bytes)?
+        .ok_or_else(|| RootedError::host("Buffer.from made no view"))?;
     super::uint8_view(c, parts.buffer, parts.offset, parts.length)
 }
 
@@ -489,7 +615,10 @@ fn writer_write(c: &mut Context<'_>, state: RootId, chunk: RootId) -> Outcome {
     let writer = get(c, state, WRITER)?;
     let stream = get(c, writer, super::readable::field::STREAM)?;
     if is_undefined(c, stream) {
-        return super::rejected_with(c, WebError::InvalidState("Writer is not bound to a WritableStream"));
+        return super::rejected_with(
+            c,
+            WebError::InvalidState("Writer is not bound to a WritableStream"),
+        );
     }
     writable::writer_write(c, writer, chunk)
 }
@@ -503,10 +632,18 @@ fn reader_read(c: &mut Context<'_>, state: RootId) -> Outcome {
     let reader = get(c, state, READER)?;
     let stream = get(c, reader, super::readable::field::STREAM)?;
     if is_undefined(c, stream) {
-        return super::rejected_with(c, WebError::InvalidState("The reader is not attached to a stream"));
+        return super::rejected_with(
+            c,
+            WebError::InvalidState("The reader is not attached to a stream"),
+        );
     }
     let promise = deferred(c)?;
-    let request = new_request(c, ReadSteps::Default, &[PROMISE, crate::modules::keys::KIND], &[promise])?;
+    let request = new_request(
+        c,
+        ReadSteps::Default,
+        &[PROMISE, crate::modules::keys::KIND],
+        &[promise],
+    )?;
     readable::default_reader_read(c, reader, request)?;
     Ok(promise)
 }
@@ -515,7 +652,10 @@ fn writer_close(c: &mut Context<'_>, state: RootId) -> Outcome {
     let writer = get(c, state, WRITER)?;
     let stream = get(c, writer, super::readable::field::STREAM)?;
     if is_undefined(c, stream) {
-        return super::rejected_with(c, WebError::InvalidState("Writer is not bound to a WritableStream"));
+        return super::rejected_with(
+            c,
+            WebError::InvalidState("Writer is not bound to a WritableStream"),
+        );
     }
     if writable::close_queued_or_in_flight(c, stream)? {
         return super::rejected_with(c, WebError::InvalidState("Failure to close WritableStream"));
@@ -523,7 +663,13 @@ fn writer_close(c: &mut Context<'_>, state: RootId) -> Outcome {
     writable::writer_close(c, writer)
 }
 
-fn react(c: &mut Context<'_>, promise: RootId, fulfilled: Member, rejected: Member, captures: &[RootId]) -> Outcome {
+fn react(
+    c: &mut Context<'_>,
+    promise: RootId,
+    fulfilled: Member,
+    rejected: Member,
+    captures: &[RootId],
+) -> Outcome {
     let fulfilled = function(c, fulfilled, "", captures)?;
     let rejected = function(c, rejected, "", captures)?;
     then(c, promise, fulfilled, rejected)
@@ -557,7 +703,10 @@ fn node_destroy(c: &mut Context<'_>, state: RootId, error: RootId, callback: Roo
         let reader = get(c, state, READER)?;
         let stream = get(c, reader, super::readable::field::STREAM)?;
         pending.push(if is_undefined(c, stream) {
-            super::rejected_with(c, WebError::InvalidState("The reader is not attached to a stream"))?
+            super::rejected_with(
+                c,
+                WebError::InvalidState("The reader is not attached to a stream"),
+            )?
         } else {
             readable::cancel(c, stream, error)?
         });
@@ -566,7 +715,13 @@ fn node_destroy(c: &mut Context<'_>, state: RootId, error: RootId, callback: Roo
     let remaining = c.number(pending.len() as f64);
     put(c, captures, "remaining", remaining)?;
     for promise in pending {
-        react(c, promise, Member::NodeDestroyDone, Member::NodeDestroyDone, &[state, captures])?;
+        react(
+            c,
+            promise,
+            Member::NodeDestroyDone,
+            Member::NodeDestroyDone,
+            &[state, captures],
+        )?;
     }
     Ok(())
 }
@@ -659,7 +814,13 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             if accepted {
                 let promise = deferred(c)?;
                 put(c, state, BACKPRESSURE, promise)?;
-                return react(c, promise, Member::SinkBackpressureFulfilled, Member::SinkBackpressureRejected, &[state]);
+                return react(
+                    c,
+                    promise,
+                    Member::SinkBackpressureFulfilled,
+                    Member::SinkBackpressureRejected,
+                    &[state],
+                );
             }
             Ok(c.undefined())
         }
@@ -740,7 +901,13 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
         Member::NodeRead => {
             let [state] = captured(c)?;
             let read = reader_read(c, state)?;
-            react(c, read, Member::NodeReadResult, Member::NodeReadFailed, &[state])?;
+            react(
+                c,
+                read,
+                Member::NodeReadResult,
+                Member::NodeReadFailed,
+                &[state],
+            )?;
             Ok(c.undefined())
         }
         Member::NodeReadResult => {
@@ -748,7 +915,11 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let result = arg(c, args, 0);
             let node = get(c, state, NODE)?;
             let done = get(c, result, "done")?;
-            let value = if c.truthy_rooted(done)? { c.null() } else { get(c, result, "value")? };
+            let value = if c.truthy_rooted(done)? {
+                c.null()
+            } else {
+                get(c, result, "value")?
+            };
             call(c, node, "push", &[value])?;
             Ok(c.undefined())
         }
@@ -792,14 +963,26 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let chunk = convert_chunk(c, state, chunk, encoding)?;
             let captures = record(c, &["chunk", CALLBACK], &[chunk, callback])?;
             let ready = writer_ready(c, state)?;
-            react(c, ready, Member::NodeWriteReady, Member::NodeWriteDone, &[state, captures])?;
+            react(
+                c,
+                ready,
+                Member::NodeWriteReady,
+                Member::NodeWriteDone,
+                &[state, captures],
+            )?;
             Ok(c.undefined())
         }
         Member::NodeWriteReady => {
             let [state, captures] = captured(c)?;
             let chunk = get(c, captures, "chunk")?;
             let written = writer_write(c, state, chunk)?;
-            react(c, written, Member::NodeWriteDone, Member::NodeWriteDone, &[state, captures])
+            react(
+                c,
+                written,
+                Member::NodeWriteDone,
+                Member::NodeWriteDone,
+                &[state, captures],
+            )
         }
         Member::NodeWriteDone => {
             let [state, captures] = captured(c)?;
@@ -817,7 +1000,13 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let (chunks, callback) = (arg(c, args, 0), arg(c, args, 1));
             let captures = record(c, &["chunks", CALLBACK], &[chunks, callback])?;
             let ready = writer_ready(c, state)?;
-            react(c, ready, Member::NodeWritevReady, Member::NodeWritevDone, &[state, captures])?;
+            react(
+                c,
+                ready,
+                Member::NodeWritevReady,
+                Member::NodeWritevDone,
+                &[state, captures],
+            )?;
             Ok(c.undefined())
         }
         Member::NodeWritevReady => {
@@ -829,13 +1018,23 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
                 writes.push(writer_write(c, state, chunk)?);
             }
             let all = super::pipe::all(c, &writes)?;
-            react(c, all, Member::NodeWritevDone, Member::NodeWritevDone, &[state, captures])
+            react(
+                c,
+                all,
+                Member::NodeWritevDone,
+                Member::NodeWritevDone,
+                &[state, captures],
+            )
         }
         Member::NodeWritevDone => {
             let [state, captures] = captured(c)?;
             let callback = get(c, captures, CALLBACK)?;
             let error = arg(c, args, 0);
-            let error = if c.is_array_rooted(error)? || is_undefined(c, error) { c.undefined() } else { error };
+            let error = if c.is_array_rooted(error)? || is_undefined(c, error) {
+                c.undefined()
+            } else {
+                error
+            };
             invoke_callback(c, state, callback, error, false)?;
             Ok(c.undefined())
         }
@@ -949,9 +1148,9 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
 /// A pump's fields (pipeline's `pumpToWeb`).
 mod pump {
     pub(crate) use crate::modules::keys::ITERATOR;
+    pub(crate) use crate::modules::keys::STREAM;
     pub(crate) use crate::modules::keys::SYNC;
     pub(crate) use crate::modules::keys::WRITER;
-    pub(crate) use crate::modules::keys::STREAM;
     pub(super) const FINISH: &str = "finish";
     pub(super) const END: &str = "end";
 }
@@ -960,7 +1159,13 @@ mod pump {
 /// `readable` into the web `writable` (or a TransformStream's writable side) through a
 /// writer, honoring its backpressure, then closes it when `end`; `finish` is called with
 /// the failure, if any.
-pub(crate) fn pump_to_web(c: &mut Context<'_>, readable: RootId, writable: RootId, finish: RootId, end: bool) -> Result<(), RootedError> {
+pub(crate) fn pump_to_web(
+    c: &mut Context<'_>,
+    readable: RootId,
+    writable: RootId,
+    finish: RootId,
+    end: bool,
+) -> Result<(), RootedError> {
     let writable = if let Some(transform) = state_of(c, writable, Brand::TransformStream)? {
         super::transform::side(c, transform, false)?
     } else {
@@ -969,7 +1174,11 @@ pub(crate) fn pump_to_web(c: &mut Context<'_>, readable: RootId, writable: RootI
     let stream = slots(c, writable)?;
     let writer = writable::writer(c, stream)?;
     let end = c.boolean(end);
-    let state = record(c, &[pump::WRITER, pump::STREAM, pump::FINISH, pump::END], &[writer, stream, finish, end])?;
+    let state = record(
+        c,
+        &[pump::WRITER, pump::STREAM, pump::FINISH, pump::END],
+        &[writer, stream, finish, end],
+    )?;
     if let Err(error) = super::attempt(pump_open(c, state, readable))? {
         pump_abort(c, state, error)?;
     }
@@ -1001,7 +1210,13 @@ fn pump_next(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
         let done = get(c, result, "done")?;
         let value = get(c, result, "value")?;
         let value = super::resolved(c, value)?;
-        react(c, value, Member::PumpSyncValue, Member::PumpFailed, &[state, done])?;
+        react(
+            c,
+            value,
+            Member::PumpSyncValue,
+            Member::PumpFailed,
+            &[state, done],
+        )?;
         return Ok(());
     }
     let result = super::resolved(c, result)?;
@@ -1013,7 +1228,13 @@ fn pump_next(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 fn pump_chunk(c: &mut Context<'_>, state: RootId, chunk: RootId) -> Result<(), RootedError> {
     let writer = get(c, state, pump::WRITER)?;
     let ready = get(c, writer, READY)?;
-    react(c, ready, Member::PumpReady, Member::PumpFailed, &[state, chunk])?;
+    react(
+        c,
+        ready,
+        Member::PumpReady,
+        Member::PumpFailed,
+        &[state, chunk],
+    )?;
     Ok(())
 }
 
@@ -1025,7 +1246,11 @@ fn pump_done(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     Ok(())
 }
 
-fn pump_finish(c: &mut Context<'_>, state: RootId, error: Option<RootId>) -> Result<(), RootedError> {
+fn pump_finish(
+    c: &mut Context<'_>,
+    state: RootId,
+    error: Option<RootId>,
+) -> Result<(), RootedError> {
     let finish = get(c, state, pump::FINISH)?;
     let undefined = c.undefined();
     let args: Vec<RootId> = error.into_iter().collect();
@@ -1036,19 +1261,34 @@ fn pump_finish(c: &mut Context<'_>, state: RootId, error: Option<RootId>) -> Res
 fn pump_abort(c: &mut Context<'_>, state: RootId, error: RootId) -> Result<(), RootedError> {
     let stream = get(c, state, pump::STREAM)?;
     let aborted = writable::abort(c, stream, error)?;
-    react(c, aborted, Member::PumpAborted, Member::PumpAbortFailed, &[state, error])?;
+    react(
+        c,
+        aborted,
+        Member::PumpAborted,
+        Member::PumpAbortFailed,
+        &[state, error],
+    )?;
     Ok(())
 }
 
 /// Installs `toWeb` and `fromWeb` on the stream classes.
-pub(crate) fn install(c: &mut Context<'_>, readable: RootId, writable: RootId, duplex: RootId) -> Done {
+pub(crate) fn install(
+    c: &mut Context<'_>,
+    readable: RootId,
+    writable: RootId,
+    duplex: RootId,
+) -> Done {
     for (class, to_web, from_web) in [
         (readable, Member::ReadableToWeb, Member::ReadableFromWeb),
         (writable, Member::WritableToWeb, Member::WritableFromWeb),
         (duplex, Member::DuplexToWeb, Member::DuplexFromWeb),
     ] {
         for (name, member, length) in [("toWeb", to_web, 2), ("fromWeb", from_web, 2)] {
-            let length = if member == Member::WritableToWeb || member == Member::DuplexToWeb { 1 } else { length };
+            let length = if member == Member::WritableToWeb || member == Member::DuplexToWeb {
+                1
+            } else {
+                length
+            };
             let method = function(c, member, name, &[])?;
             super::set_length(c, method, length)?;
             let key = c.string_rooted(name);

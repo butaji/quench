@@ -16,7 +16,10 @@ impl<'a> VisitMut<'a> for Admit<'a, '_> {
     fn visit_expression(&mut self, expression: &mut Expression<'a>) {
         if !self.const_enums.is_empty()
             && let Some((enumeration, member)) = enum_member_read(expression)
-            && let Some(value) = self.const_enums.get(enumeration).and_then(|members| members.get(member))
+            && let Some(value) = self
+                .const_enums
+                .get(enumeration)
+                .and_then(|members| members.get(member))
         {
             let span = expression.span();
             *expression = enum_ast::constant(self.allocator, span, value);

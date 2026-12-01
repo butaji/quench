@@ -28,9 +28,9 @@ impl Vm {
         // which no guest code observes.
         if let Some(values) = self.dense_apply_arguments(list)
             && (matches!(element_kind, ArrayLikeElementKind::Any)
-                || values.iter().all(|value| {
-                    self.heap.is_string(*value) || self.heap.is_symbol(*value)
-                }))
+                || values
+                    .iter()
+                    .all(|value| self.heap.is_string(*value) || self.heap.is_symbol(*value)))
         {
             return Ok(values);
         }
@@ -53,7 +53,13 @@ impl Vm {
 
     /// Reads the `length` and then the elements of the array-like `object`, rooting each element into
     /// `elements` (the caller releases them); a property-key list rejects a non-key element.
-    fn read_array_like_elements(&mut self, p: &ResidualProgram, object: RootId, element_kind: ArrayLikeElementKind, elements: &mut Vec<RootId>) -> Result<(), JsError> {
+    fn read_array_like_elements(
+        &mut self,
+        p: &ResidualProgram,
+        object: RootId,
+        element_kind: ArrayLikeElementKind,
+        elements: &mut Vec<RootId>,
+    ) -> Result<(), JsError> {
         let length_atom = self.length_atom;
         let length_value =
             self.get_property(p, self.heap.root_value(object).unwrap(), length_atom)?;
@@ -72,8 +78,9 @@ impl Vm {
                 && !self.heap.is_string(element)
                 && !self.heap.is_symbol(element)
             {
-                return Err(self
-                    .type_error(p, "array-like list contains an invalid property key".into()));
+                return Err(
+                    self.type_error(p, "array-like list contains an invalid property key".into())
+                );
             }
             elements.push(self.heap.root(element));
         }

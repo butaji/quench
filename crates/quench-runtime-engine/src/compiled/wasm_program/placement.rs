@@ -108,7 +108,9 @@ fn place_body(
     let offset = place_code(&mut layout.bytes, body);
     layout.offsets[index] = Some(offset);
     layout.spans.push((offset, body_len, index));
-    layout.calls.extend(function_calls.into_iter().map(|call| (offset, call)));
+    layout
+        .calls
+        .extend(function_calls.into_iter().map(|call| (offset, call)));
     let entry_projected_len = projected_code_len(layout.bytes.len(), entry.len())?;
     if let Some(root) = root
         && entry_projected_len > MAX_JIT_ROOT_CODE_BYTES
@@ -144,7 +146,12 @@ fn projected_code_len(current: usize, appended: usize) -> Option<usize> {
 /// Links every placed call to its callee's offset.
 pub(super) fn link_wasm_calls(layout: &mut CodeLayout) -> Option<()> {
     for (offset, call) in std::mem::take(&mut layout.calls) {
-        link(&mut layout.bytes, offset, &call, layout.offsets[call.callee]?)?;
+        link(
+            &mut layout.bytes,
+            offset,
+            &call,
+            layout.offsets[call.callee]?,
+        )?;
     }
     Some(())
 }

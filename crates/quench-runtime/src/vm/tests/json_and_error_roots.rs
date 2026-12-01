@@ -49,9 +49,9 @@ fn json_revival_roots_release_after_each_completion() {
                 let atom = vm.intern_atom(name);
                 vm.own_property(vm.realm.globals, atom).unwrap()
             });
-            let text = vm.heap.alloc_string(
-                r#"{"first":0,"target":{"entry":1}}"#.into(),
-            );
+            let text = vm
+                .heap
+                .alloc_string(r#"{"first":0,"target":{"entry":1}}"#.into());
             let roots = vm.heap.root_count_for_test();
             let calls = vm.active_call_roots.len();
             let result = vm.json_parse(&program, &[text, values[0]]);
@@ -159,8 +159,7 @@ fn error_stack_setter_roots_release_after_each_completion() {
             let value = if phase == "nonstring" {
                 Value::number(1.0)
             } else {
-                vm.heap
-                    .alloc_string("fresh-stack".into())
+                vm.heap.alloc_string("fresh-stack".into())
             };
             let target = vm.heap.root_value(hold).unwrap();
             let target_weak = vm.heap.weak_handle(target);

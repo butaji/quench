@@ -20,7 +20,12 @@ pub struct ModuleLoadError {
 
 impl ModuleLoadError {
     pub fn new(kind: ModuleLoadErrorKind, code: &'static str, message: impl Into<String>) -> Self {
-        Self { kind, code: Some(code), message: message.into(), fields: Vec::new() }
+        Self {
+            kind,
+            code: Some(code),
+            message: message.into(),
+            fields: Vec::new(),
+        }
     }
 
     /// Add an own string property after `code`.
@@ -34,7 +39,12 @@ impl ModuleLoadError {
 /// An uncoded `TypeError`, the report of a host without its own error identities.
 impl From<String> for ModuleLoadError {
     fn from(message: String) -> Self {
-        Self { kind: ModuleLoadErrorKind::TypeError, code: None, message, fields: Vec::new() }
+        Self {
+            kind: ModuleLoadErrorKind::TypeError,
+            code: None,
+            message,
+            fields: Vec::new(),
+        }
     }
 }
 

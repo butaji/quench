@@ -1,8 +1,8 @@
 //! A generator the lane runs as an activation over its suspended frame's register file
 //! (`FrameRecord`): the record keeps the frame while the activation runs, so a resume
 //! makes no `Box<Frame>` and copies no register, and a yield suspends the frame in place.
-use super::*;
 use super::super::activation::FrameRecord;
+use super::*;
 
 impl Vm {
     /// Whether the lane resumes `frame`, suspended by a function of `code`, over its register
@@ -11,7 +11,8 @@ impl Vm {
     /// (`CallPlan::suspended_registers`, `CallPlan::suspended_environment`).
     pub fn window_layout(&self, frame: &FrameRecord, code: &ResidualProgram) -> Option<bool> {
         let plan = code.function_get(frame.function as usize)?.call_plan(code);
-        (frame.program == self.active_program && (plan.suspended_registers || plan.suspended_environment))
+        (frame.program == self.active_program
+            && (plan.suspended_registers || plan.suspended_environment))
             .then_some(plan.suspended_environment)
     }
 
@@ -19,7 +20,12 @@ impl Vm {
     /// `parent`: the frame's own, or an arrow's lexical `this`, which a `super()` since the frame
     /// suspended may have initialized. `None` where it is still uninitialized, which only the
     /// general path's dead-zone check raises from.
-    pub fn window_this(&self, body: &crate::bytecode::Function, this: Value, parent: Value) -> Option<Value> {
+    pub fn window_this(
+        &self,
+        body: &crate::bytecode::Function,
+        this: Value,
+        parent: Value,
+    ) -> Option<Value> {
         if !body.is_arrow {
             return Some(this);
         }
@@ -50,7 +56,12 @@ impl Vm {
         }
         self.enter_windowed(suspended, sent);
         // The frames the lane's activations become sit below the generator's.
-        self.push_host_frame(method, generator, self.frames.len() + depth, super::super::activation::NativeCallBoundary::Opaque);
+        self.push_host_frame(
+            method,
+            generator,
+            self.frames.len() + depth,
+            super::super::activation::NativeCallBoundary::Opaque,
+        );
     }
 
     /// Enters the suspended frame a windowed run resumes, which its owner handed over running
@@ -58,7 +69,11 @@ impl Vm {
     /// register receives the value. Every windowed resumption, a generator step's and a job's
     /// (`resume_job_window`), enters its frame here. The frame's address.
     #[inline(always)]
-    pub(in crate::vm) fn enter_windowed(&mut self, (frame, resume_register): (*mut FrameRecord, Option<u16>), sent: Value) -> *mut FrameRecord {
+    pub(in crate::vm) fn enter_windowed(
+        &mut self,
+        (frame, resume_register): (*mut FrameRecord, Option<u16>),
+        sent: Value,
+    ) -> *mut FrameRecord {
         let epoch = self.heap.collection_epoch();
         // SAFETY: the owner keeps the box, which nothing moves or drops until the run ends.
         let record = unsafe { &mut *frame };
@@ -87,7 +102,10 @@ impl Vm {
         let frame = unsafe { &mut *frame };
         self.park_frame(frame, pc, depth);
         let record = frame.resuming_generator;
-        debug_assert!(self.generator_record_mut(generator).is_some_and(|found| std::ptr::eq(found, record)));
+        debug_assert!(
+            self.generator_record_mut(generator)
+                .is_some_and(|found| std::ptr::eq(found, record))
+        );
         // SAFETY: the record that resumed the window (`resume_generator_window`), boxed in the
         // generator's cell, which the native activation popped above rooted for the run.
         unsafe { (*record).park_windowed(Completion::Yield(value), Some(destination), false) };
@@ -106,7 +124,9 @@ impl Vm {
     ) {
         // SAFETY: the generator's cell keeps its record boxed, and parking the frame frees no cell.
         let record = unsafe { &mut *record };
-        let frame = record.windowed_frame_mut().expect("a windowed stop belongs to a windowed generator");
+        let frame = record
+            .windowed_frame_mut()
+            .expect("a windowed stop belongs to a windowed generator");
         // SAFETY: the record keeps the frame boxed; parking reads the lane stack, not the record.
         self.park_frame(unsafe { &mut *std::ptr::from_mut(frame) }, pc, depth);
         record.park_windowed(completion, Some(destination), busy);
@@ -117,10 +137,7 @@ impl Vm {
     /// (`LaneStack::last_generator`): a step looks its generator up several times, and a
     /// delegation alternates between two.
     #[inline(always)]
-    pub fn generator_record_mut(
-        &mut self,
-        generator: Value,
-    ) -> Option<&mut GeneratorRecord> {
+    pub fn generator_record_mut(&mut self, generator: Value) -> Option<&mut GeneratorRecord> {
         let (last, epoch, record) = self.lane_stack.last_generator[0];
         if last == generator && epoch == self.heap.collection_epoch() {
             // SAFETY: the record is boxed, never replaced, and freed only by a collection.
@@ -139,7 +156,9 @@ impl Vm {
             previous.2
         } else {
             match self.heap.iterator_mut(generator) {
-                Some(IteratorRecord { ext, .. }) => std::ptr::from_mut(ext.generator.as_deref_mut()?),
+                Some(IteratorRecord { ext, .. }) => {
+                    std::ptr::from_mut(ext.generator.as_deref_mut()?)
+                }
                 _ => return None,
             }
         };
@@ -158,7 +177,8 @@ impl Vm {
             self.note_suspension_registers(frame, pc);
         }
         self.lane_stack.take_with_objects(depth, frame);
-        self.lane_stack.take_iterators(depth, &mut frame.active_iterators);
+        self.lane_stack
+            .take_iterators(depth, &mut frame.active_iterators);
         frame.suspend_at(pc, self.heap.collection_epoch());
     }
 
@@ -222,27 +242,40 @@ impl Vm {
         if object.shape() != header.shape() || object.proto() != prototype {
             return None;
         }
-        let value = self.heap.property_get(object, crate::vm::iterators::ITERATOR_RESULT_VALUE_SLOT)?;
-        Some((value, self.heap.property_get(object, crate::vm::iterators::ITERATOR_RESULT_DONE_SLOT)?.as_bool()?))
+        let value = self
+            .heap
+            .property_get(object, crate::vm::iterators::ITERATOR_RESULT_VALUE_SLOT)?;
+        Some((
+            value,
+            self.heap
+                .property_get(object, crate::vm::iterators::ITERATOR_RESULT_DONE_SLOT)?
+                .as_bool()?,
+        ))
     }
 
     /// The iterator result of a generator step that stopped with `value`: the reused object a step
     /// whose `done` and `value` reads alone observe it shares (`reused_iterator_result`), or a
     /// fresh one.
-    pub fn generator_step_result(&mut self, value: Value, done: bool, reuses_result: bool) -> Value {
+    pub fn generator_step_result(
+        &mut self,
+        value: Value,
+        done: bool,
+        reuses_result: bool,
+    ) -> Value {
         if reuses_result {
             self.reused_iterator_result(value, done)
         } else {
-            self.iterator_result(value, done).expect("an iterator result allocates")
+            self.iterator_result(value, done)
+                .expect("an iterator result allocates")
         }
     }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
-    use crate::test_host::TestHost;
-    use crate::vm::{activation::frames_made, Vm};
     use crate::Engine;
+    use crate::test_host::TestHost;
+    use crate::vm::{Vm, activation::frames_made};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -272,19 +305,25 @@ pub(super) mod tests {
 
     /// What running `source` prints in each execution mode, which must agree.
     pub(in crate::vm) fn agree(source: &str) -> Vec<String> {
-        let outputs: Vec<Vec<String>> = [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled]
-            .into_iter()
-            .map(|mode| {
-                let output = Rc::new(RefCell::new(Vec::new()));
-                let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-                vm.set_execution_mode(mode);
-                let program = Engine::specialize(source, "generator-windows.js").unwrap();
-                vm.execute(&program).unwrap();
-                let lines = output.borrow().clone();
-                lines
-            })
-            .collect();
-        assert_eq!(outputs[0], outputs[1], "compiled differs from the interpreter");
+        let outputs: Vec<Vec<String>> = [
+            crate::ExecutionMode::Interpreted,
+            crate::ExecutionMode::Compiled,
+        ]
+        .into_iter()
+        .map(|mode| {
+            let output = Rc::new(RefCell::new(Vec::new()));
+            let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+            vm.set_execution_mode(mode);
+            let program = Engine::specialize(source, "generator-windows.js").unwrap();
+            vm.execute(&program).unwrap();
+            let lines = output.borrow().clone();
+            lines
+        })
+        .collect();
+        assert_eq!(
+            outputs[0], outputs[1],
+            "compiled differs from the interpreter"
+        );
         outputs[0].clone()
     }
 
@@ -339,8 +378,7 @@ pub(super) mod tests {
     fn a_generator_with_a_closure_and_try_finally_resumes_without_frames() {
         // Its locals and the environment its closure captures ride a window past the record's
         // registers, and the handler is part of its bytecode, so no resume makes a `Box<Frame>`.
-        let (lines, made) = run(
-            r#"
+        let (lines, made) = run(r#"
             function* counting() {
                 let total = 0;
                 const add = (k) => total += k;
@@ -349,8 +387,7 @@ pub(super) mod tests {
             let sum = 0;
             for (const x of counting()) sum += x;
             print(String(sum));
-            "#,
-        );
+            "#);
         assert_eq!(lines, ["closed", "20825"]);
         assert_eq!(made, 0, "a resume made a frame");
     }
@@ -370,8 +407,7 @@ pub(super) mod tests {
     fn windowed_generators_meet_frame_resumes_and_materialization() {
         // A generator suspended by a windowed `yield` resumes as a frame (`return`, a loop's `break`),
         // and one whose activation leaves the lane (a native call, a throw) continues as a frame.
-        let (lines, _) = run(
-            r#"
+        let (lines, _) = run(r#"
             const out = [];
             function* g() { let i = 0; try { while (true) yield i++; } finally { out.push("closed"); } }
             for (const x of g()) { if (x === 3) break; out.push(x); }
@@ -382,8 +418,10 @@ pub(super) mod tests {
             function* k(n) { for (let i = 0; i < n; i++) { const r = yield i; out.push(r); } }
             const sent = k(3); sent.next(); sent.next("a"); sent.next("b");
             print(out.join(" "));
-            "#,
+            "#);
+        assert_eq!(
+            lines,
+            [r#"0 1 2 closed closed {"value":7,"done":true} {"done":true} 1 TypeError a b"#]
         );
-        assert_eq!(lines, [r#"0 1 2 closed closed {"value":7,"done":true} {"done":true} 1 TypeError a b"#]);
     }
 }

@@ -1,9 +1,8 @@
 //! The one entry word of a function's lane body, which native callers read.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-
 
 pub(crate) use quench_runtime::vm::engine_types::EntryCell;
 
@@ -27,13 +26,6 @@ const _: () = {
 
 pub(crate) use quench_runtime::vm::engine_types::EVIDENCE;
 
-
-
-
-
-
-
-
 /// One completion in `EntryCell::counters` (its high word): a run of the body that ended by
 /// an exception through a native caller (`Lowering::direct_finish`), which no Rust code sees.
 pub(crate) use quench_runtime::staged::layout_offsets::RAISED_RUN;
@@ -42,51 +34,83 @@ pub(crate) use quench_runtime::staged::layout_offsets::RAISED_RUN;
 impl EntryCell {
     /// The runs of the body that ended by an exception through a native caller, for tests.
     #[cfg(test)]
-    pub(crate) fn raised_runs(&self) -> u32 { (self.counters.get() >> u32::BITS) as u32 }
+    pub(crate) fn raised_runs(&self) -> u32 {
+        (self.counters.get() >> u32::BITS) as u32
+    }
 
     pub(crate) fn new() -> Self {
-        let cell = Self { entry: Default::default(), recovery: Default::default(), body: Default::default(), facts: Default::default(), validity: Default::default(), counters: Default::default(), scalar: Default::default(), rows: Default::default(), proven: Default::default(), numbers: Default::default(), uses_this: std::cell::Cell::new(1),
-            proven_entry: Default::default(), proven_body: Default::default() };
+        let cell = Self {
+            entry: Default::default(),
+            recovery: Default::default(),
+            body: Default::default(),
+            facts: Default::default(),
+            validity: Default::default(),
+            counters: Default::default(),
+            scalar: Default::default(),
+            rows: Default::default(),
+            proven: Default::default(),
+            numbers: Default::default(),
+            uses_this: std::cell::Cell::new(1),
+            proven_entry: Default::default(),
+            proven_body: Default::default(),
+        };
         cell.unpublish();
         cell
     }
 
     /// Records the function's facts, which its native callers admit a call by.
-    pub(crate) fn set_facts(&self, facts: quench_runtime::staged::call::CellFacts) { self.facts.set(facts.word()) }
+    pub(crate) fn set_facts(&self, facts: quench_runtime::staged::call::CellFacts) {
+        self.facts.set(facts.word())
+    }
 
     /// Starts the statistics of a newly specialized body.
-    pub(crate) fn reset_evidence(&self) { self.counters.set(0) }
+    pub(crate) fn reset_evidence(&self) {
+        self.counters.set(0)
+    }
 
     /// Adds `runs` to one half (`shift` 0: leaves, `half_bits`: completions), saturating.
     #[inline]
     fn add_half(&self, shift: u32, runs: u64) -> u64 {
         let word = self.counters.get();
-        let half = ((word >> shift) & EVIDENCE.half_mask()).saturating_add(runs).min(EVIDENCE.half_mask());
-        self.counters.set(word & !(EVIDENCE.half_mask() << shift) | half << shift);
+        let half = ((word >> shift) & EVIDENCE.half_mask())
+            .saturating_add(runs)
+            .min(EVIDENCE.half_mask());
+        self.counters
+            .set(word & !(EVIDENCE.half_mask() << shift) | half << shift);
         half
     }
 
     /// Counts a leave; returns the leaves so far.
-    pub(crate) fn note_leave(&self) -> u64 { self.add_half(0, 1) }
+    pub(crate) fn note_leave(&self) -> u64 {
+        self.add_half(0, 1)
+    }
 
     /// Counts `runs` completions (a handler's run end counts one, a native caller's credit many);
     /// returns the completions so far.
     #[inline]
-    pub(crate) fn note_completions(&self, runs: u64) -> u64 { self.add_half(EVIDENCE.half_bits, runs) }
+    pub(crate) fn note_completions(&self, runs: u64) -> u64 {
+        self.add_half(EVIDENCE.half_bits, runs)
+    }
 }
 
 pub(crate) use quench_bjit::shared_words::CAPTURE_ADDRESS_BITS;
 /// The bit of the address a store tag takes: slots are aligned past it (`CAPTURE_STORES`).
 const CAPTURE_STORES_BIT: u64 = crate::dispatch_fast::CAPTURE_STORES as u64;
 /// The mask of the address bits.
-pub(crate) const CAPTURE_ADDRESS_MASK: i64 = ((1 << CAPTURE_ADDRESS_BITS) - 1) & !(CAPTURE_STORES_BIT as i64);
+pub(crate) const CAPTURE_ADDRESS_MASK: i64 =
+    ((1 << CAPTURE_ADDRESS_BITS) - 1) & !(CAPTURE_STORES_BIT as i64);
 
 /// The one word a body's entry takes its captures in: the dense slots' address and count, and
 /// whether they admit every direct store (`dispatch_fast::capture_stores`).
 #[inline]
 pub(crate) fn capture_word(values: *const Value, len: usize, stores: bool) -> u64 {
-    debug_assert!(values.addr() >> CAPTURE_ADDRESS_BITS == 0 && len >> (u64::BITS - CAPTURE_ADDRESS_BITS) == 0);
-    values.addr() as u64 | u64::from(stores) * CAPTURE_STORES_BIT | (len as u64) << CAPTURE_ADDRESS_BITS
+    debug_assert!(
+        values.addr() >> CAPTURE_ADDRESS_BITS == 0
+            && len >> (u64::BITS - CAPTURE_ADDRESS_BITS) == 0
+    );
+    values.addr() as u64
+        | u64::from(stores) * CAPTURE_STORES_BIT
+        | (len as u64) << CAPTURE_ADDRESS_BITS
 }
 
 /// Grows the scratch window to `width` registers for a body a run may enter: an inlined leave

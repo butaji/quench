@@ -4,9 +4,9 @@
 //! raising at its await there; a request of an async generator and a run the lane does not admit
 //! resume through the owner of the frame all the same (`Vm::run_job`).
 use super::window_steps::tests::{agree, run};
+use crate::Engine;
 use crate::test_host::TestHost;
 use crate::vm::Vm;
-use crate::Engine;
 
 #[test]
 fn an_async_generators_body_await_parks_its_frame_in_the_record() {
@@ -22,12 +22,21 @@ fn an_async_generators_body_await_parks_its_frame_in_the_record() {
     vm.execute(&program).unwrap();
     let name = vm.intern_atom("iterator");
     let generator = vm.own_property(vm.realm.globals, name).unwrap();
-    let record = vm.generator_record_mut(generator).expect("an async generator's record");
+    let record = vm
+        .generator_record_mut(generator)
+        .expect("an async generator's record");
     assert!(record.is_executing());
-    assert!(record.continuation().is_some(), "the awaiting frame is parked in the record");
+    assert!(
+        record.continuation().is_some(),
+        "the awaiting frame is parked in the record"
+    );
     let mut held = 0;
-    vm.heap.for_each_await_state(|state| held += usize::from(state.holds_continuation()));
-    assert_eq!(held, 0, "the reaction holds the generator, not a continuation");
+    vm.heap
+        .for_each_await_state(|state| held += usize::from(state.holds_continuation()));
+    assert_eq!(
+        held, 0,
+        "the reaction holds the generator, not a continuation"
+    );
 }
 
 #[test]
@@ -52,8 +61,7 @@ fn an_async_function_awaiting_in_a_loop_resumes_in_the_lane_without_frames() {
 fn async_functions_resumed_in_the_lane_reject_and_unwind_through_try_finally() {
     // A rejection raises at the await in the lane, which a handler of the function covering it
     // catches, as a throw in its body does: the handlers are those of its bytecode either way.
-    let (lines, _) = run(
-        r#"
+    let (lines, _) = run(r#"
         const out = [];
         async function guarded(promise) {
             try { await promise; } catch (e) { out.push("caught " + e); } finally { out.push("finally"); }
@@ -71,15 +79,13 @@ fn async_functions_resumed_in_the_lane_reject_and_unwind_through_try_finally() {
             print(out.join(" "));
         }
         main();
-        "#,
-    );
+        "#);
     assert_eq!(lines, ["caught boom finally done TypeError cleanup fail"]);
 }
 
 #[test]
 fn an_async_generator_awaits_in_the_lane_and_serves_for_await() {
-    let (lines, _) = run(
-        r#"
+    let (lines, _) = run(r#"
         async function* count(n) { for (let i = 0; i < n; i++) { await null; yield i; } }
         async function main() {
             let sum = 0;
@@ -87,8 +93,7 @@ fn an_async_generator_awaits_in_the_lane_and_serves_for_await() {
             print(String(sum));
         }
         main();
-        "#,
-    );
+        "#);
     assert_eq!(lines, ["4950"]);
 }
 
@@ -108,7 +113,10 @@ fn rejected_awaits_resume_through_the_owner_of_the_frame_and_agree_with_the_inte
         yielding().next().then((result) => print(out.join(",") + " " + JSON.stringify(result)));
         "#,
     );
-    assert_eq!(lines, [r#"caught boom,yield bad,finally,rejected again {"value":"after","done":false}"#]);
+    assert_eq!(
+        lines,
+        [r#"caught boom,yield bad,finally,rejected again {"value":"after","done":false}"#]
+    );
 }
 
 #[test]
@@ -126,33 +134,34 @@ fn async_generator_requests_resume_through_the_record_and_agree_with_the_interpr
         });
         "#,
     );
-    assert_eq!(lines, [r#"closed {"value":1,"done":false} {"value":11,"done":false} {"value":20,"done":true} {"done":true}"#]);
+    assert_eq!(
+        lines,
+        [
+            r#"closed {"value":1,"done":false} {"value":11,"done":false} {"value":20,"done":true} {"done":true}"#
+        ]
+    );
 }
 
 #[test]
 fn a_rejection_no_handler_covers_settles_the_async_job_without_a_frame() {
     // The raise at the await ends the activation in its owner (`JobEnd::Threw`): the promise
     // rejects and no frame is made for it.
-    let (lines, made) = run(
-        r#"
+    let (lines, made) = run(r#"
         async function fails(promise) { await 1; await promise; return "unreachable"; }
         fails(Promise.reject("boom")).catch((e) => print("rejected " + e));
-        "#,
-    );
+        "#);
     assert_eq!(lines, ["rejected boom"]);
     assert_eq!(made, 0, "the rejection made a frame");
 }
 
 #[test]
 fn a_throw_no_handler_covers_ends_a_generator_step_without_a_frame() {
-    let (lines, made) = run(
-        r#"
+    let (lines, made) = run(r#"
         function* g() { yield 1; yield 2; }
         const it = g();
         it.next();
         try { it.throw("stop"); } catch (e) { print("raised " + e + " " + JSON.stringify(it.next())); }
-        "#,
-    );
+        "#);
     assert_eq!(lines, [r#"raised stop {"done":true}"#]);
     assert_eq!(made, 0, "the throw made a frame");
 }
@@ -194,7 +203,10 @@ fn chained_await_jobs_keep_the_queue_order_and_yield_to_other_jobs() {
         Promise.all(first).then(() => print(log.join(" ") + " | " + [many.length, many[0], many[299], many[300], many[599], many[899]].join(" ")));
         "#,
     );
-    assert_eq!(lines, ["x0 y0 z0 x1 y1 t z1 x2 y2 | 900 0:0 299:0 0:1 299:1 299:2"]);
+    assert_eq!(
+        lines,
+        ["x0 y0 z0 x1 y1 t z1 x2 y2 | 900 0:0 299:0 0:1 299:1 299:2"]
+    );
 }
 
 #[test]
@@ -219,5 +231,8 @@ fn for_await_steps_chain_the_yield_jobs_in_the_queues_order() {
         alone.then(() => print(log.join(" ") + " | " + ticks.join(" ")));
         "#,
     );
-    assert_eq!(lines, ["a0 b0 a1 b1 a2 b2 aend bend | t0 v0 t1 t2 v1 t3 t4 v2 t5 end t6 t7"]);
+    assert_eq!(
+        lines,
+        ["a0 b0 a1 b1 a2 b2 aend bend | t0 v0 t1 t2 v1 t3 t4 v2 t5 end t6 t7"]
+    );
 }

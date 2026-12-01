@@ -21,9 +21,20 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
     "#;
     let program = Engine::specialize(source, "osr-loop-return.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
     assert_eq!(interpreted.borrow().as_slice(), ["-4498"]);
-    let function_id = program.functions.iter().position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "cmp")).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "cmp")
+        })
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -35,7 +46,10 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
         if !super::super::compiled::loop_tier_compiles(policy) {
             continue;
         }
-        let views = compiled.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).expect("main program lane views");
+        let views = compiled
+            .programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .expect("main program lane views");
         let osr = views
             .get(function_id)
             .and_then(super::super::program_store::derived_lane_view)
@@ -123,7 +137,10 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
         5,
         "all five source loops need distinct OSR PCs: {osr:?}"
     );
-    assert_eq!(osr.admitted_sites, 5, "all five call-prefix regions are admitted: {osr:?}");
+    assert_eq!(
+        osr.admitted_sites, 5,
+        "all five call-prefix regions are admitted: {osr:?}"
+    );
     for site in &osr.sites {
         assert!(
             site.admitted && site.deferred_call,
@@ -131,7 +148,13 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
         );
         assert!(
             site.tier_threshold_reached
-                && site.lane_backedge_count >= u64::from(crate::vm::tier_policy::TierRows::PROCESS.table().loops.warmup_taken)
+                && site.lane_backedge_count
+                    >= u64::from(
+                        crate::vm::tier_policy::TierRows::PROCESS
+                            .table()
+                            .loops
+                            .warmup_taken
+                    )
         );
         assert_eq!(site.analysis_rejection, None);
         let body = program.function_get(function_id).unwrap();
@@ -142,13 +165,19 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
             .filter_map(|(pc, packed)| {
                 (site.header_pc as usize <= pc
                     && pc <= site.backedge_pc as usize
-                    && body.widened(*packed).op()
-                        == crate::bytecode::Op::Call)
+                    && body.widened(*packed).op() == crate::bytecode::Op::Call)
                     .then_some(pc as u32)
             })
             .collect::<Vec<_>>();
-        assert_eq!(call_pcs, site.call_boundary_pcs, "call boundary attribution: {site:?}");
-        assert_eq!(call_pcs.len(), 1, "one deferred callback per loop: {site:?}");
+        assert_eq!(
+            call_pcs, site.call_boundary_pcs,
+            "call boundary attribution: {site:?}"
+        );
+        assert_eq!(
+            call_pcs.len(),
+            1,
+            "one deferred callback per loop: {site:?}"
+        );
         assert!(
             site.compile_attempts > 0 && site.native_region_runs > 0 && site.exits == 0,
             "the loop runs natively and its callback is a step in place, not a leave: {site:?}"
@@ -214,7 +243,10 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
-    assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
 
     let views = compiled
         .programs
@@ -225,7 +257,11 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
         .and_then(super::super::program_store::derived_lane_view)
         .expect("effectful loop lane view");
     let osr = view.osr_diagnostics();
-    assert_eq!(osr.sites.len(), 1, "one loop must have one OSR site: {osr:?}");
+    assert_eq!(
+        osr.sites.len(),
+        1,
+        "one loop must have one OSR site: {osr:?}"
+    );
     if crate::trace::Channel::JsJit.on() {
         assert!(
             osr.native_region_runs > 0 && osr.exits > 0,
@@ -264,14 +300,20 @@ print(t + " " + s.toFixed(6));
 "#;
     let program = Engine::specialize(source, "osr-branching-counted-loop.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
         compiled.set_memory_policy(policy);
         compiled.set_execution_mode(crate::ExecutionMode::Compiled);
         compiled.execute(&program).unwrap();
-        assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice(), "{policy:?}");
+        assert_eq!(
+            compiled_output.borrow().as_slice(),
+            interpreted_output.borrow().as_slice(),
+            "{policy:?}"
+        );
     }
 }
 
@@ -330,33 +372,57 @@ fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "run"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "run")
+        })
         .expect("hot callback loop function");
     let call_pc = program
         .function_get(function_id)
         .expect("hot callback loop bytecode")
         .instructions()
         .enumerate()
-        .find_map(|(pc, instruction)| (instruction.op() == crate::bytecode::Op::Call).then_some(pc as u32))
+        .find_map(|(pc, instruction)| {
+            (instruction.op() == crate::bytecode::Op::Call).then_some(pc as u32)
+        })
         .expect("loop contains an ordinary callback call");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone())).execute(&program).unwrap();
-    assert_eq!(interpreted_output.borrow().as_slice(), ["1", "4914", "242550"]);
+    Vm::new(TestHost::writing_to(interpreted_output.clone()))
+        .execute(&program)
+        .unwrap();
+    assert_eq!(
+        interpreted_output.borrow().as_slice(),
+        ["1", "4914", "242550"]
+    );
 
     let compiled_output = Rc::new(RefCell::new(Vec::new()));
     let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
-    assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+    assert_eq!(
+        compiled_output.borrow().as_slice(),
+        interpreted_output.borrow().as_slice()
+    );
 
     let diagnostics = main_osr(&compiled, function_id);
-    assert!(diagnostics.compile_successes > 0, "call boundary did not admit a native prefix: {diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "native prefix never ran: {diagnostics:?}");
-    assert!(diagnostics.sites.iter().any(|site| {
-        site.backedge_pc > site.header_pc
-            && site.native_region_runs > 0
-            && site.call_boundary_pcs.contains(&call_pc)
-    }), "OSR diagnostics should report the native loop's call boundary at its exact PC: {diagnostics:?}");
+    assert!(
+        diagnostics.compile_successes > 0,
+        "call boundary did not admit a native prefix: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.native_region_runs > 0,
+        "native prefix never ran: {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.sites.iter().any(|site| {
+            site.backedge_pc > site.header_pc
+                && site.native_region_runs > 0
+                && site.call_boundary_pcs.contains(&call_pc)
+        }),
+        "OSR diagnostics should report the native loop's call boundary at its exact PC: {diagnostics:?}"
+    );
 }

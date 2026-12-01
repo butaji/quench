@@ -22,7 +22,10 @@ impl Vm {
             .intrinsics
             .regexp_intrinsics
             .insert(realm, RegExpIntrinsics::new(constructor, prototype));
-        self.realm.intrinsics.builtin_prototypes.insert((realm, Native::RegExp), prototype);
+        self.realm
+            .intrinsics
+            .builtin_prototypes
+            .insert((realm, Native::RegExp), prototype);
         self.set_builtin_function_name(constructor, "RegExp")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
@@ -44,7 +47,12 @@ impl Vm {
 
     /// The `compile`, `exec`, `test` and `toString` methods of `prototype`: this realm's
     /// own natives for the intrinsic constructor, realm-bound ones for another constructor.
-    fn install_regexp_methods(&mut self, realm: Value, constructor: Value, prototype: Value) -> Result<(), JsError> {
+    fn install_regexp_methods(
+        &mut self,
+        realm: Value,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         let initial_constructor = self.native_value(Native::RegExp);
         for (name, native) in [
             ("compile", Native::RegExpCompile),
@@ -63,7 +71,10 @@ impl Vm {
         Ok(())
     }
 
-    pub(in crate::vm) fn install_regexp(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_regexp(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         for name in ["source", "flags", "lastIndex", "index", "input"] {
             self.intern_atom(name);
         }
@@ -136,17 +147,39 @@ impl Vm {
         realm: Value,
     ) -> Result<(), JsError> {
         for (symbol, native, name) in [
-            (WellKnownSymbol::Match, Native::RegExpSymbolMatch, "[Symbol.match]"),
-            (WellKnownSymbol::Replace, Native::RegExpSymbolReplace, "[Symbol.replace]"),
-            (WellKnownSymbol::Search, Native::RegExpSymbolSearch, "[Symbol.search]"),
-            (WellKnownSymbol::Split, Native::RegExpSymbolSplit, "[Symbol.split]"),
-            (WellKnownSymbol::MatchAll, Native::RegExpSymbolMatchAll, "[Symbol.matchAll]"),
+            (
+                WellKnownSymbol::Match,
+                Native::RegExpSymbolMatch,
+                "[Symbol.match]",
+            ),
+            (
+                WellKnownSymbol::Replace,
+                Native::RegExpSymbolReplace,
+                "[Symbol.replace]",
+            ),
+            (
+                WellKnownSymbol::Search,
+                Native::RegExpSymbolSearch,
+                "[Symbol.search]",
+            ),
+            (
+                WellKnownSymbol::Split,
+                Native::RegExpSymbolSplit,
+                "[Symbol.split]",
+            ),
+            (
+                WellKnownSymbol::MatchAll,
+                Native::RegExpSymbolMatchAll,
+                "[Symbol.matchAll]",
+            ),
         ] {
             if let Some(symbol) = self.well_known_symbols.get(symbol) {
                 self.install_symbol_method(prototype, symbol, native, name, realm)?;
             }
         }
-        self.install_species(constructor, |vm| vm.native_with_realm(Native::RegExpSpecies, realm, realm))
+        self.install_species(constructor, |vm| {
+            vm.native_with_realm(Native::RegExpSpecies, realm, realm)
+        })
     }
 
     /// Installs the realm-bound method `native`, named `name`, under `symbol` on `prototype`:

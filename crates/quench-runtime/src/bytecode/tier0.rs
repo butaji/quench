@@ -70,7 +70,9 @@ impl Tier0Cell {
 
 impl Clone for Tier0Cell {
     fn clone(&self) -> Self {
-        Self(std::cell::UnsafeCell::new(self.get().map(|tier0| Box::new(tier0.clone()))))
+        Self(std::cell::UnsafeCell::new(
+            self.get().map(|tier0| Box::new(tier0.clone())),
+        ))
     }
 }
 
@@ -83,7 +85,9 @@ impl std::fmt::Debug for Tier0Cell {
 impl FunctionSlot {
     /// A change to a record still running unlowered makes it the compiled one.
     pub(super) fn settle_tier0(&mut self) {
-        if self.record.get().is_none() && let Some(tier0) = self.tier0.take() {
+        if self.record.get().is_none()
+            && let Some(tier0) = self.tier0.take()
+        {
             let _ = self.record.set(tier0.into_record());
         }
     }
@@ -117,16 +121,25 @@ impl ResidualProgram {
         }
         // Copied before any run derives facts into it (its call plan, its decoded form): the
         // unlowered record stays as the load left it for the lowering.
-        let mut function = slot.unlowered.with(|unlowered| unlowered.map(|unlowered| unlowered.function(slot.header())))?;
+        let mut function = slot
+            .unlowered
+            .with(|unlowered| unlowered.map(|unlowered| unlowered.function(slot.header())))?;
         if !runs_unlowered(self, index, &function) {
             // The lowering this read goes on to takes the record unpacked here, not again.
-            slot.unlowered.set(Some(super::Unlowered::Record(Rc::new(function))));
+            slot.unlowered
+                .set(Some(super::Unlowered::Record(Rc::new(function))));
             return None;
         }
         // Every register is a root and starts `undefined`: no liveness runs for it.
         function.register_roots = RegisterRoots::new(false);
         function.decoded.prime_loop(&function.code, &function.wide);
-        let tier0 = slot.tier0.get_or_init(|| Box::new(Tier0 { record: Rc::new(function), runs: Cell::new(1), pinned: Cell::new(false) }));
+        let tier0 = slot.tier0.get_or_init(|| {
+            Box::new(Tier0 {
+                record: Rc::new(function),
+                runs: Cell::new(1),
+                pinned: Cell::new(false),
+            })
+        });
         Some(tier0.record())
     }
 
@@ -137,7 +150,9 @@ impl ResidualProgram {
         if slot.record.get().is_some() {
             return false;
         }
-        let Some(tier0) = slot.tier0.get().filter(|tier0| !tier0.pinned.get()) else { return false };
+        let Some(tier0) = slot.tier0.get().filter(|tier0| !tier0.pinned.get()) else {
+            return false;
+        };
         let made = tier0.runs.get();
         if made >= runs {
             return true;
@@ -151,7 +166,13 @@ impl ResidualProgram {
     /// that never unwinds to a call free of it, as a renderer's tree walk. Its lane view then
     /// derives from the unlowered record, which pins it, instead of every call leaving the lane.
     pub(crate) fn tier0_blocked(&self, index: usize, runs: u8) -> bool {
-        let Some(tier0) = self.functions[index].tier0.get().filter(|_| self.runs_tier0(index)) else { return false };
+        let Some(tier0) = self.functions[index]
+            .tier0
+            .get()
+            .filter(|_| self.runs_tier0(index))
+        else {
+            return false;
+        };
         let made = tier0.runs.get();
         if made >= runs {
             return true;
@@ -170,7 +191,11 @@ impl ResidualProgram {
     /// Keeps function `index` unlowered for good where it runs unlowered: a lane view of some
     /// program sharing this record derived from it, and views name code by pc.
     pub(crate) fn pin_tier0(&self, index: usize) {
-        if let Some(tier0) = self.functions[index].tier0.get().filter(|_| self.runs_tier0(index)) {
+        if let Some(tier0) = self.functions[index]
+            .tier0
+            .get()
+            .filter(|_| self.runs_tier0(index))
+        {
             tier0.pinned.set(true);
         }
     }
@@ -196,7 +221,8 @@ impl ResidualProgram {
     pub(crate) fn promote_tier0(&self, index: usize) {
         let slot = &self.functions[index];
         if slot.tier0.get().is_some() {
-            slot.record.get_or_init(|| Rc::new(self.built_record(index, RecordUse::Kept)));
+            slot.record
+                .get_or_init(|| Rc::new(self.built_record(index, RecordUse::Kept)));
         }
     }
 }

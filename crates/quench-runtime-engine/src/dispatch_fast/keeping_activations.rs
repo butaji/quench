@@ -67,9 +67,13 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
         let fixed = usize::from(target.params) - 1;
         let passed: &[Value] = match arguments {
             // SAFETY: the window holds `argc` registers of the caller.
-            ActivationArguments::Window(base) => unsafe { std::slice::from_raw_parts(r.0.add(usize::from(base)), argc) },
+            ActivationArguments::Window(base) => unsafe {
+                std::slice::from_raw_parts(r.0.add(usize::from(base)), argc)
+            },
             // SAFETY: kept values hold `argc` values.
-            ActivationArguments::Kept(values, _) => unsafe { std::slice::from_raw_parts(values, argc) },
+            ActivationArguments::Kept(values, _) => unsafe {
+                std::slice::from_raw_parts(values, argc)
+            },
         };
         vm.rest_parameter_array(passed.get(fixed..).unwrap_or_default())
     });
@@ -80,20 +84,26 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
     if returns && !returning_call_admitted(cx) {
         return Err(exit(ip));
     }
-    if argc > usize::from(u16::MAX)
-        || vm.with_scope_entered
-    {
+    if argc > usize::from(u16::MAX) || vm.with_scope_entered {
         return Err(exit(ip));
     }
     // Capacity, the guest-call budget and a due collection (`LaneStack::activation_limit`):
     // the keeping row's admission (`staged::call_keeping::admit_keeping`).
     let needed = fill_room::<ACTIVATION_FILL_BLOCK>(window_size);
     if !quench_runtime::staged::call_keeping::concrete_admits_keeping(
-        vm.lane_stack.activation_count(), vm.lane_stack.activation_limit.get(), vm.lane_stack.values.room(), needed,
+        vm.lane_stack.activation_count(),
+        vm.lane_stack.activation_limit.get(),
+        vm.lane_stack.values.room(),
+        needed,
     ) {
         return Err(script_call_frame_in_lane(ip, needed));
     }
-    let shape = quench_runtime::staged::call_keeping::KeepingWindow { registers: target.registers, params: target.params, keeps, gathers };
+    let shape = quench_runtime::staged::call_keeping::KeepingWindow {
+        registers: target.registers,
+        params: target.params,
+        keeps,
+        gathers,
+    };
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: capacity holds the window; each slot is written before the length covers
     // it, and no activation's window moves. Parameter `k` lives in register `k` of a
@@ -108,17 +118,27 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
         // The keeping row: the parameters, the kept values, and the rest register, whose
         // `undefined` in a rest view makes its reads take the kept values.
         quench_runtime::staged::call_keeping::fill_keeping(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()), registers.expose_provenance() as u64,
-            passed.expose_provenance() as u64, argc as u16, shape, rest.unwrap_or(Value::UNDEFINED).to_bits(),
+            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            registers.expose_provenance() as u64,
+            passed.expose_provenance() as u64,
+            argc as u16,
+            shape,
+            rest.unwrap_or(Value::UNDEFINED).to_bits(),
         );
-        stack.values.set_top(registers.add(window_size + lane_values::CONTEXT));
+        stack
+            .values
+            .set_top(registers.add(window_size + lane_values::CONTEXT));
         Registers(registers)
     };
     // An activation keeping nothing passed its parameters alone, which its window holds
     // (a rest body's rest array among them): its materialization reads them there.
     let record = quench_runtime::staged::call_keeping::KeepingRecord::of(shape, argc);
     let activation = Activation::of_parts(
-        target.function, ip, unsafe { (*cx).base }, r, unsafe { (*cx).program },
+        target.function,
+        ip,
+        unsafe { (*cx).base },
+        r,
+        unsafe { (*cx).program },
         ActivationKind::Script(ScriptActivation {
             callee: target.callee,
             argc: record.argc,
@@ -146,14 +166,22 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
     }
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     quench_runtime::staged::call_keeping::enter_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()), callee_registers.0.expose_provenance() as u64,
-        this.to_bits(), target.env.to_bits(), target.capture.expose_provenance() as u64,
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        callee_registers.0.expose_provenance() as u64,
+        this.to_bits(),
+        target.env.to_bits(),
+        target.capture.expose_provenance() as u64,
     );
     if cross {
         enter_program_in_lane(cx, target.program());
     }
-    vm.programs.record_js_jit_lane_entry(target.program(), target.function);
-    let start = if constructs { base } else { unsafe { (*target.view).start() } };
+    vm.programs
+        .record_js_jit_lane_entry(target.program(), target.function);
+    let start = if constructs {
+        base
+    } else {
+        unsafe { (*target.view).start() }
+    };
     Ok((callee_registers, start))
 }
 
@@ -179,9 +207,18 @@ pub(super) fn script_call_frame_in_lane(ip: Ip, room: usize) -> Ip {
 /// enters Wasm functions and a return completes a Wasm activation; a value row (a capture
 /// access, `this`) reads the context a Wasm view lacks.
 pub(super) fn wasm_lane_handler(instruction: WideInstruction) -> Option<Option<LaneHandler>> {
-    let call = LaneHandler { handler: reference_call_handler(), produces: false };
-    let ret = LaneHandler { handler: lane_return_wasm, produces: false };
-    if matches!(instruction.op().staged(), Some(quench_runtime::bytecode::Decoder::Value)) {
+    let call = LaneHandler {
+        handler: reference_call_handler(),
+        produces: false,
+    };
+    let ret = LaneHandler {
+        handler: lane_return_wasm,
+        produces: false,
+    };
+    if matches!(
+        instruction.op().staged(),
+        Some(quench_runtime::bytecode::Decoder::Value)
+    ) {
         // A value row reads the receiver and the captures from the context, which a Wasm view lacks.
         return Some(None);
     }

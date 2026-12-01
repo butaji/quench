@@ -4,7 +4,12 @@
 use super::*;
 
 /// The functions of a root-only compile: the root alone, when its code is within the root limit.
-pub(super) fn root_only_selection(code: &ResidualProgram, root: usize, count: usize, diagnostics_enabled: bool) -> Option<Vec<bool>> {
+pub(super) fn root_only_selection(
+    code: &ResidualProgram,
+    root: usize,
+    count: usize,
+    diagnostics_enabled: bool,
+) -> Option<Vec<bool>> {
     let mut selected = vec![false; count];
     let Some(function) = code.function_get(root) else {
         if diagnostics_enabled {
@@ -36,9 +41,7 @@ pub(super) fn close_selection(
     while let Some(index) = pending.pop() {
         let Some(selected_function) = selected.get_mut(index) else {
             if diagnostics_enabled {
-                eprintln!(
-                    "QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={index}"
-                );
+                eprintln!("QUENCH_WASM_JIT_ROOT_REJECTION root={root} invalid-function={index}");
             }
             return None;
         };
@@ -65,8 +68,8 @@ pub(super) fn close_selection(
 fn push_callees(function: &Function, pending: &mut Vec<usize>) {
     for packed in &function.code {
         let instruction = function.widened(*packed);
-        if let Some(callee) = Step::of(instruction.op(), instruction.imm())
-            .and_then(|step| step.callee(instruction))
+        if let Some(callee) =
+            Step::of(instruction.op(), instruction.imm()).and_then(|step| step.callee(instruction))
         {
             pending.push(callee);
         }

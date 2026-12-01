@@ -24,7 +24,10 @@ fn lane_leaf_calls_follow_callee_redefinition() {
       }
       print(run(6000));
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-redefinition.js").0, ["13825399"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-redefinition.js").0,
+        ["13825399"]
+    );
 }
 
 #[test]
@@ -68,7 +71,10 @@ fn lane_leaf_calls_reach_the_recursion_limit_as_activations() {
       }
       print(run());
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-recursion.js").0, ["true 5150"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-recursion.js").0,
+        ["true 5150"]
+    );
 }
 
 #[test]
@@ -87,7 +93,10 @@ fn lane_leaf_calls_keep_legacy_caller_and_arguments() {
       }
       print(run());
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-legacy.js").0, ["3000 3:x2999"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-legacy.js").0,
+        ["3000 3:x2999"]
+    );
 }
 
 #[test]
@@ -107,7 +116,10 @@ fn lane_leaf_calls_bind_receivers_as_activations() {
       }
       print(run());
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-receivers.js").0, ["6000 3000 3000 0"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-receivers.js").0,
+        ["6000 3000 3000 0"]
+    );
 }
 
 #[test]
@@ -132,7 +144,10 @@ fn lane_leaf_calls_make_operations_in_place_as_activations() {
       top = (top + sum3(obj, 2) + rd(prox)) | 0;
       print(outer() + " " + top + " " + log.join(","));
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-in-place.js").0, ["13504520 9015022 sum3,get k,sum3,get k"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-in-place.js").0,
+        ["13504520 9015022 sum3,get k,sum3,get k"]
+    );
 }
 
 #[test]
@@ -201,7 +216,13 @@ fn lane_leaf_calls_store_fields_as_activations() {
       print(run(3000));
       print(log.join("|"));
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-stores.js").0, ["8997000", "set 0|set 1|set 2|in setter set,setV|c.v=7|frozen 1|TypeError strictSet,run|TypeError 5|trap v=3 true|TypeError setV,run"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-stores.js").0,
+        [
+            "8997000",
+            "set 0|set 1|set 2|in setter set,setV|c.v=7|frozen 1|TypeError strictSet,run|TypeError 5|trap v=3 true|TypeError setV,run"
+        ]
+    );
 }
 
 #[test]
@@ -238,7 +259,13 @@ fn lane_leaf_calls_read_globals_as_they_change() {
       print(run(3000));
       print(log.join("|"));
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-globals.js").0, ["9048000", "4519500|10|ReferenceError readG,run|21|get G|31|getter get,readG"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-globals.js").0,
+        [
+            "9048000",
+            "4519500|10|ReferenceError readG,run|21|get G|31|getter get,readG"
+        ]
+    );
 }
 
 #[test]
@@ -281,5 +308,11 @@ fn lane_leaf_calls_return_field_reads_as_activations() {
       print(run(3000));
       print(log.join("|"));
     "#;
-    assert_eq!(leaf_call_output(source, "leaf-returning-reads.js").0, ["36000", "36000|get a|9|getter get,pick|trap b|11|1|2|3|TypeError pick,run"]);
+    assert_eq!(
+        leaf_call_output(source, "leaf-returning-reads.js").0,
+        [
+            "36000",
+            "36000|get a|9|getter get,pick|trap b|11|1|2|3|TypeError pick,run"
+        ]
+    );
 }

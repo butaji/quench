@@ -50,7 +50,10 @@ impl Vm {
         // The owning constructor's callers resolve none of its bindings: only its own
         // activation and those above it (arrows and eval code it encloses) can inherit the
         // update. Without a running owner, every activation is considered.
-        let first = self.first_inheriting_activation(owner.map(|(program, function, _)| (program, function)), frame);
+        let first = self.first_inheriting_activation(
+            owner.map(|(program, function, _)| (program, function)),
+            frame,
+        );
         self.propagate_lexical_this(first, frame, atom);
         if let Some((program_id, function, parent)) = owner {
             self.run_instance_initializer(program_id, function, parent, value)?;
@@ -60,7 +63,11 @@ impl Vm {
 
     /// The first activation that can inherit a lexical `this` update: the innermost activation of the
     /// owning constructor (`owner`'s program and function) at or below `frame`, else every activation.
-    fn first_inheriting_activation(&self, owner: Option<(super::super::ProgramId, u32)>, frame: usize) -> usize {
+    fn first_inheriting_activation(
+        &self,
+        owner: Option<(super::super::ProgramId, u32)>,
+        frame: usize,
+    ) -> usize {
         owner
             .and_then(|(program, function)| {
                 (0..=frame).rev().find(|&index| {
@@ -88,7 +95,13 @@ impl Vm {
 
     /// Runs the instance initializer of the constructor `function` of `program_id`, if it has one, on
     /// the receiver `value`.
-    fn run_instance_initializer(&mut self, program_id: super::super::ProgramId, function: u32, parent: Value, value: Value) -> Result<(), JsError> {
+    fn run_instance_initializer(
+        &mut self,
+        program_id: super::super::ProgramId,
+        function: u32,
+        parent: Value,
+        value: Value,
+    ) -> Result<(), JsError> {
         let program = self
             .programs
             .get(program_id)

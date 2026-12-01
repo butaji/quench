@@ -130,7 +130,10 @@ impl Kind {
     /// Whether the int32 operation gives the same result with its operands swapped, so the planner
     /// may put an immediate second, where a row encodes it into the instruction.
     pub fn commutes(self) -> bool {
-        matches!(self, Kind::Add | Kind::AddNoOverflow | Kind::Mul | Kind::And | Kind::Or | Kind::Xor)
+        matches!(
+            self,
+            Kind::Add | Kind::AddNoOverflow | Kind::Mul | Kind::And | Kind::Or | Kind::Xor
+        )
     }
 
     /// The int32 second operand that makes the operation its first operand unchanged (`x | 0`,
@@ -138,7 +141,14 @@ impl Kind {
     /// to a move. `>>>` has none: `x >>> 0` is a uint32, which an int32 register cannot hold.
     pub fn neutral(self) -> Option<i32> {
         match self {
-            Kind::Add | Kind::Sub | Kind::AddNoOverflow | Kind::SubNoOverflow | Kind::Or | Kind::Xor | Kind::Shl | Kind::Shr => Some(0),
+            Kind::Add
+            | Kind::Sub
+            | Kind::AddNoOverflow
+            | Kind::SubNoOverflow
+            | Kind::Or
+            | Kind::Xor
+            | Kind::Shl
+            | Kind::Shr => Some(0),
             Kind::Mul => Some(1),
             Kind::And => Some(-1),
             _ => None,
@@ -196,7 +206,13 @@ impl Place {
 impl Row {
     /// The library's code of this row.
     pub fn code(self) -> library::Code {
-        (self.kind as u8, self.dst.code(), self.a.code(), self.b.code(), self.speculate)
+        (
+            self.kind as u8,
+            self.dst.code(),
+            self.a.code(),
+            self.b.code(),
+            self.speculate,
+        )
     }
 }
 
@@ -205,7 +221,9 @@ impl Row {
 pub fn stencil(row: Row) -> Result<&'static Stencil, String> {
     static TABLE: crate::rustc::Memo<library::Code> = OnceLock::new();
     let code = library::canonical(row.code());
-    crate::rustc::memoized(&TABLE, code, || crate::rustc::stencil(&library::name(code)).ok_or_else(|| format!("no stencil row {row:?}")))
+    crate::rustc::memoized(&TABLE, code, || {
+        crate::rustc::stencil(&library::name(code)).ok_or_else(|| format!("no stencil row {row:?}"))
+    })
 }
 
 /// The stencil of the supernode row computing `nodes` (`supernodes.rs`), built at compile time by
@@ -213,10 +231,16 @@ pub fn stencil(row: Row) -> Result<&'static Stencil, String> {
 /// pair is then planned as single rows). Misses are remembered too.
 pub fn supernode_stencil(nodes: [supernodes::Node; supernodes::NODES]) -> Option<&'static Stencil> {
     // Kept per library, as `rustc::Memo` keeps stencils.
-    type Table = Mutex<HashMap<(bool, [supernodes::Node; supernodes::NODES]), Option<&'static Stencil>>>;
+    type Table =
+        Mutex<HashMap<(bool, [supernodes::Node; supernodes::NODES]), Option<&'static Stencil>>>;
     static TABLE: OnceLock<Table> = OnceLock::new();
     let mut table = TABLE.get_or_init(Default::default).lock().ok()?;
-    *table.entry((crate::rustc::uses_v3(), nodes)).or_insert_with(|| crate::rustc::stencil(&supernodes::name(&nodes)).map(|found| &*Box::leak(Box::new(found))))
+    *table
+        .entry((crate::rustc::uses_v3(), nodes))
+        .or_insert_with(|| {
+            crate::rustc::stencil(&supernodes::name(&nodes))
+                .map(|found| &*Box::leak(Box::new(found)))
+        })
 }
 
 #[cfg(test)]
@@ -228,7 +252,13 @@ mod supernode_tests {
     fn the_supernodes_are_built() {
         for nodes in supernodes::instances(supernodes::SUPERNODES, supernodes::FAMILIES) {
             let stencil = supernode_stencil(nodes).unwrap_or_else(|| panic!("{nodes:?}"));
-            assert!(stencil.relocs.iter().any(|reloc| crate::class::is_successor(reloc.class)), "{nodes:?}");
+            assert!(
+                stencil
+                    .relocs
+                    .iter()
+                    .any(|reloc| crate::class::is_successor(reloc.class)),
+                "{nodes:?}"
+            );
         }
     }
 }

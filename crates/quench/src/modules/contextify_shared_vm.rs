@@ -80,10 +80,15 @@ fn slot_key(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
 }
 
 fn defined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| !value.is_undefined())
+    c.rooted_value(value)
+        .is_some_and(|value| !value.is_undefined())
 }
 
-fn integer_argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<i64, RootedError> {
+fn integer_argument(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    index: usize,
+) -> Result<i64, RootedError> {
     let value = arg(c, args, index);
     if !defined(c, value) {
         return Ok(0);
@@ -101,20 +106,49 @@ fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:contextify", |c| {
         let binding = c.object_rooted()?;
-        let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("contextifyScript"), "ContextifyScript")?;
+        let constructor = c.host_constructor_named(
+            crate::host::shared_vm::operation!("contextifyScript"),
+            "ContextifyScript",
+        )?;
         let prototype = get(c, constructor, "prototype")?;
-        functions(c, prototype, &[("createCachedData", crate::host::shared_vm::operation!("contextifyCreateCachedData")), ("runInContext", crate::host::shared_vm::operation!("contextifyRunInContext"))])?;
+        functions(
+            c,
+            prototype,
+            &[
+                (
+                    "createCachedData",
+                    crate::host::shared_vm::operation!("contextifyCreateCachedData"),
+                ),
+                (
+                    "runInContext",
+                    crate::host::shared_vm::operation!("contextifyRunInContext"),
+                ),
+            ],
+        )?;
         // V8's prototype template lists `constructor` after the methods.
         let key = c.string_rooted("constructor");
         c.delete_property_rooted(prototype, key)?;
         c.define_data_property_rooted(prototype, key, constructor, true, false, true)?;
         let key = c.string_rooted("ContextifyScript");
         c.define_data_property_rooted(binding, key, constructor, true, true, true)?;
-        functions(c, binding, &[
-            ("compileFunction", crate::host::shared_vm::operation!("contextifyCompileFunction")),
-            ("makeContext", crate::host::shared_vm::operation!("contextifyMakeContext")),
-            ("isContext", crate::host::shared_vm::operation!("contextifyIsContext")),
-        ])?;
+        functions(
+            c,
+            binding,
+            &[
+                (
+                    "compileFunction",
+                    crate::host::shared_vm::operation!("contextifyCompileFunction"),
+                ),
+                (
+                    "makeContext",
+                    crate::host::shared_vm::operation!("contextifyMakeContext"),
+                ),
+                (
+                    "isContext",
+                    crate::host::shared_vm::operation!("contextifyIsContext"),
+                ),
+            ],
+        )?;
         Ok(binding)
     })
 }
@@ -134,18 +168,32 @@ fn magic_comment(c: &mut Context<'_>, source: &str, name: &str) -> RootId {
 }
 
 fn source_hash(source: &str) -> u64 {
-    source.bytes().fold(FNV64_OFFSET, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(FNV64_PRIME))
+    source.bytes().fold(FNV64_OFFSET, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(FNV64_PRIME)
+    })
 }
 
 /// The cached data for a source: the engine's cache tag, then the source's FNV-1a hash.
 fn cached_data(c: &mut Context<'_>, source_hash: u64) -> Result<RootId, RootedError> {
-    let bytes = [super::v8_shared_vm::cached_data_tag().to_le_bytes().as_slice(), &source_hash.to_le_bytes()].concat();
+    let bytes = [
+        super::v8_shared_vm::cached_data_tag()
+            .to_le_bytes()
+            .as_slice(),
+        &source_hash.to_le_bytes(),
+    ]
+    .concat();
     super::buffer_shared_vm::from_vec(c, bytes)
 }
 
 /// The cache facts V8 reports for a compilation. Quench compiles from source, so it
 /// consumes supplied data as V8 consumes data it accepts: never rejected.
-fn report_cache(c: &mut Context<'_>, target: RootId, source: &str, cached: RootId, produce: RootId) -> Result<(), RootedError> {
+fn report_cache(
+    c: &mut Context<'_>,
+    target: RootId,
+    source: &str,
+    cached: RootId,
+    produce: RootId,
+) -> Result<(), RootedError> {
     if defined(c, cached) {
         let rejected = c.boolean(false);
         c.assign_named_property_rooted(target, "cachedDataRejected", rejected)?;
@@ -168,8 +216,16 @@ struct Offsets {
 }
 
 impl Offsets {
-    fn read(c: &mut Context<'_>, args: &[RootId], line: usize, column: usize) -> Result<Self, RootedError> {
-        Ok(Self { line: integer_argument(c, args, line)?, column: integer_argument(c, args, column)? })
+    fn read(
+        c: &mut Context<'_>,
+        args: &[RootId],
+        line: usize,
+        column: usize,
+    ) -> Result<Self, RootedError> {
+        Ok(Self {
+            line: integer_argument(c, args, line)?,
+            column: integer_argument(c, args, column)?,
+        })
     }
 
     fn padding(self) -> String {
@@ -185,17 +241,33 @@ impl Offsets {
 
 /// Compile `source` in `global`'s realm as a Script placed at `offsets`. Compile errors
 /// carry no source position to decorate their stacks with.
-fn compile(c: &mut Context<'_>, global: RootId, source: &std::rc::Rc<String>, filename: &str, offsets: Offsets) -> Result<CompiledScript, RootedError> {
-    let text = match offsets.padding() { padding if padding.is_empty() => std::rc::Rc::clone(source), padding => std::rc::Rc::new(padding + source.as_str()) };
+fn compile(
+    c: &mut Context<'_>,
+    global: RootId,
+    source: &std::rc::Rc<String>,
+    filename: &str,
+    offsets: Offsets,
+) -> Result<CompiledScript, RootedError> {
+    let text = match offsets.padding() {
+        padding if padding.is_empty() => std::rc::Rc::clone(source),
+        padding => std::rc::Rc::new(padding + source.as_str()),
+    };
     let (line, column) = offsets.origin();
     c.compile_script_in_realm_with_origin_owned(global, text, filename, line, column)
 }
 
 /// `new ContextifyScript(code, filename, lineOffset, columnOffset, cachedData,
 /// produceCachedData, parsingContext)`.
-pub(crate) fn script(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn script(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() || !c.is_object_rooted(receiver)? {
-        return Err(type_error(c, "Class constructor ContextifyScript cannot be invoked without 'new'"));
+        return Err(type_error(
+            c,
+            "Class constructor ContextifyScript cannot be invoked without 'new'",
+        ));
     }
     let source = arg(c, args, 0);
     let source = std::rc::Rc::new(c.to_string(source)?);
@@ -222,26 +294,49 @@ pub(crate) fn script(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
     let id_value = c.number(id as f64);
     c.define_data_property_rooted(receiver, key, id_value, false, false, false)?;
     let identity = c.host_weak_root(receiver)?;
-    let script = Script { identity, compiled, source_hash: source_hash(&source) };
-    node_state(c).borrow_mut().vm_scripts.scripts.insert(id, script);
+    let script = Script {
+        identity,
+        compiled,
+        source_hash: source_hash(&source),
+    };
+    node_state(c)
+        .borrow_mut()
+        .vm_scripts
+        .scripts
+        .insert(id, script);
     Ok(receiver)
 }
 
 /// `(compiled code, source hash)` of the script `receiver`.
-fn registered_script(c: &mut Context<'_>, receiver: RootId) -> Result<(CompiledScript, u64), RootedError> {
+fn registered_script(
+    c: &mut Context<'_>,
+    receiver: RootId,
+) -> Result<(CompiledScript, u64), RootedError> {
     let key = slot_key(c, slot::SCRIPT)?;
-    let id = if c.is_object_rooted(receiver)? { c.get_property_rooted(receiver, key)? } else { c.undefined() };
+    let id = if c.is_object_rooted(receiver)? {
+        c.get_property_rooted(receiver, key)?
+    } else {
+        c.undefined()
+    };
     let id = c.rooted_value(id).and_then(|value| value.as_number());
     let shared = node_state(c);
     let script = id.and_then(|id| {
         let state = shared.borrow();
-        state.vm_scripts.scripts.get(&(id as u64)).map(|script| (script.compiled.clone(), script.source_hash))
+        state
+            .vm_scripts
+            .scripts
+            .get(&(id as u64))
+            .map(|script| (script.compiled.clone(), script.source_hash))
     });
     script.ok_or_else(|| type_error(c, "Illegal invocation"))
 }
 
 /// `ContextifyScript.prototype.createCachedData()`.
-pub(crate) fn create_cached_data(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_cached_data(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let (_, source_hash) = registered_script(c, receiver)?;
     cached_data(c, source_hash)
 }
@@ -250,7 +345,11 @@ pub(crate) fn create_cached_data(c: &mut Context<'_>, receiver: RootId, _: &[Roo
 /// breakOnSigint, breakOnFirstLine)`: a null context is the main context. The timeout and
 /// SIGINT break are accepted but not enforced: the runtime's only interrupt terminates its
 /// owner for good, which a timed-out script must survive.
-pub(crate) fn run_in_context(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn run_in_context(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let (script, _) = registered_script(c, receiver)?;
     let sandbox = arg(c, args, 0);
     let display_errors = arg(c, args, 2);
@@ -260,9 +359,17 @@ pub(crate) fn run_in_context(c: &mut Context<'_>, receiver: RootId, args: &[Root
         c.evaluate_compiled_script_in_realm_rooted(global, &script)
     } else {
         let record = context_record(c, sandbox)?;
-        within(c, record, |c, global| c.evaluate_compiled_script_in_realm_rooted(global, &script))
+        within(c, record, |c, global| {
+            c.evaluate_compiled_script_in_realm_rooted(global, &script)
+        })
     };
-    result.map_err(|error| if display_errors { decorate(c, error) } else { error })
+    result.map_err(|error| {
+        if display_errors {
+            decorate(c, error)
+        } else {
+            error
+        }
+    })
 }
 
 /// Run `body` against the context `record` names, with the sandbox's state on its global
@@ -327,7 +434,10 @@ fn decorate_stack(c: &mut Context<'_>, exception: RootId) -> Result<(), RootedEr
         .map(|character| if character == '\t' { '\t' } else { ' ' })
         .collect();
     let resource = position.script_name.unwrap_or_default();
-    let arrow = format!("{resource}:{}\n{source_line}\n{underline}^\n", position.line_number);
+    let arrow = format!(
+        "{resource}:{}\n{source_line}\n{underline}^\n",
+        position.line_number
+    );
     let decorated_stack = c.string_rooted(&format!("{arrow}\n{stack}"));
     c.assign_named_property_rooted(exception, "stack", decorated_stack)?;
     let yes = c.boolean(true);
@@ -339,11 +449,19 @@ fn decorate_stack(c: &mut Context<'_>, exception: RootId) -> Result<(), RootedEr
 pub(crate) fn context_record(c: &mut Context<'_>, sandbox: RootId) -> Result<RootId, RootedError> {
     match find_record(c, sandbox)? {
         Some(record) => Ok(record),
-        None => Err(super::util_shared_vm::argument_type_error_with_expected(c, sandbox, "contextifiedObject", "an vm.Context")?),
+        None => Err(super::util_shared_vm::argument_type_error_with_expected(
+            c,
+            sandbox,
+            "contextifiedObject",
+            "an vm.Context",
+        )?),
     }
 }
 
-pub(crate) fn find_record(c: &mut Context<'_>, sandbox: RootId) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn find_record(
+    c: &mut Context<'_>,
+    sandbox: RootId,
+) -> Result<Option<RootId>, RootedError> {
     if !c.is_object_rooted(sandbox)? {
         return Ok(None);
     }
@@ -353,7 +471,11 @@ pub(crate) fn find_record(c: &mut Context<'_>, sandbox: RootId) -> Result<Option
 }
 
 /// `isContext(object)`.
-pub(crate) fn is_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn is_context(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let object = arg(c, args, 0);
     let found = find_record(c, object)?.is_some();
     Ok(c.boolean(found))
@@ -362,7 +484,11 @@ pub(crate) fn is_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Res
 /// `makeContext(sandbox, name, origin, allowStrings, allowWasm, ownMicrotaskQueue,
 /// importModuleDynamically)`: a new realm standing for `sandbox`, or for itself when
 /// `sandbox` is a symbol (`vm.constants.DONT_CONTEXTIFY`). Returns the context object.
-pub(crate) fn make_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn make_context(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let sandbox = arg(c, args, 0);
     let global = c.create_realm_rooted()?;
     install_console(c, global)?;
@@ -397,16 +523,40 @@ pub(crate) fn make_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
 /// V8's console methods, in its order. A context's console reports to the inspector, which
 /// Quench has none of, so each does nothing.
 const CONSOLE_METHODS: [&str; 24] = [
-    "debug", "error", "info", "log", "warn", "dir", "dirxml", "table", "trace", "group", "groupCollapsed",
-    "groupEnd", "clear", "count", "countReset", "assert", "profile", "profileEnd", "time", "timeLog", "timeEnd",
-    "timeStamp", "context", "createTask",
+    "debug",
+    "error",
+    "info",
+    "log",
+    "warn",
+    "dir",
+    "dirxml",
+    "table",
+    "trace",
+    "group",
+    "groupCollapsed",
+    "groupEnd",
+    "clear",
+    "count",
+    "countReset",
+    "assert",
+    "profile",
+    "profileEnd",
+    "time",
+    "timeLog",
+    "timeEnd",
+    "timeStamp",
+    "context",
+    "createTask",
 ];
 
 fn install_console(c: &mut Context<'_>, global: RootId) -> Result<(), RootedError> {
     let object = get(c, global, "Object")?;
     let console = c.construct_rooted(object, object, &[])?;
     for name in CONSOLE_METHODS {
-        let method = c.host_function_named(crate::host::shared_vm::operation!("contextifyConsoleMethod"), name)?;
+        let method = c.host_function_named(
+            crate::host::shared_vm::operation!("contextifyConsoleMethod"),
+            name,
+        )?;
         c.assign_named_property_rooted(console, name, method)?;
     }
     let symbol = get(c, global, "Symbol")?;
@@ -418,7 +568,11 @@ fn install_console(c: &mut Context<'_>, global: RootId) -> Result<(), RootedErro
     Ok(())
 }
 
-pub(crate) fn console_method(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn console_method(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.undefined())
 }
 
@@ -435,7 +589,11 @@ fn disallow_code_generation(c: &mut Context<'_>, global: RootId) -> Result<(), R
     Ok(())
 }
 
-pub(crate) fn reject_code_generation(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn reject_code_generation(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     const MESSAGE: &str = "Code generation from strings disallowed for this context";
     let eval_error = c.host_function_data()?;
     let message = c.string_rooted(MESSAGE);
@@ -445,14 +603,31 @@ pub(crate) fn reject_code_generation(c: &mut Context<'_>, _: RootId, _: &[RootId
 
 /// The global's new prototype: a proxy over an object inheriting the realm's original
 /// prototype, reading names the global lacks from the sandbox.
-fn sandbox_scope(c: &mut Context<'_>, record: RootId, global: RootId) -> Result<RootId, RootedError> {
+fn sandbox_scope(
+    c: &mut Context<'_>,
+    record: RootId,
+    global: RootId,
+) -> Result<RootId, RootedError> {
     let main = c.global_root()?;
     let object = get(c, main, "Object")?;
     let create = get(c, object, "create")?;
     let prototype = c.prototype_rooted(global)?;
     let target = c.call_rooted(create, object, &[prototype])?;
     let handler = c.null_object_rooted()?;
-    for (trap, operation) in [("get", crate::host::shared_vm::operation!("contextifyScopeGet")), ("set", crate::host::shared_vm::operation!("contextifyScopeSet")), ("has", crate::host::shared_vm::operation!("contextifyScopeHas"))] {
+    for (trap, operation) in [
+        (
+            "get",
+            crate::host::shared_vm::operation!("contextifyScopeGet"),
+        ),
+        (
+            "set",
+            crate::host::shared_vm::operation!("contextifyScopeSet"),
+        ),
+        (
+            "has",
+            crate::host::shared_vm::operation!("contextifyScopeHas"),
+        ),
+    ] {
         let function = c.host_function_named_with_data(operation, trap, record)?;
         c.assign_named_property_rooted(handler, trap, function)?;
     }
@@ -470,13 +645,25 @@ fn scope(c: &mut Context<'_>) -> Result<Scope, RootedError> {
     let record = c.host_function_data()?;
     let global = get(c, record, record::GLOBAL)?;
     let sandbox = get(c, record, record::SANDBOX)?;
-    Ok(Scope { record, global, sandbox })
+    Ok(Scope {
+        record,
+        global,
+        sandbox,
+    })
 }
 
 /// `get(target, key, receiver)`: the sandbox's property, its self-reference read as the
 /// global, or the original prototype's.
-pub(crate) fn scope_get(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let Scope { record, global, sandbox } = scope(c)?;
+pub(crate) fn scope_get(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let Scope {
+        record,
+        global,
+        sandbox,
+    } = scope(c)?;
     let target = arg(c, args, 0);
     let key = arg(c, args, 1);
     let global_has = defined_descriptor(c, global, key)?;
@@ -492,15 +679,27 @@ pub(crate) fn scope_get(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     }
     if c.has_property_rooted(sandbox, key)? {
         let value = c.get_property_rooted(sandbox, key)?;
-        return Ok(if c.strict_equal_rooted(value, sandbox)? { global } else { value });
+        return Ok(if c.strict_equal_rooted(value, sandbox)? {
+            global
+        } else {
+            value
+        });
     }
     c.get_property_rooted(target, key)
 }
 
 /// `set(target, key, value, receiver)`: a global write. It defines the global's own
 /// property; outside an evaluation it also reaches the sandbox at once.
-pub(crate) fn scope_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let Scope { record, global, sandbox } = scope(c)?;
+pub(crate) fn scope_set(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let Scope {
+        record,
+        global,
+        sandbox,
+    } = scope(c)?;
     let [target, key, value, receiver] = [0, 1, 2, 3].map(|index| arg(c, args, index));
     if !c.strict_equal_rooted(receiver, global)? {
         let stored = c.set_property_rooted(target, key, value, receiver)?;
@@ -525,7 +724,11 @@ pub(crate) fn scope_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
 }
 
 /// `has(target, key)`.
-pub(crate) fn scope_has(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn scope_has(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let Scope { sandbox, .. } = scope(c)?;
     let target = arg(c, args, 0);
     let key = arg(c, args, 1);
@@ -533,12 +736,21 @@ pub(crate) fn scope_has(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     Ok(c.boolean(found))
 }
 
-fn defined_descriptor(c: &mut Context<'_>, object: RootId, key: RootId) -> Result<bool, RootedError> {
+fn defined_descriptor(
+    c: &mut Context<'_>,
+    object: RootId,
+    key: RootId,
+) -> Result<bool, RootedError> {
     Ok(c.own_property_fields_rooted(object, key)?.is_some())
 }
 
 /// Record `descriptor` as the last state `key` shared.
-fn remember(c: &mut Context<'_>, record: RootId, key: RootId, descriptor: RootId) -> Result<(), RootedError> {
+fn remember(
+    c: &mut Context<'_>,
+    record: RootId,
+    key: RootId,
+    descriptor: RootId,
+) -> Result<(), RootedError> {
     let forwarded = get(c, record, record::FORWARDED)?;
     c.define_data_property_rooted(forwarded, key, descriptor, true, true, true)?;
     Ok(())
@@ -550,9 +762,14 @@ fn forget(c: &mut Context<'_>, record: RootId, key: RootId) -> Result<(), Rooted
     Ok(())
 }
 
-fn remembered(c: &mut Context<'_>, record: RootId, key: RootId) -> Result<Option<RootId>, RootedError> {
+fn remembered(
+    c: &mut Context<'_>,
+    record: RootId,
+    key: RootId,
+) -> Result<Option<RootId>, RootedError> {
     let forwarded = get(c, record, record::FORWARDED)?;
-    Ok(c.own_property_fields_rooted(forwarded, key)?.and_then(|fields| fields.value))
+    Ok(c.own_property_fields_rooted(forwarded, key)?
+        .and_then(|fields| fields.value))
 }
 
 /// The fields of a descriptor object as `FromPropertyDescriptor` made it.
@@ -560,7 +777,11 @@ fn stored_fields(c: &mut Context<'_>, descriptor: RootId) -> Result<DescriptorFi
     let mut fields = DescriptorFields::default();
     let flag = |c: &mut Context<'_>, name: &str| -> Result<Option<bool>, RootedError> {
         let value = get(c, descriptor, name)?;
-        Ok(defined(c, value).then(|| c.rooted_value(value).and_then(|value| value.as_bool()).unwrap_or(false)))
+        Ok(defined(c, value).then(|| {
+            c.rooted_value(value)
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false)
+        }))
     };
     if c.has_own_property_rooted(descriptor, "value")? {
         fields.value = Some(get(c, descriptor, "value")?);
@@ -577,11 +798,12 @@ fn stored_fields(c: &mut Context<'_>, descriptor: RootId) -> Result<DescriptorFi
 /// Whether two descriptor objects describe the same property state.
 fn same_descriptor(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
     let (left, right) = (stored_fields(c, left)?, stored_fields(c, right)?);
-    let same_root = |c: &mut Context<'_>, left: Option<RootId>, right: Option<RootId>| match (left, right) {
-        (Some(left), Some(right)) => c.same_value_rooted(left, right),
-        (None, None) => Ok(true),
-        _ => Ok(false),
-    };
+    let same_root =
+        |c: &mut Context<'_>, left: Option<RootId>, right: Option<RootId>| match (left, right) {
+            (Some(left), Some(right)) => c.same_value_rooted(left, right),
+            (None, None) => Ok(true),
+            _ => Ok(false),
+        };
     Ok(left.writable == right.writable
         && left.enumerable == right.enumerable
         && left.configurable == right.configurable
@@ -592,7 +814,12 @@ fn same_descriptor(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<b
 
 /// A copy of the data descriptor `descriptor` whose value is `replacement` when it holds
 /// `original`: a context's self-reference is the global inside and the sandbox outside.
-fn swap_self_reference(c: &mut Context<'_>, descriptor: RootId, original: RootId, replacement: RootId) -> Result<RootId, RootedError> {
+fn swap_self_reference(
+    c: &mut Context<'_>,
+    descriptor: RootId,
+    original: RootId,
+    replacement: RootId,
+) -> Result<RootId, RootedError> {
     if !c.has_own_property_rooted(descriptor, "value")? {
         return Ok(descriptor);
     }
@@ -602,7 +829,11 @@ fn swap_self_reference(c: &mut Context<'_>, descriptor: RootId, original: RootId
     }
     let copy = c.object_rooted()?;
     for name in ["value", "writable", "enumerable", "configurable"] {
-        let field = if name == "value" { replacement } else { get(c, descriptor, name)? };
+        let field = if name == "value" {
+            replacement
+        } else {
+            get(c, descriptor, name)?
+        };
         c.assign_named_property_rooted(copy, name, field)?;
     }
     Ok(copy)
@@ -615,10 +846,17 @@ fn intrinsic(c: &mut Context<'_>, record: RootId, key: RootId) -> Result<bool, R
 
 /// Before an evaluation: the sandbox's own properties become the global's, with the same
 /// descriptors; shared names the sandbox lost leave the global.
-fn forward_sandbox(c: &mut Context<'_>, record: RootId, sandbox: RootId, global: RootId) -> Result<(), RootedError> {
+fn forward_sandbox(
+    c: &mut Context<'_>,
+    record: RootId,
+    sandbox: RootId,
+    global: RootId,
+) -> Result<(), RootedError> {
     let forwarded = get(c, record, record::FORWARDED)?;
     for key in c.own_keys_rooted(forwarded)? {
-        let Some(shared) = remembered(c, record, key)? else { continue };
+        let Some(shared) = remembered(c, record, key)? else {
+            continue;
+        };
         if defined_descriptor(c, sandbox, key)? {
             continue;
         }
@@ -649,7 +887,12 @@ fn forward_sandbox(c: &mut Context<'_>, record: RootId, sandbox: RootId, global:
 
 /// After an evaluation: global properties the script created or changed become the
 /// sandbox's; shared names the script deleted leave the sandbox.
-fn reflect_globals(c: &mut Context<'_>, record: RootId, sandbox: RootId, global: RootId) -> Result<(), RootedError> {
+fn reflect_globals(
+    c: &mut Context<'_>,
+    record: RootId,
+    sandbox: RootId,
+    global: RootId,
+) -> Result<(), RootedError> {
     for key in c.own_keys_rooted(global)? {
         let shared = remembered(c, record, key)?;
         if shared.is_none() && intrinsic(c, record, key)? {
@@ -664,7 +907,8 @@ fn reflect_globals(c: &mut Context<'_>, record: RootId, sandbox: RootId, global:
         let outside = swap_self_reference(c, descriptor, global, sandbox)?;
         let current = c.own_property_descriptor_rooted(sandbox, key)?;
         let assignable = defined(c, current) && {
-            let (outside_fields, current_fields) = (stored_fields(c, outside)?, stored_fields(c, current)?);
+            let (outside_fields, current_fields) =
+                (stored_fields(c, outside)?, stored_fields(c, current)?);
             outside_fields.value.is_some()
                 && current_fields.value.is_some()
                 && outside_fields.writable == current_fields.writable
@@ -698,16 +942,28 @@ fn reflect_globals(c: &mut Context<'_>, record: RootId, sandbox: RootId, global:
 /// `compileFunction(code, filename, lineOffset, columnOffset, cachedData,
 /// produceCachedData, parsingContext, contextExtensions, params)`: the function, compiled
 /// with each context extension as a scope around it, and its cache facts.
-pub(crate) fn compile_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn compile_function(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let source = c.to_string(source)?;
     let filename = arg(c, args, 1);
     let filename = c.to_string(filename)?;
     let offsets = Offsets::read(c, args, 2, 3)?;
     let parsing_context = arg(c, args, 6);
-    let record = if defined(c, parsing_context) { Some(context_record(c, parsing_context)?) } else { None };
+    let record = if defined(c, parsing_context) {
+        Some(context_record(c, parsing_context)?)
+    } else {
+        None
+    };
     let extensions = arg(c, args, 7);
-    let extensions = if defined(c, extensions) { c.array_like_values_rooted(extensions)? } else { Vec::new() };
+    let extensions = if defined(c, extensions) {
+        c.array_like_values_rooted(extensions)?
+    } else {
+        Vec::new()
+    };
     let params = arg(c, args, 8);
     let mut parameters = Vec::new();
     if defined(c, params) {
@@ -715,14 +971,25 @@ pub(crate) fn compile_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
             parameters.push(c.to_string(parameter)?);
         }
     }
-    let scopes: String = (0..extensions.len()).map(|index| format!("with (arguments[{index}]) ")).collect();
-    let prefix = format!("(function () {{ {scopes}return function ({}) {{\n", parameters.join(", "));
+    let scopes: String = (0..extensions.len())
+        .map(|index| format!("with (arguments[{index}]) "))
+        .collect();
+    let prefix = format!(
+        "(function () {{ {scopes}return function ({}) {{\n",
+        parameters.join(", ")
+    );
     let suffix = "\n}; })";
     let (wrapper_lines, _) = quench_runtime::wrapper_origin(&prefix).unwrap_or_default();
     let wrapped = format!("{prefix}{}{source}{suffix}", offsets.padding());
     let (line, column) = offsets.origin();
     let evaluate = |c: &mut Context<'_>, global: RootId| {
-        let outer = c.evaluate_specialized_script_in_realm_with_origin_rooted(global, &wrapped, &filename, wrapper_lines + line, column)?;
+        let outer = c.evaluate_specialized_script_in_realm_with_origin_rooted(
+            global,
+            &wrapped,
+            &filename,
+            wrapper_lines + line,
+            column,
+        )?;
         let undefined = c.undefined();
         c.call_rooted(outer, undefined, &extensions)
     };
@@ -762,11 +1029,16 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        _: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         crate::host::startup_snapshot::require_quiescent(self.scripts.is_empty(), "a vm.Script")
     }
-    pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        _: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         Ok(())
     }
 }
-

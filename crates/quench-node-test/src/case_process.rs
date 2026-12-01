@@ -389,13 +389,19 @@ const NANOS_PER_MICRO: u32 = 1_000;
 
 /// Reap `child` if it has exited, recording its peak RSS.
 #[cfg(target_os = "linux")]
-fn try_wait(child: &mut std::process::Child, usage: &mut Option<ResourceUsage>) -> std::io::Result<Option<std::process::ExitStatus>> {
+fn try_wait(
+    child: &mut std::process::Child,
+    usage: &mut Option<ResourceUsage>,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
     reap(child, libc::WNOHANG, usage)
 }
 
 /// Reap `child`, blocking until it exits, recording its peak RSS.
 #[cfg(target_os = "linux")]
-fn wait(child: &mut std::process::Child, usage: &mut Option<ResourceUsage>) -> std::io::Result<std::process::ExitStatus> {
+fn wait(
+    child: &mut std::process::Child,
+    usage: &mut Option<ResourceUsage>,
+) -> std::io::Result<std::process::ExitStatus> {
     loop {
         if let Some(status) = reap(child, 0, usage)? {
             return Ok(status);
@@ -404,7 +410,11 @@ fn wait(child: &mut std::process::Child, usage: &mut Option<ResourceUsage>) -> s
 }
 
 #[cfg(target_os = "linux")]
-fn reap(child: &mut std::process::Child, options: libc::c_int, observed: &mut Option<ResourceUsage>) -> std::io::Result<Option<std::process::ExitStatus>> {
+fn reap(
+    child: &mut std::process::Child,
+    options: libc::c_int,
+    observed: &mut Option<ResourceUsage>,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
     use std::os::unix::process::ExitStatusExt;
     let mut status = 0;
     // SAFETY: zeroed rusage is a valid output buffer for wait4.
@@ -418,22 +428,30 @@ fn reap(child: &mut std::process::Child, options: libc::c_int, observed: &mut Op
             let time = |time: libc::timeval| {
                 Duration::new(time.tv_sec as u64, (time.tv_usec as u32) * NANOS_PER_MICRO)
             };
-            *observed = u64::try_from(usage.ru_maxrss).ok().map(|kib| ResourceUsage {
-                peak_rss_bytes: kib * MAXRSS_UNIT_BYTES,
-                cpu: time(usage.ru_utime) + time(usage.ru_stime),
-            });
+            *observed = u64::try_from(usage.ru_maxrss)
+                .ok()
+                .map(|kib| ResourceUsage {
+                    peak_rss_bytes: kib * MAXRSS_UNIT_BYTES,
+                    cpu: time(usage.ru_utime) + time(usage.ru_stime),
+                });
             Ok(Some(std::process::ExitStatus::from_raw(status)))
         }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn try_wait(child: &mut std::process::Child, _: &mut Option<ResourceUsage>) -> std::io::Result<Option<std::process::ExitStatus>> {
+fn try_wait(
+    child: &mut std::process::Child,
+    _: &mut Option<ResourceUsage>,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
     child.try_wait()
 }
 
 #[cfg(not(target_os = "linux"))]
-fn wait(child: &mut std::process::Child, _: &mut Option<ResourceUsage>) -> std::io::Result<std::process::ExitStatus> {
+fn wait(
+    child: &mut std::process::Child,
+    _: &mut Option<ResourceUsage>,
+) -> std::io::Result<std::process::ExitStatus> {
     child.wait()
 }
 
@@ -670,11 +688,13 @@ mod tests {
         assert_eq!(observation.outcome(), RunResult::Timeout);
         assert!(observation.worker.is_some());
         assert!(observe_case(&executable, &fixture, Duration::ZERO).is_err());
-        assert!(observe_case(
-            &executable,
-            &directory.path().join("missing.js"),
-            CONTROL_TIMEOUT
-        )
-        .is_err());
+        assert!(
+            observe_case(
+                &executable,
+                &directory.path().join("missing.js"),
+                CONTROL_TIMEOUT
+            )
+            .is_err()
+        );
     }
 }

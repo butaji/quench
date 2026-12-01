@@ -1,7 +1,7 @@
 //! Timers, immediates and `process.nextTick`: the timer and check phases and their callbacks.
 
-use crate::modules::js::node_state;
 use super::*;
+use crate::modules::js::node_state;
 
 /// The timers phase: every timer due when it begins, in due order; whether any ran.
 pub(super) fn run_due_timers(
@@ -12,7 +12,10 @@ pub(super) fn run_due_timers(
     let now = quench_runtime::clock::instant_now();
     let mut ran = false;
     while has_referenced_shared_work(shared_state) {
-        let due = shared_state.borrow_mut().scheduler.take_due_shared_timer(now);
+        let due = shared_state
+            .borrow_mut()
+            .scheduler
+            .take_due_shared_timer(now);
         let Some(timer) = due else { break };
         ran = true;
         run_timer(runtime, program, shared_state, timer)?;
@@ -29,11 +32,18 @@ fn run_timer(
     mut timer: crate::modules::shared_event_loop::SharedTimer,
 ) -> Result<(), String> {
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(shared_state, "RunTimers");
-    let api = shared_state.borrow().timer_handle_api.expect("queued timer handle API");
-    let (primitive_id, mut callback_result) = match runtime.get_property_rooted(timer.callback.receiver, api.async_id_key) {
-        Ok(id) => (Some(id), invoke_timer_callback(runtime, program, &timer.callback)),
-        Err(error) => (None, route_callback_failure(runtime, program, error)),
-    };
+    let api = shared_state
+        .borrow()
+        .timer_handle_api
+        .expect("queued timer handle API");
+    let (primitive_id, mut callback_result) =
+        match runtime.get_property_rooted(timer.callback.receiver, api.async_id_key) {
+            Ok(id) => (
+                Some(id),
+                invoke_timer_callback(runtime, program, &timer.callback),
+            ),
+            Err(error) => (None, route_callback_failure(runtime, program, error)),
+        };
     let repeated = runtime.call_rooted(api.repeat_delay, timer.callback.receiver, &[]);
     match repeated {
         Ok(repeated) => {
@@ -45,18 +55,31 @@ fn run_timer(
         }
         Err(error) => {
             callback_result = route_callback_failure(runtime, program, error);
-            shared_state.borrow_mut().scheduler.cancel_shared_timer(timer.id);
+            shared_state
+                .borrow_mut()
+                .scheduler
+                .cancel_shared_timer(timer.id);
         }
     }
     if callback_result.is_err() {
-        shared_state.borrow_mut().scheduler.cancel_shared_timer(timer.id);
+        shared_state
+            .borrow_mut()
+            .scheduler
+            .cancel_shared_timer(timer.id);
     }
-    let released = shared_state.borrow_mut().scheduler.complete_shared_timer(timer, quench_runtime::clock::instant_now());
+    let released = shared_state
+        .borrow_mut()
+        .scheduler
+        .complete_shared_timer(timer, quench_runtime::clock::instant_now());
     if let Some(callback) = released {
         let settled = mark_timer_destroyed(runtime, callback.receiver).and_then(|()| {
             let undefined = runtime.root(Value::UNDEFINED);
             let args = [callback.receiver, primitive_id.unwrap_or(undefined)];
-            let args = if primitive_id.is_some() { &args[..] } else { &args[..1] };
+            let args = if primitive_id.is_some() {
+                &args[..]
+            } else {
+                &args[..1]
+            };
             let result = runtime.call_rooted(api.primitive_cleanup, undefined, args);
             runtime.release_root(undefined);
             result.map(|result| {
@@ -87,14 +110,28 @@ pub(super) fn run_check_phase(
     let Some(cutoff) = shared_state.borrow().scheduler.shared_immediate_cutoff() else {
         return Ok(false);
     };
-    let _check_span = crate::modules::trace_state::EnvironmentSpan::enter(shared_state, "CheckImmediate");
+    let _check_span =
+        crate::modules::trace_state::EnvironmentSpan::enter(shared_state, "CheckImmediate");
     let mut ran_immediate = run_and_clear_native_immediates(runtime, program, shared_state)?;
-    let cutoff = shared_state.borrow().scheduler.shared_immediate_cutoff().unwrap_or(cutoff);
+    let cutoff = shared_state
+        .borrow()
+        .scheduler
+        .shared_immediate_cutoff()
+        .unwrap_or(cutoff);
     loop {
-        let immediate = shared_state.borrow_mut().scheduler.take_shared_immediate_through(cutoff);
+        let immediate = shared_state
+            .borrow_mut()
+            .scheduler
+            .take_shared_immediate_through(cutoff);
         let Some(immediate) = immediate else { break };
         ran_immediate = true;
-        if let Err(error) = settle_immediate_reference(runtime, program, shared_state, immediate.owner, immediate.callback.receiver) {
+        if let Err(error) = settle_immediate_reference(
+            runtime,
+            program,
+            shared_state,
+            immediate.owner,
+            immediate.callback.receiver,
+        ) {
             release_callback(runtime, immediate.callback);
             release_pending_shared_immediates(runtime, shared_state);
             return Err(error);

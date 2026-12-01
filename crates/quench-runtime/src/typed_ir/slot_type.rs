@@ -22,23 +22,41 @@ pub enum SlotType {
 
 impl SlotType {
     pub const ALL: &'static [Self] = &[
-        Self::None, Self::Int32, Self::Number, Self::Null, Self::Undefined,
-        Self::Nullish, Self::DirectObject, Self::DirectObjectOrNull,
-        Self::DirectObjectOrUndefined, Self::DirectObjectOrNullish, Self::String,
-        Self::Boolean, Self::Tagged,
+        Self::None,
+        Self::Int32,
+        Self::Number,
+        Self::Null,
+        Self::Undefined,
+        Self::Nullish,
+        Self::DirectObject,
+        Self::DirectObjectOrNull,
+        Self::DirectObjectOrUndefined,
+        Self::DirectObjectOrNullish,
+        Self::String,
+        Self::Boolean,
+        Self::Tagged,
     ];
 
     /// `from_type(Type::immediate(value))`, read straight off the value: writes call it.
     #[inline(always)]
     pub fn of(value: Value) -> Self {
-        if value.as_int().is_some() { Self::Int32 }
-        else if value.as_number().is_some() { Self::Number }
-        else if value.is_null() { Self::Null }
-        else if value.is_undefined() { Self::Undefined }
-        else if value.direct_object_index().is_some() { Self::DirectObject }
-        else if value.as_bool().is_some() { Self::Boolean }
-        else if value.direct_string_index().is_some() { Self::String }
-        else { Self::Tagged }
+        if value.as_int().is_some() {
+            Self::Int32
+        } else if value.as_number().is_some() {
+            Self::Number
+        } else if value.is_null() {
+            Self::Null
+        } else if value.is_undefined() {
+            Self::Undefined
+        } else if value.direct_object_index().is_some() {
+            Self::DirectObject
+        } else if value.as_bool().is_some() {
+            Self::Boolean
+        } else if value.direct_string_index().is_some() {
+            Self::String
+        } else {
+            Self::Tagged
+        }
     }
 
     pub fn from_type(ty: Type) -> Self {
@@ -73,13 +91,22 @@ impl SlotType {
     fn ty_of_object_or_string(self) -> Type {
         match self {
             Self::DirectObject => Type::DIRECT_OBJECT_FAMILY,
-            Self::DirectObjectOrNull => Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Null)),
-            Self::DirectObjectOrUndefined => Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Undefined)),
+            Self::DirectObjectOrNull => {
+                Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Null))
+            }
+            Self::DirectObjectOrUndefined => {
+                Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Undefined))
+            }
             Self::DirectObjectOrNullish => Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH),
             Self::String => Type::language(ValueType::String),
             Self::Boolean => Type::language(ValueType::Boolean),
             Self::Tagged => Type::ANY,
-            Self::None | Self::Int32 | Self::Number | Self::Null | Self::Undefined | Self::Nullish => {
+            Self::None
+            | Self::Int32
+            | Self::Number
+            | Self::Null
+            | Self::Undefined
+            | Self::Nullish => {
                 unreachable!("scalar slot types are typed by `ty`")
             }
         }
@@ -87,9 +114,13 @@ impl SlotType {
 
     /// The direct-object-or-nullish family named by its nullable bits.
     fn nullable_direct_object(bits: u16) -> Self {
-        if bits == Type::language(ValueType::Null).kinds() { Self::DirectObjectOrNull }
-        else if bits == Type::language(ValueType::Undefined).kinds() { Self::DirectObjectOrUndefined }
-        else { Self::DirectObjectOrNullish }
+        if bits == Type::language(ValueType::Null).kinds() {
+            Self::DirectObjectOrNull
+        } else if bits == Type::language(ValueType::Undefined).kinds() {
+            Self::DirectObjectOrUndefined
+        } else {
+            Self::DirectObjectOrNullish
+        }
     }
 
     /// Whether this representation already holds `value`'s class: `join(of(value)) == self`
@@ -107,8 +138,12 @@ impl SlotType {
             Self::Nullish => value.is_null() || value.is_undefined(),
             Self::DirectObject => value.direct_object_index().is_some(),
             Self::DirectObjectOrNull => value.is_null() || value.direct_object_index().is_some(),
-            Self::DirectObjectOrUndefined => value.is_undefined() || value.direct_object_index().is_some(),
-            Self::DirectObjectOrNullish => value.is_null() || value.is_undefined() || value.direct_object_index().is_some(),
+            Self::DirectObjectOrUndefined => {
+                value.is_undefined() || value.direct_object_index().is_some()
+            }
+            Self::DirectObjectOrNullish => {
+                value.is_null() || value.is_undefined() || value.direct_object_index().is_some()
+            }
             Self::String => value.direct_string_index().is_some(),
             Self::Boolean => value.as_bool().is_some(),
         }
@@ -118,7 +153,9 @@ impl SlotType {
     /// each mix with nothing else; null, undefined and direct objects mix with one another.
     #[inline(always)]
     pub(crate) fn join(self, other: Self) -> Self {
-        if self == other { return self; }
+        if self == other {
+            return self;
+        }
         let classes = CLASSES[self as usize] | CLASSES[other as usize];
         match classes {
             STRING => Self::String,
@@ -151,9 +188,19 @@ impl SlotType {
 
 /// The label of each slot type, by discriminant (declaration order).
 const LABELS: [&str; 13] = [
-    "no_live_object", "int32", "number", "null", "undefined", "nullish", "direct_object",
-    "direct_object_or_null", "direct_object_or_undefined", "direct_object_or_nullish", "string",
-    "boolean", "tagged",
+    "no_live_object",
+    "int32",
+    "number",
+    "null",
+    "undefined",
+    "nullish",
+    "direct_object",
+    "direct_object_or_null",
+    "direct_object_or_undefined",
+    "direct_object_or_nullish",
+    "string",
+    "boolean",
+    "tagged",
 ];
 
 /// Each type's value classes, by discriminant: int32 and other numbers (the low two bits), then
@@ -168,13 +215,30 @@ const STRING: u8 = 32;
 const BOOLEAN: u8 = 64;
 const OTHER: u8 = 128;
 const CLASSES: [u8; 13] = [
-    0, INT32, NUMBERS, NULL, UNDEFINED, NULL | UNDEFINED, DIRECT_OBJECT, DIRECT_OBJECT | NULL,
-    DIRECT_OBJECT | UNDEFINED, DIRECT_OBJECT | NULL | UNDEFINED, STRING, BOOLEAN, OTHER,
+    0,
+    INT32,
+    NUMBERS,
+    NULL,
+    UNDEFINED,
+    NULL | UNDEFINED,
+    DIRECT_OBJECT,
+    DIRECT_OBJECT | NULL,
+    DIRECT_OBJECT | UNDEFINED,
+    DIRECT_OBJECT | NULL | UNDEFINED,
+    STRING,
+    BOOLEAN,
+    OTHER,
 ];
 /// The type of a union of null (1), undefined (2) and direct objects (4), indexed by it.
 const NON_NUMBERS: [SlotType; 8] = [
-    SlotType::None, SlotType::Null, SlotType::Undefined, SlotType::Nullish, SlotType::DirectObject,
-    SlotType::DirectObjectOrNull, SlotType::DirectObjectOrUndefined, SlotType::DirectObjectOrNullish,
+    SlotType::None,
+    SlotType::Null,
+    SlotType::Undefined,
+    SlotType::Nullish,
+    SlotType::DirectObject,
+    SlotType::DirectObjectOrNull,
+    SlotType::DirectObjectOrUndefined,
+    SlotType::DirectObjectOrNullish,
 ];
 
 const _: () = assert!(std::mem::size_of::<SlotType>() == std::mem::size_of::<u8>());

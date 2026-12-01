@@ -22,7 +22,11 @@ impl Vm {
             .then(|| root.local_atoms[slot])
     }
 
-    pub(in crate::vm) fn global_object_var_atom(&self, caller: &dyn CallerView, slot: usize) -> Option<Atom> {
+    pub(in crate::vm) fn global_object_var_atom(
+        &self,
+        caller: &dyn CallerView,
+        slot: usize,
+    ) -> Option<Atom> {
         if caller.function() != super::super::ROOT_FUNCTION_ID {
             return None;
         }
@@ -60,7 +64,12 @@ impl Vm {
     /// Runs the root activation `root` of `p` to completion, recorded in `active_roots` while it
     /// runs. The root's frame is pushed at the frame count taken here, so deferred lane activations
     /// are materialized first: they would otherwise land below the root.
-    pub(in crate::vm) fn call_root(&mut self, p: &ResidualProgram, root: Value, this: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn call_root(
+        &mut self,
+        p: &ResidualProgram,
+        root: Value,
+        this: Value,
+    ) -> Result<Value, JsError> {
         self.materialize_deferred_lane();
         self.active_roots.push(self.frames.len());
         let result = self.call_value(p, root, this, &[]);
@@ -74,7 +83,12 @@ impl Vm {
         })
     }
 
-    pub(in crate::vm) fn root_local_var_binding(&self, p: &ResidualProgram, function: u32, atom: Atom) -> bool {
+    pub(in crate::vm) fn root_local_var_binding(
+        &self,
+        p: &ResidualProgram,
+        function: u32,
+        atom: Atom,
+    ) -> bool {
         p.root_variables_are_local()
             && function == super::super::ROOT_FUNCTION_ID
             && p.function(super::super::ROOT_FUNCTION_ID as usize)
@@ -99,28 +113,51 @@ impl Vm {
         }
         match self.root_binding(self.owner_view(owner), slot) {
             Some(RootBinding::GlobalLexical(value) | RootBinding::Import(value)) => Ok(Some(value)),
-            Some(RootBinding::GlobalVar(atom)) => self.get_property(p, self.realm.globals, atom).map(Some),
+            Some(RootBinding::GlobalVar(atom)) => {
+                self.get_property(p, self.realm.globals, atom).map(Some)
+            }
             None => Ok(None),
         }
     }
 
     /// A store to the global object past every scope that may bind `atom`: a global `var`, else the property (required if strict).
-    pub(super) fn store_resolved_global(&mut self, p: &ResidualProgram, atom: Atom, value: Value, strict: bool) -> Result<(), JsError> {
-        if self.store_global_var_binding(p, atom, value, self.owner_is_strict(p, VarOwner::Frame(self.frames.len() - 1)))? {
+    pub(super) fn store_resolved_global(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        if self.store_global_var_binding(
+            p,
+            atom,
+            value,
+            self.owner_is_strict(p, VarOwner::Frame(self.frames.len() - 1)),
+        )? {
             return Ok(());
         }
-        if strict { self.require_global_assignment_binding(p, atom)?; }
+        if strict {
+            self.require_global_assignment_binding(p, atom)?;
+        }
         self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)
     }
 
     /// Whether the function the activation `owner` runs is strict.
     pub(super) fn owner_is_strict(&self, p: &ResidualProgram, owner: VarOwner) -> bool {
-        p.function_get(self.owner_view(owner).function() as usize).is_some_and(|function| function.strict)
+        p.function_get(self.owner_view(owner).function() as usize)
+            .is_some_and(|function| function.strict)
     }
 
-    pub(super) fn require_global_assignment_binding(&mut self, p: &ResidualProgram, atom: Atom) -> Result<(), JsError> {
-        if self.has_global_object_binding(p, atom)? { Ok(()) }
-        else { Err(self.name_not_defined(p, atom)) }
+    pub(super) fn require_global_assignment_binding(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+    ) -> Result<(), JsError> {
+        if self.has_global_object_binding(p, atom)? {
+            Ok(())
+        } else {
+            Err(self.name_not_defined(p, atom))
+        }
     }
 
     pub(in crate::vm) fn has_global_object_binding(
@@ -135,14 +172,23 @@ impl Vm {
         self.has_property(p, self.realm.globals, key)
     }
 
-    pub(super) fn load_global_lexical_binding(&mut self, p: &ResidualProgram, atom: Atom) -> Result<Value, JsError> {
+    pub(super) fn load_global_lexical_binding(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+    ) -> Result<Value, JsError> {
         let Some(value) = self.realm.global_lexical_bindings.get(&atom).copied() else {
             return Err(self.uninitialized_binding_error(p, atom));
         };
         self.checked_binding_read(p, atom, value)
     }
 
-    pub(super) fn store_global_lexical_assignment(&mut self, p: &ResidualProgram, atom: Atom, value: Value) -> Result<(), JsError> {
+    pub(super) fn store_global_lexical_assignment(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+    ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
         if self.realm.immutable_global_lexical_bindings.contains(&atom) {
             return Err(self.type_error(p, "assignment to constant binding".into()));
@@ -163,7 +209,9 @@ impl Vm {
             crate::bytecode::RootSlotRule::GlobalLexical(atom) => {
                 !self.realm.global_lexical_bindings.contains_key(&atom)
             }
-            crate::bytecode::RootSlotRule::GlobalVar(_) | crate::bytecode::RootSlotRule::Import => false,
+            crate::bytecode::RootSlotRule::GlobalVar(_) | crate::bytecode::RootSlotRule::Import => {
+                false
+            }
         }
     }
 
@@ -175,7 +223,12 @@ impl Vm {
     /// records before it runs. None of the dynamic layers `locate_name_without_with` searches
     /// can then hold the name.
     #[inline(always)]
-    pub(in crate::vm) fn names_resolve_to_global_object(&self, p: &ResidualProgram, owner: VarOwner, atom: Atom) -> bool {
+    pub(in crate::vm) fn names_resolve_to_global_object(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+    ) -> bool {
         !self.realm.global_lexical_declarations.contains(&atom)
             && self.global_scope_names_resolve_statically(p, owner)
     }
@@ -185,7 +238,11 @@ impl Vm {
     /// (`ProgramStore::names_are_global`): a by-name load there can only denote a
     /// global binding.
     #[inline(always)]
-    pub(in crate::vm) fn global_scope_names_resolve_statically(&self, p: &ResidualProgram, owner: VarOwner) -> bool {
+    pub(in crate::vm) fn global_scope_names_resolve_statically(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+    ) -> bool {
         let view = self.owner_view(owner);
         self.programs.names_are_global(view.program())
             && p.function_get(view.function() as usize)
@@ -230,7 +287,8 @@ impl Vm {
         // global object; both are recorded in `active_roots` (`call_root`, `call_eval_closure`).
         let Some(()) = self.active_roots.iter().rev().find_map(|&index| {
             let frame = self.frames.get(index)?;
-            if frame.function != super::super::ROOT_FUNCTION_ID || frame.this != self.realm.globals {
+            if frame.function != super::super::ROOT_FUNCTION_ID || frame.this != self.realm.globals
+            {
                 return None;
             }
             let program = self.programs.get(frame.program)?;

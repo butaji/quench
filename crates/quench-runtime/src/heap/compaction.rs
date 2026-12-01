@@ -4,7 +4,11 @@ impl Heap {
     /// Moves every live object to its compacted shape, and registers the compacted table:
     /// each shape's length and parent (a parent precedes its children), its slot owners, and
     /// their representations joined anew from the values live objects hold.
-    pub(crate) fn remap_live_object_shapes(&mut self, mapping: &[u32], layouts: &[(usize, Option<(u32, usize)>)]) {
+    pub(crate) fn remap_live_object_shapes(
+        &mut self,
+        mapping: &[u32],
+        layouts: &[(usize, Option<(u32, usize)>)],
+    ) {
         self.dependencies_mut().retire_all(); // renumbered ids; shape readers reset below
         self.object_records.for_each_live_mut(|_, object| {
             let old_shape = object.shape() as usize;
@@ -44,32 +48,51 @@ impl Heap {
         let mut direct_owners = Vec::with_capacity(self.property_owner_counts.1);
         self.object_records.for_each_live(|record_id, object| {
             if object.properties().has_compact_range() {
-                direct_owners.push((object.properties().start_offset(), Value::direct_object(record_id)));
+                direct_owners.push((
+                    object.properties().start_offset(),
+                    Value::direct_object(record_id),
+                ));
             }
         });
         self.function_records.for_each_live(|record_id, function| {
             if function.object.properties().has_compact_range() {
-                direct_owners.push((function.object.properties().start_offset(), Value::direct_function(record_id)));
+                direct_owners.push((
+                    function.object.properties().start_offset(),
+                    Value::direct_function(record_id),
+                ));
             }
         });
         self.promise_records.for_each_live(|record_id, promise| {
             if promise.object.properties().has_compact_range() {
-                direct_owners.push((promise.object.properties().start_offset(), Value::direct_promise(record_id)));
+                direct_owners.push((
+                    promise.object.properties().start_offset(),
+                    Value::direct_promise(record_id),
+                ));
             }
         });
         self.iterator_records.for_each_live(|record_id, iterator| {
             if iterator.object.properties().has_compact_range() {
-                direct_owners.push((iterator.object.properties().start_offset(), Value::direct_iterator(record_id)));
+                direct_owners.push((
+                    iterator.object.properties().start_offset(),
+                    Value::direct_iterator(record_id),
+                ));
             }
         });
-        self.collection_records.for_each_live(|record_id, collection| {
-            if collection.object.properties().has_compact_range() {
-                direct_owners.push((collection.object.properties().start_offset(), Value::direct_collection(record_id)));
-            }
-        });
+        self.collection_records
+            .for_each_live(|record_id, collection| {
+                if collection.object.properties().has_compact_range() {
+                    direct_owners.push((
+                        collection.object.properties().start_offset(),
+                        Value::direct_collection(record_id),
+                    ));
+                }
+            });
         self.array_records.for_each_live(|record_id, array| {
             if array.properties().has_compact_range() {
-                direct_owners.push((array.properties().start_offset(), Value::direct_array(record_id)));
+                direct_owners.push((
+                    array.properties().start_offset(),
+                    Value::direct_array(record_id),
+                ));
             }
         });
         direct_owners

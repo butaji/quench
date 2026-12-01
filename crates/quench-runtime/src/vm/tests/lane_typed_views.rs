@@ -22,7 +22,10 @@ globalThis.answer = h;
     "#;
     let program = Engine::specialize(source, "lane-typed-view-cache.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
@@ -51,7 +54,10 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
     "#;
     let program = Engine::specialize(source, "lane-typed-address.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
@@ -79,7 +85,10 @@ var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCode
     "#;
     let program = Engine::specialize(source, "lane-typed-address-store.js").unwrap();
     let mut answers = Vec::new();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.programs.enable_js_lane_methods();
         vm.set_execution_mode(mode);
@@ -101,19 +110,53 @@ fn typed_lane_recovery_preserves_observable_parameter_updates() {
     "#, "typed-lane-reflected-parameter.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let id = program.functions.iter().position(|body|
-        body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "exposed")).unwrap();
+    let id = program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "exposed")
+        })
+        .unwrap();
     let body = program.function(id);
-    let method = vm.compile_lane_method(&program, id as u32, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[]).expect("native prefix");
+    let method = vm
+        .compile_lane_method(
+            &program,
+            id as u32,
+            &|_, _| Vec::new(),
+            &|_| (0, 0),
+            Vec::new(),
+            &[],
+        )
+        .expect("native prefix");
     let parameter = usize::from(body.promoted_register(0).expect("promoted parameter"));
     let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
     registers[parameter] = Value::integer(111);
-    let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-        &program, registers.as_mut_ptr(), Value::UNDEFINED, std::ptr::null(), std::ptr::null_mut()).caller_pc().expect("caller exit");
+    let pc = vm
+        .run_lane_method(
+            &method,
+            false,
+            super::super::program_store::ProgramId::MAIN,
+            &program,
+            registers.as_mut_ptr(),
+            Value::UNDEFINED,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+        )
+        .caller_pc()
+        .expect("caller exit");
     assert!(pc < body.code.len());
-    assert_eq!(registers[parameter], Value::integer(123),
-        "f.arguments observes a current parameter even when bytecode no longer reads it");
+    assert_eq!(
+        registers[parameter],
+        Value::integer(123),
+        "f.arguments observes a current parameter even when bytecode no longer reads it"
+    );
     let atom = vm.intern_atom("exposed");
     let function = vm.own_property(vm.realm.globals, atom).unwrap();
-    assert_eq!(vm.call_value(&program, function, Value::UNDEFINED, &[Value::integer(111)]).unwrap(), Value::integer(123));
+    assert_eq!(
+        vm.call_value(&program, function, Value::UNDEFINED, &[Value::integer(111)])
+            .unwrap(),
+        Value::integer(123)
+    );
 }

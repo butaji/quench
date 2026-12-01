@@ -200,10 +200,18 @@ impl Vm {
     /// The present values of `object` for sorting, as `array_sort_rooted` reads them, with
     /// the count of undefineds: a dense array with no hole in `0..length` is read with one
     /// copy of its non-undefined values. `None` leaves the array to `read_sort_values`.
-    pub(super) fn dense_sort_values(&self, object: Value, length: usize) -> Option<(Vec<Value>, usize)> {
+    pub(super) fn dense_sort_values(
+        &self,
+        object: Value,
+        length: usize,
+    ) -> Option<(Vec<Value>, usize)> {
         // SortIndexedProperties reads each present own data element, observing nothing.
         let elements = self.present_dense_elements(object, 0..length)?;
-        let values: Vec<Value> = elements.iter().copied().filter(|value| !value.is_undefined()).collect();
+        let values: Vec<Value> = elements
+            .iter()
+            .copied()
+            .filter(|value| !value.is_undefined())
+            .collect();
         let undefined_count = length - values.len();
         Some((values, undefined_count))
     }
@@ -238,7 +246,9 @@ impl Vm {
     /// comparator is guest code, so this is asked after the sort.
     pub(super) fn can_copy_back(&self, object: Value, length: usize) -> bool {
         self.dense_array_length(object) == Some(length)
-            && self.object_data(object).is_some_and(|data| self.chain_holds_no_index(data.proto()))
+            && self
+                .object_data(object)
+                .is_some_and(|data| self.chain_holds_no_index(data.proto()))
             && self.present_dense_elements(object, 0..length).is_some()
     }
 }
@@ -267,7 +277,17 @@ mod tests {
 
     #[test]
     fn sorts_stably_like_the_standard_stable_sort() {
-        for len in [0, 1, 2, 3, MIN_RUN_LENGTH - 1, MIN_RUN_LENGTH, MIN_RUN_LENGTH + 1, 1000, 4099] {
+        for len in [
+            0,
+            1,
+            2,
+            3,
+            MIN_RUN_LENGTH - 1,
+            MIN_RUN_LENGTH,
+            MIN_RUN_LENGTH + 1,
+            1000,
+            4099,
+        ] {
             for distinct_keys in [1, 2, 7, 1 << 20] {
                 let mut values = keyed(len, distinct_keys);
                 let mut expected = values.clone();
@@ -293,7 +313,10 @@ mod tests {
             })
             .unwrap();
             assert!(values.iter().copied().eq(0..LEN));
-            assert!(comparisons < LEN, "{comparisons} comparisons, reversed {reversed}");
+            assert!(
+                comparisons < LEN,
+                "{comparisons} comparisons, reversed {reversed}"
+            );
         }
     }
 
@@ -301,13 +324,20 @@ mod tests {
     fn a_failing_or_inconsistent_comparator_leaves_a_permutation() {
         const LEN: usize = 777;
         for fail_after in [0, 1, 40, 500, 3000, 6000] {
-            let mut values: Vec<usize> = keyed(LEN, 1 << 20).into_iter().map(|(key, _)| key as usize).collect();
+            let mut values: Vec<usize> = keyed(LEN, 1 << 20)
+                .into_iter()
+                .map(|(key, _)| key as usize)
+                .collect();
             let mut expected = values.clone();
             expected.sort();
             let mut calls = 0;
             let _ = try_stable_sort_by(&mut values, |left, right| {
                 calls += 1;
-                if calls > fail_after { Err(()) } else { Ok(left.cmp(right)) }
+                if calls > fail_after {
+                    Err(())
+                } else {
+                    Ok(left.cmp(right))
+                }
             });
             values.sort();
             assert_eq!(values, expected, "failing after {fail_after}");
@@ -316,7 +346,11 @@ mod tests {
         let mut flip = false;
         try_stable_sort_by(&mut values, |_, _| {
             flip = !flip;
-            Ok::<_, ()>(if flip { Ordering::Less } else { Ordering::Greater })
+            Ok::<_, ()>(if flip {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            })
         })
         .unwrap();
         values.sort();

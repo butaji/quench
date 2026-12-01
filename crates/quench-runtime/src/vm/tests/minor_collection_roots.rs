@@ -4,7 +4,9 @@ use super::*;
 
 #[test]
 fn minor_collection_roots_external_edges_of_old_owners() {
-    use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, PropertyAttributes, property_key::PropertyKey};
+    use super::super::{
+        DEFAULT_PROPERTY_ATTRIBUTES, PropertyAttributes, property_key::PropertyKey,
+    };
 
     let program = Engine::specialize("", "minor-external-roots.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
@@ -45,7 +47,10 @@ fn minor_collection_keeps_accessor_pairs_added_to_old_owners() {
 
     let getter = vm.heap.alloc_string("young getter".into());
     let setter = vm.heap.alloc_string("young setter".into());
-    let weak = [vm.heap.weak_handle(getter).unwrap(), vm.heap.weak_handle(setter).unwrap()];
+    let weak = [
+        vm.heap.weak_handle(getter).unwrap(),
+        vm.heap.weak_handle(setter).unwrap(),
+    ];
     let key = PropertyKey::string(vm.intern_atom("binding"));
     vm.create_shape_accessor_property(
         owner,
@@ -62,7 +67,10 @@ fn minor_collection_keeps_accessor_pairs_added_to_old_owners() {
     .unwrap();
 
     vm.collect_slow(&program, false);
-    assert_eq!(weak.map(|handle| vm.heap.weak_value(handle)), [Some(getter), Some(setter)]);
+    assert_eq!(
+        weak.map(|handle| vm.heap.weak_value(handle)),
+        [Some(getter), Some(setter)]
+    );
     assert!(vm.heap.release_root(owner_root));
 }
 

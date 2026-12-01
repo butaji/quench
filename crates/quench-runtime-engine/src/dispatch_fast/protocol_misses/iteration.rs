@@ -1,8 +1,8 @@
 //! Protocol misses of iterator and generator steps (`protocol_family::ITERATION`).
 
+use super::super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::super::*;
 
 /// `iterator_step_miss`.
 pub(crate) const STEP: u8 = 0;

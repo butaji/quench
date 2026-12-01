@@ -12,10 +12,12 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_span::{GetSpan, Span};
 use oxc_syntax::scope::ScopeFlags;
 
+use super::{
+    DECLARED_ANY, Named, TypeNames, declared_language, declared_language_in, element_languages,
+};
 use crate::bytecode::{DeclaredSignature, DeclaredTypes};
 use crate::compile::class::class_method_source_span;
 use crate::typed_ir::language_bit;
-use super::{DECLARED_ANY, Named, TypeNames, declared_language, declared_language_in, element_languages};
 
 /// The function a local is declared in when it is top-level code of a script or module.
 const TOP_LEVEL: u32 = u32::MAX;
@@ -23,7 +25,11 @@ const TOP_LEVEL: u32 = u32::MAX;
 /// Record each declared signature and annotated local of `program`, keyed by the source span
 /// start each function's bytecode header begins at. Run before admission, so the annotations
 /// are still in place.
-pub(super) fn collect<'a>(program: &Program<'a>, names: &TypeNames<'_>, declarations: &mut DeclaredTypes) {
+pub(super) fn collect<'a>(
+    program: &Program<'a>,
+    names: &TypeNames<'_>,
+    declarations: &mut DeclaredTypes,
+) {
     let mut collect = Collect {
         text: program.source_text,
         declarations,
@@ -64,7 +70,8 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
         let key = if method.kind.is_constructor() {
             Some(self.class)
         } else {
-            class_method_source_span(self.text, method.span, method.key.span().start).map(|span| span.start)
+            class_method_source_span(self.text, method.span, method.key.span().start)
+                .map(|span| span.start)
         };
         let outer = self.method.replace((method.value.span, key));
         walk::walk_method_definition(self, method);
@@ -77,7 +84,11 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
             _ => Some(function.span.start),
         };
         if let Some(start) = key {
-            let returns = returns_of(function.r#async || function.generator, function.return_type.as_deref(), self.names);
+            let returns = returns_of(
+                function.r#async || function.generator,
+                function.return_type.as_deref(),
+                self.names,
+            );
             let this = this_of(function.this_param.as_deref(), self.names);
             self.record(start, returns, &function.params, this);
         }
@@ -97,7 +108,10 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
 
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
         if !self.loop_head {
-            let name = declarator.id.get_identifier_name().map(|name| name.as_str());
+            let name = declarator
+                .id
+                .get_identifier_name()
+                .map(|name| name.as_str());
             // An unannotated `const x = e as T` (or `<T>e`) is typed as if written `const x: T = e`.
             // `satisfies` keeps the expression's own type, and `x!` names no type: neither is recorded.
             let ty = match (&declarator.type_annotation, &declarator.init) {
@@ -111,7 +125,16 @@ impl<'a> Visit<'a> for Collect<'a, '_> {
     }
 
     fn visit_catch_parameter(&mut self, parameter: &CatchParameter<'a>) {
-        self.local(parameter.pattern.get_identifier_name().map(|name| name.as_str()), parameter.type_annotation.as_deref().map(|annotation| &annotation.type_annotation));
+        self.local(
+            parameter
+                .pattern
+                .get_identifier_name()
+                .map(|name| name.as_str()),
+            parameter
+                .type_annotation
+                .as_deref()
+                .map(|annotation| &annotation.type_annotation),
+        );
         walk::walk_catch_parameter(self, parameter);
     }
 
@@ -140,7 +163,12 @@ impl<'a> Collect<'a, '_> {
     fn record(&mut self, start: u32, returns: u16, params: &FormalParameters<'_>, this: u16) {
         let rest = rest_of(params, self.names);
         if returns != DECLARED_ANY || rest != DECLARED_ANY || this != DECLARED_ANY {
-            self.declarations.declare_signature(DeclaredSignature { start, returns, rest, this });
+            self.declarations.declare_signature(DeclaredSignature {
+                start,
+                returns,
+                rest,
+                this,
+            });
         }
         self.parameters(start, params);
     }
@@ -150,19 +178,29 @@ impl<'a> Collect<'a, '_> {
     /// program declares), or the top-level class a type reference names.
     fn parameters(&mut self, function: u32, params: &FormalParameters<'_>) {
         for (index, parameter) in params.items.iter().enumerate() {
-            let (Ok(index), Some(annotation)) = (u16::try_from(index), &parameter.type_annotation) else { continue };
+            let (Ok(index), Some(annotation)) = (u16::try_from(index), &parameter.type_annotation)
+            else {
+                continue;
+            };
             if parameter.pattern.get_identifier_name().is_none() {
                 continue;
             }
             self.parameter_languages(function, index, parameter, annotation);
             if let TSType::TSTypeReference(reference) = &annotation.type_annotation
                 && let TSTypeName::IdentifierReference(name) = &reference.type_name
-                && let Some(Named::Class(class) | Named::Resolved { class: Some(class), .. }) = self.names.get(name.name.as_str())
+                && let Some(
+                    Named::Class(class)
+                    | Named::Resolved {
+                        class: Some(class), ..
+                    },
+                ) = self.names.get(name.name.as_str())
             {
-                self.declarations.declare_parameter_class(function, index, class);
+                self.declarations
+                    .declare_parameter_class(function, index, class);
             }
             for (member, languages) in self.object_members(&annotation.type_annotation) {
-                self.declarations.declare_member(function, index, &member, languages);
+                self.declarations
+                    .declare_member(function, index, &member, languages);
             }
         }
     }
@@ -172,23 +210,34 @@ impl<'a> Collect<'a, '_> {
     /// class field does.
     fn object_members(&self, ty: &TSType<'_>) -> Vec<(Box<str>, u16)> {
         let members = self.names.members_of(ty).unwrap_or_default();
-        members.into_iter().filter(|(_, languages)| *languages != DECLARED_ANY).collect()
+        members
+            .into_iter()
+            .filter(|(_, languages)| *languages != DECLARED_ANY)
+            .collect()
     }
 
     /// Record a parameter's language set when the program's type names resolve it to a different set
     /// than the name-free reading (`declared_language`). An optional or defaulted parameter admits
     /// `undefined`, as its declared set does (`compile::typescript::declared_parameters`).
-    fn parameter_languages(&mut self, function: u32, index: u16, parameter: &FormalParameter<'_>, annotation: &TSTypeAnnotation<'_>) {
+    fn parameter_languages(
+        &mut self,
+        function: u32,
+        index: u16,
+        parameter: &FormalParameter<'_>,
+        annotation: &TSTypeAnnotation<'_>,
+    ) {
         let named = declared_language_in(&annotation.type_annotation, self.names);
         if named == declared_language(&annotation.type_annotation) {
             return;
         }
-        let languages = if named != DECLARED_ANY && (parameter.optional || parameter.initializer.is_some()) {
-            named | language_bit(crate::ValueType::Undefined)
-        } else {
-            named
-        };
-        self.declarations.declare_parameter(function, index, languages);
+        let languages =
+            if named != DECLARED_ANY && (parameter.optional || parameter.initializer.is_some()) {
+                named | language_bit(crate::ValueType::Undefined)
+            } else {
+                named
+            };
+        self.declarations
+            .declare_parameter(function, index, languages);
     }
 
     /// Record a local binding of a plain identifier with a declared type (an annotation, or an
@@ -197,14 +246,18 @@ impl<'a> Collect<'a, '_> {
     /// An object-shaped annotation (a literal, or an interface or alias the program declares) also
     /// records its properties for the local (`DeclaredTypes::declare_local_member`).
     fn local(&mut self, name: Option<&str>, ty: Option<&TSType<'_>>) {
-        let (Some(function), Some(name), Some(ty)) = (self.function, name, ty) else { return };
+        let (Some(function), Some(name), Some(ty)) = (self.function, name, ty) else {
+            return;
+        };
         let languages = declared_language_in(ty, self.names);
         let elements = element_languages(ty, self.names);
         if languages != DECLARED_ANY || elements != DECLARED_ANY {
-            self.declarations.declare_local(function, name, languages, elements);
+            self.declarations
+                .declare_local(function, name, languages, elements);
         }
         for (member, languages) in self.object_members(ty) {
-            self.declarations.declare_local_member(function, name, &member, languages);
+            self.declarations
+                .declare_local_member(function, name, &member, languages);
         }
     }
 }
@@ -215,7 +268,9 @@ impl<'a> Collect<'a, '_> {
 fn asserted_type<'b, 'a>(init: &'b Expression<'a>) -> Option<&'b TSType<'a>> {
     match init {
         Expression::ParenthesizedExpression(inner) => asserted_type(&inner.expression),
-        Expression::TSAsExpression(value) if !is_const_assertion(&value.type_annotation) => Some(&value.type_annotation),
+        Expression::TSAsExpression(value) if !is_const_assertion(&value.type_annotation) => {
+            Some(&value.type_annotation)
+        }
         Expression::TSTypeAssertion(value) => Some(&value.type_annotation),
         _ => None,
     }
@@ -229,25 +284,38 @@ fn is_const_assertion(ty: &TSType<'_>) -> bool {
 
 /// The return type's languages. An `async` function returns a Promise and a generator returns
 /// an iterator: both are objects whatever the annotation names.
-fn returns_of(object: bool, annotation: Option<&TSTypeAnnotation<'_>>, names: &TypeNames<'_>) -> u16 {
+fn returns_of(
+    object: bool,
+    annotation: Option<&TSTypeAnnotation<'_>>,
+    names: &TypeNames<'_>,
+) -> u16 {
     if object {
         language_bit(crate::ValueType::Object)
     } else {
-        annotation.map_or(DECLARED_ANY, |annotation| declared_language_in(&annotation.type_annotation, names))
+        annotation.map_or(DECLARED_ANY, |annotation| {
+            declared_language_in(&annotation.type_annotation, names)
+        })
     }
 }
 
 /// The `this` parameter's languages. A named type stays open (`DECLARED_ANY`): it may be an
 /// alias of a primitive or a type parameter, which no syntax tells apart from a class.
 fn this_of(parameter: Option<&TSThisParameter<'_>>, names: &TypeNames<'_>) -> u16 {
-    parameter.and_then(|parameter| parameter.type_annotation.as_deref())
-        .map_or(DECLARED_ANY, |annotation| declared_language_in(&annotation.type_annotation, names))
+    parameter
+        .and_then(|parameter| parameter.type_annotation.as_deref())
+        .map_or(DECLARED_ANY, |annotation| {
+            declared_language_in(&annotation.type_annotation, names)
+        })
 }
 
 /// The languages of an annotated rest parameter's elements: `...xs: T[]` and `...xs: Array<T>`
 /// hold `T`s.
 fn rest_of(params: &FormalParameters<'_>, names: &TypeNames<'_>) -> u16 {
-    let Some(annotation) = params.rest.as_ref().and_then(|rest| rest.type_annotation.as_deref()) else {
+    let Some(annotation) = params
+        .rest
+        .as_ref()
+        .and_then(|rest| rest.type_annotation.as_deref())
+    else {
         return DECLARED_ANY;
     };
     element_languages(&annotation.type_annotation, names)
@@ -265,7 +333,11 @@ mod tests {
 
     fn declared_of(source: &str, name: &str) -> DeclaredTypes {
         let program = Engine::specialize_typescript(source, name).unwrap();
-        program.declared_types.as_deref().expect("a typed program keeps its declarations").clone()
+        program
+            .declared_types
+            .as_deref()
+            .expect("a typed program keeps its declarations")
+            .clone()
     }
 
     #[test]
@@ -273,9 +345,15 @@ mod tests {
         let source = "function f(this: Window, a: number, ...r: string[]): boolean { let x: number = 1; const s: string = \"\"; return true }";
         let declared = declared_of(source, "signature.cts");
         let f = source.find("function f").unwrap() as u32;
-        assert_eq!(declared.declared_signature(f), Some(&DeclaredSignature {
-            start: f, returns: bit(V::Boolean), rest: bit(V::String), this: DECLARED_ANY,
-        }));
+        assert_eq!(
+            declared.declared_signature(f),
+            Some(&DeclaredSignature {
+                start: f,
+                returns: bit(V::Boolean),
+                rest: bit(V::String),
+                this: DECLARED_ANY,
+            })
+        );
         assert_eq!(declared.declared_local(f, "x"), Some(bit(V::Number)));
         assert_eq!(declared.declared_local(f, "s"), Some(bit(V::String)));
         assert_eq!(declared.declared_local(f, "a"), None);
@@ -289,7 +367,10 @@ mod tests {
         let declared = declared_of(source, "asserted.cts");
         let f = source.find("function f").unwrap() as u32;
         assert_eq!(declared.declared_local(f, "x"), Some(bit(V::Number)));
-        assert_eq!(declared.declared_local(f, "x"), declared.declared_local(f, "y"));
+        assert_eq!(
+            declared.declared_local(f, "x"),
+            declared.declared_local(f, "y")
+        );
         assert_eq!(declared.declared_local(f, "z"), Some(bit(V::String)));
         assert_eq!(declared.declared_local(f, "w"), None);
         assert_eq!(declared.declared_local(f, "v"), None);
@@ -301,10 +382,22 @@ mod tests {
         let source = "let xs: number[] = []; function f() { const ys: readonly string[] = []; let zs: Array<boolean> = []; }";
         let declared = declared_of(source, "arrays.cts");
         let f = source.find("function f").unwrap() as u32;
-        assert_eq!(declared.declared_local_elements(u32::MAX, "xs"), Some(bit(V::Number)));
-        assert_eq!(declared.declared_local(u32::MAX, "xs"), Some(bit(V::Object)));
-        assert_eq!(declared.declared_local_elements(f, "ys"), Some(bit(V::String)));
-        assert_eq!(declared.declared_local_elements(f, "zs"), Some(bit(V::Boolean)));
+        assert_eq!(
+            declared.declared_local_elements(u32::MAX, "xs"),
+            Some(bit(V::Number))
+        );
+        assert_eq!(
+            declared.declared_local(u32::MAX, "xs"),
+            Some(bit(V::Object))
+        );
+        assert_eq!(
+            declared.declared_local_elements(f, "ys"),
+            Some(bit(V::String))
+        );
+        assert_eq!(
+            declared.declared_local_elements(f, "zs"),
+            Some(bit(V::Boolean))
+        );
         assert_eq!(declared.declared_local(f, "zs"), None);
         assert_eq!(declared.declared_local_elements(f, "missing"), None);
     }
@@ -314,15 +407,26 @@ mod tests {
         let source = "const g = (n: number): number => n;";
         let declared = declared_of(source, "arrow.cts");
         let g = source.find("(n").unwrap() as u32;
-        assert_eq!(declared.declared_signature(g).map(|signature| signature.returns), Some(bit(V::Number)));
+        assert_eq!(
+            declared
+                .declared_signature(g)
+                .map(|signature| signature.returns),
+            Some(bit(V::Number))
+        );
     }
 
     #[test]
     fn top_level_locals_and_unannotated_functions() {
         let source = "let top: string = \"\"; function plain(a) { return a }";
         let declared = declared_of(source, "top.cts");
-        assert_eq!(declared.declared_local(u32::MAX, "top"), Some(bit(V::String)));
-        assert_eq!(declared.declared_signature(source.find("function plain").unwrap() as u32), None);
+        assert_eq!(
+            declared.declared_local(u32::MAX, "top"),
+            Some(bit(V::String))
+        );
+        assert_eq!(
+            declared.declared_signature(source.find("function plain").unwrap() as u32),
+            None
+        );
     }
 
     #[test]
@@ -332,10 +436,24 @@ mod tests {
         let m = source.find("m(...xs").unwrap() as u32;
         let s = source.find("s(): number").unwrap() as u32;
         let k = source.find("class K").unwrap() as u32;
-        assert_eq!(declared.declared_signature(m).map(|signature| (signature.returns, signature.rest)),
-            Some((bit(V::Undefined), bit(V::Number))));
-        assert_eq!(declared.declared_signature(s).map(|signature| signature.returns), Some(bit(V::Number)));
-        assert_eq!(declared.declared_signature(k).map(|signature| signature.rest), Some(bit(V::Boolean)));
+        assert_eq!(
+            declared
+                .declared_signature(m)
+                .map(|signature| (signature.returns, signature.rest)),
+            Some((bit(V::Undefined), bit(V::Number)))
+        );
+        assert_eq!(
+            declared
+                .declared_signature(s)
+                .map(|signature| signature.returns),
+            Some(bit(V::Number))
+        );
+        assert_eq!(
+            declared
+                .declared_signature(k)
+                .map(|signature| signature.rest),
+            Some(bit(V::Boolean))
+        );
     }
 
     #[test]
@@ -349,7 +467,10 @@ mod tests {
         let p = source.find("class P").unwrap() as u32;
         assert_eq!(declared.declared_member(f, 0, "x"), Some(bit(V::Number)));
         assert_eq!(declared.declared_member(f, 0, "s"), Some(bit(V::String)));
-        assert_eq!(declared.declared_member(f, 0, "o"), Some(bit(V::Boolean) | bit(V::Undefined)));
+        assert_eq!(
+            declared.declared_member(f, 0, "o"),
+            Some(bit(V::Boolean) | bit(V::Undefined))
+        );
         assert_eq!(declared.declared_member(f, 0, "missing"), None);
         assert_eq!(declared.declared_member(f, 1, "x"), None);
         assert_eq!(declared.declared_parameter_class(g, 0), Some(p));
@@ -365,14 +486,31 @@ mod tests {
             function lit(p: {x: number, s: string, o?: boolean}) {}\n\
             function fi(p: I) {}\nfunction fa(p: A) {}\nfunction fe(p: E) {}";
         let declared = declared_of(source, "interfaces.cts");
-        let member_facts = |start: u32| ["x", "s", "o"].map(|name| declared.declared_member(start, 0, name));
+        let member_facts =
+            |start: u32| ["x", "s", "o"].map(|name| declared.declared_member(start, 0, name));
         let lit = source.find("function lit").unwrap() as u32;
-        let expected = [Some(bit(V::Number)), Some(bit(V::String)), Some(bit(V::Boolean) | bit(V::Undefined))];
+        let expected = [
+            Some(bit(V::Number)),
+            Some(bit(V::String)),
+            Some(bit(V::Boolean) | bit(V::Undefined)),
+        ];
         assert_eq!(member_facts(lit), expected);
-        assert_eq!(member_facts(source.find("function fi").unwrap() as u32), expected);
-        assert_eq!(member_facts(source.find("function fa").unwrap() as u32), expected);
-        assert_eq!(member_facts(source.find("function fe").unwrap() as u32), expected);
-        assert_eq!(declared.declared_member(source.find("function fe").unwrap() as u32, 0, "y"), Some(bit(V::Number)));
+        assert_eq!(
+            member_facts(source.find("function fi").unwrap() as u32),
+            expected
+        );
+        assert_eq!(
+            member_facts(source.find("function fa").unwrap() as u32),
+            expected
+        );
+        assert_eq!(
+            member_facts(source.find("function fe").unwrap() as u32),
+            expected
+        );
+        assert_eq!(
+            declared.declared_member(source.find("function fe").unwrap() as u32, 0, "y"),
+            Some(bit(V::Number))
+        );
     }
 
     #[test]
@@ -387,8 +525,14 @@ mod tests {
             assert_eq!(declared.declared_member(start, 0, "x"), None, "{function}");
         }
         let twice = source.find("function ft").unwrap() as u32;
-        assert_eq!(declared.declared_member(twice, 0, "x"), Some(bit(V::Number)));
-        assert_eq!(declared.declared_member(twice, 0, "s"), Some(bit(V::String)));
+        assert_eq!(
+            declared.declared_member(twice, 0, "x"),
+            Some(bit(V::Number))
+        );
+        assert_eq!(
+            declared.declared_member(twice, 0, "s"),
+            Some(bit(V::String))
+        );
     }
 
     #[test]
@@ -398,7 +542,10 @@ mod tests {
         let bytes: crate::KeptBytes = std::rc::Rc::new(program.encode_trusted());
         let decoded = crate::ResidualProgram::decode_trusted(bytes).unwrap();
         assert_eq!(decoded.declared_types, program.declared_types);
-        let declared = decoded.declared_types.as_deref().expect("a typed program keeps its declarations");
+        let declared = decoded
+            .declared_types
+            .as_deref()
+            .expect("a typed program keeps its declarations");
         assert_eq!(declared.signatures.len(), 1);
         assert_eq!(declared.locals.len(), 2);
         assert_eq!(declared.members.len(), 1);
@@ -413,10 +560,13 @@ mod tests {
         let f = source.find("function f").unwrap() as u32;
         let g = source.find("function g").unwrap() as u32;
         assert_eq!(declared.declared_parameter(f, 0), Some(bit(V::Number)));
-        let compiled = |start: u32| (0..program.function_count()).filter_map(|index| program.function_get(index))
-            .find(|function| function.source_span.map(|span| span.start) == Some(start))
-            .map(|function| function.declared_parameters().to_vec())
-            .expect("the function is compiled");
+        let compiled = |start: u32| {
+            (0..program.function_count())
+                .filter_map(|index| program.function_get(index))
+                .find(|function| function.source_span.map(|span| span.start) == Some(start))
+                .map(|function| function.declared_parameters().to_vec())
+                .expect("the function is compiled")
+        };
         assert_eq!(compiled(f), vec![bit(V::Number)]);
         assert_eq!(compiled(g), vec![bit(V::Object) | bit(V::Function)]);
     }
@@ -427,13 +577,25 @@ mod tests {
         let declared = declared_of(source, "interfaces.cts");
         let f = source.find("function f").unwrap() as u32;
         assert_eq!(declared.declared_member(f, 0, "x"), Some(bit(V::Number)));
-        assert_eq!(declared.declared_member(f, 0, "y"), Some(bit(V::String) | bit(V::Undefined)));
+        assert_eq!(
+            declared.declared_member(f, 0, "y"),
+            Some(bit(V::String) | bit(V::Undefined))
+        );
         assert_eq!(declared.declared_member(f, 0, "missing"), None);
-        assert_eq!(declared.declared_member(f, 1, "name"), Some(bit(V::Boolean)));
+        assert_eq!(
+            declared.declared_member(f, 1, "name"),
+            Some(bit(V::Boolean))
+        );
         assert_eq!(declared.declared_member(f, 2, "anything"), None);
         // The language sets of the parameters: an interface admits objects and functions, an alias a plain object.
-        assert_eq!(declared.declared_parameter(f, 0), Some(bit(V::Object) | bit(V::Function)));
-        assert_eq!(declared.declared_parameter(f, 1), Some(crate::staged::value::language::OBJECT_PLAIN));
+        assert_eq!(
+            declared.declared_parameter(f, 0),
+            Some(bit(V::Object) | bit(V::Function))
+        );
+        assert_eq!(
+            declared.declared_parameter(f, 1),
+            Some(crate::staged::value::language::OBJECT_PLAIN)
+        );
     }
 
     #[test]
@@ -457,7 +619,10 @@ mod tests {
         let declared = declared_of(source, "generic.cts");
         let h = source.find("function h").unwrap() as u32;
         assert_eq!(declared.declared_member(h, 0, "value"), None);
-        assert_eq!(declared.declared_member(h, 0, "count"), Some(bit(V::Number)));
+        assert_eq!(
+            declared.declared_member(h, 0, "count"),
+            Some(bit(V::Number))
+        );
         assert_eq!(declared.declared_member(h, 1, "key"), None);
         assert_eq!(declared.declared_member(h, 1, "size"), Some(bit(V::String)));
     }
@@ -477,16 +642,34 @@ mod tests {
     fn local_object_annotations_declare_their_members() {
         let source = "interface Point { x: number }\nfunction f() { const p: Point = { x: 1 }; let q: {y: string} = { y: '' }; }\nconst top: Point = { x: 2 };";
         let program = Engine::specialize_typescript(source, "locals.cts").unwrap();
-        let declared = program.declared_types.as_deref().expect("a typed program keeps its declarations");
+        let declared = program
+            .declared_types
+            .as_deref()
+            .expect("a typed program keeps its declarations");
         let f = source.find("function f").unwrap() as u32;
-        assert_eq!(declared.declared_local_member(f, "p", "x"), Some(bit(V::Number)));
-        assert_eq!(declared.declared_local_member(f, "q", "y"), Some(bit(V::String)));
+        assert_eq!(
+            declared.declared_local_member(f, "p", "x"),
+            Some(bit(V::Number))
+        );
+        assert_eq!(
+            declared.declared_local_member(f, "q", "y"),
+            Some(bit(V::String))
+        );
         assert_eq!(declared.declared_local_member(f, "p", "y"), None);
-        assert_eq!(declared.declared_local_member(u32::MAX, "top", "x"), Some(bit(V::Number)));
+        assert_eq!(
+            declared.declared_local_member(u32::MAX, "top", "x"),
+            Some(bit(V::Number))
+        );
         // The members survive the binary round trip.
         let bytes: crate::KeptBytes = std::rc::Rc::new(program.encode_trusted());
         let decoded = crate::ResidualProgram::decode_trusted(bytes).unwrap();
         assert_eq!(decoded.declared_types, program.declared_types);
-        assert_eq!(decoded.declared_types.as_deref().map(|declared| declared.local_members.len()), Some(3));
+        assert_eq!(
+            decoded
+                .declared_types
+                .as_deref()
+                .map(|declared| declared.local_members.len()),
+            Some(3)
+        );
     }
 }

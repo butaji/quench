@@ -11,7 +11,14 @@ use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
 
 /// A set of registers, one bit each, at a width that holds every register of the function.
 pub(crate) trait LiveMask:
-    Copy + Eq + Default + BitOr<Output = Self> + BitAnd<Output = Self> + Not<Output = Self> + BitOrAssign + Into<RegisterSet>
+    Copy
+    + Eq
+    + Default
+    + BitOr<Output = Self>
+    + BitAnd<Output = Self>
+    + Not<Output = Self>
+    + BitOrAssign
+    + Into<RegisterSet>
 {
     /// `set` at this width; a function whose registers fit it has no wider register.
     fn narrow(set: RegisterSet) -> Self;
@@ -25,7 +32,9 @@ impl LiveMask for u64 {
 
 impl LiveMask for u128 {
     fn narrow(set: RegisterSet) -> Self {
-        (set & RegisterSet::from(u128::MAX)).as_u128().unwrap_or_default()
+        (set & RegisterSet::from(u128::MAX))
+            .as_u128()
+            .unwrap_or_default()
     }
 }
 
@@ -55,21 +64,34 @@ impl Pc for u32 {
 /// The registers live before each instruction of `function` and after its last, under
 /// `transfers` (each instruction's uses and definitions).
 pub fn analyze_transfers<M: LiveMask>(function: &Function, transfers: &[(M, M)]) -> Vec<M> {
-    analyze_successors(function, transfers, &crate::bytecode::Successors::of_code(function))
+    analyze_successors(
+        function,
+        transfers,
+        &crate::bytecode::Successors::of_code(function),
+    )
 }
 
 /// `analyze_successors` of wide masks, solved at the narrowest of one word, two words or a
 /// whole set that holds the function's registers: most fit a word, and a set's eight words
 /// cost a function of 65 to 128 registers four times a pair's on every transfer.
 pub(crate) fn analyze_wide(
-    function: &Function, transfers: &[(RegisterSet, RegisterSet)], successors: &crate::bytecode::Successors,
+    function: &Function,
+    transfers: &[(RegisterSet, RegisterSet)],
+    successors: &crate::bytecode::Successors,
 ) -> Vec<RegisterSet> {
-    analyze_wide_with(function, transfers, successors, &mut CompileScratch::default())
+    analyze_wide_with(
+        function,
+        transfers,
+        successors,
+        &mut CompileScratch::default(),
+    )
 }
 
 /// `analyze_wide`, narrowing its transfers into `scratch`'s buffers.
 pub fn analyze_wide_with(
-    function: &Function, transfers: &[(RegisterSet, RegisterSet)], successors: &crate::bytecode::Successors,
+    function: &Function,
+    transfers: &[(RegisterSet, RegisterSet)],
+    successors: &crate::bytecode::Successors,
     scratch: &mut CompileScratch,
 ) -> Vec<RegisterSet> {
     match usize::from(function.registers) {
@@ -92,17 +114,28 @@ pub fn analyze_wide_with(
 /// `analyze_successors` of `transfers` at the width `M`, which holds every register of the
 /// function, widened back to sets. `narrowed` is the buffer the narrowed transfers are written to.
 fn analyze_narrowed<M: LiveMask>(
-    function: &Function, transfers: &[(RegisterSet, RegisterSet)], successors: &crate::bytecode::Successors,
+    function: &Function,
+    transfers: &[(RegisterSet, RegisterSet)],
+    successors: &crate::bytecode::Successors,
     narrowed: &mut Vec<(M, M)>,
 ) -> Vec<RegisterSet> {
     narrowed.clear();
-    narrowed.extend(transfers.iter().map(|&(read, written)| (M::narrow(read), M::narrow(written))));
-    analyze_successors(function, narrowed.as_slice(), successors).into_iter().map(Into::into).collect()
+    narrowed.extend(
+        transfers
+            .iter()
+            .map(|&(read, written)| (M::narrow(read), M::narrow(written))),
+    );
+    analyze_successors(function, narrowed.as_slice(), successors)
+        .into_iter()
+        .map(Into::into)
+        .collect()
 }
 
 /// `analyze_transfers` over the function's successor table, `successors`.
 pub(crate) fn analyze_successors<M: LiveMask>(
-    function: &Function, transfers: &[(M, M)], successors: &crate::bytecode::Successors,
+    function: &Function,
+    transfers: &[(M, M)],
+    successors: &crate::bytecode::Successors,
 ) -> Vec<M> {
     // Legacy f.arguments can observe promoted parameters without a bytecode read.
     // Keep them even at terminal/exception PCs; consumers include GC and native recovery.
@@ -111,10 +144,23 @@ pub(crate) fn analyze_successors<M: LiveMask>(
     let observable = if function.has_restricted_legacy_caller_access() {
         M::default()
     } else {
-        M::narrow(function.local_registers.iter().filter(|entry| entry.local < function.params)
-            .fold(RegisterSet::default(), |mask, entry| mask | register_bit(entry.register)))
+        M::narrow(
+            function
+                .local_registers
+                .iter()
+                .filter(|entry| entry.local < function.params)
+                .fold(RegisterSet::default(), |mask, entry| {
+                    mask | register_bit(entry.register)
+                }),
+        )
     };
-    let mut live = analyze_graph(transfers, successors.starts(), successors.targets(), successors.edges(), |_| observable);
+    let mut live = analyze_graph(
+        transfers,
+        successors.starts(),
+        successors.targets(),
+        successors.edges(),
+        |_| observable,
+    );
     add_suspended_exception_roots(function, &mut live);
     live
 }
@@ -133,7 +179,11 @@ pub(crate) fn analyze_successors<M: LiveMask>(
 /// pair (live after its last instruction, live into the handlers it may leave by); blocks are
 /// numbered from the function's end, so the driver's lowest-first order is a reverse sweep.
 pub fn analyze_graph<M: LiveMask, P: Pc>(
-    transfers: &[(M, M)], starts: &[P], successors: &[P], kinds: &[ControlEdge], required: impl Fn(usize) -> M,
+    transfers: &[(M, M)],
+    starts: &[P],
+    successors: &[P],
+    kinds: &[ControlEdge],
+    required: impl Fn(usize) -> M,
 ) -> Vec<M> {
     let length = transfers.len();
     assert_eq!(starts.len(), length + 1);
@@ -162,16 +212,28 @@ struct LiveGraph<'a, M, F> {
 
 /// The first instruction of each block: pc 0, every pc a jump or fall-through reaches
 /// other than the next instruction, and every target that lies within the code.
-fn block_heads<P: Pc>(starts: &[P], successors: &[P], kinds: &[ControlEdge], length: usize) -> Vec<usize> {
+fn block_heads<P: Pc>(
+    starts: &[P],
+    successors: &[P],
+    kinds: &[ControlEdge],
+    length: usize,
+) -> Vec<usize> {
     let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
     let mut head = vec![false; length + 1];
-    if length > 0 { head[0] = true; }
+    if length > 0 {
+        head[0] = true;
+    }
     for pc in 0..length {
         let (first, last) = (starts[pc].index(), starts[pc + 1].index());
-        let falls_through = last == first + 1 && successors[first].index() == pc + 1 && !is_handler(first);
-        if !falls_through { head[pc + 1] = true; }
+        let falls_through =
+            last == first + 1 && successors[first].index() == pc + 1 && !is_handler(first);
+        if !falls_through {
+            head[pc + 1] = true;
+        }
         for successor in &successors[first..last] {
-            if successor.index() < length { head[successor.index()] = true; }
+            if successor.index() < length {
+                head[successor.index()] = true;
+            }
         }
     }
     (0..length).filter(|&pc| head[pc]).collect()
@@ -180,14 +242,19 @@ fn block_heads<P: Pc>(starts: &[P], successors: &[P], kinds: &[ControlEdge], len
 /// The predecessor lists of the blocks, in compressed form: the predecessors of block `b` are
 /// `predecessors[predecessor_starts[b]..predecessor_starts[b + 1]]`, and `handler` flags those
 /// reached by a handler edge. `pairs` is sorted by target block, then source block.
-fn predecessor_lists(pairs: Vec<(usize, usize, bool)>, count: usize) -> (Vec<usize>, Vec<bool>, Vec<usize>) {
+fn predecessor_lists(
+    pairs: Vec<(usize, usize, bool)>,
+    count: usize,
+) -> (Vec<usize>, Vec<bool>, Vec<usize>) {
     let mut predecessors = Vec::with_capacity(pairs.len());
     let mut handler: Vec<bool> = Vec::with_capacity(pairs.len());
     let mut predecessor_starts = vec![0; count + 1];
     let mut previous: Option<(usize, usize)> = None;
     for (target, block, by_handler) in pairs {
         if previous == Some((target, block)) {
-            if let Some(flag) = handler.last_mut() { *flag |= by_handler; }
+            if let Some(flag) = handler.last_mut() {
+                *flag |= by_handler;
+            }
             continue;
         }
         previous = Some((target, block));
@@ -202,7 +269,13 @@ fn predecessor_lists(pairs: Vec<(usize, usize, bool)>, count: usize) -> (Vec<usi
 }
 
 impl<'a, M: LiveMask, F: Fn(usize) -> M> LiveGraph<'a, M, F> {
-    fn new<P: Pc>(transfers: &'a [(M, M)], starts: &[P], successors: &[P], kinds: &[ControlEdge], required: F) -> Self {
+    fn new<P: Pc>(
+        transfers: &'a [(M, M)],
+        starts: &[P],
+        successors: &[P],
+        kinds: &[ControlEdge],
+        required: F,
+    ) -> Self {
         let length = transfers.len();
         let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
         let heads = block_heads(starts, successors, kinds, length);
@@ -221,20 +294,37 @@ impl<'a, M: LiveMask, F: Fn(usize) -> M> LiveGraph<'a, M, F> {
                     pairs.push((block_of(target), block, is_handler(edge)));
                 } else if target == length {
                     exits[block].0 |= live[length];
-                    if is_handler(edge) { exits[block].1 |= live[length]; }
+                    if is_handler(edge) {
+                        exits[block].1 |= live[length];
+                    }
                 }
             }
         }
         pairs.sort_unstable();
         let (predecessors, handler, predecessor_starts) = predecessor_lists(pairs, count);
-        LiveGraph { transfers, required, heads, predecessors, predecessor_starts, handler, exits, live }
+        LiveGraph {
+            transfers,
+            required,
+            heads,
+            predecessors,
+            predecessor_starts,
+            handler,
+            exits,
+            live,
+        }
     }
 
     /// The instructions of `block`, first and one past its last.
     fn span(&self, block: usize) -> (usize, usize) {
         let count = self.heads.len();
         let index = count - 1 - block;
-        (self.heads[index], self.heads.get(index + 1).copied().unwrap_or(self.transfers.len()))
+        (
+            self.heads[index],
+            self.heads
+                .get(index + 1)
+                .copied()
+                .unwrap_or(self.transfers.len()),
+        )
     }
 }
 
@@ -276,7 +366,10 @@ impl<M: LiveMask, F: Fn(usize) -> M> crate::dataflow::Dataflow for LiveGraph<'_,
     }
 
     fn transfer_edge(&self, block: usize, target: usize, out: &Self::State) -> Self::State {
-        let (first, last) = (self.predecessor_starts[block], self.predecessor_starts[block + 1]);
+        let (first, last) = (
+            self.predecessor_starts[block],
+            self.predecessor_starts[block + 1],
+        );
         let by_handler = self.predecessors[first..last]
             .binary_search(&target)
             .is_ok_and(|index| self.handler[first + index]);
@@ -318,7 +411,11 @@ mod tests {
     fn a_word_solve_equals_the_wide_solve_it_stands_for() {
         let bit = RegisterSet::bit;
         // A loop that reads a register before writing it: the live sets need a second sweep.
-        let transfers = [(bit(0), bit(1)), (bit(1), bit(2)), (RegisterSet::default(), RegisterSet::default())];
+        let transfers = [
+            (bit(0), bit(1)),
+            (bit(1), bit(2)),
+            (RegisterSet::default(), RegisterSet::default()),
+        ];
         let mut program = crate::Engine::specialize_unspecialized("", "wide-solve.js").unwrap();
         let function = &mut program.functions[0];
         function.code = vec![

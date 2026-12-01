@@ -14,9 +14,9 @@
 //! later (lazily, streamed, on first call) is admitted exactly as at load.
 
 use super::enum_ast;
-use super::module_ast;
 use super::enum_folding;
 use super::enums::{self, Computed, Member, Value};
+use super::module_ast;
 use super::namespace_ast;
 use oxc_allocator::{Allocator, Box as ArenaBox, TakeIn, Vec as ArenaVec};
 use oxc_ast::ast::*;
@@ -29,11 +29,15 @@ use namespaces::namespace_instantiated;
 
 mod decorators;
 mod enumerations;
-mod visit;
 mod namespaces;
+mod visit;
 
 /// Admit a typed tree: the declared environment out, run-time meaning in.
-pub(in crate::compile) fn admit<'a>(allocator: &'a Allocator, program: &mut Program<'a>, declarations: &mut DeclaredTypes) {
+pub(in crate::compile) fn admit<'a>(
+    allocator: &'a Allocator,
+    program: &mut Program<'a>,
+    declarations: &mut DeclaredTypes,
+) {
     // Before the class bodies change: signature-only members and parameter modifiers are still in place.
     {
         // The saved top-level names of the program, or of the program a body belongs to, shadowed by
@@ -43,14 +47,25 @@ pub(in crate::compile) fn admit<'a>(allocator: &'a Allocator, program: &mut Prog
         super::signatures::collect(program, &names, declarations);
         declarations.type_names = Some(names.resolved());
     }
-    let bindings = if program.source_text.contains("enum") { binding_counts(program) } else { FxHashMap::default() };
+    let bindings = if program.source_text.contains("enum") {
+        binding_counts(program)
+    } else {
+        FxHashMap::default()
+    };
     let folded = enum_folding::foldable(program, &bindings);
     let mut admit = Admit {
-        allocator, declarations, type_names: FxHashSet::default(), lexical: false,
+        allocator,
+        declarations,
+        type_names: FxHashSet::default(),
+        lexical: false,
         bindings,
         const_enums: FxHashMap::default(),
         folded,
-        imports: if program.source_text.contains('@') { decorators::import_bindings(program) } else { FxHashMap::default() },
+        imports: if program.source_text.contains('@') {
+            decorators::import_bindings(program)
+        } else {
+            FxHashMap::default()
+        },
         metadata_namespaces: Vec::new(),
     };
     admit.visit_program(program);
@@ -107,26 +122,40 @@ impl<'a> Admit<'a, '_> {
     fn javascript(&self, text: &str, span: Span) -> ArenaVec<'a, Statement<'a>> {
         let text = self.allocator.alloc_str(text);
         let parsed = oxc_parser::Parser::new(self.allocator, text, SourceType::mjs()).parse();
-        debug_assert!(parsed.diagnostics.is_empty(), "admitted TypeScript emits valid JavaScript: {text}");
+        debug_assert!(
+            parsed.diagnostics.is_empty(),
+            "admitted TypeScript emits valid JavaScript: {text}"
+        );
         let mut program = parsed.program;
         SetSpans(span).visit_program(&mut program);
         program.body
     }
 
     /// Admit a statement list (of a namespace body when `namespace` names it).
-    fn statements(&mut self, input: ArenaVec<'a, Statement<'a>>, namespace: Option<&str>) -> ArenaVec<'a, Statement<'a>> {
+    fn statements(
+        &mut self,
+        input: ArenaVec<'a, Statement<'a>>,
+        namespace: Option<&str>,
+    ) -> ArenaVec<'a, Statement<'a>> {
         let mut seen = FxHashSet::default();
         let mut output = ArenaVec::with_capacity_in(input.len(), &self.allocator);
         for statement in input {
             for (mut statement, admitted) in self.statement(statement, namespace, &mut seen) {
-                if !admitted { self.visit_statement(&mut statement); }
+                if !admitted {
+                    self.visit_statement(&mut statement);
+                }
                 output.push(statement);
             }
         }
         output
     }
 
-    fn statement(&mut self, statement: Statement<'a>, namespace: Option<&str>, seen: &mut FxHashSet<String>) -> Vec<Produced<'a>> {
+    fn statement(
+        &mut self,
+        statement: Statement<'a>,
+        namespace: Option<&str>,
+        seen: &mut FxHashSet<String>,
+    ) -> Vec<Produced<'a>> {
         match statement {
             Statement::ImportDeclaration(import) => self.import(import),
             Statement::ExportDeclaration(mut export) => {
@@ -144,14 +173,22 @@ impl<'a> Admit<'a, '_> {
             Statement::TSExportAssignment(mut assignment) => {
                 let span = assignment.span;
                 let expression = assignment.expression.take_in(&self.allocator);
-                vec![(module_ast::export_assignment(self.allocator, expression, span), false)]
+                vec![(
+                    module_ast::export_assignment(self.allocator, expression, span),
+                    false,
+                )]
             }
             Statement::TSNamespaceExportDeclaration(declaration) => {
-                self.declare(DeclaredKind::ModuleType, Some(declaration.id.name.as_str()), declaration.span);
+                self.declare(
+                    DeclaredKind::ModuleType,
+                    Some(declaration.id.name.as_str()),
+                    declaration.span,
+                );
                 Vec::new()
             }
             statement if statement.is_declaration() => {
-                let declaration = Declaration::try_from(statement).unwrap_or_else(|()| unreachable!("a declaration"));
+                let declaration = Declaration::try_from(statement)
+                    .unwrap_or_else(|()| unreachable!("a declaration"));
                 let span = declaration.span();
                 self.declaration(declaration, span, Export::None, None, seen)
             }
@@ -161,9 +198,14 @@ impl<'a> Admit<'a, '_> {
 
     /// Record a declaration that has no run-time meaning; false when it has one.
     fn type_declaration(&mut self, declaration: &Declaration<'a>) -> bool {
-        let Some((kind, name, span)) = declared_kind(declaration) else { return false };
+        let Some((kind, name, span)) = declared_kind(declaration) else {
+            return false;
+        };
         if let Some(name) = name
-            && matches!(kind, DeclaredKind::Interface | DeclaredKind::TypeAlias | DeclaredKind::Namespace)
+            && matches!(
+                kind,
+                DeclaredKind::Interface | DeclaredKind::TypeAlias | DeclaredKind::Namespace
+            )
         {
             self.type_names.insert(name.to_owned());
         }
@@ -172,21 +214,34 @@ impl<'a> Admit<'a, '_> {
     }
 
     /// Admit a declaration whose statement covers `span`; `export` is its `export` wrapper.
-    fn declaration(&mut self, declaration: Declaration<'a>, span: Span, how: Export<'_>, export: Option<ArenaBox<'a, ExportDeclaration<'a>>>, seen: &mut FxHashSet<String>) -> Vec<Produced<'a>> {
-        if self.type_declaration(&declaration) { return Vec::new(); }
+    fn declaration(
+        &mut self,
+        declaration: Declaration<'a>,
+        span: Span,
+        how: Export<'_>,
+        export: Option<ArenaBox<'a, ExportDeclaration<'a>>>,
+        seen: &mut FxHashSet<String>,
+    ) -> Vec<Produced<'a>> {
+        if self.type_declaration(&declaration) {
+            return Vec::new();
+        }
         match declaration {
             Declaration::TSEnumDeclaration(enumeration) => self.enumeration(enumeration, how, seen),
-            Declaration::TSNamespaceDeclaration(namespace) => self.namespace(namespace, span, how, seen),
+            Declaration::TSNamespaceDeclaration(namespace) => {
+                self.namespace(namespace, span, how, seen)
+            }
             Declaration::TSImportEqualsDeclaration(alias) => self.import_equals(alias, span, how),
             declaration => {
                 let declaration = match declaration {
-                    Declaration::ClassDeclaration(class) => match self.decorated_class(class, span, how) {
-                        Ok((name, produced)) => {
-                            seen.insert(name);
-                            return produced;
+                    Declaration::ClassDeclaration(class) => {
+                        match self.decorated_class(class, span, how) {
+                            Ok((name, produced)) => {
+                                seen.insert(name);
+                                return produced;
+                            }
+                            Err(class) => Declaration::ClassDeclaration(class),
                         }
-                        Err(class) => Declaration::ClassDeclaration(class),
-                    },
+                    }
                     declaration => declaration,
                 };
                 let bindings = bound_names(&declaration);
@@ -194,7 +249,8 @@ impl<'a> Admit<'a, '_> {
                 match (how, export) {
                     (Export::Namespace(namespace), _) => {
                         let mut produced = vec![(Statement::from(declaration), false)];
-                        let published = namespace_ast::publish(self.allocator, span, namespace, &bindings);
+                        let published =
+                            namespace_ast::publish(self.allocator, span, namespace, &bindings);
                         produced.extend(published.into_iter().map(|statement| (statement, true)));
                         produced
                     }
@@ -225,8 +281,14 @@ impl<'a> Admit<'a, '_> {
         if let Some(specifiers) = &mut import.specifiers {
             let declared = &mut *self.declarations;
             specifiers.retain(|specifier| match specifier {
-                ImportDeclarationSpecifier::ImportSpecifier(named) if named.import_kind.is_type() => {
-                    declared.declare(DeclaredKind::ModuleType, Some(named.local.name.as_str()), named.span);
+                ImportDeclarationSpecifier::ImportSpecifier(named)
+                    if named.import_kind.is_type() =>
+                {
+                    declared.declare(
+                        DeclaredKind::ModuleType,
+                        Some(named.local.name.as_str()),
+                        named.span,
+                    );
                     false
                 }
                 _ => true,
@@ -235,7 +297,10 @@ impl<'a> Admit<'a, '_> {
         vec![(Statement::ImportDeclaration(import), true)]
     }
 
-    fn export_list(&mut self, mut export: ArenaBox<'a, ExportNamedDeclaration<'a>>) -> Vec<Produced<'a>> {
+    fn export_list(
+        &mut self,
+        mut export: ArenaBox<'a, ExportNamedDeclaration<'a>>,
+    ) -> Vec<Produced<'a>> {
         if self.type_only(export.export_kind, export.span) {
             return Vec::new();
         }
@@ -243,7 +308,10 @@ impl<'a> Admit<'a, '_> {
         vec![(Statement::ExportNamedDeclaration(export), true)]
     }
 
-    fn export_from(&mut self, mut export: ArenaBox<'a, ExportFromDeclaration<'a>>) -> Vec<Produced<'a>> {
+    fn export_from(
+        &mut self,
+        mut export: ArenaBox<'a, ExportFromDeclaration<'a>>,
+    ) -> Vec<Produced<'a>> {
         if self.type_only(export.export_kind, export.span) {
             return Vec::new();
         }
@@ -251,10 +319,19 @@ impl<'a> Admit<'a, '_> {
         vec![(Statement::ExportFromDeclaration(export), true)]
     }
 
-    fn export_default(&mut self, export: ArenaBox<'a, ExportDefaultDeclaration<'a>>) -> Vec<Produced<'a>> {
+    fn export_default(
+        &mut self,
+        export: ArenaBox<'a, ExportDefaultDeclaration<'a>>,
+    ) -> Vec<Produced<'a>> {
         let signature = match &export.declaration {
-            ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => Some((DeclaredKind::Interface, interface.span)),
-            ExportDefaultDeclarationKind::FunctionDeclaration(function) if function.body.is_none() => Some((DeclaredKind::FunctionSignature, function.span)),
+            ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => {
+                Some((DeclaredKind::Interface, interface.span))
+            }
+            ExportDefaultDeclarationKind::FunctionDeclaration(function)
+                if function.body.is_none() =>
+            {
+                Some((DeclaredKind::FunctionSignature, function.span))
+            }
             _ => None,
         };
         if let Some((kind, span)) = signature {
@@ -263,13 +340,22 @@ impl<'a> Admit<'a, '_> {
         }
         let mut export = export;
         if let ExportDefaultDeclarationKind::ClassDeclaration(_) = &export.declaration {
-            let ExportDefaultDeclarationKind::ClassDeclaration(class) = export.declaration.take_in(&self.allocator) else { unreachable!() };
+            let ExportDefaultDeclarationKind::ClassDeclaration(class) =
+                export.declaration.take_in(&self.allocator)
+            else {
+                unreachable!()
+            };
             match self.decorated_class(class, export.span, Export::None) {
                 Ok((name, mut produced)) => {
-                    produced.push((module_ast::export_default_name(self.allocator, &name, export.span), true));
+                    produced.push((
+                        module_ast::export_default_name(self.allocator, &name, export.span),
+                        true,
+                    ));
                     return produced;
                 }
-                Err(class) => export.declaration = ExportDefaultDeclarationKind::ClassDeclaration(class),
+                Err(class) => {
+                    export.declaration = ExportDefaultDeclarationKind::ClassDeclaration(class)
+                }
             }
         }
         vec![(Statement::ExportDefaultDeclaration(export), false)]
@@ -277,14 +363,20 @@ impl<'a> Admit<'a, '_> {
 
     /// `export { T }` of a name that denotes only a type exports nothing at run time.
     fn drop_type_exports(&mut self, body: &mut ArenaVec<'a, Statement<'a>>) {
-        if self.type_names.is_empty() { return; }
+        if self.type_names.is_empty() {
+            return;
+        }
         for statement in body.iter_mut() {
-            let Statement::ExportNamedDeclaration(export) = statement else { continue };
+            let Statement::ExportNamedDeclaration(export) = statement else {
+                continue;
+            };
             let names = &self.type_names;
             let declared = &mut *self.declarations;
             export.specifiers.retain(|specifier| {
                 let local = specifier.local.name();
-                if !names.contains(local.as_ref()) { return true; }
+                if !names.contains(local.as_ref()) {
+                    return true;
+                }
                 declared.declare(DeclaredKind::ModuleType, Some(&local), specifier.span);
                 false
             });
@@ -292,8 +384,14 @@ impl<'a> Admit<'a, '_> {
     }
 
     /// `import x = require("m")` / `import x = A.B`: a binding to that value.
-    fn import_equals(&mut self, alias: ArenaBox<'a, TSImportEqualsDeclaration<'a>>, span: Span, how: Export<'_>) -> Vec<Produced<'a>> {
-        let statement = module_ast::import_equals(self.allocator, alias.unbox(), how, self.lexical, span);
+    fn import_equals(
+        &mut self,
+        alias: ArenaBox<'a, TSImportEqualsDeclaration<'a>>,
+        span: Span,
+        how: Export<'_>,
+    ) -> Vec<Produced<'a>> {
+        let statement =
+            module_ast::import_equals(self.allocator, alias.unbox(), how, self.lexical, span);
         vec![(statement, true)]
     }
 }
@@ -309,22 +407,34 @@ fn qualified_text(name: &TSQualifiedName<'_>) -> String {
 
 fn bound_names(declaration: &Declaration<'_>) -> Vec<String> {
     match declaration {
-        Declaration::VariableDeclaration(variables) => variables.declarations.iter()
+        Declaration::VariableDeclaration(variables) => variables
+            .declarations
+            .iter()
             .flat_map(|declarator| declarator.id.get_binding_identifiers())
-            .map(|binding| binding.name.to_string()).collect(),
-        Declaration::FunctionDeclaration(function) => function.id.iter().map(|id| id.name.to_string()).collect(),
-        Declaration::ClassDeclaration(class) => class.id.iter().map(|id| id.name.to_string()).collect(),
+            .map(|binding| binding.name.to_string())
+            .collect(),
+        Declaration::FunctionDeclaration(function) => {
+            function.id.iter().map(|id| id.name.to_string()).collect()
+        }
+        Declaration::ClassDeclaration(class) => {
+            class.id.iter().map(|id| id.name.to_string()).collect()
+        }
         _ => Vec::new(),
     }
 }
 
 /// Replace the placeholders `$$quench_ts_<n>` of generated statements with `values[n]`.
 fn fill<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, values: Vec<Expression<'a>>) {
-    struct Fill<'a> { values: Vec<Option<Expression<'a>>> }
+    struct Fill<'a> {
+        values: Vec<Option<Expression<'a>>>,
+    }
     impl<'a> VisitMut<'a> for Fill<'a> {
         fn visit_expression(&mut self, expression: &mut Expression<'a>) {
             if let Expression::Identifier(identifier) = expression
-                && let Some(index) = identifier.name.strip_prefix("$$quench_ts_").and_then(|n| n.parse::<usize>().ok())
+                && let Some(index) = identifier
+                    .name
+                    .strip_prefix("$$quench_ts_")
+                    .and_then(|n| n.parse::<usize>().ok())
                 && let Some(value) = self.values.get_mut(index).and_then(Option::take)
             {
                 *expression = value;
@@ -333,8 +443,12 @@ fn fill<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, values: Vec<Expression
             walk_mut::walk_expression(self, expression);
         }
     }
-    let mut fill = Fill { values: values.into_iter().map(Some).collect() };
-    for statement in statements.iter_mut() { fill.visit_statement(statement); }
+    let mut fill = Fill {
+        values: values.into_iter().map(Some).collect(),
+    };
+    for statement in statements.iter_mut() {
+        fill.visit_statement(statement);
+    }
 }
 
 struct SetSpans(Span);
@@ -352,20 +466,36 @@ impl<'a> Admit<'a, '_> {
     fn class_members(&mut self, class: &mut Class<'a>) {
         let declared = &mut *self.declarations;
         class.body.body.retain(|element| {
-            if !signature_member(element) { return true; }
+            if !signature_member(element) {
+                return true;
+            }
             let name = element.property_key().and_then(PropertyKey::static_name);
             declared.declare(DeclaredKind::ClassMember, name.as_deref(), element.span());
             false
         });
         let derived = class.heritage.is_some();
         for element in class.body.body.iter_mut() {
-            let ClassElement::MethodDefinition(method) = element else { continue };
-            if !method.kind.is_constructor() { continue; }
+            let ClassElement::MethodDefinition(method) = element else {
+                continue;
+            };
+            if !method.kind.is_constructor() {
+                continue;
+            }
             let names = parameter_properties(&mut method.value.params);
             let span = method.value.params.span;
-            let Some(body) = method.value.body.as_mut().filter(|_| !names.is_empty()) else { continue };
-            let at = if derived { root_super_call(body).map_or(0, |index| index + 1) } else { 0 };
-            for (offset, statement) in module_ast::parameter_assignments(self.allocator, &names, span).into_iter().enumerate() {
+            let Some(body) = method.value.body.as_mut().filter(|_| !names.is_empty()) else {
+                continue;
+            };
+            let at = if derived {
+                root_super_call(body).map_or(0, |index| index + 1)
+            } else {
+                0
+            };
+            for (offset, statement) in
+                module_ast::parameter_assignments(self.allocator, &names, span)
+                    .into_iter()
+                    .enumerate()
+            {
                 body.statements.insert(at + offset, statement);
             }
         }
@@ -376,13 +506,19 @@ impl<'a> Admit<'a, '_> {
 fn enum_member_read<'e>(expression: &'e Expression<'_>) -> Option<(&'e str, &'e str)> {
     match expression {
         Expression::StaticMemberExpression(member) => match &member.object {
-            Expression::Identifier(object) => Some((object.name.as_str(), member.property.name.as_str())),
+            Expression::Identifier(object) => {
+                Some((object.name.as_str(), member.property.name.as_str()))
+            }
             _ => None,
         },
-        Expression::ComputedMemberExpression(member) => match (&member.object, &member.expression) {
-            (Expression::Identifier(object), Expression::StringLiteral(key)) => Some((object.name.as_str(), key.value.as_str())),
-            _ => None,
-        },
+        Expression::ComputedMemberExpression(member) => {
+            match (&member.object, &member.expression) {
+                (Expression::Identifier(object), Expression::StringLiteral(key)) => {
+                    Some((object.name.as_str(), key.value.as_str()))
+                }
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -405,15 +541,18 @@ fn binding_counts(program: &Program<'_>) -> FxHashMap<String, u32> {
 /// The assignment target an expression under type assertions denotes, if it denotes one.
 fn plain_target(expression: Expression<'_>) -> Result<SimpleAssignmentTarget<'_>, Expression<'_>> {
     match expression {
-        Expression::Identifier(identifier) => Ok(SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier)),
+        Expression::Identifier(identifier) => Ok(
+            SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier),
+        ),
         Expression::ParenthesizedExpression(inner) => plain_target(inner.unbox().expression),
         Expression::TSAsExpression(inner) => plain_target(inner.unbox().expression),
         Expression::TSSatisfiesExpression(inner) => plain_target(inner.unbox().expression),
         Expression::TSNonNullExpression(inner) => plain_target(inner.unbox().expression),
         Expression::TSTypeAssertion(inner) => plain_target(inner.unbox().expression),
-        expression if expression.is_member_expression() => {
-            Ok(SimpleAssignmentTarget::from(MemberExpression::try_from(expression).unwrap_or_else(|_| unreachable!("a member expression"))))
-        }
+        expression if expression.is_member_expression() => Ok(SimpleAssignmentTarget::from(
+            MemberExpression::try_from(expression)
+                .unwrap_or_else(|_| unreachable!("a member expression")),
+        )),
         expression => Err(expression),
     }
 }
@@ -421,8 +560,13 @@ fn plain_target(expression: Expression<'_>) -> Result<SimpleAssignmentTarget<'_>
 fn signature_member(element: &ClassElement<'_>) -> bool {
     match element {
         ClassElement::MethodDefinition(method) => method.value.body.is_none(),
-        ClassElement::PropertyDefinition(property) => property.declare || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition,
-        ClassElement::AccessorProperty(accessor) => accessor.r#type == AccessorPropertyType::TSAbstractAccessorProperty,
+        ClassElement::PropertyDefinition(property) => {
+            property.declare
+                || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition
+        }
+        ClassElement::AccessorProperty(accessor) => {
+            accessor.r#type == AccessorPropertyType::TSAbstractAccessorProperty
+        }
         ClassElement::TSIndexSignature(_) => true,
         ClassElement::StaticBlock(_) => false,
     }
@@ -433,9 +577,14 @@ fn signature_member(element: &ClassElement<'_>) -> bool {
 fn parameter_properties(params: &mut FormalParameters<'_>) -> Vec<String> {
     let mut names = Vec::new();
     for parameter in params.items.iter_mut() {
-        let modified = parameter.accessibility.is_some() || parameter.readonly || parameter.r#override;
-        if !modified || !parameter.decorators.is_empty() { continue; }
-        let Some(name) = parameter.pattern.get_identifier_name() else { continue };
+        let modified =
+            parameter.accessibility.is_some() || parameter.readonly || parameter.r#override;
+        if !modified || !parameter.decorators.is_empty() {
+            continue;
+        }
+        let Some(name) = parameter.pattern.get_identifier_name() else {
+            continue;
+        };
         parameter.accessibility = None;
         parameter.readonly = false;
         parameter.r#override = false;
@@ -450,41 +599,91 @@ fn root_super_call(body: &FunctionBody<'_>) -> Option<usize> {
             Expression::CallExpression(call) if matches!(call.callee, Expression::Super(_)))))
 }
 
-
 /// Drops the type-only specifiers of an export list (`export { type T }`), declaring each as a
 /// module type; the export keeps its other specifiers and its evaluation edge.
-fn strip_type_only_exports(declared: &mut DeclaredTypes, specifiers: &mut ArenaVec<'_, ExportSpecifier<'_>>) {
+fn strip_type_only_exports(
+    declared: &mut DeclaredTypes,
+    specifiers: &mut ArenaVec<'_, ExportSpecifier<'_>>,
+) {
     specifiers.retain(|specifier| {
-        if !specifier.export_kind.is_type() { return true; }
-        declared.declare(DeclaredKind::ModuleType, Some(&specifier.exported.name()), specifier.span);
+        if !specifier.export_kind.is_type() {
+            return true;
+        }
+        declared.declare(
+            DeclaredKind::ModuleType,
+            Some(&specifier.exported.name()),
+            specifier.span,
+        );
         false
     });
 }
 
 /// The kind, name and span of a type-level or ambient declaration, None for any other declaration.
-fn declared_kind<'d>(declaration: &'d Declaration<'_>) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+fn declared_kind<'d>(
+    declaration: &'d Declaration<'_>,
+) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     Some(match declaration {
-        Declaration::TSTypeAliasDeclaration(alias) => (DeclaredKind::TypeAlias, Some(alias.id.name.as_str()), alias.span),
-        Declaration::TSInterfaceDeclaration(interface) => (DeclaredKind::Interface, Some(interface.id.name.as_str()), interface.span),
+        Declaration::TSTypeAliasDeclaration(alias) => (
+            DeclaredKind::TypeAlias,
+            Some(alias.id.name.as_str()),
+            alias.span,
+        ),
+        Declaration::TSInterfaceDeclaration(interface) => (
+            DeclaredKind::Interface,
+            Some(interface.id.name.as_str()),
+            interface.span,
+        ),
         Declaration::TSGlobalDeclaration(global) => (DeclaredKind::Ambient, None, global.span),
-        Declaration::TSExternalModuleDeclaration(module) => (DeclaredKind::Ambient, Some(module.id.value.as_str()), module.span),
-        Declaration::VariableDeclaration(variables) if variables.declare => (DeclaredKind::Ambient, None, variables.span),
+        Declaration::TSExternalModuleDeclaration(module) => (
+            DeclaredKind::Ambient,
+            Some(module.id.value.as_str()),
+            module.span,
+        ),
+        Declaration::VariableDeclaration(variables) if variables.declare => {
+            (DeclaredKind::Ambient, None, variables.span)
+        }
         _ => return ambient_kind(declaration),
     })
 }
 
 /// The kind, name and span of an ambient function, class, enum, namespace or import-type alias.
-fn ambient_kind<'d>(declaration: &'d Declaration<'_>) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+fn ambient_kind<'d>(
+    declaration: &'d Declaration<'_>,
+) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     Some(match declaration {
-        Declaration::FunctionDeclaration(function) if function.declare || function.body.is_none() => {
-            (DeclaredKind::FunctionSignature, function.id.as_ref().map(|id| id.name.as_str()), function.span)
+        Declaration::FunctionDeclaration(function)
+            if function.declare || function.body.is_none() =>
+        {
+            (
+                DeclaredKind::FunctionSignature,
+                function.id.as_ref().map(|id| id.name.as_str()),
+                function.span,
+            )
         }
-        Declaration::ClassDeclaration(class) if class.declare => (DeclaredKind::Ambient, class.id.as_ref().map(|id| id.name.as_str()), class.span),
-        Declaration::TSEnumDeclaration(enumeration) if enumeration.declare => (DeclaredKind::Ambient, Some(enumeration.id.name.as_str()), enumeration.span),
-        Declaration::TSNamespaceDeclaration(namespace) if namespace.declare || !namespace_instantiated(namespace) => {
-            (DeclaredKind::Namespace, Some(namespace.id.name.as_str()), namespace.span)
+        Declaration::ClassDeclaration(class) if class.declare => (
+            DeclaredKind::Ambient,
+            class.id.as_ref().map(|id| id.name.as_str()),
+            class.span,
+        ),
+        Declaration::TSEnumDeclaration(enumeration) if enumeration.declare => (
+            DeclaredKind::Ambient,
+            Some(enumeration.id.name.as_str()),
+            enumeration.span,
+        ),
+        Declaration::TSNamespaceDeclaration(namespace)
+            if namespace.declare || !namespace_instantiated(namespace) =>
+        {
+            (
+                DeclaredKind::Namespace,
+                Some(namespace.id.name.as_str()),
+                namespace.span,
+            )
         }
-        Declaration::TSImportEqualsDeclaration(alias) if alias.import_kind.is_type() => (DeclaredKind::ModuleType, Some(alias.id.name.as_str()), alias.span),
+        Declaration::TSImportEqualsDeclaration(alias) if alias.import_kind.is_type() => (
+            DeclaredKind::ModuleType,
+            Some(alias.id.name.as_str()),
+            alias.span,
+        ),
         _ => return None,
     })
 }

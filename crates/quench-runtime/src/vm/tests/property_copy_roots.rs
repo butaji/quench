@@ -220,7 +220,15 @@ fn object_assign_sees_prototype_setters_added_after_a_memoized_copy() {
       check(hits, 11, 'Object.prototype setter');
       delete Object.prototype.a;
     "#;
-    for program in [Engine::compile(crate::ExecutionRequest { source, name: "assign-memo.js", kind: crate::SourceKind::Script }).unwrap(), Engine::specialize(source, "assign-memo.js").unwrap()] {
+    for program in [
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "assign-memo.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
+        Engine::specialize(source, "assign-memo.js").unwrap(),
+    ] {
         Vm::new(TestHost::default()).execute(&program).unwrap();
     }
 }
@@ -256,21 +264,29 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
     let call = |vm: &mut Vm, name: &str, args: &[Value]| {
         let atom = vm.intern_atom(name);
         let function = vm.own_property(vm.realm.globals, atom).unwrap();
-        vm.call_value(&program, function, Value::UNDEFINED, args).unwrap()
+        vm.call_value(&program, function, Value::UNDEFINED, args)
+            .unwrap()
     };
     let capture = |vm: &mut Vm| {
         let (template, witness) = (call(vm, "make", &[]), call(vm, "make", &[]));
         let probes = call(vm, "probes", &[]);
         let pair = vm.heap.array_elements(probes).unwrap().as_slice().to_vec();
-        vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &[]).unwrap()
+        vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &[])
+            .unwrap()
     };
     let id = capture(&mut vm);
     // Values this test holds are unrooted: each check takes them in one call made once they
     // exist, before anything else allocates.
     let check = |vm: &mut Vm, id| {
         let constructed = call(vm, "make", &[]);
-        let (first, second) = (vm.instantiate_object_template(id, &[]).unwrap(), vm.instantiate_object_template(id, &[]).unwrap());
-        assert_eq!(call(vm, "check", &[first, second, constructed]), Value::TRUE);
+        let (first, second) = (
+            vm.instantiate_object_template(id, &[]).unwrap(),
+            vm.instantiate_object_template(id, &[]).unwrap(),
+        );
+        assert_eq!(
+            call(vm, "check", &[first, second, constructed]),
+            Value::TRUE
+        );
     };
     check(&mut vm, id);
 
@@ -278,7 +294,10 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
     call(&mut vm, "churn", &[]);
     let shapes = vm.shapes.len();
     vm.collect_now(&program);
-    assert!(vm.shapes.len() < shapes, "the collection compacted the shape table");
+    assert!(
+        vm.shapes.len() < shapes,
+        "the collection compacted the shape table"
+    );
     check(&mut vm, id);
 
     // A probed value and a guarded layout each retire the template.
@@ -289,19 +308,40 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
 
     // Parameters: constructions that differ there, copies that take the caller's values.
     let (a, b) = (Value::number(1.0), Value::number(2.0));
-    let (template, witness) = (call(&mut vm, "makeAt", &[a, Value::TRUE]), call(&mut vm, "makeAt", &[b, Value::FALSE]));
+    let (template, witness) = (
+        call(&mut vm, "makeAt", &[a, Value::TRUE]),
+        call(&mut vm, "makeAt", &[b, Value::FALSE]),
+    );
     let probes = call(&mut vm, "probes", &[]);
     let pair = vm.heap.array_elements(probes).unwrap().as_slice().to_vec();
     let keys = call(&mut vm, "parameters", &[]);
     let keys = vm.heap.array_elements(keys).unwrap().as_slice().to_vec();
-    assert!(vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &[]).is_none(), "differing primitives need parameters");
-    let parameterized = vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &keys).unwrap();
+    assert!(
+        vm.capture_object_template(template, witness, &[(pair[0], pair[1])], &[])
+            .is_none(),
+        "differing primitives need parameters"
+    );
+    let parameterized = vm
+        .capture_object_template(template, witness, &[(pair[0], pair[1])], &keys)
+        .unwrap();
     let c = Value::number(3.0);
-    let copy = vm.instantiate_object_template(parameterized, &[c, Value::NULL]).unwrap();
-    assert_eq!(call(&mut vm, "atCheck", &[copy, c, Value::NULL]), Value::TRUE);
-    assert!(vm.instantiate_object_template(parameterized, &[c]).is_none(), "one argument per parameter");
+    let copy = vm
+        .instantiate_object_template(parameterized, &[c, Value::NULL])
+        .unwrap();
+    assert_eq!(
+        call(&mut vm, "atCheck", &[copy, c, Value::NULL]),
+        Value::TRUE
+    );
+    assert!(
+        vm.instantiate_object_template(parameterized, &[c])
+            .is_none(),
+        "one argument per parameter"
+    );
 
     call(&mut vm, "addKey", &[]);
     assert!(vm.instantiate_object_template(id, &[]).is_none());
-    assert!(vm.instantiate_object_template(parameterized, &[c, Value::NULL]).is_none());
+    assert!(
+        vm.instantiate_object_template(parameterized, &[c, Value::NULL])
+            .is_none()
+    );
 }

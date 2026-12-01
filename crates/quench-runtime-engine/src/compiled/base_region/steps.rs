@@ -52,18 +52,18 @@
 //! Which class an instruction is in follows from the opcode catalog's traits and layouts
 //! (`lowering`), never from a table of opcodes here.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
-use super::*;
+use super::super::{LaneHelper, LaneHelpers};
 use super::call_plan::{self, CallChain, CallForm, CallPart, CallPlan, CallShape, Choice};
 use super::callees::name_records;
-use super::super::{LaneHelper, LaneHelpers};
-use quench_runtime::bytecode::Traits;
+use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_bjit::HOLES;
 use quench_bjit::call::{self, CallRow};
+use quench_runtime::bytecode::Traits;
 
 pub(crate) mod lowering;
-pub(crate) use lowering::{calls_in_place, decode_step, lowering, STEP_WRITES};
+pub(crate) use lowering::{STEP_WRITES, calls_in_place, decode_step, lowering};
 
 /// How the b-jit runs an instruction no row takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,7 +103,10 @@ impl Step {
     /// as the raising step, or the VM step helper's call-out): it may allocate or run guest code, which
     /// no heap snapshot a region took sees.
     pub(crate) fn runs_helper(self) -> bool {
-        matches!(self, Self::Helper | Self::CallOut | Self::Allocate | Self::Fast(_) | Self::Throw)
+        matches!(
+            self,
+            Self::Helper | Self::CallOut | Self::Allocate | Self::Fast(_) | Self::Throw
+        )
     }
 
     /// Whether the run reads the dispatch payload: a helper step calls through it, and a guarded
@@ -124,25 +127,41 @@ impl Step {
 /// Wasm tiers), which owns the linear memory, tables and typed registers these opcodes read, so a
 /// function holding one is not a b-jit body, and a loop region holding one leaves at it.
 pub(crate) fn covers(code: &[WideInstruction]) -> bool {
-    code.iter().all(|instruction| !instruction.op().traits().has(Traits::WASM_OPCODE))
+    code.iter()
+        .all(|instruction| !instruction.op().traits().has(Traits::WASM_OPCODE))
 }
 
 /// The stencil of a control row: it reads and writes no operand.
 pub(crate) fn control(kind: Kind) -> Result<&'static Stencil, String> {
-    numeric::stencil(numeric::Row { kind, dst: Place::Mem, a: Place::Mem, b: Place::Mem, speculate: true })
+    numeric::stencil(numeric::Row {
+        kind,
+        dst: Place::Mem,
+        a: Place::Mem,
+        b: Place::Mem,
+        speculate: true,
+    })
 }
 
 impl Planned {
     /// The row of a chain part, its exits and no rows of its own; a part's successor is a part of
     /// the chain it belongs to.
     fn of_part(part: CallPart) -> Self {
-        Self { branch: part.taken.map(Branch::Part), exits: part.exits, symbolic: part.symbols, ..Self::single(part.stencil, part.holes, None, None) }
+        Self {
+            branch: part.taken.map(Branch::Part),
+            exits: part.exits,
+            symbolic: part.symbols,
+            ..Self::single(part.stencil, part.holes, None, None)
+        }
     }
 }
 
 /// A chain as one planned row: the row after the `spills` that lead it is the row itself, the
 /// spills run before it and the rest after it, all at the same PC.
-fn chained(parts: Vec<CallPart>, spills: usize, owned: Vec<Box<quench_bjit::call_record::CallRecord>>) -> Result<Planned, String> {
+fn chained(
+    parts: Vec<CallPart>,
+    spills: usize,
+    owned: Vec<Box<quench_bjit::call_record::CallRecord>>,
+) -> Result<Planned, String> {
     let mut parts = parts.into_iter().map(Planned::of_part);
     let before: Vec<Planned> = parts.by_ref().take(spills).collect();
     let mut row = parts.next().ok_or("chain: no row")?;
@@ -154,14 +173,36 @@ fn chained(parts: Vec<CallPart>, spills: usize, owned: Vec<Box<quench_bjit::call
 
 /// The plan of a step at `pc`: the leave row, the helper chain, a fast arm's run, the completion of
 /// the activation or the call's chain.
-pub(crate) fn plan_step(decoded: &Decoded, layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned, String> {
+pub(crate) fn plan_step(
+    decoded: &Decoded,
+    layout: &Layout,
+    pc: u32,
+    helpers: LaneHelpers,
+) -> Result<Planned, String> {
     match decoded.step.ok_or("plan_step: no step")? {
         Step::Leave => leave(pc),
-        step @ (Step::Helper | Step::CallOut | Step::Allocate) => plan_helper(layout, pc, decoded, (helper_of_step(step, decoded, helpers), helpers)),
+        step @ (Step::Helper | Step::CallOut | Step::Allocate) => plan_helper(
+            layout,
+            pc,
+            decoded,
+            (helper_of_step(step, decoded, helpers), helpers),
+        ),
         Step::Throw => plan_throw(layout, pc, helpers),
         Step::Catch => plan_catch(decoded, layout, pc, helpers),
         Step::Switch => Err("switch: planned as a compare tree (plan_row)".into()),
-        Step::Fast(fast) => plan_guarded(decoded, fast, layout, pc, Some(plan_helper(layout, pc, decoded, (step_helper(decoded, helpers), helpers))?), helpers),
+        Step::Fast(fast) => plan_guarded(
+            decoded,
+            fast,
+            layout,
+            pc,
+            Some(plan_helper(
+                layout,
+                pc,
+                decoded,
+                (step_helper(decoded, helpers), helpers),
+            )?),
+            helpers,
+        ),
         Step::Guard(fast) => plan_guarded(decoded, fast, layout, pc, None, helpers),
         Step::Return => plan_return(decoded, layout, pc),
         Step::Call(shape) => plan_call(layout, shape, pc, helpers),
@@ -193,12 +234,24 @@ fn plan_return(decoded: &Decoded, layout: &Layout, pc: u32) -> Result<Planned, S
 /// The helper that makes the step of `decoded`: its instruction's typed helper (`Decoded::own_step`) where the table has
 /// it, else the general step.
 fn step_helper(decoded: &Decoded, helpers: LaneHelpers) -> LaneHelper {
-    decoded.own_step.filter(|helper| decoded.packed.is_none() && call_plan::helper_address(helpers, *helper).is_some()).unwrap_or(LaneHelper::Step)
+    decoded
+        .own_step
+        .filter(|helper| {
+            decoded.packed.is_none() && call_plan::helper_address(helpers, *helper).is_some()
+        })
+        .unwrap_or(LaneHelper::Step)
 }
 
 /// The plan of a fast arm or guard of `fast`: an add or a name call has its own planner, the rest
 /// share `plan_fast`; `chain` is the helper chain a fast arm falls back to.
-fn plan_guarded(decoded: &Decoded, fast: Heap, layout: &Layout, pc: u32, chain: Option<Planned>, helpers: LaneHelpers) -> Result<Planned, String> {
+fn plan_guarded(
+    decoded: &Decoded,
+    fast: Heap,
+    layout: &Layout,
+    pc: u32,
+    chain: Option<Planned>,
+    helpers: LaneHelpers,
+) -> Result<Planned, String> {
     match fast {
         Heap::Add { .. } => adds::plan(decoded, layout, pc, chain),
         Heap::Name { .. } => names::plan(decoded, layout, pc, chain),
@@ -208,34 +261,72 @@ fn plan_guarded(decoded: &Decoded, fast: Heap, layout: &Layout, pc: u32, chain: 
 
 /// The row that ends the region at row `pc`, where the interpreter runs the instruction.
 pub(crate) fn leave(pc: u32) -> Result<Planned, String> {
-    Ok(Planned::single(call::stencil(CallRow::Here)?, [0; HOLES], None, Some(pc)))
+    Ok(Planned::single(
+        call::stencil(CallRow::Here)?,
+        [0; HOLES],
+        None,
+        Some(pc),
+    ))
 }
 
 /// The chain of `helper` at row `pc`, which names the caller's record it makes: the spills, the helper row and the `reloads` after it. The step helper answers
 /// completed, branched or missed (nothing ran: the leave at the record), or left, where the step ran in frames it made
 /// of the lane's activations (a frame-needing step of a native callee) and the body leaves past it: the row's
 /// (status, word) exit.
-pub(crate) fn helper_chain(layout: &Layout, pc: u32, reloads: &[(Place, Register)], (helper, helpers): (LaneHelper, LaneHelpers), packed: Option<[u64; 2]>) -> Result<Planned, String> {
+pub(crate) fn helper_chain(
+    layout: &Layout,
+    pc: u32,
+    reloads: &[(Place, Register)],
+    (helper, helpers): (LaneHelper, LaneHelpers),
+    packed: Option<[u64; 2]>,
+) -> Result<Planned, String> {
     // A step the planner decoded runs the packed helper (`LaneHelper::StepPacked`), which takes its instruction as is.
-    let packed = packed.filter(|_| helper == LaneHelper::Step).and_then(|words| call_plan::helper_address(helpers, LaneHelper::StepPacked).map(|address| (address, words)));
+    let packed = packed
+        .filter(|_| helper == LaneHelper::Step)
+        .and_then(|words| {
+            call_plan::helper_address(helpers, LaneHelper::StepPacked)
+                .map(|address| (address, words))
+        });
     let (address, packed) = match packed {
         Some((address, words)) => (address, Some(words)),
-        None => (call_plan::helper_address(helpers, helper).ok_or("step: no helper address")?, None),
+        None => (
+            call_plan::helper_address(helpers, helper).ok_or("step: no helper address")?,
+            None,
+        ),
     };
     let (spills, record) = (layout.spills(pc), layout.record(pc));
-    chained(call_plan::plan_step(record, address, packed, &spills, reloads)?, spills.len(), Vec::new())
+    chained(
+        call_plan::plan_step(record, address, packed, &spills, reloads)?,
+        spills.len(),
+        Vec::new(),
+    )
 }
 
 /// The pinned registers a row at `pc` reloads before it continues: those live at the next
 /// instruction, none where the row completes the activation (nothing runs after it).
 fn reloads(layout: &Layout, decoded: &Decoded, pc: u32) -> Vec<(Place, Register)> {
-    if decoded.completes { Vec::new() } else { layout.spills(pc + 1) }
+    if decoded.completes {
+        Vec::new()
+    } else {
+        layout.spills(pc + 1)
+    }
 }
 
 /// The chain of a step at `pc` that `helper` makes, which also branches to the target of its instruction where
 /// it jumps.
-pub(crate) fn plan_helper(layout: &Layout, pc: u32, decoded: &Decoded, helper: (LaneHelper, LaneHelpers)) -> Result<Planned, String> {
-    let row = helper_chain(layout, pc, &reloads(layout, decoded, pc), helper, decoded.packed)?;
+pub(crate) fn plan_helper(
+    layout: &Layout,
+    pc: u32,
+    decoded: &Decoded,
+    helper: (LaneHelper, LaneHelpers),
+) -> Result<Planned, String> {
+    let row = helper_chain(
+        layout,
+        pc,
+        &reloads(layout, decoded, pc),
+        helper,
+        decoded.packed,
+    )?;
     match decoded.target {
         Some(target) => branching(row, layout, (pc, target)),
         None => Ok(row),
@@ -247,7 +338,12 @@ pub(crate) fn plan_helper(layout: &Layout, pc: u32, decoded: &Decoded, helper: (
 /// first (a leave writes back only the registers live at the instruction, and the result is the
 /// instruction's own definition), then the row that completes with that slot, recording the
 /// instruction's PC as the completion, as a body's `Return` does.
-pub(crate) fn completing(mut run: Planned, layout: &Layout, pc: u32, result: Option<Register>) -> Result<Planned, String> {
+pub(crate) fn completing(
+    mut run: Planned,
+    layout: &Layout,
+    pc: u32,
+    result: Option<Register>,
+) -> Result<Planned, String> {
     let web = result.ok_or("completion: the instruction writes no result")?;
     run.post.extend(completion(layout, pc, web)?);
     Ok(run)
@@ -258,8 +354,18 @@ pub(crate) fn completing(mut run: Planned, layout: &Layout, pc: u32, result: Opt
 /// instruction's, and a returning call's after its site) takes this one path.
 fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, String> {
     let (place, slot) = operand(&layout.homes, Some(Source::Register(web)));
-    let spill = matches!(place, Place::Pin(_) | Place::PinF(_)).then(|| call_plan::spill_part(place, layout.homes.orig[usize::from(web)]).map(Planned::of_part)).transpose()?;
-    let stop = Planned { stop: Some(Stop { pc, returns: Some(slot) }), ..Planned::single(control(Kind::Jump)?, [0; HOLES], None, None) };
+    let spill = matches!(place, Place::Pin(_) | Place::PinF(_))
+        .then(|| {
+            call_plan::spill_part(place, layout.homes.orig[usize::from(web)]).map(Planned::of_part)
+        })
+        .transpose()?;
+    let stop = Planned {
+        stop: Some(Stop {
+            pc,
+            returns: Some(slot),
+        }),
+        ..Planned::single(control(Kind::Jump)?, [0; HOLES], None, None)
+    };
     Ok(spill.into_iter().chain(std::iter::once(stop)).collect())
 }
 
@@ -268,15 +374,27 @@ fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, S
 /// callee's frames, where it makes nothing) falls to the leave at the record, as every exit does.
 fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned, String> {
     // The typed raise where the table has it, else the general step's.
-    let raise = if call_plan::helper_address(helpers, LaneHelper::ThrowStep).is_some() { LaneHelper::ThrowStep } else { LaneHelper::Step };
+    let raise = if call_plan::helper_address(helpers, LaneHelper::ThrowStep).is_some() {
+        LaneHelper::ThrowStep
+    } else {
+        LaneHelper::Step
+    };
     let mut row = helper_chain(layout, pc, &[], (raise, helpers), None)?;
-    row.post.push(Planned { exits: vec![Exit::At(layout.record(pc))], ..Planned::single(call::stencil(CallRow::Here)?, [0; HOLES], None, None) });
+    row.post.push(Planned {
+        exits: vec![Exit::At(layout.record(pc))],
+        ..Planned::single(call::stencil(CallRow::Here)?, [0; HOLES], None, None)
+    });
     Ok(row)
 }
 
 /// A catch at `pc`: the move of the thrown value to the handler's register, then the jump to the
 /// handler's block.
-fn plan_catch(decoded: &Decoded, layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned, String> {
+fn plan_catch(
+    decoded: &Decoded,
+    layout: &Layout,
+    pc: u32,
+    helpers: LaneHelpers,
+) -> Result<Planned, String> {
     let handler = decoded.target.ok_or("catch: no handler")?;
     let moved = Decoded::number(Kind::Move, decoded.dst, decoded.a, None, None);
     let mut row = plan(&moved, layout, pc, (true, Variant::Generic), helpers)?;
@@ -287,12 +405,17 @@ fn plan_catch(decoded: &Decoded, layout: &Layout, pc: u32, helpers: LaneHelpers)
 /// The word a `typeof` fast arm answers for any Number, which an operand held in a pinned register or an
 /// int slot always is: the fact is the operand's representation, proved once where it was defined.
 fn number_typeof(fast: Heap, names: u64) -> Option<u64> {
-    let index = quench_runtime::staged::value::language_typeof_index(quench_runtime::staged::value::language::NUMBER)?;
+    let index = quench_runtime::staged::value::language_typeof_index(
+        quench_runtime::staged::value::language::NUMBER,
+    )?;
     match fast {
         // SAFETY: the table is the compiling VM's (`Known::typeof_names`), whose strings the VM roots.
         Heap::TypeofString => Some(unsafe { (names as *const u64).add(index as usize).read() }),
         Heap::TypeofIndex => Some(Value::integer(index as i32).to_bits()),
-        Heap::TypeofIs { index: tested, negated } => Some(Value::boolean((u64::from(tested) == index) != negated).to_bits()),
+        Heap::TypeofIs {
+            index: tested,
+            negated,
+        } => Some(Value::boolean((u64::from(tested) == index) != negated).to_bits()),
         _ => None,
     }
 }
@@ -306,25 +429,74 @@ fn number_typeof(fast: Heap, names: u64) -> Option<u64> {
 /// the arm answers for one (`number_typeof`); so does a result held outside its frame slot. An append's
 /// frame slot is its array's, a Number element read from wherever it lives; any other arm writes its
 /// destination's.
-fn plan_fast(decoded: &Decoded, fast: Heap, layout: &Layout, pc: u32, slow: Option<Planned>, helpers: LaneHelpers) -> Result<Planned, String> {
+fn plan_fast(
+    decoded: &Decoded,
+    fast: Heap,
+    layout: &Layout,
+    pc: u32,
+    slow: Option<Planned>,
+    helpers: LaneHelpers,
+) -> Result<Planned, String> {
     let homes = &layout.homes;
-    let slot = if fast == Heap::Append { decoded.base } else { decoded.dst };
-    let ((read, read_hole), (written, written_hole)) = (operand(homes, decoded.a), operand(homes, slot.map(Source::Register)));
+    let slot = if fast == Heap::Append {
+        decoded.base
+    } else {
+        decoded.dst
+    };
+    let ((read, read_hole), (written, written_hole)) = (
+        operand(homes, decoded.a),
+        operand(homes, slot.map(Source::Register)),
+    );
     let (second, second_hole) = operand(homes, decoded.b);
     if written != Place::Mem {
         return slow.map_or_else(|| leave(pc), Ok);
     }
     if let Some(word) = number_typeof(fast, decoded.hole).filter(|_| holds_number(read)) {
-        return plan(&Decoded::number(Kind::Move, decoded.dst, Some(Source::Value(word)), None, None), layout, pc, (true, Variant::Generic), helpers);
+        return plan(
+            &Decoded::number(
+                Kind::Move,
+                decoded.dst,
+                Some(Source::Value(word)),
+                None,
+                None,
+            ),
+            layout,
+            pc,
+            (true, Variant::Generic),
+            helpers,
+        );
     }
     if (read != Place::Mem || second != Place::Mem) && fast.reads_frame_word() {
         return slow.map_or_else(|| leave(pc), Ok);
     }
-    let row = HeapRow { heap: fast, dst: written, a: read, b: second, entry: false };
-    let holes = heap_holes(decoded, homes, fast, false, [written_hole, read_hole, second_hole]);
-    let behind_parts = slow.as_ref().map_or(0, |slow| 1 + slow.pre.len() + slow.post.len());
-    let mut run = Planned::single(base_rows::stencil(row)?, holes, None, slow.is_none().then_some(pc));
-    run.branch = Some(if decoded.completes { Branch::Part(1 + behind_parts) } else { Branch::Pc(pc + 1) });
+    let row = HeapRow {
+        heap: fast,
+        dst: written,
+        a: read,
+        b: second,
+        entry: false,
+    };
+    let holes = heap_holes(
+        decoded,
+        homes,
+        fast,
+        false,
+        [written_hole, read_hole, second_hole],
+    );
+    let behind_parts = slow
+        .as_ref()
+        .map_or(0, |slow| 1 + slow.pre.len() + slow.post.len());
+    let mut run = Planned::single(
+        base_rows::stencil(row)?,
+        holes,
+        None,
+        slow.is_none().then_some(pc),
+    );
+    run.branch = Some(if decoded.completes {
+        Branch::Part(1 + behind_parts)
+    } else {
+        Branch::Pc(pc + 1)
+    });
     Ok(match slow {
         Some(slow) => {
             run.exits = vec![Exit::Ahead(1)];
@@ -337,36 +509,96 @@ fn plan_fast(decoded: &Decoded, fast: Heap, layout: &Layout, pc: u32, slow: Opti
 /// `fast` with the run `slow` laid out behind it: the slow run's parts follow the fast row, so the
 /// parts that name another part of their run are renumbered past it.
 pub(crate) fn behind(mut fast: Planned, mut slow: Planned) -> Planned {
-    let (lead, tail) = (std::mem::take(&mut slow.pre), std::mem::take(&mut slow.post));
+    let (lead, tail) = (
+        std::mem::take(&mut slow.pre),
+        std::mem::take(&mut slow.post),
+    );
     fast.owned = std::mem::take(&mut slow.owned);
-    fast.post = lead.into_iter().chain(std::iter::once(slow)).chain(tail).map(|mut part| {
-        part.branch = part.branch.map(|branch| match branch {
-            Branch::Part(index) => Branch::Part(index + 1),
-            pc @ Branch::Pc(_) => pc,
-        });
-        part.cold = true;
-        part
-    }).collect();
+    fast.post = lead
+        .into_iter()
+        .chain(std::iter::once(slow))
+        .chain(tail)
+        .map(|mut part| {
+            part.branch = part.branch.map(|branch| match branch {
+                Branch::Part(index) => Branch::Part(index + 1),
+                pc @ Branch::Pc(_) => pc,
+            });
+            part.cold = true;
+            part
+        })
+        .collect();
     fast
 }
 
 /// The chain of the call `shape` names at row `pc`: spills, the direct row where the site's target
 /// is stable, the helper row, reloads. The direct row's record is the row's `owned`. A plain call's
 /// helper is the ending's (`Ending::call_helper`), another form's its own (`CallForm::helper`).
-fn plan_call(layout: &Layout, shape: CallShape, pc: u32, helpers: LaneHelpers) -> Result<Planned, String> {
-    let helper = if shape.form == CallForm::Plain { layout.ending.call_helper() } else { shape.form.helper() };
+fn plan_call(
+    layout: &Layout,
+    shape: CallShape,
+    pc: u32,
+    helpers: LaneHelpers,
+) -> Result<Planned, String> {
+    let helper = if shape.form == CallForm::Plain {
+        layout.ending.call_helper()
+    } else {
+        shape.form.helper()
+    };
     let helper = call_plan::helper_address(helpers, helper).ok_or("call: no helper address")?;
-    let (spills, reloads) = (layout.spills(pc), if shape.returning { Vec::new() } else { layout.spills(pc + 1) });
-    let proven_args = if layout.inlined(pc) || layout.callees(shape.call_pc).is_empty() { 0 } else { layout.proven_args.at(shape.call_pc as usize) };
-    let read = shape.method.map(|method| super::plan::method_read(shape.this, method.cache, method.scratch)).transpose()?;
-    let chain = shape.method.map_or_else(Vec::new, |method| super::plan::chain_reads(layout, shape.this, method.cache, method.scratch));
+    let (spills, reloads) = (
+        layout.spills(pc),
+        if shape.returning {
+            Vec::new()
+        } else {
+            layout.spills(pc + 1)
+        },
+    );
+    let proven_args = if layout.inlined(pc) || layout.callees(shape.call_pc).is_empty() {
+        0
+    } else {
+        layout.proven_args.at(shape.call_pc as usize)
+    };
+    let read = shape
+        .method
+        .map(|method| super::plan::method_read(shape.this, method.cache, method.scratch))
+        .transpose()?;
+    let chain = shape.method.map_or_else(Vec::new, |method| {
+        super::plan::chain_reads(layout, shape.this, method.cache, method.scratch)
+    });
     // The holders the chain's reads answer through: the body subscribes to them, so a change of their values retires it.
-    layout.holders.borrow_mut().extend(chain.iter().map(|read| read.holder));
-    let plan = CallPlan { shape, direct: layout.callees(shape.call_pc), helper, spills: &spills, reloads: &reloads, proven_args, read, chain, builtin: layout.builtin(shape.call_pc) };
-    let CallChain { mut parts, records: record, choice } = call_plan::plan_call(&plan)?;
+    layout
+        .holders
+        .borrow_mut()
+        .extend(chain.iter().map(|read| read.holder));
+    let plan = CallPlan {
+        shape,
+        direct: layout.callees(shape.call_pc),
+        helper,
+        spills: &spills,
+        reloads: &reloads,
+        proven_args,
+        read,
+        chain,
+        builtin: layout.builtin(shape.call_pc),
+    };
+    let CallChain {
+        mut parts,
+        records: record,
+        choice,
+    } = call_plan::plan_call(&plan)?;
     // An image's direct rows name the site's record (`name_records`).
-    if helpers == LaneHelpers::Ahead && let Some(callee) = layout.callees(shape.call_pc).first() {
-        name_records(&mut parts, &record, crate::aot_image::Symbol::CallRecord { function: layout.id, pc: shape.call_pc, callee: callee.function });
+    if helpers == LaneHelpers::Ahead
+        && let Some(callee) = layout.callees(shape.call_pc).first()
+    {
+        name_records(
+            &mut parts,
+            &record,
+            crate::aot_image::Symbol::CallRecord {
+                function: layout.id,
+                pc: shape.call_pc,
+                callee: callee.function,
+            },
+        );
     }
     note_call(layout, shape, choice);
     chained(parts, spills.len(), record)
@@ -374,13 +606,25 @@ fn plan_call(layout: &Layout, shape: CallShape, pc: u32, helpers: LaneHelpers) -
 
 /// Notes a planned call: its direct or helper row in the totals, a helper row at the focus of the fallback trace.
 fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
-    note(|totals, _| if choice == Choice::Direct { totals.direct_calls += 1 } else { totals.helper_calls += 1 });
+    note(|totals, _| {
+        if choice == Choice::Direct {
+            totals.direct_calls += 1
+        } else {
+            totals.helper_calls += 1
+        }
+    });
     if choice != Choice::Direct && quench_runtime::fallback::on() {
-        quench_runtime::fallback::note_at_focus(quench_runtime::fallback::Fallback::HelperCall,
-            format_args!("call through the helper row"), layout.id, shape.call_pc);
+        quench_runtime::fallback::note_at_focus(
+            quench_runtime::fallback::Fallback::HelperCall,
+            format_args!("call through the helper row"),
+            layout.id,
+            shape.call_pc,
+        );
     }
     #[cfg(test)]
-    if choice == Choice::Direct { super::note_fast(shape.op); }
+    if choice == Choice::Direct {
+        super::note_fast(shape.op);
+    }
 }
 
 #[path = "steps/branches.rs"]

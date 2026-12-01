@@ -18,9 +18,22 @@ const MAX_PROPERTIES_PER_MEMBER: usize = 2;
 /// The statements of enum `name`. `first`: the name's first declaration; `lexical`: the
 /// enclosing list's generated bindings are `let`; `values`: the runtime initializers in
 /// member order.
-pub(super) fn statements<'a>(allocator: &'a Allocator, name: &str, members: &[(String, Member)], values: Vec<Expression<'a>>, first: bool, how: Export<'_>, lexical: bool, span: Span) -> Vec<Statement<'a>> {
+pub(super) fn statements<'a>(
+    allocator: &'a Allocator,
+    name: &str,
+    members: &[(String, Member)],
+    values: Vec<Expression<'a>>,
+    first: bool,
+    how: Export<'_>,
+    lexical: bool,
+    span: Span,
+) -> Vec<Statement<'a>> {
     let emit = Emit::new(allocator, span);
-    let kind = if lexical { VariableDeclarationKind::Let } else { VariableDeclarationKind::Var };
+    let kind = if lexical {
+        VariableDeclarationKind::Let
+    } else {
+        VariableDeclarationKind::Var
+    };
     if first && let Some(object) = emit.object(members) {
         return vec![emit.object_binding(name, object, how, kind)];
     }
@@ -28,7 +41,12 @@ pub(super) fn statements<'a>(allocator: &'a Allocator, name: &str, members: &[(S
 }
 
 /// The read of member `member` of enum `name` (`E["member"]`), spanning `span`.
-pub(super) fn read<'a>(allocator: &'a Allocator, span: Span, name: &str, member: &str) -> Expression<'a> {
+pub(super) fn read<'a>(
+    allocator: &'a Allocator,
+    span: Span,
+    name: &str,
+    member: &str,
+) -> Expression<'a> {
     Emit::new(allocator, span).member_read(name, member)
 }
 
@@ -45,7 +63,11 @@ struct Emit<'a> {
 
 impl<'a> Emit<'a> {
     fn new(allocator: &'a Allocator, span: Span) -> Self {
-        Self { allocator, ast: AstBuilder::new(allocator), span }
+        Self {
+            allocator,
+            ast: AstBuilder::new(allocator),
+            span,
+        }
     }
 
     fn text(&self, text: &str) -> &'a str {
@@ -63,25 +85,55 @@ impl<'a> Emit<'a> {
     }
 
     fn string(&self, value: &str) -> Expression<'a> {
-        Expression::new_string_literal(self.span, self.text(value), Some(self.text(&enums::quote(value)).into()), &self.ast)
+        Expression::new_string_literal(
+            self.span,
+            self.text(value),
+            Some(self.text(&enums::quote(value)).into()),
+            &self.ast,
+        )
     }
 
     fn key(&self, value: &str) -> PropertyKey<'a> {
-        PropertyKey::new_string_literal(self.span, self.text(value), Some(self.text(&enums::quote(value)).into()), &self.ast)
+        PropertyKey::new_string_literal(
+            self.span,
+            self.text(value),
+            Some(self.text(&enums::quote(value)).into()),
+            &self.ast,
+        )
     }
 
     /// A number as the parser reads its text: a negative one is a negation of its magnitude.
     fn number(&self, number: f64) -> Expression<'a> {
-        if number.is_nan() { return self.identifier("NaN"); }
+        if number.is_nan() {
+            return self.identifier("NaN");
+        }
         if number.is_infinite() {
             let infinity = self.identifier("Infinity");
-            return if number > 0.0 { infinity } else { self.negate(infinity) };
+            return if number > 0.0 {
+                infinity
+            } else {
+                self.negate(infinity)
+            };
         }
         let magnitude = number.abs();
         let text = format!("{magnitude}");
-        let base = if magnitude.fract() == 0.0 { NumberBase::Decimal } else { NumberBase::Float };
-        let literal = Expression::new_numeric_literal(self.span, magnitude, Some(self.text(&text).into()), base, &self.ast);
-        if number.is_sign_negative() { self.negate(literal) } else { literal }
+        let base = if magnitude.fract() == 0.0 {
+            NumberBase::Decimal
+        } else {
+            NumberBase::Float
+        };
+        let literal = Expression::new_numeric_literal(
+            self.span,
+            magnitude,
+            Some(self.text(&text).into()),
+            base,
+            &self.ast,
+        );
+        if number.is_sign_negative() {
+            self.negate(literal)
+        } else {
+            literal
+        }
     }
 
     fn value(&self, value: &Value) -> Expression<'a> {
@@ -92,7 +144,12 @@ impl<'a> Emit<'a> {
     }
 
     fn negate(&self, argument: Expression<'a>) -> Expression<'a> {
-        Expression::new_unary_expression(self.span, UnaryOperator::UnaryNegation, argument, &self.ast)
+        Expression::new_unary_expression(
+            self.span,
+            UnaryOperator::UnaryNegation,
+            argument,
+            &self.ast,
+        )
     }
 
     fn parenthesized(&self, expression: Expression<'a>) -> Expression<'a> {
@@ -100,7 +157,13 @@ impl<'a> Emit<'a> {
     }
 
     fn assign(&self, left: AssignmentTarget<'a>, right: Expression<'a>) -> Expression<'a> {
-        Expression::new_assignment_expression(self.span, AssignmentOperator::Assign, left, right, &self.ast)
+        Expression::new_assignment_expression(
+            self.span,
+            AssignmentOperator::Assign,
+            left,
+            right,
+            &self.ast,
+        )
     }
 
     fn statement(&self, expression: Expression<'a>) -> Statement<'a> {
@@ -108,16 +171,30 @@ impl<'a> Emit<'a> {
     }
 
     fn member_read(&self, name: &str, member: &str) -> Expression<'a> {
-        Expression::new_computed_member_expression(self.span, self.identifier(name), self.string(member), false, &self.ast)
+        Expression::new_computed_member_expression(
+            self.span,
+            self.identifier(name),
+            self.string(member),
+            false,
+            &self.ast,
+        )
     }
 
     fn member_target(&self, object: Expression<'a>, member: &str) -> AssignmentTarget<'a> {
-        AssignmentTarget::new_computed_member_expression(self.span, object, self.string(member), false, &self.ast)
+        AssignmentTarget::new_computed_member_expression(
+            self.span,
+            object,
+            self.string(member),
+            false,
+            &self.ast,
+        )
     }
 
     fn static_target(&self, object: Expression<'a>, property: &str) -> AssignmentTarget<'a> {
         let property = IdentifierName::new(self.span, self.text(property), &self.ast);
-        AssignmentTarget::new_static_member_expression(self.span, object, property, false, &self.ast)
+        AssignmentTarget::new_static_member_expression(
+            self.span, object, property, false, &self.ast,
+        )
     }
 
     fn declarator(&self, name: &str, init: Option<Expression<'a>>) -> VariableDeclarator<'a> {
@@ -125,12 +202,34 @@ impl<'a> Emit<'a> {
         VariableDeclarator::new(self.span, id, None, init, false, &self.ast)
     }
 
-    fn declaration(&self, kind: VariableDeclarationKind, name: &str, init: Option<Expression<'a>>) -> Declaration<'a> {
-        Declaration::new_variable_declaration(self.span, kind, self.one(self.declarator(name, init)), false, &self.ast)
+    fn declaration(
+        &self,
+        kind: VariableDeclarationKind,
+        name: &str,
+        init: Option<Expression<'a>>,
+    ) -> Declaration<'a> {
+        Declaration::new_variable_declaration(
+            self.span,
+            kind,
+            self.one(self.declarator(name, init)),
+            false,
+            &self.ast,
+        )
     }
 
-    fn declare(&self, kind: VariableDeclarationKind, name: &str, init: Option<Expression<'a>>) -> Statement<'a> {
-        Statement::new_variable_declaration(self.span, kind, self.one(self.declarator(name, init)), false, &self.ast)
+    fn declare(
+        &self,
+        kind: VariableDeclarationKind,
+        name: &str,
+        init: Option<Expression<'a>>,
+    ) -> Statement<'a> {
+        Statement::new_variable_declaration(
+            self.span,
+            kind,
+            self.one(self.declarator(name, init)),
+            false,
+            &self.ast,
+        )
     }
 
     fn export(&self, declaration: Declaration<'a>) -> Statement<'a> {
@@ -138,10 +237,18 @@ impl<'a> Emit<'a> {
     }
 
     /// `var E = {…};`, `export var E = {…};` or `var E = P.E = {…};` (a namespace's member).
-    fn object_binding(&self, name: &str, object: Expression<'a>, how: Export<'_>, kind: VariableDeclarationKind) -> Statement<'a> {
+    fn object_binding(
+        &self,
+        name: &str,
+        object: Expression<'a>,
+        how: Export<'_>,
+        kind: VariableDeclarationKind,
+    ) -> Statement<'a> {
         match how {
             Export::None => self.declare(kind, name, Some(object)),
-            Export::Module => self.export(self.declaration(VariableDeclarationKind::Var, name, Some(object))),
+            Export::Module => {
+                self.export(self.declaration(VariableDeclarationKind::Var, name, Some(object)))
+            }
             Export::Namespace(parent) => {
                 let target = self.static_target(self.identifier(parent), name);
                 self.declare(kind, name, Some(self.assign(target, object)))
@@ -152,24 +259,48 @@ impl<'a> Emit<'a> {
     /// The object literal of an enum whose members all fold to exact values, with each
     /// number's reverse mapping; None when a member does not.
     fn object(&self, members: &[(String, Member)]) -> Option<Expression<'a>> {
-        let mut properties = ArenaVec::<ObjectPropertyKind<'a>>::with_capacity_in(members.len() * MAX_PROPERTIES_PER_MEMBER, &self.allocator);
+        let mut properties = ArenaVec::<ObjectPropertyKind<'a>>::with_capacity_in(
+            members.len() * MAX_PROPERTIES_PER_MEMBER,
+            &self.allocator,
+        );
         for (member, value) in members {
-            let Member::Constant(value) = value else { return None };
+            let Member::Constant(value) = value else {
+                return None;
+            };
             let text = enums::display(value)?;
             properties.push(self.field(member, self.value(value)));
             if let Value::Number(_) = value {
                 properties.push(self.field(&text, self.string(member)));
             }
         }
-        Some(Expression::new_object_expression(self.span, properties, &self.ast))
+        Some(Expression::new_object_expression(
+            self.span, properties, &self.ast,
+        ))
     }
 
     fn field(&self, key: &str, value: Expression<'a>) -> ObjectPropertyKind<'a> {
-        ObjectPropertyKind::new_object_property(self.span, PropertyKind::Init, self.key(key), value, false, false, false, &self.ast)
+        ObjectPropertyKind::new_object_property(
+            self.span,
+            PropertyKind::Init,
+            self.key(key),
+            value,
+            false,
+            false,
+            false,
+            &self.ast,
+        )
     }
 
     /// `var E; E || (E = {});` then one statement per member, as tsc's emit.
-    fn incremental(&self, name: &str, members: &[(String, Member)], values: Vec<Expression<'a>>, first: bool, how: Export<'_>, kind: VariableDeclarationKind) -> Vec<Statement<'a>> {
+    fn incremental(
+        &self,
+        name: &str,
+        members: &[(String, Member)],
+        values: Vec<Expression<'a>>,
+        first: bool,
+        how: Export<'_>,
+        kind: VariableDeclarationKind,
+    ) -> Vec<Statement<'a>> {
         let mut statements = namespace_ast::head(self.allocator, self.span, name, first, how, kind);
         statements.reserve(members.len());
         let mut values: Vec<Option<Expression<'a>>> = values.into_iter().map(Some).collect();
@@ -182,16 +313,35 @@ impl<'a> Emit<'a> {
 
     /// The expression that defines one member: `E["A"] = "x"` for a string, and for a
     /// number `E[E["A"] = value] = "A"` (the reverse mapping too).
-    fn member_assignment(&self, name: &str, member: &str, value: &Member, values: &mut [Option<Expression<'a>>]) -> Expression<'a> {
+    fn member_assignment(
+        &self,
+        name: &str,
+        member: &str,
+        value: &Member,
+        values: &mut [Option<Expression<'a>>],
+    ) -> Expression<'a> {
         match value {
-            Member::Constant(Value::String(text)) => self.assign(self.member_target(self.identifier(name), member), self.string(text)),
-            Member::Constant(Value::Number(number)) => self.reverse(name, member, self.number(*number)),
+            Member::Constant(Value::String(text)) => self.assign(
+                self.member_target(self.identifier(name), member),
+                self.string(text),
+            ),
+            Member::Constant(Value::Number(number)) => {
+                self.reverse(name, member, self.number(*number))
+            }
             Member::Computed(Computed::Initializer(index)) => {
-                let initializer = values[*index].take().unwrap_or_else(|| unreachable!("each initializer is emitted once"));
+                let initializer = values[*index]
+                    .take()
+                    .unwrap_or_else(|| unreachable!("each initializer is emitted once"));
                 self.reverse(name, member, self.parenthesized(initializer))
             }
             Member::Computed(Computed::Successor(previous)) => {
-                let successor = Expression::new_binary_expression(self.span, self.member_read(name, previous), BinaryOperator::Addition, self.number(1.0), &self.ast);
+                let successor = Expression::new_binary_expression(
+                    self.span,
+                    self.member_read(name, previous),
+                    BinaryOperator::Addition,
+                    self.number(1.0),
+                    &self.ast,
+                );
                 self.reverse(name, member, self.parenthesized(successor))
             }
         }
@@ -200,7 +350,13 @@ impl<'a> Emit<'a> {
     /// `E[E["member"] = value] = "member"`.
     fn reverse(&self, name: &str, member: &str, value: Expression<'a>) -> Expression<'a> {
         let forward = self.assign(self.member_target(self.identifier(name), member), value);
-        let target = AssignmentTarget::new_computed_member_expression(self.span, self.identifier(name), forward, false, &self.ast);
+        let target = AssignmentTarget::new_computed_member_expression(
+            self.span,
+            self.identifier(name),
+            forward,
+            false,
+            &self.ast,
+        );
         self.assign(target, self.string(member))
     }
 }

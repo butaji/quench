@@ -4,7 +4,10 @@ use super::*;
 
 impl Vm {
     /// Installs the `Number` constructor, its prototype and their constants in the main realm.
-    pub(in crate::vm) fn install_number(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_number(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let number = self.native_value(Native::Number);
         self.set_builtin_function_name(number, "Number")?;
         let prototype = self.object();
@@ -34,9 +37,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::Number, global, global);
         self.set_builtin_function_name(constructor, "Number")?;
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -72,7 +73,11 @@ impl Vm {
     }
 
     /// Defines the numeric constants (`EPSILON`, `MAX_VALUE`, ...) on the Number `constructor`.
-    fn install_number_constants(&mut self, program: &ResidualProgram, constructor: Value) -> Result<(), JsError> {
+    fn install_number_constants(
+        &mut self,
+        program: &ResidualProgram,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         for (name, value) in [
             ("EPSILON", f64::EPSILON),
             ("MAX_SAFE_INTEGER", MAX_SAFE_INTEGER),

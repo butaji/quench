@@ -10,12 +10,31 @@ impl<W, P> Operation<W, P> {
     /// must hold in its window to step it; `None` for any other row.
     pub const fn registers(&self) -> Option<[Option<Register>; 2]> {
         Some(match *self {
-            Self::Move { destination, source } | Self::LogicalNot { destination, source }
-                | Self::Number(NumberOperation::ToNumeric { destination, source } | NumberOperation::IncDec { destination, source, .. }) =>
-                [Some(destination), Some(source)],
-            Self::LoadLocalPlain { destination, .. } | Self::LoadLocalChecked { destination, .. } | Self::LoadThis { destination }
-                | Self::Void { destination } => [Some(destination), None],
-            Self::StoreLocalPlain { source, result, .. } | Self::StoreLocalChecked { source, result, .. } => [Some(source), result],
+            Self::Move {
+                destination,
+                source,
+            }
+            | Self::LogicalNot {
+                destination,
+                source,
+            }
+            | Self::Number(
+                NumberOperation::ToNumeric {
+                    destination,
+                    source,
+                }
+                | NumberOperation::IncDec {
+                    destination,
+                    source,
+                    ..
+                },
+            ) => [Some(destination), Some(source)],
+            Self::LoadLocalPlain { destination, .. }
+            | Self::LoadLocalChecked { destination, .. }
+            | Self::LoadThis { destination }
+            | Self::Void { destination } => [Some(destination), None],
+            Self::StoreLocalPlain { source, result, .. }
+            | Self::StoreLocalChecked { source, result, .. } => [Some(source), result],
             Self::InitializeLocal { .. } => [None, None],
             Self::RequireObjectCoercible { register } => [Some(register), None],
             _ => return None,
@@ -25,14 +44,26 @@ impl<W, P> Operation<W, P> {
     /// Whether the row reads or writes the activation's local slots (`Frame::load_local`), which a
     /// numeric region's activation has none of.
     pub const fn uses_locals(&self) -> bool {
-        matches!(self, Self::LoadLocalPlain { .. } | Self::StoreLocalPlain { .. } | Self::LoadLocalChecked { .. }
-            | Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. })
+        matches!(
+            self,
+            Self::LoadLocalPlain { .. }
+                | Self::StoreLocalPlain { .. }
+                | Self::LoadLocalChecked { .. }
+                | Self::StoreLocalChecked { .. }
+                | Self::InitializeLocal { .. }
+        )
     }
 
     /// Whether a frame's step of the row can leave at its miss edge: a row that only copies or
     /// defines a constant word never does.
     pub const fn leaves(&self) -> bool {
-        !matches!(self, Self::Move { .. } | Self::LoadLocalPlain { .. } | Self::StoreLocalPlain { .. } | Self::Void { .. })
+        !matches!(
+            self,
+            Self::Move { .. }
+                | Self::LoadLocalPlain { .. }
+                | Self::StoreLocalPlain { .. }
+                | Self::Void { .. }
+        )
     }
 }
 
@@ -54,7 +85,9 @@ impl Op {
     /// A conditional jump on two values is further bounded by its operator
     /// (`osr_loop::lowered_natively`).
     pub const fn lowers_in_loop(self) -> bool {
-        self.defines_loop_result() || self.is_truthiness_jump() || self.traits().has(Traits::LOWERS_IN_LOOP)
+        self.defines_loop_result()
+            || self.is_truthiness_jump()
+            || self.traits().has(Traits::LOWERS_IN_LOOP)
     }
 
     /// An instruction whose result may hold any boxed value: an allocation, a copy, or a read of
@@ -66,7 +99,9 @@ impl Op {
     /// An instruction whose register and operand fields a loop region reads as values, the
     /// receiver of an indexed access aside (`WideInstruction::value_registers`).
     pub const fn reads_values(self) -> bool {
-        self.is_truthiness_jump() || self.is_binary_arithmetic() || self.traits().has(Traits::READS_VALUES)
+        self.is_truthiness_jump()
+            || self.is_binary_arithmetic()
+            || self.traits().has(Traits::READS_VALUES)
     }
 }
 
@@ -86,7 +121,9 @@ impl WideInstruction {
     /// order; an indexed access's receiver (field B) is a heap view, not a value.
     pub fn value_registers(self) -> impl Iterator<Item = Register> {
         let receiver = self.op().is_indexed_access();
-        InstructionField::ALL.iter().copied()
+        InstructionField::ALL
+            .iter()
+            .copied()
             .filter(move |field| !(receiver && *field == InstructionField::B))
             .filter_map(move |field| self.read_register(field))
     }
@@ -101,20 +138,34 @@ mod tests {
 
     #[test]
     fn a_row_names_its_registers_its_locals_and_whether_it_leaves() {
-        let moved: Row = Operation::Move { destination: 1, source: 2 };
+        let moved: Row = Operation::Move {
+            destination: 1,
+            source: 2,
+        };
         assert_eq!(moved.registers(), Some([Some(1), Some(2)]));
         assert!(!moved.leaves() && !moved.uses_locals());
-        let store: Row = Operation::StoreLocalPlain { source: 3, slot: 0, result: Some(4) };
+        let store: Row = Operation::StoreLocalPlain {
+            source: 3,
+            slot: 0,
+            result: Some(4),
+        };
         assert_eq!(store.registers(), Some([Some(3), Some(4)]));
         assert!(store.uses_locals() && !store.leaves());
         let this: Row = Operation::LoadThis { destination: 5 };
         assert_eq!(this.registers(), Some([Some(5), None]));
         assert!(this.leaves() && !this.uses_locals());
-        let numeric: Row = Operation::Number(NumberOperation::ToNumeric { destination: 6, source: 7 });
+        let numeric: Row = Operation::Number(NumberOperation::ToNumeric {
+            destination: 6,
+            source: 7,
+        });
         assert_eq!(numeric.registers(), Some([Some(6), Some(7)]));
         assert!(numeric.leaves());
-        let step: Row = Operation::Number(NumberOperation::IncDec { destination: 8, source: 8, decrement: false,
-            overflow: super::super::Overflow::Exit });
+        let step: Row = Operation::Number(NumberOperation::IncDec {
+            destination: 8,
+            source: 8,
+            decrement: false,
+            overflow: super::super::Overflow::Exit,
+        });
         assert_eq!(step.registers(), Some([Some(8), Some(8)]));
         assert_eq!(Row::Jump.registers(), None);
     }
@@ -124,14 +175,64 @@ mod tests {
     #[test]
     fn every_opcode_answers_the_loop_admission_questions_by_its_family() {
         use crate::bytecode::Class::{self, *};
-        let allocations: &[Class] = &[MakeObject, MakeObject2, MakeObjectLiteral, MakeArray, Construct];
-        let defining: &[Class] = &[LoadConst, Move, LoadCapture, Binary, NumericAdd, NumericMultiply, IncDec, Unary,
-            ToNumeric, GetIndex, GetField, LoadEnvLocal, LoadName];
-        let lowered: &[Class] = &[StoreCapture, RequireObjectCoercible, SetIndex, DefineArrayElement, Return, Jump,
-            JumpFalse, JumpTrue, IntCaseIndex, WasmBranchTable, LoadThis];
-        let reading: &[Class] = &[Move, IncDec, Unary, ToNumeric, Binary, NumericAdd, NumericMultiply,
-            JumpBinaryFalse, JumpFalse, JumpTrue, GetIndex, SetIndex];
-        let boxed: &[Class] = &[GetIndex, GetField, Move, LoadCapture, LoadEnvLocal, LoadName, LoadThis];
+        let allocations: &[Class] = &[
+            MakeObject,
+            MakeObject2,
+            MakeObjectLiteral,
+            MakeArray,
+            Construct,
+        ];
+        let defining: &[Class] = &[
+            LoadConst,
+            Move,
+            LoadCapture,
+            Binary,
+            NumericAdd,
+            NumericMultiply,
+            IncDec,
+            Unary,
+            ToNumeric,
+            GetIndex,
+            GetField,
+            LoadEnvLocal,
+            LoadName,
+        ];
+        let lowered: &[Class] = &[
+            StoreCapture,
+            RequireObjectCoercible,
+            SetIndex,
+            DefineArrayElement,
+            Return,
+            Jump,
+            JumpFalse,
+            JumpTrue,
+            IntCaseIndex,
+            WasmBranchTable,
+            LoadThis,
+        ];
+        let reading: &[Class] = &[
+            Move,
+            IncDec,
+            Unary,
+            ToNumeric,
+            Binary,
+            NumericAdd,
+            NumericMultiply,
+            JumpBinaryFalse,
+            JumpFalse,
+            JumpTrue,
+            GetIndex,
+            SetIndex,
+        ];
+        let boxed: &[Class] = &[
+            GetIndex,
+            GetField,
+            Move,
+            LoadCapture,
+            LoadEnvLocal,
+            LoadName,
+            LoadThis,
+        ];
         for index in 0..Op::COUNT {
             let op = Op::from_index(index).expect("every catalog index is an opcode");
             let class = op.class();
@@ -139,25 +240,67 @@ mod tests {
             let defines = allocates || defining.contains(&class);
             assert_eq!(op.allocates(), allocates, "{op:?}");
             assert_eq!(op.defines_loop_result(), defines, "{op:?}");
-            assert_eq!(op.lowers_in_loop(), defines || lowered.contains(&class), "{op:?}");
+            assert_eq!(
+                op.lowers_in_loop(),
+                defines || lowered.contains(&class),
+                "{op:?}"
+            );
             assert_eq!(op.reads_values(), reading.contains(&class), "{op:?}");
-            assert_eq!(op.carries_boxed_value(), allocates || boxed.contains(&class), "{op:?}");
+            assert_eq!(
+                op.carries_boxed_value(),
+                allocates || boxed.contains(&class),
+                "{op:?}"
+            );
         }
-        assert!(!Op::JumpBinaryFalse.lowers_in_loop(), "a two-value jump is bounded by its operator");
+        assert!(
+            !Op::JumpBinaryFalse.lowers_in_loop(),
+            "a two-value jump is bounded by its operator"
+        );
     }
 
     /// The registers a value-reading instruction reads come from its field layouts: register
     /// fields and register operands, never an indexed access's receiver or a constant.
     #[test]
     fn value_registers_follow_the_field_layouts() {
-        let reads = |instruction: WideInstruction| instruction.value_registers().collect::<Vec<_>>();
+        let reads =
+            |instruction: WideInstruction| instruction.value_registers().collect::<Vec<_>>();
         let register = |index| Operand::register(index).0;
         let constant = Operand::constant(3).expect("a small pool index fits").0;
         assert_eq!(reads(WideInstruction::new(Op::Move, 1, 2, 0, 0)), [2]);
         assert_eq!(reads(WideInstruction::new(Op::JumpFalse, 6, 0, 0, 0)), [6]);
-        assert_eq!(reads(WideInstruction::new(Op::SetIndex, 3, 4, 5, 0)), [3, 5]);
-        assert_eq!(reads(WideInstruction::new(Op::GetIndex, 1, register(2), register(7), 0)), [7]);
-        assert_eq!(reads(WideInstruction::new(Op::NumericAdd, 1, register(8), register(9), 0)), [8, 9]);
-        assert_eq!(reads(WideInstruction::new(Op::NumericAdd, 1, register(8), constant, 0)), [8]);
+        assert_eq!(
+            reads(WideInstruction::new(Op::SetIndex, 3, 4, 5, 0)),
+            [3, 5]
+        );
+        assert_eq!(
+            reads(WideInstruction::new(
+                Op::GetIndex,
+                1,
+                register(2),
+                register(7),
+                0
+            )),
+            [7]
+        );
+        assert_eq!(
+            reads(WideInstruction::new(
+                Op::NumericAdd,
+                1,
+                register(8),
+                register(9),
+                0
+            )),
+            [8, 9]
+        );
+        assert_eq!(
+            reads(WideInstruction::new(
+                Op::NumericAdd,
+                1,
+                register(8),
+                constant,
+                0
+            )),
+            [8]
+        );
     }
 }

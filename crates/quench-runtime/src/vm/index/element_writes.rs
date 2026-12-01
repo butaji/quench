@@ -12,7 +12,8 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         if object.is_null() || object.is_undefined() {
-            let property = self.detail_string(key); return Err(self.nullish_assignment_error(p, object, &property));
+            let property = self.detail_string(key);
+            return Err(self.nullish_assignment_error(p, object, &property));
         }
         if let Some(index) = self.array_index_key(key) {
             let index = index as usize;
@@ -99,7 +100,9 @@ impl Vm {
         }
         // A symbol or an existing non-index name that the plain chain walk decides, as the
         // lane stores it: no guest code runs and nothing fails before the slow path would.
-        if self.try_plain_symbol_set(object, key, value) || self.try_plain_string_key_set(object, key, value) {
+        if self.try_plain_symbol_set(object, key, value)
+            || self.try_plain_string_key_set(object, key, value)
+        {
             return Ok(());
         }
         self.set_index_slow(p, object, key, value, strict)
@@ -185,13 +188,27 @@ impl Vm {
     /// The stores of index `index` needing no [[Set]] step past a plain array's own elements:
     /// replacing a present one, appending at the dense length, or filling a hole no prototype
     /// claims (`set_index_mode`, `general_elements`); `false` before any effect.
-    pub(in crate::vm) fn store_plain_element(&mut self, object: Value, index: usize, value: Value) -> bool {
-        if self.store_present_element(object, index, value) { return true; }
-        let Some(data) = self.heap.array(object) else { return false };
-        if data.has_indexed_descriptors() || data.is_frozen() { return false; }
+    pub(in crate::vm) fn store_plain_element(
+        &mut self,
+        object: Value,
+        index: usize,
+        value: Value,
+    ) -> bool {
+        if self.store_present_element(object, index, value) {
+            return true;
+        }
+        let Some(data) = self.heap.array(object) else {
+            return false;
+        };
+        if data.has_indexed_descriptors() || data.is_frozen() {
+            return false;
+        }
         match data.elements().get(index) {
-            Some(_) => !data.is_arguments_object() && self.inherited_index_unclaimed(object, index)
-                && self.set_array_element(object, index, value),
+            Some(_) => {
+                !data.is_arguments_object()
+                    && self.inherited_index_unclaimed(object, index)
+                    && self.set_array_element(object, index, value)
+            }
             None => self.append_dense_element(object, index, value),
         }
     }
@@ -201,14 +218,29 @@ impl Vm {
     /// where the element is absent or the array's descriptors or integrity govern the store.
     #[inline(always)]
     pub fn store_present_element(&mut self, object: Value, index: usize, value: Value) -> bool {
-        let Some(data) = self.heap.array(object) else { return false };
-        if data.has_indexed_descriptors() || data.is_frozen() { return false; }
-        if !data.elements().get(index).is_some_and(|present| !present.is_deleted()) { return false; }
+        let Some(data) = self.heap.array(object) else {
+            return false;
+        };
+        if data.has_indexed_descriptors() || data.is_frozen() {
+            return false;
+        }
+        if !data
+            .elements()
+            .get(index)
+            .is_some_and(|present| !present.is_deleted())
+        {
+            return false;
+        }
         self.replace_dense_element(object, index, value);
         true
     }
 
-    pub(in crate::vm) fn set_array_element(&mut self, object: Value, index: usize, value: Value) -> bool {
+    pub(in crate::vm) fn set_array_element(
+        &mut self,
+        object: Value,
+        index: usize,
+        value: Value,
+    ) -> bool {
         if self.check_array_element_write(object, index).is_err() {
             return false;
         }

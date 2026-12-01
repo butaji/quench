@@ -1,9 +1,9 @@
 use super::*;
 
-mod assignment_references;
 mod assignment_patterns;
-mod binding_patterns;
+mod assignment_references;
 mod binding_iterators;
+mod binding_patterns;
 
 #[derive(Clone, Copy)]
 struct BindingIterator {
@@ -124,7 +124,10 @@ impl FunctionCompiler<'_, '_> {
                 // A plain store to a promoted local is a `Move` after the value, so the value is
                 // computed straight into the local's register.
                 let local = match &reference {
-                    AssignmentReference::Name { atom, environment: None } => self.plain_store_register(*atom),
+                    AssignmentReference::Name {
+                        atom,
+                        environment: None,
+                    } => self.plain_store_register(*atom),
                     _ => None,
                 };
                 let right = match local {
@@ -184,5 +187,4 @@ impl FunctionCompiler<'_, '_> {
             right
         }
     }
-
 }

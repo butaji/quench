@@ -72,7 +72,11 @@ impl Vm {
         parent: Value,
         this: Value,
     ) -> Result<Value, JsError> {
-        let captured_this = if function.is_arrow { self.captured_lexical_this(parent) } else { None };
+        let captured_this = if function.is_arrow {
+            self.captured_lexical_this(parent)
+        } else {
+            None
+        };
         self.activation_receiver(function, captured_this, this)
     }
 
@@ -143,7 +147,11 @@ impl Vm {
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
-        let captured_this = if function.is_arrow { self.captured_lexical_this(parent) } else { None };
+        let captured_this = if function.is_arrow {
+            self.captured_lexical_this(parent)
+        } else {
+            None
+        };
         let this = self.activation_receiver(function, captured_this, this)?;
         frame.place(id, self.active_program, parent, this, self.with_stack.len());
         if id == super::super::ROOT_FUNCTION_ID
@@ -157,8 +165,16 @@ impl Vm {
         if id == super::super::ROOT_FUNCTION_ID {
             self.bind_module_imports(&mut frame)?;
         }
-        let observable = id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p);
-        self.bind_activation_registers(&mut frame, function, context, args, captured_this, observable);
+        let observable =
+            id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p);
+        self.bind_activation_registers(
+            &mut frame,
+            function,
+            context,
+            args,
+            captured_this,
+            observable,
+        );
         self.frames.push(frame);
         let frame_index = self.frames.len() - 1;
         if id == super::super::ROOT_FUNCTION_ID {
@@ -188,7 +204,9 @@ impl Vm {
         captured_this: Option<Value>,
         observable: bool,
     ) {
-        let new_target = self.take_construction_target(context).unwrap_or(Value::UNDEFINED);
+        let new_target = self
+            .take_construction_target(context)
+            .unwrap_or(Value::UNDEFINED);
         self.initialize_activation_bindings(frame, function.is_arrow, new_target, observable);
         // An arrow whose creator's `this` binding is initialized keeps that receiver: the
         // binding never changes once initialized (`Vm::lexical_this`).
@@ -220,12 +238,24 @@ impl Vm {
         let mut frame = old;
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
-        let captured_this = if function.is_arrow { self.captured_lexical_this(parent) } else { None };
+        let captured_this = if function.is_arrow {
+            self.captured_lexical_this(parent)
+        } else {
+            None
+        };
         let this = self.activation_receiver(function, captured_this, this)?;
         frame.place(id, self.active_program, parent, this, self.with_stack.len());
         self.push_inherited_with_scopes(parent, function, p.kind);
-        let observable = id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p);
-        self.bind_activation_registers(&mut frame, function, context, args, captured_this, observable);
+        let observable =
+            id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p);
+        self.bind_activation_registers(
+            &mut frame,
+            function,
+            context,
+            args,
+            captured_this,
+            observable,
+        );
         let placeholder = std::mem::replace(&mut self.frames[frame_index], frame);
         self.frame_pool.push(placeholder);
         Ok(())

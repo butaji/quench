@@ -2,7 +2,7 @@
 //! No guest roots or runtime callbacks may cross this boundary.
 use std::{
     collections::VecDeque,
-    ffi::{c_char, c_int, CString},
+    ffi::{CString, c_char, c_int},
     io,
     sync::{Arc, Condvar, Mutex},
     thread,
@@ -128,7 +128,9 @@ impl Pool {
         let wake = crate::modules::napi::thread_wake().ok();
         let task = move || {
             task();
-            if let Some(wake) = &wake { crate::modules::napi::notify_wake(wake); }
+            if let Some(wake) = &wake {
+                crate::modules::napi::notify_wake(wake);
+            }
         };
         let mut queue = self.shared.queue.lock().unwrap();
         if queue.stopped {
@@ -168,7 +170,12 @@ impl Drop for Pool {
 impl Pool {
     /// A pool whose workers have not started holds no work (`startup_snapshot`).
     pub(crate) fn snapshot_quiescent(&self) -> bool {
-        let Self { shared: _, workers, configured: _, started } = self;
+        let Self {
+            shared: _,
+            workers,
+            configured: _,
+            started,
+        } = self;
         !started && workers.is_empty()
     }
 }

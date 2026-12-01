@@ -13,7 +13,9 @@ impl Vm {
         &mut self,
         promise: Value,
     ) -> Option<&mut super::promise::PromiseRecord> {
-        self.heap.promise_mut(promise).map(|promise| &mut promise.record)
+        self.heap
+            .promise_mut(promise)
+            .map(|promise| &mut promise.record)
     }
 
     pub(super) fn is_promise(&self, value: Value) -> bool {
@@ -137,7 +139,10 @@ impl Vm {
             .set_rejection(PromiseRejectionState::AwaitingReport(
                 std::num::NonZeroU64::new(id).expect("rejection identifiers start at one"),
             ));
-        self.realm.promise.rejection_notifications.push_back(RejectionNotification::Unhandled(promise));
+        self.realm
+            .promise
+            .rejection_notifications
+            .push_back(RejectionNotification::Unhandled(promise));
     }
 
     pub(super) fn promise_settle(
@@ -157,9 +162,14 @@ impl Vm {
             let module_evaluation = record.module_evaluation;
             // Whether to queue the report once the host's settled hook has run, which may
             // observe the rejection first.
-            let notify_unhandled =
-                state == PromiseState::Rejected && record.rejection() == PromiseRejectionState::Unobserved;
-            (record.settle(state, result), notify_unhandled, module_evaluation, record.host_context())
+            let notify_unhandled = state == PromiseState::Rejected
+                && record.rejection() == PromiseRejectionState::Unobserved;
+            (
+                record.settle(state, result),
+                notify_unhandled,
+                module_evaluation,
+                record.host_context(),
+            )
         };
         self.realm.promise.async_module_settled |= module_evaluation;
         if let Some(resource) = host_context.get() {

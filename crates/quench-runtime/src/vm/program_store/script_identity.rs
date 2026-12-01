@@ -3,7 +3,10 @@
 use super::*;
 
 impl ProgramStore {
-    pub(in crate::vm) fn register_owned_script(&mut self, script: &Rc<crate::api::CompiledScriptState>) {
+    pub(in crate::vm) fn register_owned_script(
+        &mut self,
+        script: &Rc<crate::api::CompiledScriptState>,
+    ) {
         self.owned_scripts.insert(
             script.source,
             OwnedScript {
@@ -54,7 +57,10 @@ impl ProgramStore {
 
     /// Prune realm identities before swept heap slots can be reused. Compiled
     /// Script ownership must never keep a realm global alive through this cache.
-    pub(in crate::vm) fn prune_owned_script_realms(&mut self, mut live: impl FnMut(WeakHandle) -> bool) {
+    pub(in crate::vm) fn prune_owned_script_realms(
+        &mut self,
+        mut live: impl FnMut(WeakHandle) -> bool,
+    ) {
         for script in self.owned_scripts.values_mut() {
             let before = script.instances.len();
             script.instances.retain(|(realm, _)| live(*realm));
@@ -83,8 +89,13 @@ impl ProgramStore {
     pub(in crate::vm) fn is_function_constructor_body(&self, id: ProgramId, function: u32) -> bool {
         self.entry(id).is_some_and(|entry| {
             matches!(entry.origin, CompilationOrigin::FunctionConstructor { .. })
-                && entry.residual.functions.get(function as usize)
-                    .is_some_and(|function| function.header().parent == Some(super::super::ROOT_FUNCTION_ID))
+                && entry
+                    .residual
+                    .functions
+                    .get(function as usize)
+                    .is_some_and(|function| {
+                        function.header().parent == Some(super::super::ROOT_FUNCTION_ID)
+                    })
         })
     }
 
@@ -134,7 +145,9 @@ impl ProgramStore {
     /// resolve statically: a module's environment holds only bindings the compiler resolved;
     /// a global-scope program reaches even its root's vars by name (`frame_var`), and declares
     /// them on the global object before its body runs (`general_global_get` asks the same).
-    pub fn names_are_global(&self, id: ProgramId) -> bool { self.module_kind(id) || self.runs_in_global_scope(id) }
+    pub fn names_are_global(&self, id: ProgramId) -> bool {
+        self.module_kind(id) || self.runs_in_global_scope(id)
+    }
 
     /// Whether the program's root body evaluates in the global environment.
     pub(crate) fn runs_in_global_scope(&self, id: ProgramId) -> bool {

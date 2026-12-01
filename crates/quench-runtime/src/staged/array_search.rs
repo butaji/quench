@@ -9,9 +9,9 @@
 
 use std::ops::Range;
 
+use super::Concrete;
 use super::numeric::NumericStage;
 use super::region::Region;
-use super::Concrete;
 use crate::Value;
 use crate::heap::ArrayElements;
 
@@ -82,7 +82,10 @@ impl Needle {
 
     /// Whether the elements equal to the needle are found word for word (`scan_dense`).
     fn is_word_kind(&self) -> bool {
-        matches!(self.kind, Kind::One(_) | Kind::Two(_) | Kind::Three(_) | Kind::Never)
+        matches!(
+            self.kind,
+            Kind::One(_) | Kind::Two(_) | Kind::Three(_) | Kind::Never
+        )
     }
 
     /// The needle for `search` under `mode`. `content` says whether `search` is a string or a
@@ -93,7 +96,10 @@ impl Needle {
             None if content => Kind::Content,
             None => Kind::One(search.to_bits()),
         };
-        Self { kind, narrow: narrow_key(search) }
+        Self {
+            kind,
+            narrow: narrow_key(search),
+        }
     }
 }
 
@@ -117,10 +123,18 @@ fn narrow_key(search: Value) -> Option<u32> {
 /// The kind of a Number needle, under `mode`.
 fn number_kind(number: f64, mode: Match) -> Kind {
     if number.is_nan() {
-        return if mode == Match::SameValueZero { Kind::Nan } else { Kind::Never };
+        return if mode == Match::SameValueZero {
+            Kind::Nan
+        } else {
+            Kind::Never
+        };
     }
     if number == 0.0 {
-        return Kind::Three([Value::integer(0).to_bits(), 0.0_f64.to_bits(), NEGATIVE_ZERO_BITS]);
+        return Kind::Three([
+            Value::integer(0).to_bits(),
+            0.0_f64.to_bits(),
+            NEGATIVE_ZERO_BITS,
+        ]);
     }
     let double = number.to_bits();
     match integer_of(number) {
@@ -148,8 +162,14 @@ pub struct DenseNeedle<'a, W> {
 ///
 /// This is `Vm::search_dense`'s word walk and the u-jit's `element_search` scans, one body for both.
 #[inline(always)]
-pub fn scan_dense<S: NumericStage>(stage: &mut S, base: S::Word, from: S::Word, to: S::Word,
-    needle: DenseNeedle<'_, S::Word>, step: u32) -> S::Word {
+pub fn scan_dense<S: NumericStage>(
+    stage: &mut S,
+    base: S::Word,
+    from: S::Word,
+    to: S::Word,
+    needle: DenseNeedle<'_, S::Word>,
+    step: u32,
+) -> S::Word {
     let bytes = u64::from(step);
     let start = {
         let offset = stage.mul_imm(from, bytes);
@@ -203,14 +223,26 @@ fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) 
                 Some(key) => &key[..],
                 None => &[],
             };
-            (narrow.as_ptr() as u64, NARROW_ELEMENT_BYTES, words, Value::DELETED.to_narrow().filter(|_| holed).map(u64::from))
+            (
+                narrow.as_ptr() as u64,
+                NARROW_ELEMENT_BYTES,
+                words,
+                Value::DELETED.to_narrow().filter(|_| holed).map(u64::from),
+            )
         }
         None => {
             let base = match elements.wide_values() {
                 Some(values) => values.as_ptr() as u64,
-                None => elements.double_values().map_or(0, |doubles| doubles.as_ptr() as u64),
+                None => elements
+                    .double_values()
+                    .map_or(0, |doubles| doubles.as_ptr() as u64),
             };
-            (base, WIDE_ELEMENT_BYTES, needle.words(), holed.then(|| Value::DELETED.to_bits()))
+            (
+                base,
+                WIDE_ELEMENT_BYTES,
+                needle.words(),
+                holed.then(|| Value::DELETED.to_bits()),
+            )
         }
     };
     let (from, to) = (range.start as u64, range.end as u64);
@@ -222,14 +254,63 @@ fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) 
 /// `from..to` range of its words, for `words` (the needle). Each needle shape (its word count, a hole word
 /// or none, the width) runs its own instance, so the walk tests only the words it compares, as the u-jit's
 /// emitted scan does.
-fn scan_needle(stage: &mut Concrete, (base, step, hole): (u64, u32, Option<u64>), (from, to): (u64, u64), words: &[u64]) -> u64 {
+fn scan_needle(
+    stage: &mut Concrete,
+    (base, step, hole): (u64, u32, Option<u64>),
+    (from, to): (u64, u64),
+    words: &[u64],
+) -> u64 {
     macro_rules! walk {
         ($words:expr) => {
             match (hole, step) {
-                (Some(hole), NARROW_ELEMENT_BYTES) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: Some(hole) }, NARROW_ELEMENT_BYTES),
-                (Some(hole), _) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: Some(hole) }, WIDE_ELEMENT_BYTES),
-                (None, NARROW_ELEMENT_BYTES) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: None }, NARROW_ELEMENT_BYTES),
-                (None, _) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: None }, WIDE_ELEMENT_BYTES),
+                (Some(hole), NARROW_ELEMENT_BYTES) => scan_dense(
+                    stage,
+                    base,
+                    from,
+                    to,
+                    DenseNeedle {
+                        words: $words,
+                        number: None,
+                        hole: Some(hole),
+                    },
+                    NARROW_ELEMENT_BYTES,
+                ),
+                (Some(hole), _) => scan_dense(
+                    stage,
+                    base,
+                    from,
+                    to,
+                    DenseNeedle {
+                        words: $words,
+                        number: None,
+                        hole: Some(hole),
+                    },
+                    WIDE_ELEMENT_BYTES,
+                ),
+                (None, NARROW_ELEMENT_BYTES) => scan_dense(
+                    stage,
+                    base,
+                    from,
+                    to,
+                    DenseNeedle {
+                        words: $words,
+                        number: None,
+                        hole: None,
+                    },
+                    NARROW_ELEMENT_BYTES,
+                ),
+                (None, _) => scan_dense(
+                    stage,
+                    base,
+                    from,
+                    to,
+                    DenseNeedle {
+                        words: $words,
+                        number: None,
+                        hole: None,
+                    },
+                    WIDE_ELEMENT_BYTES,
+                ),
             }
         };
     }
@@ -248,14 +329,22 @@ where
     I: DoubleEndedIterator<Item = Value> + ExactSizeIterator,
 {
     let stop = |value: Value| value.is_deleted() || matches(value);
-    if reverse { values.rposition(stop) } else { values.position(stop) }
+    if reverse {
+        values.rposition(stop)
+    } else {
+        values.position(stop)
+    }
 }
 
 /// The offset of the first (last when `reverse`) narrow word that is a hole or `key`.
 fn find_narrow(words: &[u32], reverse: bool, key: Option<u32>) -> Option<usize> {
     let hole = Value::DELETED.to_narrow();
     let stop = |word: &u32| Some(*word) == hole || key == Some(*word);
-    if reverse { words.iter().rposition(stop) } else { words.iter().position(stop) }
+    if reverse {
+        words.iter().rposition(stop)
+    } else {
+        words.iter().position(stop)
+    }
 }
 
 /// Where the generic algorithm resumes a search of `range` the view cannot decide: its last
@@ -268,8 +357,14 @@ pub(crate) fn resume_at(range: &Range<usize>, reverse: bool) -> Search {
 /// element that matches or is a hole is a stop. `settle` decides a stop at `index` (`hole` says
 /// whether it is a hole): `Some` ends the search with that outcome, `None` continues past it.
 /// `content` compares elements by content for a `Content` needle. Nothing here runs guest code.
-pub(crate) fn search(elements: &ArrayElements, mut range: Range<usize>, reverse: bool, needle: &Needle,
-    content: impl Fn(Value) -> bool, mut settle: impl FnMut(usize, bool) -> Option<Search>) -> Search {
+pub(crate) fn search(
+    elements: &ArrayElements,
+    mut range: Range<usize>,
+    reverse: bool,
+    needle: &Needle,
+    content: impl Fn(Value) -> bool,
+    mut settle: impl FnMut(usize, bool) -> Option<Search>,
+) -> Search {
     // Indices past the vector are the generic algorithm's.
     if range.end > elements.len() && !range.is_empty() {
         return resume_at(&range, reverse);
@@ -283,19 +378,31 @@ pub(crate) fn search(elements: &ArrayElements, mut range: Range<usize>, reverse:
         if let Some(settled) = settle(index, hole) {
             return settled;
         }
-        range = if reverse { range.start..index } else { index + 1..range.end };
+        range = if reverse {
+            range.start..index
+        } else {
+            index + 1..range.end
+        };
     }
     Search::Missing
 }
 
 /// The offset in `range` of the first (last when `reverse`) element that `needle` matches or that
 /// is a hole, read from the backing's own form.
-fn position_in(elements: &ArrayElements, range: Range<usize>, reverse: bool, needle: &Needle,
-    content: &impl Fn(Value) -> bool) -> Option<usize> {
+fn position_in(
+    elements: &ArrayElements,
+    range: Range<usize>,
+    reverse: bool,
+    needle: &Needle,
+    content: &impl Fn(Value) -> bool,
+) -> Option<usize> {
     if !reverse && needle.is_word_kind() {
         return scan_forward(elements, range, needle);
     }
-    if let Some(words) = elements.narrow_words().filter(|_| !matches!(needle.kind, Kind::Content)) {
+    if let Some(words) = elements
+        .narrow_words()
+        .filter(|_| !matches!(needle.kind, Kind::Content))
+    {
         return find_narrow(&words[range], reverse, needle.narrow);
     }
     match elements.wide_values() {
@@ -305,7 +412,12 @@ fn position_in(elements: &ArrayElements, range: Range<usize>, reverse: bool, nee
 }
 
 /// `position_in` over values, comparing by the needle's kind.
-fn position_of<I>(values: I, reverse: bool, needle: &Needle, content: &impl Fn(Value) -> bool) -> Option<usize>
+fn position_of<I>(
+    values: I,
+    reverse: bool,
+    needle: &Needle,
+    content: &impl Fn(Value) -> bool,
+) -> Option<usize>
 where
     I: DoubleEndedIterator<Item = Value> + ExactSizeIterator,
 {
@@ -326,7 +438,12 @@ where
 /// clamps it (a negative one counts from the end). Below zero when nothing is searched. The one
 /// body of the start for every tier.
 #[inline(always)]
-pub fn last_index_start_row<S: super::Stage>(stage: &mut S, present: bool, from: S::Word, length: S::Word) -> S::Word {
+pub fn last_index_start_row<S: super::Stage>(
+    stage: &mut S,
+    present: bool,
+    from: S::Word,
+    length: S::Word,
+) -> S::Word {
     let last = stage.add_imm(length, u64::MAX);
     if !present {
         return last;

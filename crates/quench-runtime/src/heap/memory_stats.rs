@@ -1,7 +1,10 @@
 //! A live census of the heap's actual record spaces and owned payloads.
 //! Shared array/string storage is charged once; collecting a census adds no
 //! allocation-path instrumentation and does not execute guest code.
-use super::{Cell, CellKind, CollectionRecord, CollectionStorage, FreeSlotBitmap, Heap, Object, Slot, WasmGcRecord};
+use super::{
+    Cell, CellKind, CollectionRecord, CollectionStorage, FreeSlotBitmap, Heap, Object, Slot,
+    WasmGcRecord,
+};
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use std::collections::{BTreeMap, HashSet};
@@ -173,7 +176,8 @@ impl Heap {
             return kind;
         }
         if flags.collection {
-            self.collection(identity).map_or(CellKind::Map, CollectionRecord::cell_kind) as usize
+            self.collection(identity)
+                .map_or(CellKind::Map, CollectionRecord::cell_kind) as usize
         } else if flags.await_state {
             CellKind::AwaitState as usize
         } else if flags.object || flags.promise {
@@ -197,7 +201,10 @@ impl Heap {
             return name;
         }
         if flags.collection {
-            match self.collection(identity).map(|collection| &collection.entries) {
+            match self
+                .collection(identity)
+                .map(|collection| &collection.entries)
+            {
                 Some(CollectionStorage::Set(_)) => "set",
                 _ => "map",
             }
@@ -320,7 +327,8 @@ impl Heap {
                 self.promise(identity)
                     .map_or(0, |promise| promise.object.allocated_extra_bytes())
             } else if direct_wasm_gc {
-                self.wasm_gc(identity).map_or(0, WasmGcRecord::allocated_bytes)
+                self.wasm_gc(identity)
+                    .map_or(0, WasmGcRecord::allocated_bytes)
             } else if direct_symbol {
                 self.symbol_data(identity)
                     .and_then(|symbol| symbol.description.as_ref())
@@ -403,7 +411,8 @@ impl Heap {
             await_record_reserved_bytes: self.await_records.allocated_bytes(),
             iterator_record_reserved_bytes: self.iterator_records.allocated_bytes(),
             collection_record_reserved_bytes: self.collection_records.allocated_bytes(),
-            string_record_reserved_bytes: self.string_records.allocated_bytes() + self.small_string_bytes(),
+            string_record_reserved_bytes: self.string_records.allocated_bytes()
+                + self.small_string_bytes(),
             v128_record_reserved_bytes: self.v128_records.allocated_bytes(),
             v128_record_used_bytes: self.v128_records.live_count() * crate::wasm::V128_BYTES,
             legacy_cell_record_reserved_bytes: 0,

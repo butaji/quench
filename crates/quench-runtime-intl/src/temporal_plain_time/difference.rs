@@ -1,5 +1,7 @@
 use super::*;
-use crate::temporal_date_arithmetic::{DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES};
+use crate::temporal_date_arithmetic::{
+    DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES,
+};
 
 struct PlainTimeDifferenceOptions {
     largest_unit: String,
@@ -47,7 +49,8 @@ impl Vm {
         let quantum = smallest_scale * increment;
         let rounded =
             quench_temporal::round_temporal_nanoseconds(delta, quantum, rounding_mode) * quantum;
-        let duration = self.plain_time_duration_fields(p, rounded, largest_scale, smallest_scale)?;
+        let duration =
+            self.plain_time_duration_fields(p, rounded, largest_scale, smallest_scale)?;
         self.make_temporal_duration(p, duration)
     }
 

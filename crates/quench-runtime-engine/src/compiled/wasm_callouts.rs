@@ -44,7 +44,10 @@ pub(super) fn refresh_memory_length(context: &mut CallContext, vm: &Vm) {
 /// Publishes the Wasm GC record range's base (`CallContext::wasm_gc_records`) after a callout that may
 /// have reserved it: the base is fixed once reserved, so zero means the range is not yet made.
 pub(crate) fn refresh_wasm_gc_records(context: &mut CallContext, vm: &Vm) {
-    context.wasm_gc_records = vm.heap_reads().wasm_gc_record_base().map_or(0, |base| base as usize);
+    context.wasm_gc_records = vm
+        .heap_reads()
+        .wasm_gc_record_base()
+        .map_or(0, |base| base as usize);
 }
 
 pub(super) fn finish_callout(

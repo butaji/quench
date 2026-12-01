@@ -55,7 +55,11 @@ impl Vm {
 
     /// The `calendar` field of a property bag: an ISO default, a calendar identifier string, or
     /// the calendar of a Temporal object.
-    fn read_zoned_bag_calendar(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    fn read_zoned_bag_calendar(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
         let calendar_atom = self.intern_atom("calendar");
         let calendar_value = self.get_property(p, value, calendar_atom)?;
         let calendar = match self.heap_reads().get(calendar_value) {

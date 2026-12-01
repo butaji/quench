@@ -17,8 +17,12 @@ impl Vm {
         use crate::value::DistinctHeapPair::{Slots, Strings, Unequal};
         match a.distinct_heap_pair(b) {
             Unequal => false,
-            Strings => matches!((self.heap.string(a), self.heap.string(b)), (Some(a), Some(b)) if a == b),
-            Slots => matches!((self.heap.get(a), self.heap.get(b)), (Some(Cell::BigInt(a)), Some(Cell::BigInt(b))) if a == b),
+            Strings => {
+                matches!((self.heap.string(a), self.heap.string(b)), (Some(a), Some(b)) if a == b)
+            }
+            Slots => {
+                matches!((self.heap.get(a), self.heap.get(b)), (Some(Cell::BigInt(a)), Some(Cell::BigInt(b))) if a == b)
+            }
         }
     }
 }

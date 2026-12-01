@@ -1,11 +1,11 @@
 use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
 
-mod native_entry_points;
-mod global_script_evaluation;
-mod embedding_evaluation;
 mod compiled_script_cache;
 mod direct_eval_bindings;
+mod embedding_evaluation;
+mod global_script_evaluation;
+mod native_entry_points;
 
 pub(crate) mod eval_source;
 mod owned_host;
@@ -53,8 +53,7 @@ fn only_trivia(source: &str) -> bool {
                 };
                 // ECMAScript WhiteSpace includes Unicode Space_Separator
                 // characters; Rust additionally treats NEL as whitespace.
-                if character != '\u{0085}'
-                    && (character == '\u{feff}' || character.is_whitespace())
+                if character != '\u{0085}' && (character == '\u{feff}' || character.is_whitespace())
                 {
                     index += character.len_utf8();
                 } else {
@@ -78,7 +77,10 @@ fn strip_v8_optimization_intrinsics(source: &str) -> std::borrow::Cow<'_, str> {
         "%OptimizeFunctionOnNextCall",
     ];
     const REPLACEMENT_KEYWORD: &str = "void";
-    if !DIRECTIVES.iter().any(|directive| source.contains(directive)) {
+    if !DIRECTIVES
+        .iter()
+        .any(|directive| source.contains(directive))
+    {
         return std::borrow::Cow::Borrowed(source);
     }
     let bytes = source.as_bytes();
@@ -153,7 +155,9 @@ mod tests {
 
     #[test]
     fn trivia_scanner_accepts_ecmascript_unicode_space_and_rejects_other_text() {
-        assert!(only_trivia("\u{FEFF}\u{2003}/* comment */\u{2028}// line comment"));
+        assert!(only_trivia(
+            "\u{FEFF}\u{2003}/* comment */\u{2028}// line comment"
+        ));
         assert!(!only_trivia("\u{0085}"));
         assert!(!only_trivia("/* unterminated"));
         assert!(!only_trivia("1"));

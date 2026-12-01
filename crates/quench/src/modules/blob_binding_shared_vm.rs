@@ -4,7 +4,7 @@
 //! A handle holds its parts (buffers and the ranges they cover) under a private symbol,
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
@@ -38,18 +38,34 @@ mod state {
 
 const NATIVES: &[(&str, MarkedOperation)] = &[
     ("createBlob", marked_operation!("blobBindingCreate")),
-    ("storeDataObject", marked_operation!("blobBindingStoreDataObject")),
-    ("getDataObject", marked_operation!("blobBindingGetDataObject")),
-    ("revokeObjectURL", marked_operation!("blobBindingRevokeObjectUrl")),
+    (
+        "storeDataObject",
+        marked_operation!("blobBindingStoreDataObject"),
+    ),
+    (
+        "getDataObject",
+        marked_operation!("blobBindingGetDataObject"),
+    ),
+    (
+        "revokeObjectURL",
+        marked_operation!("blobBindingRevokeObjectUrl"),
+    ),
     ("concat", marked_operation!("blobBindingConcat")),
-    ("createBlobFromFilePath", marked_operation!("blobBindingCreateFromFilePath")),
+    (
+        "createBlobFromFilePath",
+        marked_operation!("blobBindingCreateFromFilePath"),
+    ),
 ];
 
 /// The `builtin_cache` key of the binding's private data.
 const DATA: &str = "\0binding:blob:data";
 
 /// A handle or reader prototype with `methods`.
-fn native_prototype(c: &mut Context<'_>, methods: &[(&str, MarkedOperation)], data: RootId) -> Result<RootId, RootedError> {
+fn native_prototype(
+    c: &mut Context<'_>,
+    methods: &[(&str, MarkedOperation)],
+    data: RootId,
+) -> Result<RootId, RootedError> {
     let prototype = c.object_rooted()?;
     for &(method, operation) in methods {
         let function = c.host_function_named_with_data(operation.id(), method, data)?;
@@ -65,13 +81,19 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let data = c.array_rooted(&[])?;
             let handle = native_prototype(
                 c,
-                &[("getReader", marked_operation!("blobHandleGetReader")), ("slice", marked_operation!("blobHandleSlice"))],
+                &[
+                    ("getReader", marked_operation!("blobHandleGetReader")),
+                    ("slice", marked_operation!("blobHandleSlice")),
+                ],
                 data,
             )?;
             define(c, data, data::HANDLE_PROTOTYPE, handle)?;
             let reader = native_prototype(
                 c,
-                &[("pull", marked_operation!("blobReaderPull")), ("setWakeup", marked_operation!("blobReaderSetWakeup"))],
+                &[
+                    ("pull", marked_operation!("blobReaderPull")),
+                    ("setWakeup", marked_operation!("blobReaderSetWakeup")),
+                ],
                 data,
             )?;
             define(c, data, data::READER_PROTOTYPE, reader)?;
@@ -80,14 +102,21 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let store = c.construct_rooted(map, map, &[])?;
             define(c, data, data::STORE, store)?;
             let map_prototype = get(c, map, "prototype")?;
-            for (slot, method) in [(data::MAP_GET, "get"), (data::MAP_SET, "set"), (data::MAP_DELETE, "delete")] {
+            for (slot, method) in [
+                (data::MAP_GET, "get"),
+                (data::MAP_SET, "set"),
+                (data::MAP_DELETE, "delete"),
+            ] {
                 let function = get(c, map_prototype, method)?;
                 define(c, data, slot, function)?;
             }
             let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
             define(c, data, data::BYTES, bytes)?;
             let retained = c.retain(data)?;
-            node_state(c).borrow_mut().builtin_cache.insert(DATA.to_owned(), retained);
+            node_state(c)
+                .borrow_mut()
+                .builtin_cache
+                .insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
             for &(name, operation) in NATIVES {
                 let function = c.host_function_named_with_data(operation.id(), name, data)?;
@@ -104,16 +133,29 @@ fn data(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         return Ok(data);
     }
     binding(c)?;
-    node_state(c).borrow().builtin_cache.get(DATA).copied().ok_or_else(|| RootedError::host("blob binding data missing"))
+    node_state(c)
+        .borrow()
+        .builtin_cache
+        .get(DATA)
+        .copied()
+        .ok_or_else(|| RootedError::host("blob binding data missing"))
 }
 
 fn number(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
     let number = c.to_number(value)?;
-    Ok(if number.is_finite() && number > 0.0 { number as usize } else { 0 })
+    Ok(if number.is_finite() && number > 0.0 {
+        number as usize
+    } else {
+        0
+    })
 }
 
 /// A new object of `prototype` whose private state is `values`.
-fn with_state(c: &mut Context<'_>, prototype_slot: &str, values: &[RootId]) -> Result<RootId, RootedError> {
+fn with_state(
+    c: &mut Context<'_>,
+    prototype_slot: &str,
+    values: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = data(c)?;
     let prototype = get(c, data, prototype_slot)?;
     let object = c.object_rooted()?;
@@ -177,19 +219,29 @@ fn handle(c: &mut Context<'_>, parts: &[Part]) -> Result<RootId, RootedError> {
 }
 
 fn part_bytes(c: &mut Context<'_>, part: &Part) -> Vec<u8> {
-    c.with_buffer_bytes_rooted(part.buffer, |bytes| bytes.get(part.start..part.end).unwrap_or_default().to_vec()).unwrap_or_default()
+    c.with_buffer_bytes_rooted(part.buffer, |bytes| {
+        bytes.get(part.start..part.end).unwrap_or_default().to_vec()
+    })
+    .unwrap_or_default()
 }
 
 /// `createBlob(sources, length)`: a handle over the sources' parts, each source a
 /// Uint8Array the library copied or another handle.
-pub(crate) fn create(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let sources = arg(c, args, 0);
     let sources = c.array_like_values_rooted(sources)?;
     create_handle(c, &sources)
 }
 
 /// A handle over `sources`, each a Uint8Array whose bytes the handle owns or another handle.
-pub(crate) fn create_handle(c: &mut Context<'_>, sources: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_handle(
+    c: &mut Context<'_>,
+    sources: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut all = Vec::new();
     for &source in sources {
         if let Some(state) = state_of(c, source)? {
@@ -209,7 +261,11 @@ pub(crate) fn create_handle(c: &mut Context<'_>, sources: &[RootId]) -> Result<R
 }
 
 /// `handle.slice(start, end)`: a handle over the same bytes between those offsets.
-pub(crate) fn slice(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn slice(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let start = arg(c, args, 0);
     let start = number(c, start)?;
     let end = arg(c, args, 1);
@@ -218,7 +274,12 @@ pub(crate) fn slice(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> R
 }
 
 /// A handle over `handle`'s bytes from `start` to `end`.
-pub(crate) fn slice_handle(c: &mut Context<'_>, source: RootId, start: usize, end: usize) -> Result<RootId, RootedError> {
+pub(crate) fn slice_handle(
+    c: &mut Context<'_>,
+    source: RootId,
+    start: usize,
+    end: usize,
+) -> Result<RootId, RootedError> {
     let state = state_of(c, source)?.ok_or_else(|| RootedError::host("Blob handle expected"))?;
     let end = end.max(start);
     let mut offset = 0;
@@ -228,7 +289,11 @@ pub(crate) fn slice_handle(c: &mut Context<'_>, source: RootId, start: usize, en
         let from = start.saturating_sub(offset).min(size);
         let to = end.saturating_sub(offset).min(size);
         if to > from {
-            sliced.push(Part { buffer: part.buffer, start: part.start + from, end: part.start + to });
+            sliced.push(Part {
+                buffer: part.buffer,
+                start: part.start + from,
+                end: part.start + to,
+            });
         }
         offset += size;
     }
@@ -236,14 +301,21 @@ pub(crate) fn slice_handle(c: &mut Context<'_>, source: RootId, start: usize, en
 }
 
 /// The bytes of each of `handle`'s parts, in order.
-pub(crate) fn handle_chunks(c: &mut Context<'_>, handle: RootId) -> Result<Vec<Vec<u8>>, RootedError> {
+pub(crate) fn handle_chunks(
+    c: &mut Context<'_>,
+    handle: RootId,
+) -> Result<Vec<Vec<u8>>, RootedError> {
     let state = state_of(c, handle)?.ok_or_else(|| RootedError::host("Blob handle expected"))?;
     let parts = parts(c, state)?;
     Ok(parts.iter().map(|part| part_bytes(c, part)).collect())
 }
 
 /// `handle.getReader()`: a reader over this handle's parts.
-pub(crate) fn get_reader(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_reader(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state_of(c, receiver)?.ok_or_else(|| RootedError::host("Blob handle expected"))?;
     let list = get(c, state, state::PARTS)?;
     let next = c.number(0.0);
@@ -251,7 +323,11 @@ pub(crate) fn get_reader(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) ->
 }
 
 /// `reader.pull(callback)`: the next part with STATUS_CONTINUE, then STATUS_EOS.
-pub(crate) fn pull(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn pull(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = state_of(c, receiver)?.ok_or_else(|| RootedError::host("Blob reader expected"))?;
     let callback = arg(c, args, 0);
     let all = parts(c, state)?;
@@ -274,18 +350,28 @@ pub(crate) fn pull(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Re
 }
 
 /// `reader.setWakeup(fn)`: a memory-resident reader never blocks, so it never wakes.
-pub(crate) fn set_wakeup(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_wakeup(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     Ok(c.undefined())
 }
 
 /// `concat(buffers)`: one ArrayBuffer of the buffers' bytes.
-pub(crate) fn concat(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn concat(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let parts = arg(c, args, 0);
     let count = length(c, parts)?;
     let mut bytes = Vec::new();
     for index in 0..count {
         let part = get(c, parts, &index.to_string())?;
-        if c.has_builtin_brand_rooted(part, BuiltinBrand::ArrayBufferView)? || c.has_builtin_brand_rooted(part, BuiltinBrand::AnyArrayBuffer)? {
+        if c.has_builtin_brand_rooted(part, BuiltinBrand::ArrayBufferView)?
+            || c.has_builtin_brand_rooted(part, BuiltinBrand::AnyArrayBuffer)?
+        {
             c.with_buffer_bytes_rooted(part, |part| bytes.extend_from_slice(part));
         }
     }
@@ -301,7 +387,11 @@ fn store_call(c: &mut Context<'_>, method: &str, args: &[RootId]) -> Result<Root
 }
 
 /// `storeDataObject(id, handle, length, type)`.
-pub(crate) fn store_data_object(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn store_data_object(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
     let entry = args.get(1..4).unwrap_or_default();
     store(c, id, entry)?;
@@ -321,7 +411,9 @@ pub(crate) fn lookup(c: &mut Context<'_>, id: RootId) -> Result<RootId, RootedEr
 
 /// The id a `blob:nodedata:<id>` URL names.
 pub(crate) fn object_url_id(url: &str) -> Option<String> {
-    let url = url::Url::parse(url).ok().filter(|url| url.scheme() == BLOB_SCHEME)?;
+    let url = url::Url::parse(url)
+        .ok()
+        .filter(|url| url.scheme() == BLOB_SCHEME)?;
     let (base, id) = url.path().split_once(':')?;
     (base == NODE_DATA && !id.contains(':')).then(|| id.to_owned())
 }
@@ -332,13 +424,21 @@ pub(crate) fn object_url(id: &str) -> String {
 }
 
 /// `getDataObject(id)`: `[handle, length, type]`, or undefined.
-pub(crate) fn get_data_object(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_data_object(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
     store_call(c, data::MAP_GET, &[id])
 }
 
 /// `revokeObjectURL(url)`: forget the object a `blob:nodedata:` URL names.
-pub(crate) fn revoke_object_url(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn revoke_object_url(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let url = arg(c, args, 0);
     let url = c.to_string(url)?;
     if let Some(id) = object_url_id(&url) {
@@ -350,7 +450,11 @@ pub(crate) fn revoke_object_url(c: &mut Context<'_>, _: RootId, args: &[RootId])
 
 /// `createBlobFromFilePath(path)`: `[handle, length]`, or undefined when the file cannot
 /// be read. The file's bytes are read when the Blob is made.
-pub(crate) fn create_from_file_path(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn create_from_file_path(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let path = arg(c, args, 0);
     let path = c.to_string(path)?;
     let Ok(bytes) = std::fs::read(&path) else {
@@ -358,7 +462,14 @@ pub(crate) fn create_from_file_path(c: &mut Context<'_>, _: RootId, args: &[Root
     };
     let view = c.uint8_array_rooted(&bytes)?;
     let buffer = get(c, view, "buffer")?;
-    let handle = handle(c, &[Part { buffer, start: 0, end: bytes.len() }])?;
+    let handle = handle(
+        c,
+        &[Part {
+            buffer,
+            start: 0,
+            end: bytes.len(),
+        }],
+    )?;
     let length = c.number(bytes.len() as f64);
     c.array_rooted(&[handle, length])
 }

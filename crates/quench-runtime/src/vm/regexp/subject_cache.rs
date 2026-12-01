@@ -26,7 +26,11 @@ impl SubjectCache {
     /// input from each token's end, and a copy per search is the input's length per token
     /// (postcss-wtb, 2026-11-10: 475K searches copied 190 KB each, 18.5% of the run).
     pub(super) fn run(&mut self, run: &FlatUnits) -> PreparedSubject {
-        if let Some(position) = self.runs.iter().position(|(kept, _)| kept.same_storage(run)) {
+        if let Some(position) = self
+            .runs
+            .iter()
+            .position(|(kept, _)| kept.same_storage(run))
+        {
             self.runs[..=position].rotate_right(1);
             return PreparedSubject::Shared(Rc::clone(&self.runs[0].1));
         }

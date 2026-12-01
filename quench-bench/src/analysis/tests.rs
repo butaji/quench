@@ -1,9 +1,8 @@
 use super::{
     ArtifactInput, CorpusInput, DiagnosticAbConfig, EngineInput, FixtureInput, HostInput,
-    RoundInput, SELECTIVE_HANDOFF_CONFIG, SampleInput, SuiteInput,
-    analyze_diagnostic_ab_fixture, median, median_log_ratio,
-    maximum_rss_ratio, paired_bootstrap_log_ratio_interval, rss_ratio_qualifies,
-    score_ratio_qualifies, MINIMUM_SCORE_RATIO,
+    MINIMUM_SCORE_RATIO, RoundInput, SELECTIVE_HANDOFF_CONFIG, SampleInput, SuiteInput,
+    analyze_diagnostic_ab_fixture, maximum_rss_ratio, median, median_log_ratio,
+    paired_bootstrap_log_ratio_interval, rss_ratio_qualifies, score_ratio_qualifies,
     validate_diagnostic_ab, validate_engine, validate_suite,
 };
 use crate::{JitMode, Suite};
@@ -75,11 +74,7 @@ fn diagnostic_ab_score(config: &DiagnosticAbConfig, name: &str) -> (f64, u64) {
 }
 
 /// The synthetic round `round` of a diagnostic A/B report: execution order and each engine's sample.
-fn diagnostic_ab_round(
-    config: &DiagnosticAbConfig,
-    engines: &[&str],
-    round: usize,
-) -> RoundInput {
+fn diagnostic_ab_round(config: &DiagnosticAbConfig, engines: &[&str], round: usize) -> RoundInput {
     let execution_order = engines
         .iter()
         .cycle()
@@ -328,14 +323,23 @@ fn diagnostic_ab_analysis_validates_provenance_and_reports_paired_nonqualifying_
     .expect("paired diagnostic analysis");
 
     assert!(!analysis.qualified);
-    assert_eq!(analysis.paired_rounds, SELECTIVE_HANDOFF_CONFIG.minimum_rounds);
+    assert_eq!(
+        analysis.paired_rounds,
+        SELECTIVE_HANDOFF_CONFIG.minimum_rounds
+    );
     assert_eq!(analysis.comparisons.len(), 3);
     let on_vs_off = analysis
         .comparisons
         .get("quench_selective_handoff_on_vs_quench_selective_handoff_off")
         .expect("direct path on/off comparison");
-    assert_eq!(on_vs_off.candidate_engine, SELECTIVE_HANDOFF_CONFIG.on_engine);
-    assert_eq!(on_vs_off.reference_engine, SELECTIVE_HANDOFF_CONFIG.off_engine);
+    assert_eq!(
+        on_vs_off.candidate_engine,
+        SELECTIVE_HANDOFF_CONFIG.on_engine
+    );
+    assert_eq!(
+        on_vs_off.reference_engine,
+        SELECTIVE_HANDOFF_CONFIG.off_engine
+    );
     assert!((on_vs_off.score.median_ratio - 1.1).abs() < 1e-12);
     assert!((on_vs_off.max_rss.median_ratio - 0.9).abs() < 1e-12);
     assert!(
@@ -356,7 +360,10 @@ fn diagnostic_ab_analysis_validates_provenance_and_reports_paired_nonqualifying_
         .find(|engine| engine.name == SELECTIVE_HANDOFF_CONFIG.on_engine)
         .unwrap()
         .environment
-        .insert(SELECTIVE_HANDOFF_CONFIG.switch_env.into(), SELECTIVE_HANDOFF_CONFIG.off_value.into());
+        .insert(
+            SELECTIVE_HANDOFF_CONFIG.switch_env.into(),
+            SELECTIVE_HANDOFF_CONFIG.off_value.into(),
+        );
     assert!(validate_diagnostic_ab(&invalid_provenance, SELECTIVE_HANDOFF_CONFIG).is_err());
 
     let mut mismatched_output = diagnostic_ab_input();
@@ -435,7 +442,10 @@ fn selective_handoff_ab_accepts_gcc_screen_and_is_never_qualifying() {
         .find(|engine| engine.name == SELECTIVE_HANDOFF_CONFIG.on_engine)
         .unwrap()
         .environment
-        .insert(SELECTIVE_HANDOFF_CONFIG.switch_env.into(), SELECTIVE_HANDOFF_CONFIG.off_value.into());
+        .insert(
+            SELECTIVE_HANDOFF_CONFIG.switch_env.into(),
+            SELECTIVE_HANDOFF_CONFIG.off_value.into(),
+        );
     assert!(validate_diagnostic_ab(&invalid_switch, SELECTIVE_HANDOFF_CONFIG).is_err());
 }
 

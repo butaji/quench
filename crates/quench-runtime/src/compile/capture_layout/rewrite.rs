@@ -47,7 +47,17 @@ pub(super) fn remove_unobservable_clones(function: &mut Function, captured: &[u1
         .iter()
         .position(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
         .unwrap_or(usize::MAX)
-        .min(if function.wide.iter().any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE)) { 0 } else { usize::MAX });
+        .min(
+            if function
+                .wide
+                .iter()
+                .any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
+            {
+                0
+            } else {
+                usize::MAX
+            },
+        );
     for (pc, instruction) in function.code.iter_mut().enumerate() {
         if instruction.op().traits().has(Traits::ENVIRONMENT_CLONE)
             && (!observable(&function.environment_clones[instruction.environment_clone_index()])

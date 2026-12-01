@@ -7,10 +7,16 @@ impl Vm {
     /// The value a global read of `atom` through cache `site` takes as the lane's own read
     /// does (`dispatch_fast::global_name_refresh_miss`): its global lexical binding's, else
     /// the global object's own data property or cached field; none for a binding in its TDZ or a miss.
-    pub(crate) fn global_read_in_lane(&mut self, code: &ResidualProgram, atom: Atom, site: u16) -> Option<Value> {
+    pub(crate) fn global_read_in_lane(
+        &mut self,
+        code: &ResidualProgram,
+        atom: Atom,
+        site: u16,
+    ) -> Option<Value> {
         match self.global_name_read(code, atom, site) {
             quench_runtime::vm::field_cache::GlobalNameRead::Value(value, _) => Some(value),
-            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized | quench_runtime::vm::field_cache::GlobalNameRead::Miss => None,
+            quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized
+            | quench_runtime::vm::field_cache::GlobalNameRead::Miss => None,
         }
     }
 
@@ -22,14 +28,25 @@ impl Vm {
     /// Counts a run of a lane body that left at the instruction `pc` of `function`, on each
     /// field site it has: the leave path's one write of a site's instability.
     pub(crate) fn note_field_leave(&mut self, program: &ResidualProgram, function: u32, pc: usize) {
-        let Some(instruction) = program.function_get(function as usize).and_then(|body| body.instructions().nth(pc)) else { return };
+        let Some(instruction) = program
+            .function_get(function as usize)
+            .and_then(|body| body.instructions().nth(pc))
+        else {
+            return;
+        };
         for (site, _) in Self::instruction_field_sites(program, &instruction) {
             self.record_field_leave(self.field_cache_index(site));
         }
     }
 
-    fn instruction_field_sites(program: &ResidualProgram, instruction: &WideInstruction) -> Vec<(u16, bool)> {
-        quench_runtime::staged::Operation::<u64, ()>::field_cache_sites(*instruction, &program.field_sites)
+    fn instruction_field_sites(
+        program: &ResidualProgram,
+        instruction: &WideInstruction,
+    ) -> Vec<(u16, bool)> {
+        quench_runtime::staged::Operation::<u64, ()>::field_cache_sites(
+            *instruction,
+            &program.field_sites,
+        )
     }
 
     /// The proved shapes and slots of `unit`'s field sites, but those of the instructions at
@@ -40,26 +57,66 @@ impl Vm {
     /// hints (`LaneView::own_field_hint`); each own read's hint becomes its loads' `formed` layout
     /// id, which a load names only where it is the load's shape (`lane_region::field_plans`). An
     /// inlined instruction's record belongs to another body's view, so it takes no hint.
-    fn unit_fields_in_lane(&self, program: &ResidualProgram, unit: &lane_unit::Unit, generic: &[usize],
-        view: Option<&crate::dispatch_fast::LaneView>) -> Vec<Option<Vec<NativeFieldLoad>>> {
-        let (generic, functions): (Vec<u16>, _) = (generic.iter().flat_map(|pc| Self::instruction_field_sites(program, &unit.instructions[*pc]))
-            .map(|(site, _)| site).collect(), self.heap_reads().function_shapes());
+    fn unit_fields_in_lane(
+        &self,
+        program: &ResidualProgram,
+        unit: &lane_unit::Unit,
+        generic: &[usize],
+        view: Option<&crate::dispatch_fast::LaneView>,
+    ) -> Vec<Option<Vec<NativeFieldLoad>>> {
+        let (generic, functions): (Vec<u16>, _) = (
+            generic
+                .iter()
+                .flat_map(|pc| Self::instruction_field_sites(program, &unit.instructions[*pc]))
+                .map(|(site, _)| site)
+                .collect(),
+            self.heap_reads().function_shapes(),
+        );
         // Base regions read the live cache, whose entries name no form (`loop_tier::native_field_loads`).
         let view = view.filter(|_| !crate::compiled::admission::stencil_regions());
-        let sites = unit.instructions
+        let sites = unit
+            .instructions
             .iter()
             .enumerate()
-            .flat_map(|(pc, instruction)| Self::instruction_field_sites(program, instruction).into_iter().map(move |(site, read)| (pc, site, read)))
+            .flat_map(|(pc, instruction)| {
+                Self::instruction_field_sites(program, instruction)
+                    .into_iter()
+                    .map(move |(site, read)| (pc, site, read))
+            })
             .filter(|(_, site, _)| !generic.contains(site))
             .map(|(pc, site, read)| {
                 let formed = match (read, view, unit.origins.get(pc)) {
-                    (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => view.own_field_hint(*caller as usize),
+                    (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
+                        view.own_field_hint(*caller as usize)
+                    }
                     _ => None,
                 };
-                let loads = if read { self.native_field_read_descriptors(site) } else { self.native_field_load_descriptors(site) };
-                (site, loads.into_iter().map(|load| NativeFieldLoad { function_shape: functions.contains(load.shape as usize), formed, ..load }).collect::<Vec<_>>())
+                let loads = if read {
+                    self.native_field_read_descriptors(site)
+                } else {
+                    self.native_field_load_descriptors(site)
+                };
+                (
+                    site,
+                    loads
+                        .into_iter()
+                        .map(|load| NativeFieldLoad {
+                            function_shape: functions.contains(load.shape as usize),
+                            formed,
+                            ..load
+                        })
+                        .collect::<Vec<_>>(),
+                )
             })
-            .filter(|(site, shapes)| !shapes.is_empty() && site_posterior::SiteEvidence::of(self.programs.tiers(), self.field_site_leaves(self.field_cache_index(*site)), shapes.len()).speculates())
+            .filter(|(site, shapes)| {
+                !shapes.is_empty()
+                    && site_posterior::SiteEvidence::of(
+                        self.programs.tiers(),
+                        self.field_site_leaves(self.field_cache_index(*site)),
+                        shapes.len(),
+                    )
+                    .speculates()
+            })
             .map(|(site, shapes)| (usize::from(site), shapes));
         lane_region::flat_table(sites)
     }
@@ -79,8 +136,16 @@ impl Vm {
         lane_context: *mut (),
     ) -> LaneExit {
         self.run_lane_body(&BodyRun {
-            method, direct_calls, program, residual, registers, receiver, captures, lane_context,
-            pending: NO_PENDING_ACTIVATIONS, bases_stand: false,
+            method,
+            direct_calls,
+            program,
+            residual,
+            registers,
+            receiver,
+            captures,
+            lane_context,
+            pending: NO_PENDING_ACTIVATIONS,
+            bases_stand: false,
         })
     }
 
@@ -91,8 +156,13 @@ impl Vm {
         // SAFETY: the frame is reached only through this pointer, on its thread; the table
         // moves in the VM's own code, never inside a payload access.
         let frame = unsafe { &mut *LANE_FRAME.with(std::cell::UnsafeCell::get) };
-        if let Some(frame) = frame.as_mut().filter(|frame| frame.dispatch.vm == std::ptr::from_ref(self).addr()) {
-            frame.dispatch.field_entries = self.program_field_entries(frame.dispatch.program_id).unwrap_or(0);
+        if let Some(frame) = frame
+            .as_mut()
+            .filter(|frame| frame.dispatch.vm == std::ptr::from_ref(self).addr())
+        {
+            frame.dispatch.field_entries = self
+                .program_field_entries(frame.dispatch.program_id)
+                .unwrap_or(0);
         }
     }
 
@@ -120,28 +190,56 @@ impl Vm {
         // recovery landing and its binding before the inner entry overwrites them.
         let binding = unsafe {
             let context = &(*frame).context;
-            (context.stack_limit, context.entry_stack, context.interrupt,
-                context.adapter_payload, context.poll_start, context.poll_end, context.interrupt_owner)
+            (
+                context.stack_limit,
+                context.entry_stack,
+                context.interrupt,
+                context.adapter_payload,
+                context.poll_start,
+                context.poll_end,
+                context.interrupt_owner,
+            )
         };
         // The callee runs in the caller's program and its caller's helper allocated nothing since
         // the caller's body last checked the bases (`BodyRun::bases_stand`).
         let exit = self.run_lane_body(&BodyRun {
-            method, direct_calls: true, program, residual, registers, receiver, captures, lane_context,
+            method,
+            direct_calls: true,
+            program,
+            residual,
+            registers,
+            receiver,
+            captures,
+            lane_context,
             // An entry from outside any body (`saved.residual == 0`) checks them as any entry does.
-            pending: NO_PENDING_ACTIVATIONS, bases_stand: saved.residual != 0,
+            pending: NO_PENDING_ACTIVATIONS,
+            bases_stand: saved.residual != 0,
         });
         // SAFETY: as above.
         unsafe {
             // An entry from outside any body (the interpreter's call) found the run's words
             // unbound: they stay bound to the run it made, so the next such entry of the same run
             // binds none of them again (`BodyRunContext::bind_run`); the per-entry words go back.
-            let saved = if saved.residual == 0 && saved.field_entries == 0 { saved.keeping_run_of(&(*frame).dispatch) } else { saved };
+            let saved = if saved.residual == 0 && saved.field_entries == 0 {
+                saved.keeping_run_of(&(*frame).dispatch)
+            } else {
+                saved
+            };
             saved.install(&mut (*frame).dispatch);
             (*frame).admits_frames = admits_frames;
-            if self.cache_epochs.field_entries != moved_from { self.rebind_lane_field_entries(); }
+            if self.cache_epochs.field_entries != moved_from {
+                self.rebind_lane_field_entries();
+            }
             let context = &mut (*frame).context;
-            (context.stack_limit, context.entry_stack, context.interrupt,
-                context.adapter_payload, context.poll_start, context.poll_end, context.interrupt_owner) = binding;
+            (
+                context.stack_limit,
+                context.entry_stack,
+                context.interrupt,
+                context.adapter_payload,
+                context.poll_start,
+                context.poll_end,
+                context.interrupt_owner,
+            ) = binding;
         }
         exit
     }
@@ -172,7 +270,9 @@ impl Vm {
     pub(crate) fn rearm_direct_calls(&mut self) {
         let lane = frame_in_lane();
         // SAFETY: as below.
-        if !unsafe { (*lane).admits_frames } || self.lane_stack.plain_depth_limit.get() != 0 { return; }
+        if !unsafe { (*lane).admits_frames } || self.lane_stack.plain_depth_limit.get() != 0 {
+            return;
+        }
         let entry = self.stack_entry_in_lane(SHADOW_FRAMES);
         // SAFETY: the frame lives for the thread; the running body's helper is the payload's only user.
         unsafe { entry.bind(&mut (*lane).dispatch) };
@@ -189,7 +289,13 @@ impl Vm {
     pub(crate) fn publish_body_receiver(&self, receiver: Value) {
         let frame = frame_in_lane();
         // SAFETY: as `refresh_body_bases`; the running body's window is the dispatch's registers.
-        unsafe { set_frame_word((*frame).dispatch.native_registers, CONTEXT_THIS, receiver.to_bits()) }
+        unsafe {
+            set_frame_word(
+                (*frame).dispatch.native_registers,
+                CONTEXT_THIS,
+                receiver.to_bits(),
+            )
+        }
     }
 
     /// Reloads the heap bases of the payload of the native loop region the lane entered, whose address the
@@ -215,7 +321,9 @@ impl Vm {
     pub(crate) fn scratch_in_lane(start: usize, count: usize, mut write: impl FnMut(u16, Value)) {
         LANE_FRAME.with(|frame| {
             // SAFETY: as in `run_lane_method`; no lane body runs while the lane reads it.
-            let Some(frame) = (unsafe { &*frame.get() }).as_ref() else { return };
+            let Some(frame) = (unsafe { &*frame.get() }).as_ref() else {
+                return;
+            };
             for (register, value) in frame.scratch[start..start + count].iter().enumerate() {
                 write(register as u16, *value);
             }

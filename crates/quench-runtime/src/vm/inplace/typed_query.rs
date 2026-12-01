@@ -21,7 +21,9 @@ struct PlainView {
 impl PlainView {
     /// The byte range the view's elements occupy in its buffer's store.
     fn span(self) -> std::ops::Range<usize> {
-        let end = self.offset.saturating_add(self.length.saturating_mul(self.kind.width()));
+        let end = self
+            .offset
+            .saturating_add(self.length.saturating_mul(self.kind.width()));
         self.offset..end
     }
 }
@@ -38,7 +40,12 @@ impl Vm {
     /// `%TypedArray%.prototype.at` (`Native::TypedArrayAt`): the element at an int32 index, which
     /// a negative index counts from the end, as a Number; `undefined` past either end. `None`
     /// for a BigInt kind or an index that is not an int32.
-    pub fn plain_typed_at(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_typed_at(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if native != Native::TypedArrayAt {
             return None;
         }
@@ -53,7 +60,12 @@ impl Vm {
     /// `%TypedArray%.prototype.indexOf` (`Native::Uint8ArrayIndexOf`): the first index at or after
     /// `fromIndex` whose element is strictly equal to the Number search value, or -1. Any non-BigInt
     /// view; a NaN search never matches.
-    pub fn plain_typed_index_of(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_typed_index_of(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if native != Native::Uint8ArrayIndexOf {
             return None;
         }
@@ -62,7 +74,12 @@ impl Vm {
 
     /// `%TypedArray%.prototype.includes` (`Native::Uint8ArrayIncludes`): as `plain_typed_index_of`
     /// but by SameValueZero, so a NaN search matches a NaN element of a Float64 view.
-    pub fn plain_typed_includes(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_typed_includes(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if native != Native::Uint8ArrayIncludes {
             return None;
         }
@@ -74,12 +91,23 @@ impl Vm {
     /// clamps them. The element conversion is the kind's (`typed_array_element_bytes`: ToUint8,
     /// ToUint8Clamp, ToInt32 and so on). Returns the receiver. `None` for a BigInt kind, a value
     /// that is not a Number, an immutable buffer or a shared one.
-    pub fn plain_typed_fill(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_typed_fill(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         if native != Native::Uint8ArrayFill {
             return None;
         }
         let view = self.plain_typed_view(receiver)?;
-        if matches!(self.heap.get(view.buffer), Some(Cell::ArrayBuffer { immutable: true, .. })) {
+        if matches!(
+            self.heap.get(view.buffer),
+            Some(Cell::ArrayBuffer {
+                immutable: true,
+                ..
+            })
+        ) {
             return None;
         }
         let mut operands = args.iter();
@@ -100,7 +128,13 @@ impl Vm {
             return None;
         };
         let elements = bytes.owned()?.get(view.span())?;
-        let found = crate::staged::typed_elements::find_number_element(elements, view.kind, from, search, mode == Search::Includes);
+        let found = crate::staged::typed_elements::find_number_element(
+            elements,
+            view.kind,
+            from,
+            search,
+            mode == Search::Includes,
+        );
         Some(match mode {
             Search::IndexOf => Value::number(found.map_or(NOT_FOUND, |index| index as f64)),
             Search::Includes => Value::boolean(found.is_some()),
@@ -110,7 +144,12 @@ impl Vm {
     /// The view a plain path reads: a non-BigInt, fixed-length view (not length-tracking) of a
     /// buffer that is attached and not resizable. `None` otherwise.
     fn plain_typed_view(&self, receiver: Value) -> Option<PlainView> {
-        let Some(Cell::TypedArray { object, buffer, length }) = self.heap.get(receiver) else {
+        let Some(Cell::TypedArray {
+            object,
+            buffer,
+            length,
+        }) = self.heap.get(receiver)
+        else {
             return None;
         };
         let kind = object.native.kind();
@@ -118,10 +157,20 @@ impl Vm {
             return None;
         }
         let length = length.get()?;
-        let Some(Cell::ArrayBuffer { detached: false, resizable: false, .. }) = self.heap.get(*buffer) else {
+        let Some(Cell::ArrayBuffer {
+            detached: false,
+            resizable: false,
+            ..
+        }) = self.heap.get(*buffer)
+        else {
             return None;
         };
-        Some(PlainView { kind, buffer: *buffer, offset: object.offset, length })
+        Some(PlainView {
+            kind,
+            buffer: *buffer,
+            offset: object.offset,
+            length,
+        })
     }
 }
 
@@ -130,7 +179,10 @@ impl Vm {
 /// other value, whose ToIntegerOrInfinity may run guest code.
 fn relative_bound(bound: Option<&Value>, default: usize, length: usize) -> Option<usize> {
     match bound.copied().filter(|value| !value.is_undefined()) {
-        Some(value) => Some(crate::units::relative_index(f64::from(value.as_int()?), length)),
+        Some(value) => Some(crate::units::relative_index(
+            f64::from(value.as_int()?),
+            length,
+        )),
         None => Some(default),
     }
 }

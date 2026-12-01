@@ -21,22 +21,32 @@ pub enum JitMode {
 impl JitMode {
     /// Every mode a flag selects, with its flag: the one table `from_flag`, `flag` and `name` read.
     pub const FLAGGED: [(Self, &'static str); 4] = [
-        (Self::Interp, "--no-jit"), (Self::BaseOnly, "--b-jit"), (Self::UltraOnly, "--u-jit"), (Self::QuickOnly, "--q-jit"),
+        (Self::Interp, "--no-jit"),
+        (Self::BaseOnly, "--b-jit"),
+        (Self::UltraOnly, "--u-jit"),
+        (Self::QuickOnly, "--q-jit"),
     ];
 
     /// The mode a command line flag selects, or `None` if the flag is not a JIT mode.
     pub fn from_flag(flag: &str) -> Option<Self> {
-        Self::FLAGGED.iter().find(|(_, own)| *own == flag).map(|(mode, _)| *mode)
+        Self::FLAGGED
+            .iter()
+            .find(|(_, own)| *own == flag)
+            .map(|(mode, _)| *mode)
     }
 
     /// The flag that selects this mode; none for the default.
     pub fn flag(self) -> Option<&'static str> {
-        Self::FLAGGED.iter().find(|(mode, _)| *mode == self).map(|(_, flag)| *flag)
+        Self::FLAGGED
+            .iter()
+            .find(|(mode, _)| *mode == self)
+            .map(|(_, flag)| *flag)
     }
 
     /// The name reports give this mode: its flag without the dashes, `jit` for the default.
     pub fn name(self) -> &'static str {
-        self.flag().map_or("jit", |flag| flag.trim_start_matches("--"))
+        self.flag()
+            .map_or("jit", |flag| flag.trim_start_matches("--"))
     }
 
     /// The mode the process runs in (`set_process_mode`).
@@ -53,10 +63,17 @@ impl JitMode {
     /// chosen or the flag is the removed `--jit`.
     pub fn select(chosen: &mut Option<Self>, flag: &str) -> Result<(), String> {
         match (chosen.is_some(), Self::from_flag(flag)) {
-            (true, _) => Err("only one of --no-jit, --b-jit, --q-jit and --u-jit can be used".into()),
+            (true, _) => {
+                Err("only one of --no-jit, --b-jit, --q-jit and --u-jit can be used".into())
+            }
             (false, Some(mode)) => Ok(*chosen = Some(mode)),
-            (false, None) if flag == "--jit" => Err("--jit was removed: JIT is the default, and --no-jit selects the interpreter".into()),
-            (false, None) => Err(format!("unknown JIT flag {flag}: use --no-jit, --b-jit, --q-jit or --u-jit")),
+            (false, None) if flag == "--jit" => Err(
+                "--jit was removed: JIT is the default, and --no-jit selects the interpreter"
+                    .into(),
+            ),
+            (false, None) => Err(format!(
+                "unknown JIT flag {flag}: use --no-jit, --b-jit, --q-jit or --u-jit"
+            )),
         }
     }
 
@@ -92,7 +109,11 @@ impl JitMode {
     /// The execution mode the runtime is set to: `--b-jit` runs the compiled lane with its loop
     /// regions built from BaseJIT stencils only (`base_only`).
     pub fn execution_mode(self) -> ExecutionMode {
-        if self.allows_any(Tier::ANY) { ExecutionMode::Compiled } else { ExecutionMode::Interpreted }
+        if self.allows_any(Tier::ANY) {
+            ExecutionMode::Compiled
+        } else {
+            ExecutionMode::Interpreted
+        }
     }
 
     /// Makes this the process's mode, which `base_only` and `base_regions` report.
@@ -135,7 +156,8 @@ impl Tier {
     pub const CRANELIFT: &'static [Tier] = &[Tier::Quick, Tier::Ultra];
 }
 
-static PROCESS_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(JitMode::Full as u8);
+static PROCESS_MODE: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(JitMode::Full as u8);
 
 // The mode a test thread runs in, over the process's: tests share one process, so a test that
 // needs `--b-jit` selects it for its own thread only (`with_mode`).
@@ -203,7 +225,10 @@ mod tests {
 
     #[test]
     fn each_flag_selects_its_tiers() {
-        let tiers = |flag| JitMode::from_flag(flag).map(|mode| [Tier::Base, Tier::Quick, Tier::Ultra].map(|tier| mode.allows(tier)));
+        let tiers = |flag| {
+            JitMode::from_flag(flag)
+                .map(|mode| [Tier::Base, Tier::Quick, Tier::Ultra].map(|tier| mode.allows(tier)))
+        };
         assert_eq!(tiers("--no-jit"), Some([false, false, false]));
         assert_eq!(tiers("--b-jit"), Some([true, false, false]));
         assert_eq!(tiers("--q-jit"), Some([false, true, false]));

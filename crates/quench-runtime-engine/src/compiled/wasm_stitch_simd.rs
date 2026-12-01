@@ -14,10 +14,11 @@
 //! step's likewise, and a move is the one step whose type comes from the u-jit's plan
 //! (`World::vector_move`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_stitch_simd_more;
 use super::{Planned, WasmCode, World, codes, leak, row, slot};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_bjit::padded_holes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_instance::Instance;
 use quench_runtime::staged::wasm_simd::Simd;
@@ -25,7 +26,6 @@ use quench_runtime::staged::wasm_step::Step;
 use quench_runtime::wasm::V128_BYTES;
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::simd::SimdOperator;
-use quench_bjit::padded_holes;
 /// The bytes of a vector register's slot in a frame.
 const VECTOR_SLOT_BYTES: u64 = 16;
 /// The bytes of one half of a vector register, as two 64-bit words.
@@ -60,12 +60,20 @@ fn words(bytes: [u8; V128_BYTES]) -> [u64; 2] {
 /// in `HOLE_A`, `HOLE_B`, `HOLE_FOURTH`, `LAST_HOLE`.
 pub(crate) fn vector_row<const N: usize>((kind, operator): (u8, u32), holes: [u64; N]) -> Planned {
     let code: WasmCode = (kind, operator, codes::W64, codes::REGISTER);
-    Planned { stencil: leak(codes::wasm_name(code)), holes: padded_holes(holes), taken: None }
+    Planned {
+        stencil: leak(codes::wasm_name(code)),
+        holes: padded_holes(holes),
+        taken: None,
+    }
 }
 
 /// The rows of the vector step `step` at `instruction`, or `None` where the step has none: an
 /// operator outside the library's kinds, or a shuffle whose indices are not a vector constant.
-pub(crate) fn simd(instruction: WideInstruction, step: Simd, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn simd(
+    instruction: WideInstruction,
+    step: Simd,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
     let vector = |register: u16| vector_slot(world.registers, register);
     let planned = match step {
@@ -79,23 +87,41 @@ pub(crate) fn simd(instruction: WideInstruction, step: Simd, world: &World<'_>) 
             } else if codes::SIMD_SPLAT_OPS.contains(&tag) {
                 vector_row((codes::SIMD_SPLAT, tag), [vector(a), slot(b)])
             } else if codes::SIMD_EXTRACT_OPS.contains(&tag) {
-                vector_row((codes::SIMD_EXTRACT, tag), [slot(a), vector(b), u64::from(lane)])
+                vector_row(
+                    (codes::SIMD_EXTRACT, tag),
+                    [slot(a), vector(b), u64::from(lane)],
+                )
             } else if codes::SIMD_REPLACE_OPS.contains(&tag) {
-                vector_row((codes::SIMD_REPLACE, tag), [vector(a), vector(b), slot(c), u64::from(lane)])
+                vector_row(
+                    (codes::SIMD_REPLACE, tag),
+                    [vector(a), vector(b), slot(c), u64::from(lane)],
+                )
             } else {
                 return None;
             }
         }
         Simd::Shuffle => {
             let [low, high] = words((world.vector_constant)(instruction.constant_index())?);
-            vector_row((codes::SIMD_SHUFFLE, 0), [vector(a), vector(b), vector(c), low, high])
+            vector_row(
+                (codes::SIMD_SHUFFLE, 0),
+                [vector(a), vector(b), vector(c), low, high],
+            )
         }
         // `a = b + offset`: the 32-bit address (zero-extended in its word) plus the static offset,
         // as the existing 64-bit immediate add.
         Simd::Address => {
             let offset = (world.constant)(instruction.constant_index())?;
             u32::try_from(offset).ok()?;
-            return Some(vec![row((codes::BINARY, Binary::Add as u32, codes::W64, codes::IMMEDIATE), [slot(a), slot(b), offset], None)]);
+            return Some(vec![row(
+                (
+                    codes::BINARY,
+                    Binary::Add as u32,
+                    codes::W64,
+                    codes::IMMEDIATE,
+                ),
+                [slot(a), slot(b), offset],
+                None,
+            )]);
         }
         Simd::Load => vector_row((codes::SIMD_LOAD, 0), [vector(a), slot(c)]),
         Simd::Store => vector_row((codes::SIMD_STORE, 0), [vector(a), slot(c)]),
@@ -105,27 +131,47 @@ pub(crate) fn simd(instruction: WideInstruction, step: Simd, world: &World<'_>) 
 
 /// The rows of a v128 constant or a move of vectors at `pc`, or `None` for any other instance step
 /// (the caller plans a scalar one): `plan()` tries this first.
-pub(crate) fn instance(pc: usize, instruction: WideInstruction, step: Instance, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn instance(
+    pc: usize,
+    instruction: WideInstruction,
+    step: Instance,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let (a, b) = (instruction.a(), instruction.b());
     if step == Instance::Move && (world.vector_move)(pc) {
-        let (to, from) = (vector_slot(world.registers, a), vector_slot(world.registers, b));
+        let (to, from) = (
+            vector_slot(world.registers, a),
+            vector_slot(world.registers, b),
+        );
         return Some(vec![vector_row((codes::SIMD_MOVE, 0), [to, from])]);
     }
     let registers = step.constant_registers(instruction)?;
     let [low, high] = words((world.vector_constant)(instruction.constant_index())?);
-    Some(registers.map(|register| vector_row((codes::SIMD_CONST, 0), [vector_slot(world.registers, register), low, high])).collect())
+    Some(
+        registers
+            .map(|register| {
+                vector_row(
+                    (codes::SIMD_CONST, 0),
+                    [vector_slot(world.registers, register), low, high],
+                )
+            })
+            .collect(),
+    )
 }
 
 /// Whether a function holds a vector: a vector step, a v128 constant or a move of vectors. Its
 /// frame then has the vector area (`frame_bytes`).
 pub(crate) fn uses_vectors(instructions: &[WideInstruction], world: &World<'_>) -> bool {
-    instructions.iter().enumerate().any(|(pc, &instruction)| match Step::of(instruction.op(), instruction.imm()) {
-        Some(Step::Simd(_)) => true,
-        Some(Step::Instance(step)) => {
-            (step == Instance::Move && (world.vector_move)(pc))
-                || (step.constant_registers(instruction).is_some() && (world.vector_constant)(instruction.constant_index()).is_some())
+    instructions.iter().enumerate().any(|(pc, &instruction)| {
+        match Step::of(instruction.op(), instruction.imm()) {
+            Some(Step::Simd(_)) => true,
+            Some(Step::Instance(step)) => {
+                (step == Instance::Move && (world.vector_move)(pc))
+                    || (step.constant_registers(instruction).is_some()
+                        && (world.vector_constant)(instruction.constant_index()).is_some())
+            }
+            _ => wasm_stitch_simd_more::is_vector_load(instruction),
         }
-        _ => wasm_stitch_simd_more::is_vector_load(instruction),
     })
 }
 

@@ -1,4 +1,4 @@
-use super::wtf16::{str_text_hash, TextHash, Units};
+use super::wtf16::{TextHash, Units, str_text_hash};
 use super::*;
 
 impl Vm {
@@ -19,7 +19,10 @@ impl Vm {
     pub(super) fn intern_dynamic_value(&mut self, text: JsString) -> Value {
         let hash = text.units().text_hash();
         if let Some(value) = self.dynamic_string(hash)
-            && self.heap.string(value).is_some_and(|candidate| candidate == &text)
+            && self
+                .heap
+                .string(value)
+                .is_some_and(|candidate| candidate == &text)
         {
             #[cfg(feature = "profile-aggregate")]
             self.profile.dynamic_string(true);
@@ -30,7 +33,10 @@ impl Vm {
 
     /// The live interned string last made with text hash `hash`.
     fn dynamic_string(&self, hash: TextHash) -> Option<Value> {
-        self.dynamic_strings.as_ref()?.get(&u64::from(hash)).copied()
+        self.dynamic_strings
+            .as_ref()?
+            .get(&u64::from(hash))
+            .copied()
     }
 
     /// Allocates and interns `text`, whose text hash is `hash`; the record keeps the hash

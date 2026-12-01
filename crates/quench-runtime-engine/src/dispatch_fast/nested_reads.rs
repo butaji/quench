@@ -9,8 +9,15 @@ const NESTED_BASE_SHIFT: u32 = 48;
 /// The intrinsic geometry getter's value of `atom` on `base` (`Vm::typed_array_geometry_read`)
 /// for a geometry name (`AtomClass::VIRTUAL_FIELD`); `None` for any other read.
 #[inline(always)]
-pub(super) fn geometry_read_in_lane(vm: &mut Vm, base: Value, atom: quench_runtime::bytecode::Atom) -> Option<Value> {
-    if !vm.atom_class(atom).contains(quench_runtime::vm::object::AtomClass::VIRTUAL_FIELD) {
+pub(super) fn geometry_read_in_lane(
+    vm: &mut Vm,
+    base: Value,
+    atom: quench_runtime::bytecode::Atom,
+) -> Option<Value> {
+    if !vm
+        .atom_class(atom)
+        .contains(quench_runtime::vm::object::AtomClass::VIRTUAL_FIELD)
+    {
         return None;
     }
     vm.typed_array_geometry_read(base, atom)
@@ -37,11 +44,15 @@ pub(super) fn field_site_tier_in_lane(
         // (`Vm::reads_function_info`); only an array's own `length` needs no preparing.
         let nested_own = code.field_sites.get(i.imm() as usize).is_some_and(|site| {
             !vm.reads_function_info(site.first.0)
-                && site.second.is_none_or(|(atom, _)| {
-                    atom == vm.length_atom || !vm.reads_function_info(atom)
-                })
+                && site
+                    .second
+                    .is_none_or(|(atom, _)| atom == vm.length_atom || !vm.reads_function_info(atom))
         });
-        if nested_own { FieldSiteTier::Nested } else { FieldSiteTier::General }
+        if nested_own {
+            FieldSiteTier::Nested
+        } else {
+            FieldSiteTier::General
+        }
     } else {
         // The entry tiers come from one cache index (`Vm::field_site_tier`), not one lookup per
         // predicate, since a held or inherited local read classifies its site on every read.
@@ -61,14 +72,20 @@ pub(super) fn field_site_tier_in_lane(
 /// # Safety
 /// `cx` is the running lane's context and `i` the nested record at `ip`.
 #[inline(always)]
-pub(super) unsafe fn lane_nested_value(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Value> {
+pub(super) unsafe fn lane_nested_value(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> Option<Value> {
     // SAFETY: the context's program outlives the lane run; a nested record names its site.
     let code = unsafe { &*(*cx).code };
     let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
     match unsafe { lane_nested_hinted_first(cx, r, i, site) } {
         Some(first) => {
             let vm = unsafe { vm(cx) };
-            nested_last_step(vm, code, site, first).or_else(|| lane_nested_second_value(vm, code, site, first))
+            nested_last_step(vm, code, site, first)
+                .or_else(|| lane_nested_second_value(vm, code, site, first))
         }
         None => unsafe { nested_polymorphic_value_in_lane(cx, r, ip) },
     }
@@ -108,7 +125,9 @@ pub(super) fn lane_nested_second_value(
     first: Value,
 ) -> Option<Value> {
     match site.second {
-        Some((atom, cache)) if atom != vm.length_atom => vm.megamorphic_field_hit(code, first, atom, cache),
+        Some((atom, cache)) if atom != vm.length_atom => {
+            vm.megamorphic_field_hit(code, first, atom, cache)
+        }
         _ => None,
     }
 }
@@ -123,7 +142,11 @@ pub(super) fn lane_nested_second_value(
 /// # Safety
 /// As for `lane_nested_value`.
 #[inline(never)]
-pub(super) unsafe fn nested_polymorphic_value_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip) -> Option<Value> {
+pub(super) unsafe fn nested_polymorphic_value_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+) -> Option<Value> {
     // SAFETY: the context's program outlives the lane run; a nested record names its site.
     let code = unsafe { &*(*cx).code };
     let site = unsafe { code.field_sites.get_unchecked((*ip).imm() as usize) };
@@ -172,7 +195,12 @@ pub(crate) fn nested_own_field_hit(
 /// The census of a nested pair read: its attempt, whether its first step hit (a miss of the chain
 /// reads the first step alone to attribute it) and whether both did.
 #[cfg(feature = "profile-field-primitives")]
-pub(super) fn pair_census(vm: &mut Vm, code: &ResidualProgram, (first, base): (u16, Value), hit: bool) {
+pub(super) fn pair_census(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    (first, base): (u16, Value),
+    hit: bool,
+) {
     use quench_runtime::profile::field_primitives::Path;
     vm.profile.field_primitives.hit(Path::NestedOwnPairAttempt);
     if hit || vm.primary_own_field_hit(code, base, first).is_some() {
@@ -198,7 +226,11 @@ pub(super) fn nested_last_step(
         Some((_, cache)) => {
             let value = vm.primary_own_field_hit(code, first, cache);
             #[cfg(feature = "profile-field-primitives")]
-            if value.is_some() { vm.profile.field_primitives.hit(quench_runtime::profile::field_primitives::Path::NestedOwnPairHit); }
+            if value.is_some() {
+                vm.profile
+                    .field_primitives
+                    .hit(quench_runtime::profile::field_primitives::Path::NestedOwnPairHit);
+            }
             value
         }
     }
@@ -210,10 +242,11 @@ pub(super) fn nested_last_step(
 pub(super) fn own_length(vm: &Vm, object: Value) -> Option<Value> {
     // The staged row answers either by the value's tag; a form it leaves is read through the
     // string's units, or the array's record.
-    vm.length_value(object).or_else(|| match vm.heap_reads().string(object) {
-        Some(text) => Some(Value::length(text.len())),
-        None => vm.array_length_field(object, vm.length_atom),
-    })
+    vm.length_value(object)
+        .or_else(|| match vm.heap_reads().string(object) {
+            Some(text) => Some(Value::length(text.len())),
+            None => vm.array_length_field(object, vm.length_atom),
+        })
 }
 
 /// Requickens the nested read at `ip` to the formed instance its two hops' layouts name: the record's hint
@@ -224,28 +257,52 @@ pub(super) fn own_length(vm: &Vm, object: Value) -> Option<Value> {
 /// # Safety
 /// `cx` is the running lane's context and `i` a nested record of it naming its site, which `lane_nested_value`
 /// has just read.
-pub(super) unsafe fn requicken_nested(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) {
+pub(super) unsafe fn requicken_nested(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) {
     // SAFETY: the context's program outlives the lane run; a nested record names its site.
     let code = unsafe { &*(*cx).code };
     let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
-    let Some((_, cache)) = site.second else { return };
-    let Some(first) = (unsafe { lane_nested_hinted_first(cx, r, i, site) }) else { return };
+    let Some((_, cache)) = site.second else {
+        return;
+    };
+    let Some(first) = (unsafe { lane_nested_hinted_first(cx, r, i, site) }) else {
+        return;
+    };
     let machine = unsafe { vm(cx) };
     let entry = machine.field_cache_entry(cache);
     let hint = i.field_hint();
-    let Some(record) = machine.heap_reads().record_object_value(first) else { return };
-    if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER || entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
-        || entry.receiver != record.exact_shape() {
+    let Some(record) = machine.heap_reads().record_object_value(first) else {
+        return;
+    };
+    if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER
+        || entry.holder != quench_runtime::vm::NO_FIELD_HOLDER
+        || entry.receiver != record.exact_shape()
+    {
         return;
     }
     // Each hop's class is its object's layout's (a flat run of tagged words or packed inline values,
     // `nested_hop_class`), whose words the row then reads with no decode (`own_site_decodes`).
-    let Some(base) = (unsafe { field_base_in_lane(cx, r, site.base) }) else { return };
-    let Some(base_record) = machine.heap_reads().record_object_value(base) else { return };
+    let Some(base) = (unsafe { field_base_in_lane(cx, r, site.base) }) else {
+        return;
+    };
+    let Some(base_record) = machine.heap_reads().record_object_value(base) else {
+        return;
+    };
     let second_layout = record.layout_id();
-    let (Some(first_class), Some(second_class)) = (nested_hop_class(base_record.layout_id()), nested_hop_class(second_layout)) else { return };
+    let (Some(first_class), Some(second_class)) = (
+        nested_hop_class(base_record.layout_id()),
+        nested_hop_class(second_layout),
+    ) else {
+        return;
+    };
     // A loop header keeps its site in the record, and a header's `mode` is the loop's: it keeps the generic row.
-    if holds_loop_site(ip) { return; }
+    if holds_loop_site(ip) {
+        return;
+    }
     // The formed row reads its second hop and base from the record (`nested_mode`), not from the site
     // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
@@ -255,12 +312,22 @@ pub(super) unsafe fn requicken_nested(cx: *mut LaneContext, r: Registers, ip: Ip
 
 /// The `mode` word of a formed nested record: the intermediate object's layout id (bits 0..32) and its slot
 /// (32..48), and the site's base (48..64), which the formed row reads with no site or cache lookup.
-pub(super) const fn nested_mode(layout: u32, slot: u16, base: quench_runtime::bytecode::FieldBase) -> u64 {
+pub(super) const fn nested_mode(
+    layout: u32,
+    slot: u16,
+    base: quench_runtime::bytecode::FieldBase,
+) -> u64 {
     layout as u64 | (slot as u64) << NESTED_SLOT_SHIFT | (base.0 as u64) << NESTED_BASE_SHIFT
 }
 
 /// The second hop and base `nested_mode` packed.
 #[inline(always)]
-pub(crate) const fn nested_mode_parts(mode: u64) -> (u32, u16, quench_runtime::bytecode::FieldBase) {
-    (mode as u32, (mode >> NESTED_SLOT_SHIFT) as u16, quench_runtime::bytecode::FieldBase((mode >> NESTED_BASE_SHIFT) as u16))
+pub(crate) const fn nested_mode_parts(
+    mode: u64,
+) -> (u32, u16, quench_runtime::bytecode::FieldBase) {
+    (
+        mode as u32,
+        (mode >> NESTED_SLOT_SHIFT) as u16,
+        quench_runtime::bytecode::FieldBase((mode >> NESTED_BASE_SHIFT) as u16),
+    )
 }

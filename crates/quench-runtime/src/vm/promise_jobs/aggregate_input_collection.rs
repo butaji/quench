@@ -56,7 +56,8 @@ impl Vm {
                     let object = self.heap.root_value(source).unwrap();
                     let name = self.heap.root_value(key).unwrap();
                     let descriptor = self.object_get_own_property_descriptor(p, &[object, name])?;
-                    if descriptor.is_undefined() || !self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)
+                    if descriptor.is_undefined()
+                        || !self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)
                     {
                         continue;
                     }

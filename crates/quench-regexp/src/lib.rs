@@ -4,15 +4,12 @@
 //! guarded compiled backend is retained for supported patterns, with the
 //! repository-owned matcher as the complete semantic fallback.
 
-use std::{
-    cell::OnceCell,
-    ops::Range,
-};
+use std::{cell::OnceCell, ops::Range};
 
-use oxc::regular_expression::{ast, LiteralParser, Options};
+use oxc::regular_expression::{LiteralParser, Options, ast};
 
-pub mod backtrack;
 mod ascii_search;
+pub mod backtrack;
 mod emoji_zwj;
 mod range_search;
 pub use range_search::{LiteralMatches, RangeSearcher};
@@ -81,8 +78,16 @@ impl From<&str> for Flags {
 impl Flags {
     /// The flags as one byte, which an ahead search's key holds (`backtrack::native::AheadKey`).
     pub fn bits(self) -> u8 {
-        [self.ignore_case, self.multiline, self.dot_all, self.unicode, self.unicode_sets].iter().enumerate()
-            .fold(0, |bits, (bit, set)| bits | u8::from(*set) << bit)
+        [
+            self.ignore_case,
+            self.multiline,
+            self.dot_all,
+            self.unicode,
+            self.unicode_sets,
+        ]
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (bit, set)| bits | u8::from(*set) << bit)
     }
 }
 
@@ -168,8 +173,8 @@ enum Expr {
 
 pub use backtrack::Assertion;
 // The projection seal, which the rows' stages name as `crate::projection` in every build that mounts them.
-use quench_stack::projection;
 use backtrack::{FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
+use quench_stack::projection;
 #[derive(Clone, Copy)]
 enum Lookaround {
     Ahead,
@@ -293,7 +298,10 @@ fn has_backreference(expr: &Expr) -> bool {
     match expr {
         Expr::Literal(_) | Expr::Dot | Expr::Class(_) | Expr::Assertion(_) => false,
         Expr::Sequence(parts) | Expr::Alternation(parts) => parts.iter().any(has_backreference),
-        Expr::Capture { body, .. } | Expr::Mode { body, .. } | Expr::Repeat { body, .. } | Expr::Lookaround { body, .. } => has_backreference(body),
+        Expr::Capture { body, .. }
+        | Expr::Mode { body, .. }
+        | Expr::Repeat { body, .. }
+        | Expr::Lookaround { body, .. } => has_backreference(body),
         Expr::Backreference(_) => true,
     }
 }
@@ -305,9 +313,27 @@ fn without_captures(expr: &Expr) -> Expr {
         Expr::Sequence(parts) => Expr::Sequence(parts.iter().map(without_captures).collect()),
         Expr::Alternation(parts) => Expr::Alternation(parts.iter().map(without_captures).collect()),
         Expr::Capture { body, .. } => without_captures(body),
-        Expr::Repeat { body, min, max, greedy, .. } => Expr::Repeat { body: Box::new(without_captures(body)), min: *min, max: *max, greedy: *greedy, captures: Box::new([]) },
-        Expr::Lookaround { kind, body } => Expr::Lookaround { kind: *kind, body: Box::new(without_captures(body)) },
-        Expr::Mode { body, flags } => Expr::Mode { body: Box::new(without_captures(body)), flags: *flags },
+        Expr::Repeat {
+            body,
+            min,
+            max,
+            greedy,
+            ..
+        } => Expr::Repeat {
+            body: Box::new(without_captures(body)),
+            min: *min,
+            max: *max,
+            greedy: *greedy,
+            captures: Box::new([]),
+        },
+        Expr::Lookaround { kind, body } => Expr::Lookaround {
+            kind: *kind,
+            body: Box::new(without_captures(body)),
+        },
+        Expr::Mode { body, flags } => Expr::Mode {
+            body: Box::new(without_captures(body)),
+            flags: *flags,
+        },
         other => other.clone(),
     }
 }
@@ -345,28 +371,45 @@ impl CompleteMatcher {
     /// `required_wide`, built on first use.
     fn required_wide(&self) -> Option<&LiteralFinder> {
         self.required_wide
-            .get_or_init(|| code_unit_bytes(&self.required_literal).map(|bytes| literal_finder(&bytes)))
+            .get_or_init(|| {
+                code_unit_bytes(&self.required_literal).map(|bytes| literal_finder(&bytes))
+            })
             .as_ref()
     }
 
     /// Lowers a parsed pattern whose capture names are `names`.
     fn lower(pattern: &ast::Pattern<'_>, source: &str, names: &[String], flags: Flags) -> Self {
         let program = lower_tree(pattern, source, names);
-        let backtracking = backtrack::Program::compile(&program, flags, names.len()).expect("every pattern compiles to the VM");
-        let bounds = (!names.is_empty() && !has_backreference(&program))
-            .then(|| backtrack::Program::compile(&without_captures(&program), flags, 0).expect("every pattern compiles to the VM"));
-        let RequiredLiteral { units: required_literal, reach: literal_reach } = required_literal(&program, flags);
+        let backtracking = backtrack::Program::compile(&program, flags, names.len())
+            .expect("every pattern compiles to the VM");
+        let bounds = (!names.is_empty() && !has_backreference(&program)).then(|| {
+            backtrack::Program::compile(&without_captures(&program), flags, 0)
+                .expect("every pattern compiles to the VM")
+        });
+        let RequiredLiteral {
+            units: required_literal,
+            reach: literal_reach,
+        } = required_literal(&program, flags);
         // A program that starts every ASCII search at its prefix finds the same literal
         // there, so the run's own search answers a subject without it; an anchored one tries
         // a single position, which costs less than scanning the subject for the literal.
         let required_bytes = (!required_literal.is_empty()
-            && required_literal.iter().all(|unit| *unit <= u32::from(ASCII_MAX)))
-        .then(|| required_literal.iter().map(|unit| *unit as u8).collect::<Vec<_>>())
+            && required_literal
+                .iter()
+                .all(|unit| *unit <= u32::from(ASCII_MAX)))
+        .then(|| {
+            required_literal
+                .iter()
+                .map(|unit| *unit as u8)
+                .collect::<Vec<_>>()
+        })
         .filter(|bytes| !(backtracking.searches_prefix(bytes) || backtracking.anchored_at_start()))
         .map(|bytes| literal_finder(&bytes));
         // An ahead image's searches of the pattern, where it holds them (`backtrack::native::register_ahead`).
         backtracking.adopt_ahead((source.into(), flags.bits(), false));
-        if let Some(bounds) = &bounds { bounds.adopt_ahead((source.into(), flags.bits(), true)); }
+        if let Some(bounds) = &bounds {
+            bounds.adopt_ahead((source.into(), flags.bits(), true));
+        }
         let min_length = min_length(&program);
         let empty_everywhere = empty_everywhere(&program);
         let literal_run = range_search::LiteralRun::of(&program, &required_literal);
@@ -435,7 +478,12 @@ impl Regex {
         // RegExp, static x86_64, 2026-10-18: max RSS 9544 -> 8660 KiB and Score 869 -> 971
         // without them; up to 5 MiB more on the npm top 300), so they were removed.
         let complete = OnceCell::new();
-        let _ = complete.set(CompleteMatcher::lower(&parsed, &normalized_source, &names, flags));
+        let _ = complete.set(CompleteMatcher::lower(
+            &parsed,
+            &normalized_source,
+            &names,
+            flags,
+        ));
         Ok(Self {
             complete,
             source: normalized_source.as_ref().into(),
@@ -451,8 +499,10 @@ impl Regex {
     pub fn ahead_plans(&self) -> Vec<(backtrack::native::AheadKey, backtrack::native::NativePlan)> {
         let complete = self.complete();
         let key = |bounds| (self.source.clone(), self.flags.bits(), bounds);
-        std::iter::once((false, &complete.backtracking)).chain(complete.bounds.as_ref().map(|bounds| (true, bounds)))
-            .filter_map(|(bounds, program)| program.ahead_plan().map(|plan| (key(bounds), plan))).collect()
+        std::iter::once((false, &complete.backtracking))
+            .chain(complete.bounds.as_ref().map(|bounds| (true, bounds)))
+            .filter_map(|(bounds, program)| program.ahead_plan().map(|plan| (key(bounds), plan)))
+            .collect()
     }
 
     /// The repository matcher, lowered from the kept source on first use.
@@ -465,7 +515,13 @@ impl Regex {
     /// there. The
     /// complete matcher's facts are lowered once per pattern on first use, even for a
     /// pattern the automata backend matches.
-    pub fn excludes_search(&self, length: usize, start: usize, sticky: bool, first: impl FnOnce() -> Option<u16>) -> bool {
+    pub fn excludes_search(
+        &self,
+        length: usize,
+        start: usize,
+        sticky: bool,
+        first: impl FnOnce() -> Option<u16>,
+    ) -> bool {
         let complete = self.complete();
         if length.saturating_sub(start) < complete.min_length {
             return true;
@@ -495,9 +551,14 @@ impl Regex {
     fn with_parsed_source<R>(&self, lower: impl FnOnce(&ast::Pattern<'_>) -> R) -> R {
         let allocator = oxc::allocator::Allocator::default();
         let flags_text = flag_text(self.flags);
-        let parsed = LiteralParser::new(&allocator, &self.source, Some(&flags_text), Options::default())
-            .parse()
-            .expect("a constructed pattern parses again");
+        let parsed = LiteralParser::new(
+            &allocator,
+            &self.source,
+            Some(&flags_text),
+            Options::default(),
+        )
+        .parse()
+        .expect("a constructed pattern parses again");
         lower(&parsed)
     }
 
@@ -515,13 +576,17 @@ impl Regex {
             return Matches { item: None };
         }
         let units = units_from_str(text, self.flags.unicode || self.flags.unicode_sets);
-        Matches { item: self.find_units(&units, first_unit_at(&units, start), false) }
+        Matches {
+            item: self.find_units(&units, first_unit_at(&units, start), false),
+        }
     }
 
     /// Matches against a subject whose ASCII bytes were prepared once, so repeated matches
     /// over the same text do not rescan and recopy it.
     pub fn find_in_subject(&self, subject: &Subject, start: usize) -> Matches {
-        Matches { item: self.subject_find(subject, start, false, true) }
+        Matches {
+            item: self.subject_find(subject, start, false, true),
+        }
     }
 
     /// The match that starts exactly at `start`, as a sticky (`y`) search requires, or in
@@ -529,18 +594,32 @@ impl Regex {
     /// (`first_unit_at`). Only that position is tried, so a failing sticky match costs no
     /// scan of the rest of the text.
     pub fn find_sticky_in_subject(&self, subject: &Subject, start: usize) -> Matches {
-        Matches { item: self.subject_find(subject, start, true, true) }
+        Matches {
+            item: self.subject_find(subject, start, true, true),
+        }
     }
 
     /// The range of the next match in `subject` (only at `start` when `sticky`), for callers
     /// that observe no captures: the VM collects none.
-    pub fn find_range_in_subject(&self, subject: &Subject, start: usize, sticky: bool) -> Option<Range<usize>> {
-        self.subject_find(subject, start, sticky, false).map(|matched| matched.range)
+    pub fn find_range_in_subject(
+        &self,
+        subject: &Subject,
+        start: usize,
+        sticky: bool,
+    ) -> Option<Range<usize>> {
+        self.subject_find(subject, start, sticky, false)
+            .map(|matched| matched.range)
     }
 
     /// The match the VM finds in `subject` from `start` (only at `start` when `sticky`),
     /// with its captures where `captures` asks for them.
-    fn subject_find(&self, subject: &Subject, start: usize, sticky: bool, captures: bool) -> Option<Match> {
+    fn subject_find(
+        &self,
+        subject: &Subject,
+        start: usize,
+        sticky: bool,
+        captures: bool,
+    ) -> Option<Match> {
         if start > subject.len() {
             return None;
         }
@@ -556,11 +635,16 @@ impl Regex {
             // Outside unicode mode a code unit is a pattern unit: no decoding, and
             // positions are offsets.
             if complete.prefilter_rejects(sticky, |complete| {
-                complete.required_wide().is_some_and(|literal| contains_code_unit_bytes(&units[start..], literal.as_ref()))
+                complete.required_wide().is_some_and(|literal| {
+                    contains_code_unit_bytes(&units[start..], literal.as_ref())
+                })
             }) {
                 return None;
             }
-            return complete.backtracking.find(units, start, sticky, captures).map(|found| self.offset_match(found, captures));
+            return complete
+                .backtracking
+                .find(units, start, sticky, captures)
+                .map(|found| self.offset_match(found, captures));
         }
         let units = subject.decoded(unicode);
         self.find_units(units, first_unit_at(units, start), sticky)
@@ -569,8 +653,16 @@ impl Regex {
     /// The match `found` over a subject whose positions are its offsets, with its group
     /// names where its `captures` were collected.
     fn offset_match(&self, found: backtrack::Found, captures: bool) -> Match {
-        let named = if captures { self.names_for_match() } else { Vec::new() };
-        Match { range: found.start..found.end, captures: found.captures, named }
+        let named = if captures {
+            self.names_for_match()
+        } else {
+            Vec::new()
+        };
+        Match {
+            range: found.start..found.end,
+            captures: found.captures,
+            named,
+        }
     }
 
     pub fn find_from_utf16(&self, input: &[u16], start: usize) -> Matches {
@@ -578,11 +670,15 @@ impl Regex {
             return Matches { item: None };
         }
         let units = units_from_utf16(input, self.flags.unicode || self.flags.unicode_sets);
-        Matches { item: self.find_units(&units, first_unit_at(&units, start), false) }
+        Matches {
+            item: self.find_units(&units, first_unit_at(&units, start), false),
+        }
     }
 
     pub fn find_range_from_utf16(&self, input: &[u16], start: usize) -> Option<Range<usize>> {
-        self.find_from_utf16(input, start).next().map(|matched| matched.range)
+        self.find_from_utf16(input, start)
+            .next()
+            .map(|matched| matched.range)
     }
 
     /// The match `golden_check` compares with the recorded answers.
@@ -595,7 +691,9 @@ impl Regex {
     /// positions and captures in UTF-16 offsets.
     fn find_units(&self, input: &[Unit], first: usize, sticky: bool) -> Option<Match> {
         let complete = self.complete();
-        if complete.prefilter_rejects(sticky, |complete| contains_literal(&input[first.min(input.len())..], &complete.required_literal)) {
+        if complete.prefilter_rejects(sticky, |complete| {
+            contains_literal(&input[first.min(input.len())..], &complete.required_literal)
+        }) {
             return None;
         }
         let found = complete.backtracking.find(input, first, sticky, true)?;
@@ -732,7 +830,6 @@ impl Subject {
         }
     }
 
-
     fn len(&self) -> usize {
         match &self.text {
             SubjectText::Ascii { range, .. } => range.len(),
@@ -773,7 +870,11 @@ impl Subject {
     }
 
     /// Whether this subject is the bytes `range` of the same ASCII storage as `text`.
-    pub fn is_ascii_text_of(&self, text: &std::rc::Rc<str>, range: &std::ops::Range<usize>) -> bool {
+    pub fn is_ascii_text_of(
+        &self,
+        text: &std::rc::Rc<str>,
+        range: &std::ops::Range<usize>,
+    ) -> bool {
         matches!(&self.text, SubjectText::Ascii { text: own, range: own_range }
             if std::rc::Rc::ptr_eq(own, text) && own_range == range)
     }
@@ -1066,8 +1167,12 @@ fn class_has_strings(class: &ClassExpr) -> bool {
 /// unbounded repeat of a consuming body, a backreference, or a class with string alternatives.
 fn max_length(expr: &Expr) -> Option<usize> {
     match expr {
-        Expr::Sequence(parts) => parts.iter().try_fold(0, |total: usize, part| total.checked_add(max_length(part)?)),
-        Expr::Alternation(branches) => branches.iter().try_fold(0, |most: usize, branch| Some(most.max(max_length(branch)?))),
+        Expr::Sequence(parts) => parts
+            .iter()
+            .try_fold(0, |total: usize, part| total.checked_add(max_length(part)?)),
+        Expr::Alternation(branches) => branches
+            .iter()
+            .try_fold(0, |most: usize, branch| Some(most.max(max_length(branch)?))),
         Expr::Literal(_) | Expr::Dot => Some(1),
         Expr::Class(class) => (!class_has_strings(class)).then_some(1),
         Expr::Capture { body, .. } | Expr::Mode { body, .. } => max_length(body),
@@ -1125,7 +1230,10 @@ impl LiteralWalk {
 
     /// Counts `width` more code points, `None` as unbounded.
     fn consume(&mut self, width: Option<usize>) {
-        self.consumed = self.consumed.zip(width).and_then(|(total, width)| total.checked_add(width));
+        self.consumed = self
+            .consumed
+            .zip(width)
+            .and_then(|(total, width)| total.checked_add(width));
     }
 
     /// Ends the run being read, keeping it as the best run where it is longer than the best.
@@ -1144,10 +1252,16 @@ fn required_literal(program: &Expr, flags: Flags) -> RequiredLiteral {
     if flags.ignore_case {
         return RequiredLiteral::default();
     }
-    let mut walk = LiteralWalk { consumed: Some(0), ..LiteralWalk::default() };
+    let mut walk = LiteralWalk {
+        consumed: Some(0),
+        ..LiteralWalk::default()
+    };
     walk.visit(program);
     walk.end_run();
-    RequiredLiteral { units: walk.best.into(), reach: walk.best_reach }
+    RequiredLiteral {
+        units: walk.best.into(),
+        reach: walk.best_reach,
+    }
 }
 
 /// The native-endian bytes of `literal`'s code units, which a search of a UTF-16 text's bytes
@@ -1542,8 +1656,12 @@ fn lower_class(class: &ast::CharacterClass<'_>, source: &str) -> ClassExpr {
 }
 
 fn legacy_class_control(contents: &[ast::CharacterClassContents<'_>], source: &str) -> Option<u32> {
-    let [ast::CharacterClassContents::Character(backslash), ast::CharacterClassContents::Character(control), ast::CharacterClassContents::Character(letter), ..] =
-        contents
+    let [
+        ast::CharacterClassContents::Character(backslash),
+        ast::CharacterClassContents::Character(control),
+        ast::CharacterClassContents::Character(letter),
+        ..,
+    ] = contents
     else {
         return None;
     };
@@ -1660,7 +1778,8 @@ fn class_item_widths(
             })
             .map_or_else(Vec::new, |_| vec![expected.len()]),
         ClassItem::Property { name, .. } if name == "Emoji_Keycap_Sequence" => {
-            let mut sequences: Vec<[u32; KEYCAP_SEQUENCE_UNITS]> = vec![[b'#' as u32, 0xFE0F, 0x20E3], [b'*' as u32, 0xFE0F, 0x20E3]];
+            let mut sequences: Vec<[u32; KEYCAP_SEQUENCE_UNITS]> =
+                vec![[b'#' as u32, 0xFE0F, 0x20E3], [b'*' as u32, 0xFE0F, 0x20E3]];
             sequences.extend((b'0'..=b'9').map(|digit| [u32::from(digit), 0xFE0F, 0x20E3]));
             sequences
                 .into_iter()
@@ -1810,8 +1929,12 @@ fn class_max_width(class: &ClassExpr) -> usize {
         .iter()
         .map(|item| match item {
             ClassItem::String(units) => units.len(),
-            ClassItem::Property { name, .. } if name == "Emoji_Keycap_Sequence" => KEYCAP_SEQUENCE_UNITS,
-            ClassItem::Property { name, .. } if is_string_property(name) => STRING_PROPERTY_MAX_UNITS,
+            ClassItem::Property { name, .. } if name == "Emoji_Keycap_Sequence" => {
+                KEYCAP_SEQUENCE_UNITS
+            }
+            ClassItem::Property { name, .. } if is_string_property(name) => {
+                STRING_PROPERTY_MAX_UNITS
+            }
             ClassItem::Nested(nested) => class_max_width(nested),
             _ => 1,
         })
@@ -1895,11 +2018,7 @@ fn class_matches(class: &ClassExpr, value: u32, ignore_case: bool, unicode: bool
                 && !class.items.iter().skip(1).any(item_matches)
         }
     };
-    if class.negative {
-        !matches
-    } else {
-        matches
-    }
+    if class.negative { !matches } else { matches }
 }
 
 const fn escape_matches(
@@ -2016,7 +2135,7 @@ enum PropertyMatcherKind {
 
 impl PropertyMatcher {
     pub fn matches(self, character: char) -> bool {
-        use icu_properties::{props, CodePointMapData};
+        use icu_properties::{CodePointMapData, props};
         match self.kind {
             PropertyMatcherKind::Any => true,
             PropertyMatcherKind::Assigned => {
@@ -2048,7 +2167,7 @@ fn binary_property_matches<P: icu_properties::props::BinaryProperty>(character: 
 }
 
 pub fn compile_property_matcher(name: &str, value: Option<&str>) -> Option<PropertyMatcher> {
-    use icu_properties::{props, PropertyParser};
+    use icu_properties::{PropertyParser, props};
     let new_script_ranges = value.and_then(|value| {
         NEW_UNICODE_SCRIPTS
             .iter()

@@ -1,10 +1,10 @@
 use super::*;
 
+mod array_literals;
+mod dense_storage;
+mod element;
 mod element_reads;
 mod element_writes;
-mod dense_storage;
-mod array_literals;
-mod element;
 mod keys;
 
 #[cfg(feature = "profile-aggregate")]
@@ -21,12 +21,19 @@ pub fn mutable_array_elements(
 ) -> &mut crate::heap::UniqueElements {
     if quench_runtime_trace_on() && elements.len() == TRACED_ARRAY_LENGTH {
         let caller = std::panic::Location::caller();
-        eprintln!("MUTABLE-ARRAY double={} at {}:{}", elements.is_double(), caller.file(), caller.line());
+        eprintln!(
+            "MUTABLE-ARRAY double={} at {}:{}",
+            elements.is_double(),
+            caller.file(),
+            caller.line()
+        );
     }
     elements.make_mut()
 }
 
-fn quench_runtime_trace_on() -> bool { crate::trace::Channel::JsJit.on() }
+fn quench_runtime_trace_on() -> bool {
+    crate::trace::Channel::JsJit.on()
+}
 
 /// `elements`' value at `index`, below its length, set in place where the backing takes it —
 /// a Number into a double one (`replace_in_place`), which keeps it double — and by a copy
@@ -40,7 +47,6 @@ pub fn set_dense_element(elements: &mut crate::heap::ArrayElements, index: usize
 }
 
 impl Vm {
-
     pub fn get_index(
         &mut self,
         p: &ResidualProgram,
@@ -70,7 +76,6 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.set_index_mode(p, object, key, value, false)
     }
-
 }
 
 #[cfg(test)]
@@ -82,9 +87,9 @@ mod tests {
     fn high_array_index_stays_out_of_dense_storage() {
         let mut vm = Vm::new(TestHost::default());
         let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Vm::empty_object(Value::NULL),
-                vec![],
-            ));
+            Vm::empty_object(Value::NULL),
+            vec![],
+        ));
         assert!(vm.set_array_element(array, 1_000_000, Value::TRUE));
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
@@ -122,9 +127,9 @@ mod tests {
     fn bounded_sparse_write_promotes_to_dense_storage() {
         let mut vm = Vm::new(TestHost::default());
         let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Vm::empty_object(Value::NULL),
-                Vec::new(),
-            ));
+            Vm::empty_object(Value::NULL),
+            Vec::new(),
+        ));
 
         assert!(vm.set_array_element(array, 2_048, Value::TRUE));
 
@@ -142,9 +147,9 @@ mod tests {
     fn shrinking_large_sparse_array_promotes_and_preserves_values() {
         let mut vm = Vm::new(TestHost::default());
         let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Vm::empty_object(Value::NULL),
-                Vec::new(),
-            ));
+            Vm::empty_object(Value::NULL),
+            Vec::new(),
+        ));
         vm.heap.sparse_set_length(array, 1_000_000);
         vm.heap.sparse_set(array, 3, Value::TRUE);
         vm.heap.sparse_set(array, 999_999, Value::FALSE);
@@ -166,9 +171,9 @@ mod tests {
         let program = crate::Engine::specialize("", "array-index-atoms.js").unwrap();
         let mut vm = Vm::new(TestHost::default());
         let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Vm::empty_object(Value::NULL),
-                Vec::new(),
-            ));
+            Vm::empty_object(Value::NULL),
+            Vec::new(),
+        ));
         let atom_count = vm.atom_sequence.len();
         vm.heap.retain_allocations_for_test();
         let cell_count = vm.heap.occupied_cell_count_for_test();
@@ -192,9 +197,9 @@ mod tests {
     fn deleting_an_uninterned_present_index_does_not_create_an_atom() {
         let mut vm = Vm::new(TestHost::default());
         let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                Vm::empty_object(Value::NULL),
-                vec![Value::FALSE; 1024],
-            ));
+            Vm::empty_object(Value::NULL),
+            vec![Value::FALSE; 1024],
+        ));
         let atom_count = vm.atom_sequence.len();
 
         assert_eq!(vm.delete_array_index(array, 1023), Value::TRUE);

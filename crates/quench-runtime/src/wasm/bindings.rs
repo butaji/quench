@@ -24,8 +24,13 @@ const BINDING_KIND_INSTANCE: usize = 6;
 pub enum WasmBindingType {
     Global(WasmType),
     /// A memory: its type, and whether code may address its bytes in place (`MemoryStorage::is_direct`).
-    Memory { ty: wasmparser::MemoryType, direct: bool },
-    Table { table64: bool },
+    Memory {
+        ty: wasmparser::MemoryType,
+        direct: bool,
+    },
+    Table {
+        table64: bool,
+    },
     /// Anything the plan reads nothing of (a data segment, an element, a tag, the instance, a function).
     Other,
 }
@@ -60,16 +65,34 @@ pub struct WasmLayout {
 
 impl WasmLayout {
     /// Each kind in slot order, with how it names a declaration.
-    const ORDER: [fn(usize) -> WasmBinding; 7] =
-        [WasmBinding::Global, WasmBinding::Memory, WasmBinding::Data, WasmBinding::Table, WasmBinding::Element, WasmBinding::Tag, |_| WasmBinding::Instance];
+    const ORDER: [fn(usize) -> WasmBinding; 7] = [
+        WasmBinding::Global,
+        WasmBinding::Memory,
+        WasmBinding::Data,
+        WasmBinding::Table,
+        WasmBinding::Element,
+        WasmBinding::Tag,
+        |_| WasmBinding::Instance,
+    ];
 
     fn counts(self) -> [usize; 7] {
-        [self.globals, self.memories, self.data, self.tables, self.elements, self.tags, 1]
+        [
+            self.globals,
+            self.memories,
+            self.data,
+            self.tables,
+            self.elements,
+            self.tags,
+            1,
+        ]
     }
 
     /// Every slot's binding, in slot order.
     pub fn bindings(self) -> impl Iterator<Item = WasmBinding> {
-        Self::ORDER.into_iter().zip(self.counts()).flat_map(|(kind, count)| (0..count).map(kind))
+        Self::ORDER
+            .into_iter()
+            .zip(self.counts())
+            .flat_map(|(kind, count)| (0..count).map(kind))
     }
 
     /// The environment slot of `binding`.
@@ -99,22 +122,33 @@ impl WasmModule {
             tables: &self.tables,
             elements: &self.elements,
             tags: &self.tags,
-        }.layout()
+        }
+        .layout()
     }
 
     /// The binding types of an instance of this module, by environment slot (`WasmLayout`). An
     /// imported memory or table has its declared type; a shared memory is direct only over a reservation
     /// (`addressable_in_place`), which no declaration promises.
     pub fn binding_types(&self) -> Vec<WasmBindingType> {
-        self.layout().bindings()
+        self.layout()
+            .bindings()
             .map(|binding| match binding {
-                WasmBinding::Global(index) => WasmGlobal::value_type(&self.globals, index).map_or(WasmBindingType::Other, WasmBindingType::Global),
+                WasmBinding::Global(index) => WasmGlobal::value_type(&self.globals, index)
+                    .map_or(WasmBindingType::Other, WasmBindingType::Global),
                 WasmBinding::Memory(index) => {
                     let ty = self.memories[index].ty;
-                    WasmBindingType::Memory { ty, direct: super::memory::addressable_in_place(ty.shared, false) }
+                    WasmBindingType::Memory {
+                        ty,
+                        direct: super::memory::addressable_in_place(ty.shared, false),
+                    }
                 }
-                WasmBinding::Table(index) => WasmBindingType::Table { table64: self.tables[index].ty.table64 },
-                WasmBinding::Data(_) | WasmBinding::Element(_) | WasmBinding::Tag(_) | WasmBinding::Instance => WasmBindingType::Other,
+                WasmBinding::Table(index) => WasmBindingType::Table {
+                    table64: self.tables[index].ty.table64,
+                },
+                WasmBinding::Data(_)
+                | WasmBinding::Element(_)
+                | WasmBinding::Tag(_)
+                | WasmBinding::Instance => WasmBindingType::Other,
             })
             .collect()
     }

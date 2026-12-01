@@ -20,8 +20,15 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
       print(result);
     "#;
     let program = Engine::specialize(source, "osr-captured-env-store-exit.js").unwrap();
-    let function_id = program.functions.iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "run"))
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "run")
+        })
         .unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -30,19 +37,38 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["4000"]);
-    let views = compiled.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap();
-    let osr = views.get(function_id).and_then(super::super::program_store::derived_lane_view).expect("loop lane view").osr_diagnostics();
-    let [site] = osr.sites.as_slice() else { panic!("one source loop, one OSR site: {osr:?}") };
-    assert!(!site.admitted && site.native_region_runs == 0, "every iteration leaves at the store: {site:?}");
-    assert_eq!(site.analysis_rejection, Some(crate::vm::engine_types::RegionRejection::UnsupportedInstruction(crate::bytecode::Op::StoreEnvLocal as u16)));
+    let views = compiled
+        .programs
+        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .unwrap();
+    let osr = views
+        .get(function_id)
+        .and_then(super::super::program_store::derived_lane_view)
+        .expect("loop lane view")
+        .osr_diagnostics();
+    let [site] = osr.sites.as_slice() else {
+        panic!("one source loop, one OSR site: {osr:?}")
+    };
+    assert!(
+        !site.admitted && site.native_region_runs == 0,
+        "every iteration leaves at the store: {site:?}"
+    );
+    assert_eq!(
+        site.analysis_rejection,
+        Some(
+            crate::vm::engine_types::RegionRejection::UnsupportedInstruction(
+                crate::bytecode::Op::StoreEnvLocal as u16
+            )
+        )
+    );
 }
 
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_nested_captured_store_loop_reaches_native_body() {
     for global in [false, true] {
-    for deep in [false, true] {
-    let source = r#"
+        for deep in [false, true] {
+            let source = r#"
         let mask=4;
         function Link(next,state){this.next=next;this.state=state;}
         Link.prototype.mark=function(){'use strict';this.state=this.state|mask;};
@@ -66,21 +92,38 @@ fn shared_nested_captured_store_loop_reaches_native_body() {
         walk(owner,2);
         print(owner.count+' '+a.state+' '+b.state+' '+(owner.current===b));
     "#;
-    let source = if deep { source.replace(
+            let source = if deep {
+                source.replace(
         "Link.prototype.mark=function(){'use strict';this.state=this.state|mask;};",
-        "Link.prototype.mark=function(){this.first();};\nLink.prototype.first=function(){this.second();};\nLink.prototype.second=function(){this.third();};\nLink.prototype.third=function(){'use strict';this.state=this.state|mask;};") }
-        else { source.to_owned() };
-    let source = if global { source.replace("let mask=4;", "var mask=4;") } else { source };
-    let program = Engine::specialize(&source, "nested-captured-store.js").unwrap();
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-    vm.set_memory_policy(crate::MemoryPolicy::Throughput);
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["10000 true 4 5", "10020 12 13", "true",
-        "10022 true 13", "true", "10023 1 true", "10025 31 31 true"]);
-    }
+        "Link.prototype.mark=function(){this.first();};\nLink.prototype.first=function(){this.second();};\nLink.prototype.second=function(){this.third();};\nLink.prototype.third=function(){'use strict';this.state=this.state|mask;};")
+            } else {
+                source.to_owned()
+            };
+            let source = if global {
+                source.replace("let mask=4;", "var mask=4;")
+            } else {
+                source
+            };
+            let program = Engine::specialize(&source, "nested-captured-store.js").unwrap();
+            let output = Rc::new(RefCell::new(Vec::new()));
+            let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
+            vm.set_memory_policy(crate::MemoryPolicy::Throughput);
+            vm.set_execution_mode(crate::ExecutionMode::Compiled);
+            vm.programs.enable_js_jit_diagnostics();
+            vm.execute(&program).unwrap();
+            assert_eq!(
+                output.borrow().as_slice(),
+                [
+                    "10000 true 4 5",
+                    "10020 12 13",
+                    "true",
+                    "10022 true 13",
+                    "true",
+                    "10023 1 true",
+                    "10025 31 31 true"
+                ]
+            );
+        }
     }
 }
 
@@ -101,20 +144,28 @@ fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
         print(captured);
     "#;
     for dynamic in [false, true] {
-    let source = if dynamic {
-        source.replace("function run(object)", "function run(object, other)")
-            .replace("object.captured = index;", "let target = (index & 1) ? object : other; target.captured = index;")
-            .replace("run(globalThis)", "run(globalThis, globalThis)")
-    } else { source.to_owned() };
-    let program = Engine::specialize(&source, "osr-capture-global-alias.js").unwrap();
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone())).execute(&program).unwrap();
-    assert_eq!(interpreted.borrow().as_slice(), ["4495502", "2999"]);
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
+        let source = if dynamic {
+            source
+                .replace("function run(object)", "function run(object, other)")
+                .replace(
+                    "object.captured = index;",
+                    "let target = (index & 1) ? object : other; target.captured = index;",
+                )
+                .replace("run(globalThis)", "run(globalThis, globalThis)")
+        } else {
+            source.to_owned()
+        };
+        let program = Engine::specialize(&source, "osr-capture-global-alias.js").unwrap();
+        let interpreted = Rc::new(RefCell::new(Vec::new()));
+        Vm::new(TestHost::writing_to(interpreted.clone()))
+            .execute(&program)
+            .unwrap();
+        assert_eq!(interpreted.borrow().as_slice(), ["4495502", "2999"]);
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        vm.set_execution_mode(crate::ExecutionMode::Compiled);
+        vm.execute(&program).unwrap();
+        assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
     }
 }
 
@@ -123,7 +174,8 @@ fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
 fn shared_osr_captured_array_replacement_preserves_reads_and_stores_after_gc() {
     for writing in [false, true] {
         let store = if writing { "values[0] = index;" } else { "" };
-        let source = format!(r#"
+        let source = format!(
+            r#"
             let values = [1];
             const original = values;
             function replace(index) {{
@@ -141,16 +193,27 @@ fn shared_osr_captured_array_replacement_preserves_reads_and_stores_after_gc() {
             print(run(replace));
             print(original[0]);
             print(values[0]);
-        "#);
+        "#
+        );
         let program = Engine::specialize(&source, "osr-captured-array-replacement.js").unwrap();
         let interpreted = Rc::new(RefCell::new(Vec::new()));
-        Vm::new(TestHost::writing_to(interpreted.clone()).with_test262()).execute(&program).unwrap();
-        let expected = if writing { ["4494009", "1500", "2999"] } else { ["11994", "1", "7"] };
+        Vm::new(TestHost::writing_to(interpreted.clone()).with_test262())
+            .execute(&program)
+            .unwrap();
+        let expected = if writing {
+            ["4494009", "1500", "2999"]
+        } else {
+            ["11994", "1", "7"]
+        };
         assert_eq!(interpreted.borrow().as_slice(), expected);
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
         vm.set_execution_mode(crate::ExecutionMode::Compiled);
         vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice(), "writing={writing}");
+        assert_eq!(
+            output.borrow().as_slice(),
+            interpreted.borrow().as_slice(),
+            "writing={writing}"
+        );
     }
 }

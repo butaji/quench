@@ -14,7 +14,10 @@
 //! clear_unread`): no code can read it, and its old value may be swept. An environment read
 //! whole that holds no projection is marked and traced as any other cell, without an entry.
 
-use super::{EnvironmentBindings, EnvironmentRecord, EnvironmentSlotState, EnvironmentSlots, FunctionKind, Heap, SlotUse};
+use super::{
+    EnvironmentBindings, EnvironmentRecord, EnvironmentSlotState, EnvironmentSlots, FunctionKind,
+    Heap, SlotUse,
+};
 use crate::bytecode::{Atom, ClosureReads, EnvironmentDemand};
 use crate::value::Value;
 use smallvec::SmallVec;
@@ -46,7 +49,12 @@ const FUNCTION_LESS_LAYER: u32 = u32::MAX;
 enum EnvironmentEdge {
     /// A closure of `function` in `program` reaches the environment `distance` activations
     /// out of its own.
-    Closure { environment: Value, program: u32, function: u32, distance: u32 },
+    Closure {
+        environment: Value,
+        program: u32,
+        function: u32,
+        distance: u32,
+    },
     /// A reader of the whole scope chain reaches the environment: a frame, another cell, or
     /// a closure its table does not describe.
     Whole { environment: Value },
@@ -83,7 +91,9 @@ struct SlotSet {
 
 impl SlotSet {
     fn new(slots: usize) -> Self {
-        Self { words: smallvec::smallvec![0; slots.div_ceil(u64::BITS as usize)] }
+        Self {
+            words: smallvec::smallvec![0; slots.div_ceil(u64::BITS as usize)],
+        }
     }
 
     fn contains(&self, slot: usize) -> bool {
@@ -152,7 +162,11 @@ impl PartialEnvironment {
     fn use_of(&self, slot: usize) -> SlotUse {
         if self.read.contains(slot) {
             SlotUse::Value
-        } else if self.initialization.as_ref().is_some_and(|set| set.contains(slot)) {
+        } else if self
+            .initialization
+            .as_ref()
+            .is_some_and(|set| set.contains(slot))
+        {
             SlotUse::Initialization
         } else {
             SlotUse::Unread
@@ -195,7 +209,6 @@ pub(crate) struct EnvironmentTrace<'s> {
     last_reads: Option<(u32, Option<&'s ClosureReads>)>,
 }
 
-
 impl<'s> EnvironmentTrace<'s> {
     /// A trace through `source` of what `reads` names.
     pub(crate) fn new(source: Option<&'s dyn ClosureReadSource>, reads: EnvironmentReads) -> Self {
@@ -219,7 +232,8 @@ impl<'s> EnvironmentTrace<'s> {
     fn insert(&mut self, index: u32, partial: PartialEnvironment) -> usize {
         let position = self.partial.len();
         self.partial.push(partial);
-        self.entries.insert(index, u32::try_from(position).expect("heap slots fit u32"));
+        self.entries
+            .insert(index, u32::try_from(position).expect("heap slots fit u32"));
         position
     }
 
@@ -239,10 +253,16 @@ impl<'s> EnvironmentTrace<'s> {
     }
 
     /// A function's edge to its closure environment `environment`.
-    pub(super) fn closure(&mut self, environment: Value, kind: &FunctionKind, work: &mut Vec<Value>) {
+    pub(super) fn closure(
+        &mut self,
+        environment: Value,
+        kind: &FunctionKind,
+        work: &mut Vec<Value>,
+    ) {
         match (self.source, kind) {
             (Some(_), FunctionKind::User(program, function))
-                if self.reads == EnvironmentReads::Closures && environment.direct_environment_index().is_some() =>
+                if self.reads == EnvironmentReads::Closures
+                    && environment.direct_environment_index().is_some() =>
             {
                 self.pending.push(EnvironmentEdge::Closure {
                     environment,
@@ -300,7 +320,10 @@ fn read_slot(
     match slots.state(usize::from(slot)) {
         Some(EnvironmentSlotState::Owned(value)) => work.push(value),
         Some(EnvironmentSlotState::Shared(owner)) => {
-            pending.push(EnvironmentEdge::Slot { environment: owner, slot });
+            pending.push(EnvironmentEdge::Slot {
+                environment: owner,
+                slot,
+            });
         }
         None => {}
     }
@@ -317,32 +340,58 @@ fn read_initialization(
     if partial.read_initialization(usize::from(slot), slots.len())
         && let Some(EnvironmentSlotState::Shared(owner)) = slots.state(usize::from(slot))
     {
-        pending.push(EnvironmentEdge::Initialization { environment: owner, slot });
+        pending.push(EnvironmentEdge::Initialization {
+            environment: owner,
+            slot,
+        });
     }
 }
 
 impl Heap {
     /// Follows the pending environment edges of `trace`, pushing the values they read onto
     /// `work`, with the environments read whole that need no entry.
-    pub(super) fn trace_environment_edges(&mut self, trace: &mut EnvironmentTrace<'_>, work: &mut Vec<Value>) {
+    pub(super) fn trace_environment_edges(
+        &mut self,
+        trace: &mut EnvironmentTrace<'_>,
+        work: &mut Vec<Value>,
+    ) {
         while let Some(edge) = trace.pending.pop() {
             self.trace_environment_edge(trace, edge, work);
         }
     }
 
-    fn trace_environment_edge(&mut self, trace: &mut EnvironmentTrace<'_>, edge: EnvironmentEdge, work: &mut Vec<Value>) {
+    fn trace_environment_edge(
+        &mut self,
+        trace: &mut EnvironmentTrace<'_>,
+        edge: EnvironmentEdge,
+        work: &mut Vec<Value>,
+    ) {
         let environment = edge.environment();
-        let Some(index) = environment.direct_environment_index().filter(|&index| self.environment_records.is_live(index)) else {
+        let Some(index) = environment
+            .direct_environment_index()
+            .filter(|&index| self.environment_records.is_live(index))
+        else {
             work.push(environment);
             return;
         };
         // SAFETY: live, so initialized; records never move while they live, and marking
         // writes only the space's mark words, apart from the record.
-        let EnvironmentRecord { parent, function, slots, scope } =
-            unsafe { &*std::ptr::from_ref(self.environment_records.get_live(index)) };
+        let EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            scope,
+        } = unsafe { &*std::ptr::from_ref(self.environment_records.get_live(index)) };
         let (parent, function, program) = (*parent, *function, scope.program());
-        if let EnvironmentEdge::Closure { program, function: closure, distance, .. } = edge
-            && (trace.entry(index).is_some_and(|entry| trace.partial[entry].whole)
+        if let EnvironmentEdge::Closure {
+            program,
+            function: closure,
+            distance,
+            ..
+        } = edge
+            && (trace
+                .entry(index)
+                .is_some_and(|entry| trace.partial[entry].whole)
                 || !trace.followed.insert((index, program, closure, distance)))
         {
             return;
@@ -351,10 +400,16 @@ impl Heap {
         // names when the environment is the activation the table expects there, its chain
         // whole otherwise. A function-less layer passes the edge on, as captures pass it.
         let demand = match edge {
-            EnvironmentEdge::Closure { program: closure_program, function: closure, distance, .. }
-                if function != FUNCTION_LESS_LAYER =>
-            {
-                match trace.closure_reads(closure_program).map(|reads| reads.demand(closure, distance)) {
+            EnvironmentEdge::Closure {
+                program: closure_program,
+                function: closure,
+                distance,
+                ..
+            } if function != FUNCTION_LESS_LAYER => {
+                match trace
+                    .closure_reads(closure_program)
+                    .map(|reads| reads.demand(closure, distance))
+                {
                     Some(demand @ EnvironmentDemand::Slots { owner, .. })
                         if owner == function && program == Some(closure_program) =>
                     {
@@ -380,12 +435,24 @@ impl Heap {
                 // names stay allocated, and `with` objects and dynamic bindings other than the
                 // lexical `this` stay traced. Closure and whole edges go on to the parent.
                 let records = &self.environment_records;
-                let unmarked = |value: Value| value.direct_environment_index().is_some_and(|index| !records.is_marked(index));
-                if !matches!(edge, EnvironmentEdge::Closure { .. } | EnvironmentEdge::Whole { .. }) && unmarked(parent) {
-                    trace.pending.push(EnvironmentEdge::Keep { environment: parent });
+                let unmarked = |value: Value| {
+                    value
+                        .direct_environment_index()
+                        .is_some_and(|index| !records.is_marked(index))
+                };
+                if !matches!(
+                    edge,
+                    EnvironmentEdge::Closure { .. } | EnvironmentEdge::Whole { .. }
+                ) && unmarked(parent)
+                {
+                    trace.pending.push(EnvironmentEdge::Keep {
+                        environment: parent,
+                    });
                 }
                 if let Some(owner) = slots.default_owner().filter(|owner| unmarked(*owner)) {
-                    trace.pending.push(EnvironmentEdge::Keep { environment: owner });
+                    trace
+                        .pending
+                        .push(EnvironmentEdge::Keep { environment: owner });
                 }
                 match scope.dynamic_bindings() {
                     EnvironmentBindings::Owned(bindings) => work.extend(
@@ -396,7 +463,9 @@ impl Heap {
                     ),
                     EnvironmentBindings::Shared(owner) => {
                         if unmarked(*owner) {
-                            trace.pending.push(EnvironmentEdge::Keep { environment: *owner });
+                            trace.pending.push(EnvironmentEdge::Keep {
+                                environment: *owner,
+                            });
                         }
                     }
                 }
@@ -408,7 +477,12 @@ impl Heap {
         let pending = &mut trace.pending;
         let has_parent = parent.direct_environment_index().is_some();
         let read_lexical_this = match edge {
-            EnvironmentEdge::Closure { program, function: closure, distance, .. } => {
+            EnvironmentEdge::Closure {
+                program,
+                function: closure,
+                distance,
+                ..
+            } => {
                 let walked = match demand {
                     Some(demand @ EnvironmentDemand::Slots { .. }) => demand.slot_count(),
                     _ => slots.len(),
@@ -439,7 +513,12 @@ impl Heap {
                             read_slot(slots, partial, slot, work, pending);
                         }
                         if has_parent {
-                            pending.push(EnvironmentEdge::Closure { environment: parent, program, function: closure, distance });
+                            pending.push(EnvironmentEdge::Closure {
+                                environment: parent,
+                                program,
+                                function: closure,
+                                distance,
+                            });
                         }
                         true
                     }
@@ -453,7 +532,9 @@ impl Heap {
                 let mut read = |slot: u16| {
                     // A projection's reads go through it, and its stores check only that it
                     // is initialized.
-                    if program.is_some_and(|program| source.slot_is_projection(program, function, slot)) {
+                    if program
+                        .is_some_and(|program| source.slot_is_projection(program, function, slot))
+                    {
                         read_initialization(slots, partial, slot, pending);
                     } else {
                         read_slot(slots, partial, slot, work, pending);
@@ -467,7 +548,10 @@ impl Heap {
                     // copies list (playwright, npm lane 2026-10-27: 198K binary searches and
                     // as many slot edges, 6% of the run).
                     Some(owner) => {
-                        for slot in slots.sparse_indexes().filter_map(|slot| u16::try_from(slot).ok()) {
+                        for slot in slots
+                            .sparse_indexes()
+                            .filter_map(|slot| u16::try_from(slot).ok())
+                        {
                             read(slot);
                         }
                         pending.push(EnvironmentEdge::Whole { environment: owner });
@@ -503,7 +587,9 @@ impl Heap {
                         .map(|(_, value)| *value),
                 ),
                 EnvironmentBindings::Shared(owner) => {
-                    pending.push(EnvironmentEdge::LexicalThis { environment: *owner });
+                    pending.push(EnvironmentEdge::LexicalThis {
+                        environment: *owner,
+                    });
                 }
             }
         }
@@ -519,7 +605,8 @@ impl Heap {
             }
             // SAFETY: live, so initialized; `&mut self` is exclusive, and clearing reads
             // writes no reference.
-            let EnvironmentRecord { slots, scope, .. } = unsafe { self.environment_records.get_live_mut_unbarriered(index) };
+            let EnvironmentRecord { slots, scope, .. } =
+                unsafe { self.environment_records.get_live_mut_unbarriered(index) };
             slots.clear_unread(|slot| partial.use_of(slot));
             if partial.lexical_this {
                 continue;

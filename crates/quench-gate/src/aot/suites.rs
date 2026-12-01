@@ -2,7 +2,10 @@
 //! their AOT option. Each pass count is held to its ratchet (`aot-test262.txt`, `aot-wasm.txt`):
 //! a count below its ratchet fails; a higher one raises the ratchet.
 
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use super::fresh;
 use crate::{
@@ -39,16 +42,25 @@ fn report_path(config: &Config, name: &str) -> PathBuf {
 /// The `passed` count of a runner's JSON report. A failing runner's exit status is not a failure:
 /// its report says what passed.
 fn passed(report: &Path) -> Result<u64, String> {
-    let text = fs::read_to_string(report).map_err(|error| format!("{}: {error}", report.display()))?;
-    let json: serde_json::Value = serde_json::from_str(&text).map_err(|error| format!("{}: {error}", report.display()))?;
-    json[PASSED_KEY].as_u64().ok_or_else(|| format!("{}: no `{PASSED_KEY}` count", report.display()))
+    let text =
+        fs::read_to_string(report).map_err(|error| format!("{}: {error}", report.display()))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", report.display()))?;
+    json[PASSED_KEY]
+        .as_u64()
+        .ok_or_else(|| format!("{}: no `{PASSED_KEY}` count", report.display()))
 }
 
 /// The count a ratchet file holds: its one data line.
 fn ratchet_count(path: &Path) -> Result<u64, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with(COMMENT)).unwrap_or_default();
-    line.parse().map_err(|_| format!("{}: `{line}` is not a count", path.display()))
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with(COMMENT))
+        .unwrap_or_default();
+    line.parse()
+        .map_err(|_| format!("{}: `{line}` is not a count", path.display()))
 }
 
 /// Holds `passed` to the ratchet `file`: below it fails, above it raises the ratchet.
@@ -56,13 +68,20 @@ fn hold(config: &Config, file: &str, what: &str, count: u64) -> Result<String, S
     let path = config.root.join(RATCHET_DIRECTORY).join(file);
     let limit = ratchet_count(&path)?;
     if count < limit {
-        return Err(format!("{what}: {count} AOT passes, below the ratchet {limit}"));
+        return Err(format!(
+            "{what}: {count} AOT passes, below the ratchet {limit}"
+        ));
     }
     if count > limit {
-        let text = format!("# AOT {what} pass count: raised by `quench-gate aot --suites`; never lowered.\n{count}\n");
+        let text = format!(
+            "# AOT {what} pass count: raised by `quench-gate aot --suites`; never lowered.\n{count}\n"
+        );
         fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
     }
-    Ok(format!("{what}: {count} AOT passes (ratchet {})", count.max(limit)))
+    Ok(format!(
+        "{what}: {count} AOT passes (ratchet {})",
+        count.max(limit)
+    ))
 }
 
 fn test262(config: &Config) -> Result<String, String> {
@@ -77,7 +96,10 @@ fn test262(config: &Config) -> Result<String, String> {
             .env(TEST262_ROOT_VARIABLE, config.root.join(TEST262_ROOT))
             .env(TEST262_REPORT_VARIABLE, &report)
             .env(TEST262_CASE_VARIABLE, &cases)
-            .env(TEST262_RATCHET_VARIABLE, report_path(config, "ratchet.aot.json"))
+            .env(
+                TEST262_RATCHET_VARIABLE,
+                report_path(config, "ratchet.aot.json"),
+            )
             .env(TEST262_TIMEOUT_VARIABLE, TEST262_TIMEOUT_MS),
     )?;
     hold(config, TEST262_RATCHET, "test262", passed(&report)?)
@@ -108,5 +130,9 @@ pub fn run(config: &Config) -> Result<String, String> {
             Err(error) => failures.push(error),
         }
     }
-    if failures.is_empty() { Ok(lines.join("\n")) } else { Err(failures.join("\n")) }
+    if failures.is_empty() {
+        Ok(lines.join("\n"))
+    } else {
+        Err(failures.join("\n"))
+    }
 }

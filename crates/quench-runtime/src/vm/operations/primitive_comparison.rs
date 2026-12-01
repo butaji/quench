@@ -13,7 +13,10 @@ impl Vm {
             return None;
         }
         match equality_operator(op) {
-            Some((strict, negated)) => (!strict).then(|| self.primitive_loose_equality(left, right)).flatten().map(|equal| equal != negated),
+            Some((strict, negated)) => (!strict)
+                .then(|| self.primitive_loose_equality(left, right))
+                .flatten()
+                .map(|equal| equal != negated),
             None => self.primitive_relation(op, left, right),
         }
     }
@@ -26,7 +29,10 @@ impl Vm {
         if self.heap.string(left).is_some() && self.heap.string(right).is_some() {
             return None;
         }
-        Some(relation.compare_numbers(self.primitive_to_number(left)?, self.primitive_to_number(right)?))
+        Some(relation.compare_numbers(
+            self.primitive_to_number(left)?,
+            self.primitive_to_number(right)?,
+        ))
     }
 
     /// IsLooselyEqual of two primitives: `null` and `undefined` equal only each other, a Symbol
@@ -34,7 +40,11 @@ impl Vm {
     /// is its Number, a string its parse). `None` for an object or a BigInt.
     /// The one primitive table of `==`: `Vm::equal` (the general operation) reads it first too.
     #[inline(always)]
-    pub(in crate::vm) fn primitive_loose_equality(&self, left: Value, right: Value) -> Option<bool> {
+    pub(in crate::vm) fn primitive_loose_equality(
+        &self,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
         if self.is_object_like(left) || self.is_object_like(right) {
             return None;
         }

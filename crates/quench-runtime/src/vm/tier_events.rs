@@ -53,9 +53,25 @@ pub enum Event {
 impl Event {
     /// The kinds, in discriminant order.
     pub const ALL: [Event; Self::COUNT] = [
-        Self::Published, Self::Inlined, Self::Entered, Self::Completed, Self::LeftAt, Self::LeftInlined,
-        Self::LeftInCallee, Self::Terminated, Self::Refused, Self::CellCrossed, Self::RunBound,
-        Self::Returned, Self::OsrEntered, Self::OsrLeft, Self::OsrRun, Self::OsrLent, Self::OsrExited, Self::OsrInlined, Self::Retired,
+        Self::Published,
+        Self::Inlined,
+        Self::Entered,
+        Self::Completed,
+        Self::LeftAt,
+        Self::LeftInlined,
+        Self::LeftInCallee,
+        Self::Terminated,
+        Self::Refused,
+        Self::CellCrossed,
+        Self::RunBound,
+        Self::Returned,
+        Self::OsrEntered,
+        Self::OsrLeft,
+        Self::OsrRun,
+        Self::OsrLent,
+        Self::OsrExited,
+        Self::OsrInlined,
+        Self::Retired,
     ];
     /// How many kinds there are.
     pub const COUNT: usize = Self::Retired as usize + 1;
@@ -77,21 +93,33 @@ impl Event {
     }
 
     /// An end's place among the ends.
-    pub fn end_index(self) -> usize { self as usize - Self::Completed as usize }
+    pub fn end_index(self) -> usize {
+        self as usize - Self::Completed as usize
+    }
 }
 
 /// The counters of one VM: one per `Event`, and one per `Miss`, the reason a lane body's call or
 /// construction helper left its body at the call.
 #[derive(Clone)]
-pub struct TierEvents { events: [Cell<u64>; Event::COUNT], misses: [Cell<u64>; Miss::COUNT] }
+pub struct TierEvents {
+    events: [Cell<u64>; Event::COUNT],
+    misses: [Cell<u64>; Miss::COUNT],
+}
 
 impl Default for TierEvents {
-    fn default() -> Self { Self { events: std::array::from_fn(|_| Cell::default()), misses: std::array::from_fn(|_| Cell::default()) } }
+    fn default() -> Self {
+        Self {
+            events: std::array::from_fn(|_| Cell::default()),
+            misses: std::array::from_fn(|_| Cell::default()),
+        }
+    }
 }
 
 impl TierEvents {
     #[inline]
-    pub fn record(&self, event: Event) { self.add(event, 1); }
+    pub fn record(&self, event: Event) {
+        self.add(event, 1);
+    }
 
     #[inline]
     pub(in crate::vm) fn add(&self, event: Event, count: usize) {
@@ -105,24 +133,40 @@ impl TierEvents {
     }
 
     /// The misses of each reason, in `MISS_NAMES` order.
-    pub fn miss_counts(&self) -> impl Iterator<Item = u64> + '_ { self.misses.iter().map(Cell::get) }
+    pub fn miss_counts(&self) -> impl Iterator<Item = u64> + '_ {
+        self.misses.iter().map(Cell::get)
+    }
 
     /// How many times `event` happened.
-    pub fn count(&self, event: Event) -> u64 { self.events[event as usize].get() }
+    pub fn count(&self, event: Event) -> u64 {
+        self.events[event as usize].get()
+    }
 
     /// Runs that left a body, whatever the reason.
     pub fn leaves(&self) -> u64 {
-        [Event::LeftAt, Event::LeftInlined, Event::LeftInCallee, Event::Terminated].iter().map(|event| self.count(*event)).sum()
+        [
+            Event::LeftAt,
+            Event::LeftInlined,
+            Event::LeftInCallee,
+            Event::Terminated,
+        ]
+        .iter()
+        .map(|event| self.count(*event))
+        .sum()
     }
 }
 
 impl std::fmt::Debug for TierEvents {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_map().entries(Event::ALL.iter().map(|event| (event, self.count(*event)))).finish()
+        f.debug_map()
+            .entries(Event::ALL.iter().map(|event| (event, self.count(*event))))
+            .finish()
     }
 }
 
 impl super::Vm {
     /// What the tiers did in this VM, counted whatever diagnostics are on.
-    pub fn tier_events(&self) -> &TierEvents { self.programs.tier_events() }
+    pub fn tier_events(&self) -> &TierEvents {
+        self.programs.tier_events()
+    }
 }

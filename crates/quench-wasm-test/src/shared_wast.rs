@@ -105,7 +105,11 @@ pub fn mode_named(name: &str) -> Option<quench_runtime::ExecutionMode> {
     if name == "aot" {
         return Some(quench_runtime::ExecutionMode::NativeOnly);
     }
-    let jit = JitMode::FLAGGED.iter().map(|(mode, _)| *mode).chain([JitMode::default()]).find(|mode| mode.name() == name)?;
+    let jit = JitMode::FLAGGED
+        .iter()
+        .map(|(mode, _)| *mode)
+        .chain([JitMode::default()])
+        .find(|mode| mode.name() == name)?;
     jit.set_process_mode();
     Some(jit.execution_mode())
 }
@@ -115,15 +119,17 @@ fn spectest_module() -> Module<'static> {
     let source = format!(
         "(module (table (export \"table\") {SPECTEST_TABLE_MIN} {SPECTEST_TABLE_MAX} funcref) (table (export \"table64\") i64 {SPECTEST_TABLE_MIN} {SPECTEST_TABLE_MAX} funcref) (memory (export \"memory\") {SPECTEST_MEMORY_MIN} {SPECTEST_MEMORY_MAX}) (memory (export \"shared_memory\") {SPECTEST_MEMORY_MIN} {SPECTEST_MEMORY_MAX} shared) (global (export \"global_i32\") i32 (i32.const {SPECTEST_INTEGER_GLOBAL})) (global (export \"global_i64\") i64 (i64.const {SPECTEST_INTEGER_GLOBAL})) (global (export \"global_f32\") f32 (f32.const {SPECTEST_FLOAT_GLOBAL})) (global (export \"global_f64\") f64 (f64.const {SPECTEST_FLOAT_GLOBAL})))"
     );
-    let buffer =
-        wast::parser::ParseBuffer::new(&source).expect("static spectest resource text");
+    let buffer = wast::parser::ParseBuffer::new(&source).expect("static spectest resource text");
     let mut wat: wast::Wat<'_> =
         wast::parser::parse(&buffer).expect("static spectest resource module");
     let bytes = wat.encode().expect("static spectest resource encoding");
     // Host resources include both memory kinds. This fixture's features do
     // not broaden the independently validated feature set of guest modules.
     assert_eq!(
-        quench_wasm::inspect_binary_with(&bytes, quench_wasm::core_features() | WasmFeatures::THREADS),
+        quench_wasm::inspect_binary_with(
+            &bytes,
+            quench_wasm::core_features() | WasmFeatures::THREADS
+        ),
         quench_wasm::ModuleStatus::Valid
     );
     Module::from_validated(bytes)
@@ -133,8 +139,11 @@ impl Store {
     pub(crate) fn new() -> Self {
         let mut runtime = Runtime::new(ScriptHost);
         // The spec runner selects the execution mode for its workers.
-        let mode = std::env::var(EXECUTION_MODE_VARIABLE).ok().and_then(|name| mode_named(&name));
-        if let Some(mode) = mode.filter(|mode| *mode != quench_runtime::ExecutionMode::Interpreted) {
+        let mode = std::env::var(EXECUTION_MODE_VARIABLE)
+            .ok()
+            .and_then(|name| mode_named(&name));
+        if let Some(mode) = mode.filter(|mode| *mode != quench_runtime::ExecutionMode::Interpreted)
+        {
             runtime.set_execution_mode(mode);
             // Every module's compiled code, not only its hot roots: a conformance run.
             runtime.compile_wasm_eagerly();
@@ -616,7 +625,8 @@ impl Store {
     ) -> Result<(), LinkError> {
         match quench_wasm::inspect_binary_with(bytes, features) {
             quench_wasm::ModuleStatus::Valid => {}
-            quench_wasm::ModuleStatus::ParseError(error) | quench_wasm::ModuleStatus::ValidateError(error) => {
+            quench_wasm::ModuleStatus::ParseError(error)
+            | quench_wasm::ModuleStatus::ValidateError(error) => {
                 return Err(LinkError::Unsupported(format!(
                     "invalid instantiation input: {error}"
                 )));
@@ -695,9 +705,11 @@ mod tests {
         );
         assert_eq!(report.results.len(), 5);
         assert!(report.results[0].passed);
-        assert!(report.results[1]
-            .got
-            .contains("unknown import module: missing"));
+        assert!(
+            report.results[1]
+                .got
+                .contains("unknown import module: missing")
+        );
         for result in &report.results[1..] {
             assert!(
                 !result.passed,

@@ -18,15 +18,15 @@ use crate::words::{S, hole64};
 
 #[path = "../../quench-regexp/src/backtrack/insts.rs"]
 pub(crate) mod insts;
-#[path = "../../quench-regexp/src/backtrack/matcher.rs"]
-pub(crate) mod matcher;
 #[path = "../../quench-regexp/src/backtrack/machine.rs"]
 pub(crate) mod machine;
+#[path = "../../quench-regexp/src/backtrack/matcher.rs"]
+pub(crate) mod matcher;
 pub(crate) use insts::{Assertion, Inst, UnitTest};
 /// The units of an ASCII subject (the matcher's `super::ASCII_UNITS`).
 pub(crate) const ASCII_UNITS: u32 = 128;
 use machine::{self as m, Cursor, Machine, Resumed, Step};
-use matcher::{admits, Admission, AssertionTest, MatchStage};
+use matcher::{Admission, AssertionTest, MatchStage, admits};
 
 /// A row's way on: the next pc's row, the taken pc's row, the backtrack row, or a row by its
 /// address (a pc or resume the stitcher does not patch in, or a leave routine).
@@ -62,7 +62,16 @@ const ASSERTION_END_BUFFER_OPTIONAL_NEWLINE: u8 = 4;
 const ASSERTION_BOUNDARY: u8 = 5;
 
 /// The class-ends leaf's signature (`native_class_ends`).
-type ClassEnds = unsafe extern "C" fn(usize, usize, *const u8, usize, usize, *mut usize, *mut usize, usize) -> usize;
+type ClassEnds = unsafe extern "C" fn(
+    usize,
+    usize,
+    *const u8,
+    usize,
+    usize,
+    *mut usize,
+    *mut usize,
+    usize,
+) -> usize;
 
 /// The regexp `Machine` of a row: the search state, the program record, and what a row sets
 /// before running its instruction (a lookahead's mark slot, negativity and end).
@@ -79,14 +88,22 @@ crate::projection!(Stencil => StencilStage);
 /// The test of a test word.
 #[inline(always)]
 pub(crate) fn test_of(word: u64) -> UnitTest {
-    if word & TEST_SET != 0 { UnitTest::Set(word as u32) } else { UnitTest::Exact(word as u32) }
+    if word & TEST_SET != 0 {
+        UnitTest::Set(word as u32)
+    } else {
+        UnitTest::Exact(word as u32)
+    }
 }
 
 /// The test of the hole `H`, of the kind `T` (`EXACT`, `SET`).
 #[inline(always)]
 pub(crate) fn test<const T: u8, const H: u8>() -> UnitTest {
     let value = hole64::<H>() as u32;
-    if T == SET { UnitTest::Set(value) } else { UnitTest::Exact(value) }
+    if T == SET {
+        UnitTest::Set(value)
+    } else {
+        UnitTest::Exact(value)
+    }
 }
 
 #[inline(always)]
@@ -107,7 +124,12 @@ impl Stencil {
     pub(crate) unsafe fn of(s: S) -> Self {
         // SAFETY: hole 0 is the stitched program's record, which lives as long as its code.
         let program = unsafe { &*(hole64::<HOLE_PROGRAM>() as *const RegexpProgram) };
-        Self { s, program, overflowed: false, look: (0, false, 0) }
+        Self {
+            s,
+            program,
+            overflowed: false,
+            look: (0, false, 0),
+        }
     }
 
     #[inline(always)]
@@ -215,7 +237,13 @@ impl Stencil {
 
     #[inline(always)]
     pub(crate) fn mask_has([low, high]: [u64; 2], unit: usize) -> bool {
-        (if unit & BITS_PER_MASK_WORD == 0 { low } else { high }) >> (unit & MASK_BIT_INDEX_MASK) & 1 != 0 // a select: an indexed pair spills
+        (if unit & BITS_PER_MASK_WORD == 0 {
+            low
+        } else {
+            high
+        }) >> (unit & MASK_BIT_INDEX_MASK)
+            & 1
+            != 0 // a select: an indexed pair spills
     }
 }
 
@@ -313,7 +341,11 @@ pub(crate) unsafe fn backtrack(s: S) -> Way {
             RESTORE => stage.write_back(frame),
             BARRIER => return Way::Taken(stage.s),
             // SAFETY: a resume id indexes the program's resumes.
-            id => return Way::Jump(stage.s, unsafe { *stage.program.resumes.add(id - FIRST_RESUME) }),
+            id => {
+                return Way::Jump(stage.s, unsafe {
+                    *stage.program.resumes.add(id - FIRST_RESUME)
+                });
+            }
         }
     }
 }
@@ -337,7 +369,11 @@ pub(crate) unsafe fn restart<const MODE: u8, const SKIPS: u8>(s: S) -> Way {
     }
     let last = stage.context(CONTEXT_LAST);
     let [at_start, at_end, units] = stage.program.restart;
-    let admission = Admission { at_start: at_start != 0, at_end: at_end != 0, units: test_of(units) };
+    let admission = Admission {
+        at_start: at_start != 0,
+        at_end: at_end != 0,
+        units: test_of(units),
+    };
     loop {
         start += 1;
         if start > last {

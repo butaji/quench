@@ -13,9 +13,15 @@ pub enum Assertion {
     NonBoundary,
 }
 
-pub(crate) const WORD_UNITS: [(u32, u32); 4] = [(b'0' as u32, b'9' as u32), (b'A' as u32, b'Z' as u32), (b'_' as u32, b'_' as u32), (b'a' as u32, b'z' as u32)];
+pub(crate) const WORD_UNITS: [(u32, u32); 4] = [
+    (b'0' as u32, b'9' as u32),
+    (b'A' as u32, b'Z' as u32),
+    (b'_' as u32, b'_' as u32),
+    (b'a' as u32, b'z' as u32),
+];
 pub(crate) const FOLDED_WORD_UNITS: [(u32, u32); 2] = [(0x017F, 0x017F), (0x212A, 0x212A)];
-pub(crate) const LINE_TERMINATORS: [(u32, u32); 3] = [(0x000A, 0x000A), (0x000D, 0x000D), (0x2028, 0x2029)];
+pub(crate) const LINE_TERMINATORS: [(u32, u32); 3] =
+    [(0x000A, 0x000A), (0x000D, 0x000D), (0x2028, 0x2029)];
 
 /// What one subject unit must be.
 #[derive(Clone, Copy)]

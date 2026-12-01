@@ -7,7 +7,7 @@
 //! Control flow is part of the machine: `require` fails the run where a flag does not hold,
 //! `when` makes an effect conditional, `choose` continues one of two ways. The interpreter
 //! reads the flag; an emitting machine branches on it and goes on along both paths.
-use super::matcher::{admits, assertion_holds, takes_unit, Admission, AssertionTest, MatchStage};
+use super::matcher::{Admission, AssertionTest, MatchStage, admits, assertion_holds, takes_unit};
 
 // The instructions a lookbehind body runs, read backward, and backreferences either way.
 #[path = "machine/backward.rs"]
@@ -15,8 +15,11 @@ mod backward;
 // Each instruction's row.
 #[path = "machine/step.rs"]
 mod step;
+pub use backward::{
+    backreference, capture_close_back, class_widths, give_back_back, take_more_back, unit_back,
+    unit_repeat_back,
+};
 pub use step::step;
-pub use backward::{backreference, class_widths, capture_close_back, give_back_back, take_more_back, unit_back, unit_repeat_back};
 
 /// A static count that exceeds any subject (`Inst::UnitRepeat`, `Inst::LoopHead`).
 pub const UNBOUNDED: u32 = u32::MAX;
@@ -41,7 +44,10 @@ impl<P: Copy> Cursor<P> {
 
     #[inline(always)]
     pub fn next(self) -> Self {
-        Self { pc: self.pc + 1, ..self }
+        Self {
+            pc: self.pc + 1,
+            ..self
+        }
     }
 
     #[inline(always)]
@@ -52,7 +58,10 @@ impl<P: Copy> Cursor<P> {
     /// The next instruction, `position` taken as the new subject position.
     #[inline(always)]
     pub fn then_at(self, position: P) -> Self {
-        Self { pc: self.pc + 1, position }
+        Self {
+            pc: self.pc + 1,
+            position,
+        }
     }
 }
 
@@ -95,7 +104,12 @@ pub trait Machine: MatchStage {
     fn push_lazy(&mut self, pc: u32, test: Self::Test, ceiling: Self::Pos, position: Self::Pos);
     /// The last unit in `floor..end` that passes `test`; `None` where none does, the step then
     /// failing (an emitting machine branches to its backtracking).
-    fn last_passing(&mut self, test: Self::Test, floor: Self::Pos, end: Self::Pos) -> Option<Self::Pos>;
+    fn last_passing(
+        &mut self,
+        test: Self::Test,
+        floor: Self::Pos,
+        end: Self::Pos,
+    ) -> Option<Self::Pos>;
     /// Backtracking a greedy repeat that can give back more keeps its entry, ending at `position`.
     fn keep_greedy(&mut self, pc: u32, floor: Self::Pos, position: Self::Pos);
     /// Backtracking a lazy repeat that can take more keeps its entry, ending at `position`.
@@ -117,11 +131,22 @@ pub trait Machine: MatchStage {
     /// the interval's branches `Program::lists[first..first + count]`; `Step::Fail` where no
     /// interval holds it. The table is static: an emitting machine branches on `unit` to an
     /// arm per interval.
-    fn dispatch_on(&mut self, unit: Self::Unit, table: u32, arm: impl FnMut(&mut Self, (u32, u32)) -> Step<Self::Pos>) -> Step<Self::Pos>;
+    fn dispatch_on(
+        &mut self,
+        unit: Self::Unit,
+        table: u32,
+        arm: impl FnMut(&mut Self, (u32, u32)) -> Step<Self::Pos>,
+    ) -> Step<Self::Pos>;
     /// Where the matches of string class `class` at `position` end (read `backward`, where
     /// those ending there start): whether there is one, and the longest, the shorter ones
     /// kept as choices at `pc` in order.
-    fn class_ends(&mut self, class: u32, position: Self::Pos, backward: bool, pc: u32) -> (Self::Flag, Self::Pos);
+    fn class_ends(
+        &mut self,
+        class: u32,
+        position: Self::Pos,
+        backward: bool,
+        pc: u32,
+    ) -> (Self::Flag, Self::Pos);
     /// `then` where `flag` holds, else `otherwise`.
     fn pick(&mut self, flag: Self::Flag, then: Self::Pos, otherwise: Self::Pos) -> Self::Pos;
     /// `left + right`, which stays inside the subject.
@@ -134,7 +159,12 @@ pub trait Machine: MatchStage {
     fn run_start(&mut self, test: Self::Test, from: Self::Pos, to: Self::Pos) -> Self::Pos;
     /// Whether the units of `span` (`from..to`) equal those from `at` on, compared as `flags`
     /// (ignore case, unicode); the subject holds them all.
-    fn same_units(&mut self, span: (Self::Pos, Self::Pos), at: Self::Pos, flags: (bool, bool)) -> Self::Flag;
+    fn same_units(
+        &mut self,
+        span: (Self::Pos, Self::Pos),
+        at: Self::Pos,
+        flags: (bool, bool),
+    ) -> Self::Flag;
     /// A backward greedy repeat that started at `position`, before `pc`, may give back units
     /// up to `ceiling`.
     fn push_greedy_back(&mut self, pc: u32, ceiling: Self::Pos, position: Self::Pos);
@@ -151,7 +181,12 @@ pub trait Machine: MatchStage {
     /// Runs `effect` where `flag` holds.
     fn when(&mut self, flag: Self::Flag, effect: impl FnOnce(&mut Self));
     /// The step of `then` where `flag` holds, else of `otherwise`.
-    fn choose(&mut self, flag: Self::Flag, then: impl FnOnce(&mut Self) -> Step<Self::Pos>, otherwise: impl FnOnce(&mut Self) -> Step<Self::Pos>) -> Step<Self::Pos>;
+    fn choose(
+        &mut self,
+        flag: Self::Flag,
+        then: impl FnOnce(&mut Self) -> Step<Self::Pos>,
+        otherwise: impl FnOnce(&mut Self) -> Step<Self::Pos>,
+    ) -> Step<Self::Pos>;
 }
 
 type At<M> = Cursor<<M as MatchStage>::Pos>;
@@ -213,14 +248,19 @@ pub fn dispatch<M: Machine>(machine: &mut M, table: u32, at: At<M>) -> Next<M> {
         return Step::Fail;
     }
     let unit = machine.unit_at(at.position);
-    machine.dispatch_on(unit, table, #[inline(always)] |machine, (first, count)| {
-        for index in (first + 1..first + count).rev() {
-            let pc = machine.listed(index);
-            machine.push_choice(pc, at.position);
-        }
-        let target = machine.listed(first);
-        Step::Continue(at.jump(target))
-    })
+    machine.dispatch_on(
+        unit,
+        table,
+        #[inline(always)]
+        |machine, (first, count)| {
+            for index in (first + 1..first + count).rev() {
+                let pc = machine.listed(index);
+                machine.push_choice(pc, at.position);
+            }
+            let target = machine.listed(first);
+            Step::Continue(at.jump(target))
+        },
+    )
 }
 
 #[inline(always)]
@@ -232,15 +272,29 @@ pub fn split<M: Machine>(machine: &mut M, alternative: u32, at: At<M>) -> Next<M
 /// `Inst::GuardedSplit`: a split whose next body can start only where `guard` admits; the
 /// run goes straight to `alternative`, with no choice, elsewhere.
 #[inline(always)]
-pub fn guarded_split<M: Machine>(machine: &mut M, alternative: u32, guard: Admission<M::Test>, at: At<M>) -> Next<M> {
+pub fn guarded_split<M: Machine>(
+    machine: &mut M,
+    alternative: u32,
+    guard: Admission<M::Test>,
+    at: At<M>,
+) -> Next<M> {
     let admitted = admits(machine, guard, at.position);
-    machine.choose(admitted, |machine| split(machine, alternative, at), |_| Step::Continue(at.jump(alternative)))
+    machine.choose(
+        admitted,
+        |machine| split(machine, alternative, at),
+        |_| Step::Continue(at.jump(alternative)),
+    )
 }
 
 /// `min..=max` units: greedy takes the most and keeps a frame to give units back (none when
 /// `atomic`), lazy takes the fewest and keeps a frame to take more.
 #[inline(always)]
-pub fn unit_repeat<M: Machine>(machine: &mut M, (test, min, max): (M::Test, u32, u32), (greedy, atomic): (bool, bool), at: At<M>) -> Next<M> {
+pub fn unit_repeat<M: Machine>(
+    machine: &mut M,
+    (test, min, max): (M::Test, u32, u32),
+    (greedy, atomic): (bool, bool),
+    at: At<M>,
+) -> Next<M> {
     let ceiling = machine.ceiling(at.position, max);
     let floor = machine.offset(at.position, min as isize);
     let length = machine.length();
@@ -269,15 +323,27 @@ pub fn unit_repeat<M: Machine>(machine: &mut M, (test, min, max): (M::Test, u32,
 /// Records where `count` groups open, keeping the old values on the stack when backtracking
 /// must undo them.
 #[inline(always)]
-pub fn capture_open<M: Machine>(machine: &mut M, (temporary, count, restores): (u32, u32, bool), at: At<M>) -> Next<M> {
+pub fn capture_open<M: Machine>(
+    machine: &mut M,
+    (temporary, count, restores): (u32, u32, bool),
+    at: At<M>,
+) -> Next<M> {
     for register in temporary..temporary + count {
-        if restores { set(machine, register, at.position) } else { machine.store(register, at.position) }
+        if restores {
+            set(machine, register, at.position)
+        } else {
+            machine.store(register, at.position)
+        }
     }
     Step::Continue(at.next())
 }
 
 #[inline(always)]
-pub fn capture_close<M: Machine>(machine: &mut M, (capture, temporary): (u32, u32), at: At<M>) -> Next<M> {
+pub fn capture_close<M: Machine>(
+    machine: &mut M,
+    (capture, temporary): (u32, u32),
+    at: At<M>,
+) -> Next<M> {
     let start = machine.load(temporary);
     set_capture(machine, capture, (start, at.position));
     Step::Continue(at.next())
@@ -285,7 +351,11 @@ pub fn capture_close<M: Machine>(machine: &mut M, (capture, temporary): (u32, u3
 
 /// Unsets the captures listed in `Program::lists[first..first + count]`.
 #[inline(always)]
-pub fn reset_captures<M: Machine>(machine: &mut M, (first, count): (u32, u32), at: At<M>) -> Next<M> {
+pub fn reset_captures<M: Machine>(
+    machine: &mut M,
+    (first, count): (u32, u32),
+    at: At<M>,
+) -> Next<M> {
     for index in first..first + count {
         let capture = machine.listed(index);
         reset_capture(machine, capture);
@@ -299,7 +369,9 @@ fn reset_capture<M: Machine>(machine: &mut M, capture: u32) {
     let (current, unset) = (machine.load(start_register(capture)), machine.unset());
     let same = machine.equal(current, unset);
     let is_set = machine.not(same);
-    machine.when(is_set, |machine| set_capture(machine, capture, (unset, unset)));
+    machine.when(is_set, |machine| {
+        set_capture(machine, capture, (unset, unset))
+    });
 }
 
 #[inline(always)]
@@ -312,24 +384,37 @@ pub fn loop_init<M: Machine>(machine: &mut M, counter: u32, at: At<M>) -> Next<M
 /// A quantifier's decision before an iteration of its body: enter below the minimum, leave at
 /// the maximum, else choose by greediness with the other way kept as a choice.
 #[inline(always)]
-pub fn loop_head<M: Machine>(machine: &mut M, (counter, min, max): (u32, u32, u32), (greedy, exit): (bool, u32), at: At<M>) -> Next<M> {
+pub fn loop_head<M: Machine>(
+    machine: &mut M,
+    (counter, min, max): (u32, u32, u32),
+    (greedy, exit): (bool, u32),
+    at: At<M>,
+) -> Next<M> {
     let count = machine.load(counter);
     let (enter, leave) = (at.next(), at.jump(exit));
     let minimum = machine.constant(min as usize);
     let below = machine.before(count, minimum);
     let decide = move |machine: &mut M| {
-        let (taken, kept) = if greedy { (enter, leave) } else { (leave, enter) };
+        let (taken, kept) = if greedy {
+            (enter, leave)
+        } else {
+            (leave, enter)
+        };
         machine.push_choice(kept.pc, at.position);
         Step::Continue(taken)
     };
-    machine.choose(below, |_| Step::Continue(enter), |machine| {
-        if max == UNBOUNDED {
-            return decide(machine);
-        }
-        let maximum = machine.constant(max as usize);
-        let room = machine.before(count, maximum);
-        machine.choose(room, decide, |_| Step::Continue(leave))
-    })
+    machine.choose(
+        below,
+        |_| Step::Continue(enter),
+        |machine| {
+            if max == UNBOUNDED {
+                return decide(machine);
+            }
+            let maximum = machine.constant(max as usize);
+            let room = machine.before(count, maximum);
+            machine.choose(room, decide, |_| Step::Continue(leave))
+        },
+    )
 }
 
 #[inline(always)]
@@ -353,7 +438,11 @@ pub fn empty_check<M: Machine>(machine: &mut M, start: u32, at: At<M>) -> Next<M
 /// RepeatMatcher's continuation: once the minimum is met, an iteration that consumed nothing
 /// fails.
 #[inline(always)]
-pub fn loop_tail<M: Machine>(machine: &mut M, (counter, start, min, head): (u32, u32, u32, u32), at: At<M>) -> Next<M> {
+pub fn loop_tail<M: Machine>(
+    machine: &mut M,
+    (counter, start, min, head): (u32, u32, u32, u32),
+    at: At<M>,
+) -> Next<M> {
     let count = machine.load(counter);
     // A body that cannot match empty keeps no start and needs no empty check.
     if start != NO_START {
@@ -385,11 +474,21 @@ pub enum Resumed<P, T> {
     Greedy { pc: u32, floor: P, position: P },
     /// A lazy repeat before `pc` that ended at `position` and may take units of `test` up to
     /// `ceiling`.
-    Lazy { pc: u32, test: T, ceiling: P, position: P },
+    Lazy {
+        pc: u32,
+        test: T,
+        ceiling: P,
+        position: P,
+    },
     /// `Greedy` of a backward repeat, which gives units back up to `ceiling`.
     GreedyBack { pc: u32, ceiling: P, position: P },
     /// `Lazy` of a backward repeat, which takes units down to `floor`.
-    LazyBack { pc: u32, test: T, floor: P, position: P },
+    LazyBack {
+        pc: u32,
+        test: T,
+        floor: P,
+        position: P,
+    },
 }
 
 /// Backtracking to `entry`: where the run goes on, or `Step::Fail` where the repeat it names
@@ -398,13 +497,31 @@ pub enum Resumed<P, T> {
 pub fn resume<M: Machine>(machine: &mut M, entry: Resumed<M::Pos, M::Test>) -> Next<M> {
     match entry {
         Resumed::Choice { pc, position } => Step::Continue(Cursor::at(pc, position)),
-        Resumed::Greedy { pc, floor, position } => {
+        Resumed::Greedy {
+            pc,
+            floor,
+            position,
+        } => {
             let follower = machine.follower(pc);
             give_back(machine, pc, follower, (floor, position))
         }
-        Resumed::Lazy { pc, test, ceiling, position } => take_more(machine, pc, test, (ceiling, position)),
-        Resumed::GreedyBack { pc, ceiling, position } => give_back_back(machine, pc, (ceiling, position)),
-        Resumed::LazyBack { pc, test, floor, position } => take_more_back(machine, pc, test, (floor, position)),
+        Resumed::Lazy {
+            pc,
+            test,
+            ceiling,
+            position,
+        } => take_more(machine, pc, test, (ceiling, position)),
+        Resumed::GreedyBack {
+            pc,
+            ceiling,
+            position,
+        } => give_back_back(machine, pc, (ceiling, position)),
+        Resumed::LazyBack {
+            pc,
+            test,
+            floor,
+            position,
+        } => take_more_back(machine, pc, test, (floor, position)),
     }
 }
 
@@ -413,14 +530,21 @@ pub fn resume<M: Machine>(machine: &mut M, entry: Resumed<M::Pos, M::Test>) -> N
 /// the units it refuses fail at once, so the repeat gives back down to the last unit it takes,
 /// which it takes, failing where none down to `floor` does.
 #[inline(always)]
-pub fn give_back<M: Machine>(machine: &mut M, pc: u32, follower: Option<M::Test>, (floor, position): (M::Pos, M::Pos)) -> Next<M> {
+pub fn give_back<M: Machine>(
+    machine: &mut M,
+    pc: u32,
+    follower: Option<M::Test>,
+    (floor, position): (M::Pos, M::Pos),
+) -> Next<M> {
     let Some(test) = follower else {
         let at = machine.offset(position, -1);
         let more = machine.before(floor, at);
         machine.when(more, |machine| machine.keep_greedy(pc, floor, at));
         return Step::Continue(Cursor::at(pc, at));
     };
-    let Some(at) = machine.last_passing(test, floor, position) else { return Step::Fail };
+    let Some(at) = machine.last_passing(test, floor, position) else {
+        return Step::Fail;
+    };
     let more = machine.before(floor, at);
     machine.when(more, |machine| machine.keep_greedy(pc, floor, at));
     // The follower takes the unit at `at`: on past it.
@@ -431,7 +555,12 @@ pub fn give_back<M: Machine>(machine: &mut M, pc: u32, follower: Option<M::Test>
 /// Backtracking a lazy repeat before `pc` that ended at `position`: it takes one more unit
 /// where `test` passes, and stays below `ceiling`.
 #[inline(always)]
-pub fn take_more<M: Machine>(machine: &mut M, pc: u32, test: M::Test, (ceiling, position): (M::Pos, M::Pos)) -> Next<M> {
+pub fn take_more<M: Machine>(
+    machine: &mut M,
+    pc: u32,
+    test: M::Test,
+    (ceiling, position): (M::Pos, M::Pos),
+) -> Next<M> {
     let unit = machine.unit_at(position);
     let passes = machine.passes(unit, test);
     if !machine.require(passes) {

@@ -13,17 +13,17 @@
 //! (`Ending::poll`); the region reads the entry record its loop's entry made, leaves its loop by
 //! a leave row at the PC it resumes the interpreter at, and its calls that complete no activation
 //! are inlined or chained as a body's are (`Ending::Region`).
-#[allow(unused_imports)]
-use crate::ext_traits::*;
-use super::*;
+use super::super::LaneHelpers;
 use super::call_plan::inline::Context;
 use super::call_plan::{CallForm, CallShape, DirectFacts};
-use super::callees::{chains, Callees};
-use super::super::LaneHelpers;
+use super::callees::{Callees, chains};
+use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_bjit::call_record::CallRecord;
+use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::bytecode::Function;
 use quench_runtime::tier_surface::GlobalFact;
-use quench_bjit::call_record::CallRecord;
-use quench_bjit::{padded_holes, HOLES};
 
 pub(crate) mod calls;
 pub(crate) mod planning;
@@ -113,7 +113,15 @@ struct Sites<'a> {
 
 /// A row that runs no code: a row control never reaches, or one a tile covers.
 pub(crate) fn skipped() -> Planned {
-    static EMPTY: Stencil = Stencil { code: Vec::new(), relocs: Vec::new(), imm32: Vec::new(), next_jump: None, tail_len: 0, raw_len: 0, hot_len: 0 };
+    static EMPTY: Stencil = Stencil {
+        code: Vec::new(),
+        relocs: Vec::new(),
+        imm32: Vec::new(),
+        next_jump: None,
+        tail_len: 0,
+        raw_len: 0,
+        hot_len: 0,
+    };
     Planned::single(&EMPTY, [0; HOLES], None, None)
 }
 
@@ -170,7 +178,12 @@ pub(crate) struct ShapeProto {
 ///
 /// # Safety
 /// Each of `callees` names its function's live entry cell (`Callees::targets`).
-pub(crate) unsafe fn build_body(region: &LoopRegion, spec: &BodySpec, callees: &Callees, helpers: LaneHelpers) -> Result<Body, String> {
+pub(crate) unsafe fn build_body(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    callees: &Callees,
+    helpers: LaneHelpers,
+) -> Result<Body, String> {
     // SAFETY: the caller's contract.
     unsafe { build(region, spec, (Ending::Body, Views::Frame), callees, helpers) }
 }
@@ -181,9 +194,23 @@ pub(crate) unsafe fn build_body(region: &LoopRegion, spec: &BodySpec, callees: &
 ///
 /// # Safety
 /// Each of `callees` names its function's live entry cell (`Callees::targets`).
-pub(crate) unsafe fn build_region(region: &LoopRegion, spec: &BodySpec, views: ElementViews, callees: &Callees, helpers: LaneHelpers) -> Result<Body, String> {
+pub(crate) unsafe fn build_region(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    views: ElementViews,
+    callees: &Callees,
+    helpers: LaneHelpers,
+) -> Result<Body, String> {
     // SAFETY: the caller's contract.
-    unsafe { build(region, spec, (Ending::Region, Views::of(views, region)), callees, helpers) }
+    unsafe {
+        build(
+            region,
+            spec,
+            (Ending::Region, Views::of(views, region)),
+            callees,
+            helpers,
+        )
+    }
 }
 
 /// What a built stitch adds to the trace's totals: a body's rows and exits, or a region's span and
@@ -213,17 +240,49 @@ fn tally(built: &Result<Body, String>, ending: Ending, (span, nanos): (u64, u64)
 ///
 /// # Safety
 /// As `build_body`.
-unsafe fn build(region: &LoopRegion, spec: &BodySpec, (ending, views): (Ending, Views), callees: &Callees, helpers: LaneHelpers) -> Result<Body, String> {
+unsafe fn build(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    (ending, views): (Ending, Views),
+    callees: &Callees,
+    helpers: LaneHelpers,
+) -> Result<Body, String> {
     let started = std::time::Instant::now();
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);
     // The prototypes the entry may check and the rows may fold on: none where the function's rows reshape an object.
     let classes = super::declared::class_prototypes(function, spec.known.classes);
-    let known = Known { classes: &classes, ..spec.known };
-    let sites = Sites { function, id: spec.function, callees, targets: &targets, context: Context::root(spec.function, inline_base(function, spec.registers), spec.known.stitch), registers: spec.registers, scratch: inline_base(function, spec.registers), known, ending, views };
-    let built = assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));
-    tally(&built, ending, (u64::from(region.backedge - region.header) + 1, started.elapsed().as_nanos() as u64));
+    let known = Known {
+        classes: &classes,
+        ..spec.known
+    };
+    let sites = Sites {
+        function,
+        id: spec.function,
+        callees,
+        targets: &targets,
+        context: Context::root(
+            spec.function,
+            inline_base(function, spec.registers),
+            spec.known.stitch,
+        ),
+        registers: spec.registers,
+        scratch: inline_base(function, spec.registers),
+        known,
+        ending,
+        views,
+    };
+    let built =
+        assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));
+    tally(
+        &built,
+        ending,
+        (
+            u64::from(region.backedge - region.header) + 1,
+            started.elapsed().as_nanos() as u64,
+        ),
+    );
     built
 }
 
@@ -236,12 +295,19 @@ unsafe fn build(region: &LoopRegion, spec: &BodySpec, (ending, views): (Ending, 
 /// (`dispatch_fast::frame_holds_window_in_lane`, `body_admits_in_lane`). A body's scratch written at
 /// `registers` overwrote the environment word (JetStream earley-boyer's "invalid local environment").
 fn inline_base(function: &quench_runtime::bytecode::Function, registers: u16) -> u16 {
-    registers.saturating_add(crate::dispatch_fast::WINDOW_LOCALS).saturating_add(function.locals)
+    registers
+        .saturating_add(crate::dispatch_fast::WINDOW_LOCALS)
+        .saturating_add(function.locals)
 }
 
 /// `body` with the holders its builtin calls' guards depend on (`Callees::native_holders`) among its own.
 fn with_native_holders(mut body: Body, callees: &Callees) -> Body {
-    body.holders = body.holders.iter().copied().chain(callees.native_holders()).collect();
+    body.holders = body
+        .holders
+        .iter()
+        .copied()
+        .chain(callees.native_holders())
+        .collect();
     body
 }
 
@@ -278,7 +344,10 @@ struct EntryFacts {
 
 /// The captured identities of the callees the region's calls read, sorted and distinct (`Layout::identities`).
 fn captured_identities(sites: &Sites, region: &LoopRegion) -> Vec<(u16, u64)> {
-    let mut identities: Vec<(u16, u64)> = sites.callees.captured_identities(region.header as usize..=region.backedge as usize).collect();
+    let mut identities: Vec<(u16, u64)> = sites
+        .callees
+        .captured_identities(region.header as usize..=region.backedge as usize)
+        .collect();
     identities.sort_unstable();
     identities.dedup();
     identities
@@ -286,87 +355,314 @@ fn captured_identities(sites: &Sites, region: &LoopRegion) -> Vec<(u16, u64)> {
 
 /// Decodes the stitched rows, and proves the operand types, receiver shapes and stores of the decoded rows over the span
 /// (`analyze`, `proofs::prove`); a region that interprets a row in its loop is an error.
-fn analyse(region: &LoopRegion, spec: &BodySpec, function: &Function, ending: Ending, stitched: &Stitched, mut rows: Vec<Decoded>, span: &Span, reached: &Bits,
-    (prototypes, shapes): (&[ClassProto], &[ShapeProto])) -> Result<Analysed, String> {
-    super::exact::promote(function, &spec.known.program.constants, &stitched.origins, &mut rows);
+fn analyse(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    function: &Function,
+    ending: Ending,
+    stitched: &Stitched,
+    mut rows: Vec<Decoded>,
+    span: &Span,
+    reached: &Bits,
+    (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
+) -> Result<Analysed, String> {
+    super::exact::promote(
+        function,
+        &spec.known.program.constants,
+        &stitched.origins,
+        &mut rows,
+    );
     let kinds = row_kinds(region, &stitched.origins, spec.kinds);
     typed_rows(region, &stitched.origins, spec.typed, &mut rows);
     let seen = super::declared::seen(function, ending, spec.seen);
-    let (reprs, homes, webs, mut decoded) = analyze(span, &rows, (widened_rows(&stitched.origins, &stitched.frames, spec.widened).as_slice(), kinds.as_slice()), &seen);
+    let (reprs, homes, webs, mut decoded) = analyze(
+        span,
+        &rows,
+        (
+            widened_rows(&stitched.origins, &stitched.frames, spec.widened).as_slice(),
+            kinds.as_slice(),
+        ),
+        &seen,
+    );
     feedback_admits(&mut decoded, &kinds, spec.known.fields);
     let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
     // The entry seeds the direct objects it checks: the declared ones, and each shape-checked receiver (`Heap::Shape`).
-    let objects: Vec<Register> = super::declared::exact_objects(function, prototypes).into_iter().chain(shapes.iter().map(|proto| proto.register)).collect();
+    let objects: Vec<Register> = super::declared::exact_objects(function, prototypes)
+        .into_iter()
+        .chain(shapes.iter().map(|proto| proto.register))
+        .collect();
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let flat: Vec<Register> = shapes.iter().filter(|proto| proto.flat).map(|proto| proto.register).collect();
+    let flat: Vec<Register> = shapes
+        .iter()
+        .filter(|proto| proto.flat)
+        .map(|proto| proto.register)
+        .collect();
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
     super::repr::keep_typed_reads(&homes, &mut decoded);
-    proofs::prove(span, &mut decoded, reached, &objects, &shaped, &loops, &flat);
+    proofs::prove(
+        span,
+        &mut decoded,
+        reached,
+        &objects,
+        &shaped,
+        &loops,
+        &flat,
+    );
     // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
     // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
     let stores = decoded.iter().any(|row| row.admitted && !row.recheck);
-    if ending == Ending::Region && let Some(generic) = decoded.iter().enumerate().find(|(k, row)| reached.contains(*k) && interprets(row)) {
-        return Err(format!("interprets in the loop: row {} {:?} origin {:?}", generic.0, generic.1.step, stitched.origins.get(generic.0)));
+    if ending == Ending::Region
+        && let Some(generic) = decoded
+            .iter()
+            .enumerate()
+            .find(|(k, row)| reached.contains(*k) && interprets(row))
+    {
+        return Err(format!(
+            "interprets in the loop: row {} {:?} origin {:?}",
+            generic.0,
+            generic.1.step,
+            stitched.origins.get(generic.0)
+        ));
     }
-    let facts = entry_facts(spec, function, ending, stitched, span, reached, &mut decoded, (&homes, &webs), &kinds);
-    Ok(Analysed { decoded, kinds, reprs, homes, webs, stores, facts })
+    let facts = entry_facts(
+        spec,
+        function,
+        ending,
+        stitched,
+        span,
+        reached,
+        &mut decoded,
+        (&homes, &webs),
+        &kinds,
+    );
+    Ok(Analysed {
+        decoded,
+        kinds,
+        reprs,
+        homes,
+        webs,
+        stores,
+        facts,
+    })
 }
 
 /// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
 /// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
 /// the operand proofs over the span, whose int bounds the rows take.
-fn entry_facts(spec: &BodySpec, function: &Function, ending: Ending, stitched: &Stitched, span: &Span, reached: &Bits, decoded: &mut [Decoded],
-    (homes, webs): (&Homes, &Webs), kinds: &[Option<OperandKinds>]) -> EntryFacts {
-    let invalidation = spec.known.invalidation.filter(|_| decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls));
+fn entry_facts(
+    spec: &BodySpec,
+    function: &Function,
+    ending: Ending,
+    stitched: &Stitched,
+    span: &Span,
+    reached: &Bits,
+    decoded: &mut [Decoded],
+    (homes, webs): (&Homes, &Webs),
+    kinds: &[Option<OperandKinds>],
+) -> EntryFacts {
+    let invalidation = spec.known.invalidation.filter(|_| {
+        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls)
+    });
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
-    let realm = (ending == Ending::Body || !stitched.frames.is_empty()).then_some(spec.realm).flatten().or_else(|| held_realm(decoded));
+    let realm = (ending == Ending::Body || !stitched.frames.is_empty())
+        .then_some(spec.realm)
+        .flatten()
+        .or_else(|| held_realm(decoded));
     let relies: Vec<bool> = decoded.iter().map(|row| row.relies).collect();
-    let (guards, numbers) = (super::declared::entry_guards(function), super::declared::entry_numbers(function));
-    let kept: Vec<Register> = numbers.iter().copied().chain(stitched.copies.iter().flatten().flat_map(|&(param, arg)| [param, arg])).collect();
+    let (guards, numbers) = (
+        super::declared::entry_guards(function),
+        super::declared::entry_numbers(function),
+    );
+    let kept: Vec<Register> = numbers
+        .iter()
+        .copied()
+        .chain(
+            stitched
+                .copies
+                .iter()
+                .flatten()
+                .flat_map(|&(param, arg)| [param, arg]),
+        )
+        .collect();
     let entry_reads = numbers::entry_reads(span, decoded, homes, kinds, &kept);
-    let number_held = numbers::proven_operands(span, decoded, reached, homes, webs, &entry_reads, kinds, ending, &stitched.entries);
-    let ints = numbers::proven_int_operands(span, decoded, reached, homes, webs, ending, &stitched.entries);
+    let number_held = numbers::proven_operands(
+        span,
+        decoded,
+        reached,
+        homes,
+        webs,
+        &entry_reads,
+        kinds,
+        ending,
+        &stitched.entries,
+    );
+    let ints = numbers::proven_int_operands(
+        span,
+        decoded,
+        reached,
+        homes,
+        webs,
+        ending,
+        &stitched.entries,
+    );
     for (row, (int_a, int_b)) in decoded.iter_mut().zip(ints) {
         (row.int_a, row.int_b) = (int_a, int_b);
     }
-    EntryFacts { invalidation, realm, relies, guards, numbers, entry_reads, number_held }
+    EntryFacts {
+        invalidation,
+        realm,
+        relies,
+        guards,
+        numbers,
+        entry_reads,
+        number_held,
+    }
 }
 
-fn assemble(region: &LoopRegion, spec: &BodySpec, mut sites: Sites, helpers: LaneHelpers) -> Result<Body, String> {
+fn assemble(
+    region: &LoopRegion,
+    spec: &BodySpec,
+    mut sites: Sites,
+    helpers: LaneHelpers,
+) -> Result<Body, String> {
     let (ending, callees, function) = (sites.ending, sites.targets, sites.function);
     // The class-typed receivers the entry checks, as `build` limited them (`Known::classes`): the same list the rows fold on.
     let prototypes = sites.known.classes.to_vec();
     // The loop-invariant receivers whose entry shape is checked (`Known::shapes`, already limited to those the loop never writes).
     let shapes = sites.known.shapes.to_vec();
-    let mut stitched = stitch(region, parts(region, &mut sites, helpers), spec.registers, spec.known.invalidation, ending);
-    let heads = kernel_heads(ending, function, spec.known.constants, spec.known.program.register_root_masks(spec.function), &mut stitched.entries);
+    let mut stitched = stitch(
+        region,
+        parts(region, &mut sites, helpers),
+        spec.registers,
+        spec.known.invalidation,
+        ending,
+    );
+    let heads = kernel_heads(
+        ending,
+        function,
+        spec.known.constants,
+        spec.known.program.register_root_masks(spec.function),
+        &mut stitched.entries,
+    );
     let scratch = scratch(&stitched.rows, spec.registers);
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let reached = reachable(&span, &stitched.rows)?;
     // An image body covers every function of its program: one whose first record leaves runs it in the lane's interpreter.
-    if ending == Ending::Body && stitched.rows[0].step == Some(Step::Leave) && helpers != LaneHelpers::Ahead {
+    if ending == Ending::Body
+        && stitched.rows[0].step == Some(Step::Leave)
+        && helpers != LaneHelpers::Ahead
+    {
         return Err("first instruction leaves".to_string());
     }
-    let rows: Vec<Decoded> = std::mem::take(&mut stitched.rows).into_iter().enumerate().map(|(k, row)| if !reached.contains(k) { Decoded::step(Step::Leave, None) } else { row }).collect();
-    let proof = analyse(region, spec, function, ending, &stitched, rows, &span, &reached, (&prototypes, &shapes))?;
+    let rows: Vec<Decoded> = std::mem::take(&mut stitched.rows)
+        .into_iter()
+        .enumerate()
+        .map(|(k, row)| {
+            if !reached.contains(k) {
+                Decoded::step(Step::Leave, None)
+            } else {
+                row
+            }
+        })
+        .collect();
+    let proof = analyse(
+        region,
+        spec,
+        function,
+        ending,
+        &stitched,
+        rows,
+        &span,
+        &reached,
+        (&prototypes, &shapes),
+    )?;
     let proven_args = argument_proofs(function, &spec.known.program.constants, &proof, &span);
     let identities = captured_identities(&sites, region);
     let chain_holders = std::cell::RefCell::new(Vec::new());
     let builtins = sites.callees.builtins();
-    let layout = Layout { id: spec.function, span, homes: proof.homes, webs: proof.webs, ending, callees, origins: &stitched.origins, copies: &stitched.copies, entries: &stitched.entries, invalidation: proof.facts.invalidation, realm: proof.facts.realm, relies: &proof.facts.relies, number_held: &proof.facts.number_held, entry_reads: &proof.facts.entry_reads, proven_args: &proven_args, guards: proof.facts.guards, numbers: proof.facts.numbers, prototypes, shapes, stores: proof.stores, identities, reads: sites.known.reads, holders: &chain_holders, builtins: &builtins };
-    let Placed { linked, mut planned, generic, exits, loops, covered } = place_rows(&layout, spec, region, (&proof.decoded, &proof.reprs, &proof.kinds), &reached, &heads, helpers)?;
+    let layout = Layout {
+        id: spec.function,
+        span,
+        homes: proof.homes,
+        webs: proof.webs,
+        ending,
+        callees,
+        origins: &stitched.origins,
+        copies: &stitched.copies,
+        entries: &stitched.entries,
+        invalidation: proof.facts.invalidation,
+        realm: proof.facts.realm,
+        relies: &proof.facts.relies,
+        number_held: &proof.facts.number_held,
+        entry_reads: &proof.facts.entry_reads,
+        proven_args: &proven_args,
+        guards: proof.facts.guards,
+        numbers: proof.facts.numbers,
+        prototypes,
+        shapes,
+        stores: proof.stores,
+        identities,
+        reads: sites.known.reads,
+        holders: &chain_holders,
+        builtins: &builtins,
+    };
+    let Placed {
+        linked,
+        mut planned,
+        generic,
+        exits,
+        loops,
+        covered,
+    } = place_rows(
+        &layout,
+        spec,
+        region,
+        (&proof.decoded, &proof.reprs, &proof.kinds),
+        &reached,
+        &heads,
+        helpers,
+    )?;
     let bare = bare_run(&layout, region, &proof.decoded);
-    let records = planned.iter_mut().flat_map(|row| std::mem::take(&mut row.owned)).collect();
+    let records = planned
+        .iter_mut()
+        .flat_map(|row| std::mem::take(&mut row.owned))
+        .collect();
     let atoms = held_atoms(&proof.decoded);
     let holders = body_holders(&layout, &proof.decoded);
     let names_shapes = proof.decoded.iter().any(|row| row.ic.is_some());
-    Ok(Body { code: linked.code, covered, exits, loops, records, frames: stitched.frames, stable: distinct(stitched.facts.into_iter().chain(held_stores(spec.known, region)).chain(sites.callees.held_facts())), atoms, holders,
-        chains: held_chains(&proof.decoded), instanceofs: held_instanceofs(&proof.decoded), constructors: held_constructors(&proof.decoded), bare,
-        layouts: held_layouts(&proof.decoded), slot_types: held_slot_types(&proof.decoded), resumes: linked.resumes, scratch, names_shapes, number_guards: linked.number_guards,
+    Ok(Body {
+        code: linked.code,
+        covered,
+        exits,
+        loops,
+        records,
+        frames: stitched.frames,
+        stable: distinct(
+            stitched
+                .facts
+                .into_iter()
+                .chain(held_stores(spec.known, region))
+                .chain(sites.callees.held_facts()),
+        ),
+        atoms,
+        holders,
+        chains: held_chains(&proof.decoded),
+        instanceofs: held_instanceofs(&proof.decoded),
+        constructors: held_constructors(&proof.decoded),
+        bare,
+        layouts: held_layouts(&proof.decoded),
+        slot_types: held_slot_types(&proof.decoded),
+        resumes: linked.resumes,
+        scratch,
+        names_shapes,
+        number_guards: linked.number_guards,
         uses_this: quench_runtime::bytecode::activation_reads_this(spec.known.program, function),
-        symbols: linked.symbols.into(), entries: linked.entries.into(), generic })
+        symbols: linked.symbols.into(),
+        entries: linked.entries.into(),
+        generic,
+    })
 }
 
 /// A body's rows placed and linked (`place_rows`), and the counts it reports.
@@ -381,18 +677,51 @@ struct Placed {
 
 /// The argument proofs of the body's direct calls (`ProvenArgs`), seeded by its declared Numbers and the pinned double webs
 /// its entry guards hold, and its pinned int32 webs.
-fn argument_proofs<'a>(function: &'a Function, constants: &'a [quench_runtime::bytecode::Constant], proof: &Analysed, span: &Span) -> super::call_args::ProvenArgs<'a> {
+fn argument_proofs<'a>(
+    function: &'a Function,
+    constants: &'a [quench_runtime::bytecode::Constant],
+    proof: &Analysed,
+    span: &Span,
+) -> super::call_args::ProvenArgs<'a> {
     // The entry guards hold the pinned int32 and double webs live at the header (`entry_rows`, which every entry runs), so
     // the argument proof starts from them as well as from the declared Numbers.
-    let (pinned_ints, pinned_doubles) = super::call_args::entry_pins(&proof.homes, &proof.webs, span);
-    let seeded: Vec<Register> = proof.facts.numbers.iter().copied().chain(pinned_doubles).collect();
+    let (pinned_ints, pinned_doubles) =
+        super::call_args::entry_pins(&proof.homes, &proof.webs, span);
+    let seeded: Vec<Register> = proof
+        .facts
+        .numbers
+        .iter()
+        .copied()
+        .chain(pinned_doubles)
+        .collect();
     super::call_args::ProvenArgs::new(function, constants, seeded, pinned_ints)
 }
 
 /// Plans, links and counts the body's rows (`plan_row`, `kernel_entries`, `tile`, `link`).
-fn place_rows(layout: &Layout, spec: &BodySpec, region: &LoopRegion, (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
-    reached: &Bits, heads: &[u32], helpers: LaneHelpers) -> Result<Placed, String> {
-    let mut singles = decoded.iter().enumerate().map(|(k, row)| plan_row(layout, (reprs, kinds[k].as_ref()), decoded, reached.contains(k), k as u32, row, helpers)).collect::<Result<Vec<_>, _>>()?;
+fn place_rows(
+    layout: &Layout,
+    spec: &BodySpec,
+    region: &LoopRegion,
+    (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
+    reached: &Bits,
+    heads: &[u32],
+    helpers: LaneHelpers,
+) -> Result<Placed, String> {
+    let mut singles = decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| {
+            plan_row(
+                layout,
+                (reprs, kinds[k].as_ref()),
+                decoded,
+                reached.contains(k),
+                k as u32,
+                row,
+                helpers,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     kernel_entries(layout, heads, decoded, reached, &mut singles, helpers)?;
     if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
         report_steps(layout, spec.known.program, &singles);
@@ -405,25 +734,50 @@ fn place_rows(layout: &Layout, spec: &BodySpec, region: &LoopRegion, (decoded, r
     let linked = link(layout, &planned)?;
     residuals::report_rows(layout, region.header, decoded, &planned, linked.code.len());
     let generic = generic_records(layout, decoded, reached);
-    let exits = decoded.iter().enumerate().filter(|(k, row)| reached.contains(*k) && leaves(layout, row)).count();
-    let loops = decoded.iter().enumerate().any(|(k, row)| row.target.is_some_and(|target| target <= k as u32));
+    let exits = decoded
+        .iter()
+        .enumerate()
+        .filter(|(k, row)| reached.contains(*k) && leaves(layout, row))
+        .count();
+    let loops = decoded
+        .iter()
+        .enumerate()
+        .any(|(k, row)| row.target.is_some_and(|target| target <= k as u32));
     let covered = reached.count() - exits;
-    Ok(Placed { linked, planned, generic, exits, loops, covered })
+    Ok(Placed {
+        linked,
+        planned,
+        generic,
+        exits,
+        loops,
+        covered,
+    })
 }
 
 /// Whether the body is bare: it binds no window header (`stencil_run::run_bare`), so a body that reads the captures word
 /// (`CONTEXT_BODY`: a capture read of any row, or an entry identity test of a captured callee) is no bare one.
 fn bare_run(layout: &Layout, region: &LoopRegion, decoded: &[Decoded]) -> bool {
-    let reads_captures = !layout.identities.is_empty() || !region.captures.is_empty() || !region.stored_captures.is_empty();
-    layout.realm.is_none() && !reads_captures
-        && decoded.iter().all(|row| row.heap.is_none() && !row.makes_calls() && !row.step.is_some_and(Step::reads_payload))
+    let reads_captures = !layout.identities.is_empty()
+        || !region.captures.is_empty()
+        || !region.stored_captures.is_empty();
+    layout.realm.is_none()
+        && !reads_captures
+        && decoded.iter().all(|row| {
+            row.heap.is_none() && !row.makes_calls() && !row.step.is_some_and(Step::reads_payload)
+        })
 }
 
 /// The holders the body subscribes to: its rows', its chains', and each class-typed parameter's prototype holder (a value
 /// change there retires it).
 fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
-    held_holders(decoded).iter().copied().chain(layout.prototypes.iter().map(|proto| proto.holder)).chain(layout.holders.borrow().iter().copied())
-        .collect::<std::collections::BTreeSet<u32>>().into_iter().collect()
+    held_holders(decoded)
+        .iter()
+        .copied()
+        .chain(layout.prototypes.iter().map(|proto| proto.holder))
+        .chain(layout.holders.borrow().iter().copied())
+        .collect::<std::collections::BTreeSet<u32>>()
+        .into_iter()
+        .collect()
 }
 
 /// Names by symbol each hole of `row` and its parts that holds a process static a row takes: the narrow
@@ -432,12 +786,40 @@ fn body_holders(layout: &Layout, decoded: &[Decoded]) -> Box<[u32]> {
 /// process's addresses mean nothing where the image runs.
 fn name_process_statics(row: &mut Planned) -> Result<(), String> {
     use crate::aot_image::Symbol;
-    let statics = [(quench_runtime::value::NarrowLayout::upper_words() as u64, Symbol::NarrowUpperWords), (quench_runtime::execution_interrupt::attention_address(), Symbol::Attention)];
-    row.pre.iter_mut().chain(row.post.iter_mut()).try_for_each(name_process_statics)?;
+    let statics = [
+        (
+            quench_runtime::value::NarrowLayout::upper_words() as u64,
+            Symbol::NarrowUpperWords,
+        ),
+        (
+            quench_runtime::execution_interrupt::attention_address(),
+            Symbol::Attention,
+        ),
+    ];
+    row.pre
+        .iter_mut()
+        .chain(row.post.iter_mut())
+        .try_for_each(name_process_statics)?;
     for hole in 0..row.holes.len() {
-        let Some(&(_, symbol)) = statics.iter().find(|(address, _)| row.holes[hole] == *address) else { continue };
-        if row.symbolic.iter().flatten().any(|(named, _)| usize::from(*named) == hole) { continue; }
-        let free = row.symbolic.iter_mut().find(|slot| slot.is_none()).ok_or("process static: no symbolic hole left")?;
+        let Some(&(_, symbol)) = statics
+            .iter()
+            .find(|(address, _)| row.holes[hole] == *address)
+        else {
+            continue;
+        };
+        if row
+            .symbolic
+            .iter()
+            .flatten()
+            .any(|(named, _)| usize::from(*named) == hole)
+        {
+            continue;
+        }
+        let free = row
+            .symbolic
+            .iter_mut()
+            .find(|slot| slot.is_none())
+            .ok_or("process static: no symbolic hole left")?;
         *free = Some((hole as u8, symbol));
     }
     Ok(())
@@ -446,15 +828,35 @@ fn name_process_statics(row: &mut Planned) -> Result<(), String> {
 /// An element row no loop entry proves (`Heap::Index`, `Heap::Store` with no entry hole) whose interpreter
 /// record observed a native typed kind becomes that kind's typed row, which proves the array's view for
 /// the kind on each access (`TYPED_INDEX_ROW`, `TYPED_STORE_ROW` without entry) instead of dispatching on it.
-fn typed_rows(region: &LoopRegion, origins: &[super::super::lane_unit::Origin], typed: &[Option<quench_runtime::tier_surface::TypedArrayKind>], rows: &mut [Decoded]) {
+fn typed_rows(
+    region: &LoopRegion,
+    origins: &[super::super::lane_unit::Origin],
+    typed: &[Option<quench_runtime::tier_surface::TypedArrayKind>],
+    rows: &mut [Decoded],
+) {
     for (row, origin) in rows.iter_mut().zip(origins) {
-        let super::super::lane_unit::Origin::Caller(pc) = origin else { continue };
-        let Some(Some(kind)) = typed.get((*pc - region.header) as usize) else { continue };
-        if row.hole != 0 || quench_runtime::staged::typed_elements::NativeKind::new(*kind).is_none() { continue; }
+        let super::super::lane_unit::Origin::Caller(pc) = origin else {
+            continue;
+        };
+        let Some(Some(kind)) = typed.get((*pc - region.header) as usize) else {
+            continue;
+        };
+        if row.hole != 0 || quench_runtime::staged::typed_elements::NativeKind::new(*kind).is_none()
+        {
+            continue;
+        }
         row.heap = match row.heap {
             // An integer kind's read delivers a double (`TYPED_INDEX_ROW`'s Float destination), which an index or
             // bitwise use would convert back: only a float kind's read takes the typed row.
-            Some(Heap::Index) if matches!(kind, quench_runtime::tier_surface::TypedArrayKind::Float64 | quench_runtime::tier_surface::TypedArrayKind::Float32) => Some(Heap::TypedIndex(*kind as u8)),
+            Some(Heap::Index)
+                if matches!(
+                    kind,
+                    quench_runtime::tier_surface::TypedArrayKind::Float64
+                        | quench_runtime::tier_surface::TypedArrayKind::Float32
+                ) =>
+            {
+                Some(Heap::TypedIndex(*kind as u8))
+            }
             Some(Heap::Store) => Some(Heap::TypedStore(*kind as u8)),
             other => other,
         };
@@ -464,7 +866,11 @@ fn typed_rows(region: &LoopRegion, origins: &[super::super::lane_unit::Origin], 
 /// Admits a packed helper row only where its site's feedback admits its direct arm (`family_helpers::admits`):
 /// a binary site met Number operands only, an element site met a dense or typed element. Another site would
 /// run the general step on every execution. An inlined row has no site of its own, and is not admitted.
-fn feedback_admits(decoded: &mut [Decoded], kinds: &[Option<OperandKinds>], fields: Option<&dyn Fn(u16) -> bool>) {
+fn feedback_admits(
+    decoded: &mut [Decoded],
+    kinds: &[Option<OperandKinds>],
+    fields: Option<&dyn Fn(u16) -> bool>,
+) {
     for (row, site) in decoded.iter_mut().zip(kinds) {
         if let Some(words) = row.packed
             && !crate::dispatch_fast::family_helpers::admits(words, *site, fields)
@@ -478,20 +884,42 @@ fn feedback_admits(decoded: &mut [Decoded], kinds: &[Option<OperandKinds>], fiel
 /// opcode and step kind: what an image needs the interpreter's semantics for (the aot-lanes trace).
 fn report_steps(layout: &Layout, program: &ResidualProgram, singles: &[Planned]) {
     fn steps(row: &Planned) -> Option<&'static str> {
-        let named = row.symbolic.iter().flatten().find_map(|(_, symbol)| match symbol {
-            crate::aot_image::Symbol::Helper(helper) => crate::compiled::LaneHelper::name(*helper as usize).filter(|name| matches!(*name, "Step" | "VmStep" | "StepPacked")),
-            _ => None,
-        });
+        let named = row
+            .symbolic
+            .iter()
+            .flatten()
+            .find_map(|(_, symbol)| match symbol {
+                crate::aot_image::Symbol::Helper(helper) => {
+                    crate::compiled::LaneHelper::name(*helper as usize)
+                        .filter(|name| matches!(*name, "Step" | "VmStep" | "StepPacked"))
+                }
+                _ => None,
+            });
         named.or_else(|| row.pre.iter().chain(row.post.iter()).find_map(steps))
     }
-    let code: Vec<_> = program.function(layout.id as usize).instructions().collect();
-    for (k, helper) in singles.iter().enumerate().filter_map(|(k, row)| steps(row).map(|helper| (k, helper))) {
+    let code: Vec<_> = program
+        .function(layout.id as usize)
+        .instructions()
+        .collect();
+    for (k, helper) in singles
+        .iter()
+        .enumerate()
+        .filter_map(|(k, row)| steps(row).map(|helper| (k, helper)))
+    {
         match layout.origins.get(k) {
             Some(crate::compiled::lane_unit::Origin::Caller(pc)) => {
-                let name = code.get(*pc as usize).map_or("?", |instruction| quench_runtime::bytecode::Op::NAMES[instruction.op() as usize]);
-                eprintln!("aot-lanes: step record {} pc {pc} {name} {helper}", layout.id);
+                let name = code.get(*pc as usize).map_or("?", |instruction| {
+                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize]
+                });
+                eprintln!(
+                    "aot-lanes: step record {} pc {pc} {name} {helper}",
+                    layout.id
+                );
             }
-            _ => eprintln!("aot-lanes: step record {} row {k} inlined {helper}", layout.id),
+            _ => eprintln!(
+                "aot-lanes: step record {} row {k} inlined {helper}",
+                layout.id
+            ),
         }
     }
 }

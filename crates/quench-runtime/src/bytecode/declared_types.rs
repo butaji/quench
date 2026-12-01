@@ -3,8 +3,8 @@
 //! keeps it with its code, so the fact store and every tier read the same declarations.
 //! A declaration is a seed, not a proof: TypeScript is unsound.
 
-use crate::typed_ir::ANY_LANGUAGES;
 use super::Function;
+use crate::typed_ir::ANY_LANGUAGES;
 
 mod shift;
 
@@ -28,8 +28,16 @@ pub(crate) enum DeclaredKind {
 }
 
 impl DeclaredKind {
-    const ALL: [Self; 8] = [Self::Interface, Self::TypeAlias, Self::FunctionSignature, Self::Ambient,
-        Self::Namespace, Self::ModuleType, Self::ClassMember, Self::Enum];
+    const ALL: [Self; 8] = [
+        Self::Interface,
+        Self::TypeAlias,
+        Self::FunctionSignature,
+        Self::Ambient,
+        Self::Namespace,
+        Self::ModuleType,
+        Self::ClassMember,
+        Self::Enum,
+    ];
 
     pub(crate) fn from_binary_tag(tag: u8) -> Option<Self> {
         Self::ALL.get(usize::from(tag)).copied()
@@ -236,39 +244,101 @@ pub struct DeclaredTypes {
 
 impl DeclaredTypes {
     pub(crate) fn declare(&mut self, kind: DeclaredKind, name: Option<&str>, span: oxc_span::Span) {
-        self.declared.push(Declared { kind, name: name.map(Box::from), start: span.start, end: span.end });
+        self.declared.push(Declared {
+            kind,
+            name: name.map(Box::from),
+            start: span.start,
+            end: span.end,
+        });
     }
 
-    pub(crate) fn declare_field(&mut self, class_start: u32, name: &str, languages: u16, elements: u16, is_static: bool) {
-        self.fields.push(DeclaredField { class_start, name: Box::from(name), languages, elements, is_static });
+    pub(crate) fn declare_field(
+        &mut self,
+        class_start: u32,
+        name: &str,
+        languages: u16,
+        elements: u16,
+        is_static: bool,
+    ) {
+        self.fields.push(DeclaredField {
+            class_start,
+            name: Box::from(name),
+            languages,
+            elements,
+            is_static,
+        });
     }
 
     pub(crate) fn declare_signature(&mut self, signature: DeclaredSignature) {
         self.signatures.push(signature);
     }
 
-    pub(crate) fn declare_local(&mut self, function: u32, name: &str, languages: u16, elements: u16) {
-        self.locals.push(DeclaredLocal { function, name: Box::from(name), languages, elements });
+    pub(crate) fn declare_local(
+        &mut self,
+        function: u32,
+        name: &str,
+        languages: u16,
+        elements: u16,
+    ) {
+        self.locals.push(DeclaredLocal {
+            function,
+            name: Box::from(name),
+            languages,
+            elements,
+        });
     }
 
-    pub(crate) fn declare_member(&mut self, function: u32, parameter: u16, name: &str, languages: u16) {
-        self.members.push(DeclaredMember { function, parameter, name: Box::from(name), languages });
+    pub(crate) fn declare_member(
+        &mut self,
+        function: u32,
+        parameter: u16,
+        name: &str,
+        languages: u16,
+    ) {
+        self.members.push(DeclaredMember {
+            function,
+            parameter,
+            name: Box::from(name),
+            languages,
+        });
     }
 
-    pub(crate) fn declare_local_member(&mut self, function: u32, local: &str, member: &str, languages: u16) {
-        self.local_members.push(DeclaredLocalMember { function, local: Box::from(local), member: Box::from(member), languages });
+    pub(crate) fn declare_local_member(
+        &mut self,
+        function: u32,
+        local: &str,
+        member: &str,
+        languages: u16,
+    ) {
+        self.local_members.push(DeclaredLocalMember {
+            function,
+            local: Box::from(local),
+            member: Box::from(member),
+            languages,
+        });
     }
 
     pub(crate) fn declare_parameter_class(&mut self, function: u32, parameter: u16, class: u32) {
-        self.parameter_classes.push(DeclaredParameterClass { function, parameter, class });
+        self.parameter_classes.push(DeclaredParameterClass {
+            function,
+            parameter,
+            class,
+        });
     }
 
     pub(crate) fn declare_parameter(&mut self, function: u32, parameter: u16, languages: u16) {
-        self.parameters.push(DeclaredParameter { function, parameter, languages });
+        self.parameters.push(DeclaredParameter {
+            function,
+            parameter,
+            languages,
+        });
     }
 
     pub(crate) fn declare_layout(&mut self, class_start: u32, names: Vec<Box<str>>) {
-        self.layouts.push(DeclaredLayout { class_start, names: names.into_boxed_slice() });
+        self.layouts.push(DeclaredLayout {
+            class_start,
+            names: names.into_boxed_slice(),
+        });
     }
 
     /// Moves `other`'s declarations after these, each kind in its own order.
@@ -287,13 +357,21 @@ impl DeclaredTypes {
 
     /// Records that the JSDoc comment at `start..end` types the function starting at `function`.
     pub(crate) fn document(&mut self, function: u32, start: u32, end: u32) {
-        self.docs.push(DeclaredDoc { function, start, end });
+        self.docs.push(DeclaredDoc {
+            function,
+            start,
+            end,
+        });
     }
 
     /// The source range of the JSDoc comment that types the function starting at `function` from
     /// outside its text, if any (`document`).
     pub(crate) fn leading_doc(&self, function: u32) -> Option<(u32, u32)> {
-        self.docs.iter().rev().find(|doc| doc.function == function).map(|doc| (doc.start, doc.end))
+        self.docs
+            .iter()
+            .rev()
+            .find(|doc| doc.function == function)
+            .map(|doc| (doc.start, doc.end))
     }
 
     /// The declarations keyed inside `start..end` (a function's source range, its nested functions and
@@ -304,17 +382,67 @@ impl DeclaredTypes {
         let inside = |position: u32| (start..end).contains(&position);
         DeclaredTypes {
             type_names: None,
-            declared: self.declared.iter().filter(|entry| inside(entry.start)).cloned().collect(),
+            declared: self
+                .declared
+                .iter()
+                .filter(|entry| inside(entry.start))
+                .cloned()
+                .collect(),
             enum_constants: Vec::new(),
-            fields: self.fields.iter().filter(|field| inside(field.class_start)).cloned().collect(),
-            signatures: self.signatures.iter().filter(|signature| inside(signature.start)).cloned().collect(),
-            locals: self.locals.iter().filter(|local| inside(local.function)).cloned().collect(),
-            local_members: self.local_members.iter().filter(|member| inside(member.function)).cloned().collect(),
-            members: self.members.iter().filter(|member| inside(member.function)).cloned().collect(),
-            parameter_classes: self.parameter_classes.iter().filter(|entry| inside(entry.function)).copied().collect(),
-            parameters: self.parameters.iter().filter(|entry| inside(entry.function)).copied().collect(),
-            layouts: self.layouts.iter().filter(|layout| inside(layout.class_start)).cloned().collect(),
-            docs: self.docs.iter().filter(|doc| inside(doc.function)).copied().collect(),
+            fields: self
+                .fields
+                .iter()
+                .filter(|field| inside(field.class_start))
+                .cloned()
+                .collect(),
+            signatures: self
+                .signatures
+                .iter()
+                .filter(|signature| inside(signature.start))
+                .cloned()
+                .collect(),
+            locals: self
+                .locals
+                .iter()
+                .filter(|local| inside(local.function))
+                .cloned()
+                .collect(),
+            local_members: self
+                .local_members
+                .iter()
+                .filter(|member| inside(member.function))
+                .cloned()
+                .collect(),
+            members: self
+                .members
+                .iter()
+                .filter(|member| inside(member.function))
+                .cloned()
+                .collect(),
+            parameter_classes: self
+                .parameter_classes
+                .iter()
+                .filter(|entry| inside(entry.function))
+                .copied()
+                .collect(),
+            parameters: self
+                .parameters
+                .iter()
+                .filter(|entry| inside(entry.function))
+                .copied()
+                .collect(),
+            layouts: self
+                .layouts
+                .iter()
+                .filter(|layout| inside(layout.class_start))
+                .cloned()
+                .collect(),
+            docs: self
+                .docs
+                .iter()
+                .filter(|doc| inside(doc.function))
+                .copied()
+                .collect(),
         }
     }
 
@@ -325,14 +453,21 @@ impl DeclaredTypes {
 
     /// Whether any named type, signature, field, local or member is declared.
     fn has_type_declarations(&self) -> bool {
-        !self.declared.is_empty() || !self.enum_constants.is_empty() || !self.fields.is_empty()
-            || !self.signatures.is_empty() || !self.locals.is_empty() || !self.members.is_empty()
+        !self.declared.is_empty()
+            || !self.enum_constants.is_empty()
+            || !self.fields.is_empty()
+            || !self.signatures.is_empty()
+            || !self.locals.is_empty()
+            || !self.members.is_empty()
     }
 
     /// Whether any function-scoped parameter, class layout or doc is declared.
     fn has_scope_declarations(&self) -> bool {
-        !self.local_members.is_empty() || !self.parameter_classes.is_empty() || !self.parameters.is_empty()
-            || !self.layouts.is_empty() || !self.docs.is_empty()
+        !self.local_members.is_empty()
+            || !self.parameter_classes.is_empty()
+            || !self.parameters.is_empty()
+            || !self.layouts.is_empty()
+            || !self.docs.is_empty()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -347,13 +482,20 @@ impl DeclaredTypes {
         if self.parameters.is_empty() {
             return;
         }
-        let mut starts: Vec<(u32, usize)> = functions.iter().enumerate()
+        let mut starts: Vec<(u32, usize)> = functions
+            .iter()
+            .enumerate()
             .filter_map(|(id, function)| Some((function.as_ref()?.source_span?.start, id)))
             .collect();
         starts.sort_unstable();
         for entry in &self.parameters {
-            let Ok(found) = starts.binary_search_by_key(&entry.function, |&(start, _)| start) else { continue };
-            let Some(function) = functions[starts[found].1].as_mut() else { continue };
+            let Ok(found) = starts.binary_search_by_key(&entry.function, |&(start, _)| start)
+            else {
+                continue;
+            };
+            let Some(function) = functions[starts[found].1].as_mut() else {
+                continue;
+            };
             let mut languages = function.declared_parameters().to_vec();
             let slot = usize::from(entry.parameter);
             if languages.len() <= slot {
@@ -368,27 +510,45 @@ impl DeclaredTypes {
     /// The receiver layout (`DeclaredLayout`) of the base class starting at `class_start`, when
     /// the program declares one.
     pub(crate) fn declared_layout(&self, class_start: u32) -> Option<&[Box<str>]> {
-        self.layouts.iter().rev().find(|layout| layout.class_start == class_start).map(|layout| &*layout.names)
+        self.layouts
+            .iter()
+            .rev()
+            .find(|layout| layout.class_start == class_start)
+            .map(|layout| &*layout.names)
     }
 
     /// The folded value of `enumeration.member`, when the program declares one.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the fact store's enum folding reads it next"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the fact store's enum folding reads it next")
+    )]
     pub(crate) fn enum_constant(&self, enumeration: &str, member: &str) -> Option<&EnumConstant> {
-        self.enum_constants.iter().rev()
+        self.enum_constants
+            .iter()
+            .rev()
             .find(|(name, key, _)| &**name == enumeration && &**key == member)
             .map(|(_, _, value)| value)
     }
 
     /// The declared signature of the function whose source span starts at `start`, when declared.
     pub fn declared_signature(&self, start: u32) -> Option<&DeclaredSignature> {
-        self.signatures.iter().rev().find(|signature| signature.start == start)
+        self.signatures
+            .iter()
+            .rev()
+            .find(|signature| signature.start == start)
     }
 
     /// The declared language types of local `name` of the function starting at `function`
     /// (`u32::MAX` for the top level), when the program declares one (the last declaration wins).
     pub fn declared_local(&self, function: u32, name: &str) -> Option<u16> {
-        self.locals.iter().rev()
-            .find(|local| local.function == function && &*local.name == name && local.languages != ANY_LANGUAGES)
+        self.locals
+            .iter()
+            .rev()
+            .find(|local| {
+                local.function == function
+                    && &*local.name == name
+                    && local.languages != ANY_LANGUAGES
+            })
             .map(|local| local.languages)
     }
 
@@ -396,46 +556,81 @@ impl DeclaredTypes {
     /// (`u32::MAX` for the top level), when its annotation is an array type with a closed element
     /// set (the last declaration wins).
     pub(crate) fn declared_local_elements(&self, function: u32, name: &str) -> Option<u16> {
-        self.locals.iter().rev()
-            .find(|local| local.function == function && &*local.name == name && local.elements != ANY_LANGUAGES)
+        self.locals
+            .iter()
+            .rev()
+            .find(|local| {
+                local.function == function
+                    && &*local.name == name
+                    && local.elements != ANY_LANGUAGES
+            })
             .map(|local| local.elements)
     }
 
     /// The declared language types of instance field `name` of the class starting at
     /// `class_start`, when the program declares one (the last declaration wins).
     pub fn declared_field(&self, class_start: u32, name: &str) -> Option<u16> {
-        self.fields.iter().rev()
-            .find(|field| !field.is_static && field.class_start == class_start && &*field.name == name
-                && field.languages != ANY_LANGUAGES)
+        self.fields
+            .iter()
+            .rev()
+            .find(|field| {
+                !field.is_static
+                    && field.class_start == class_start
+                    && &*field.name == name
+                    && field.languages != ANY_LANGUAGES
+            })
             .map(|field| field.languages)
     }
 
     /// The declared element language types of instance field `name` of the class starting at
     /// `class_start`, when its annotation is an array type with a closed element set (the last
     /// declaration wins).
-    #[cfg_attr(not(test), allow(dead_code, reason = "the object model reads array element types next"))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "the object model reads array element types next")
+    )]
     pub(crate) fn declared_field_elements(&self, class_start: u32, name: &str) -> Option<u16> {
-        self.fields.iter().rev()
-            .find(|field| !field.is_static && field.class_start == class_start && &*field.name == name
-                && field.elements != ANY_LANGUAGES)
+        self.fields
+            .iter()
+            .rev()
+            .find(|field| {
+                !field.is_static
+                    && field.class_start == class_start
+                    && &*field.name == name
+                    && field.elements != ANY_LANGUAGES
+            })
             .map(|field| field.elements)
     }
 
     /// The declared language types of property `name` of parameter `parameter` of the function
     /// starting at `function`, from its type literal, when the program declares one (the last
     /// declaration wins).
-    #[cfg_attr(not(test), allow(dead_code, reason = "the fact store reads parameter members next"))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "the fact store reads parameter members next")
+    )]
     pub fn declared_member(&self, function: u32, parameter: u16, name: &str) -> Option<u16> {
-        self.members.iter().rev()
-            .find(|member| member.function == function && member.parameter == parameter && &*member.name == name)
+        self.members
+            .iter()
+            .rev()
+            .find(|member| {
+                member.function == function
+                    && member.parameter == parameter
+                    && &*member.name == name
+            })
             .map(|member| member.languages)
     }
 
     /// The class (its span start) that parameter `parameter` of the function starting at
     /// `function` is declared an instance of, when the program declares one (the last declaration wins).
-    #[cfg_attr(not(test), allow(dead_code, reason = "the fact store reads parameter classes next"))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "the fact store reads parameter classes next")
+    )]
     pub fn declared_parameter_class(&self, function: u32, parameter: u16) -> Option<u32> {
-        self.parameter_classes.iter().rev()
+        self.parameter_classes
+            .iter()
+            .rev()
             .find(|entry| entry.function == function && entry.parameter == parameter)
             .map(|entry| entry.class)
     }
@@ -443,18 +638,38 @@ impl DeclaredTypes {
     /// The declared language types of property `member` of local `local` of the function starting at
     /// `function` (`u32::MAX` for the top level), from its object annotation, when the program declares
     /// one (the last declaration wins).
-    #[cfg_attr(not(test), allow(dead_code, reason = "the object model seeds local member reads next"))]
-    pub(crate) fn declared_local_member(&self, function: u32, local: &str, member: &str) -> Option<u16> {
-        self.local_members.iter().rev()
-            .find(|entry| entry.function == function && &*entry.local == local && &*entry.member == member)
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "the object model seeds local member reads next")
+    )]
+    pub(crate) fn declared_local_member(
+        &self,
+        function: u32,
+        local: &str,
+        member: &str,
+    ) -> Option<u16> {
+        self.local_members
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.function == function && &*entry.local == local && &*entry.member == member
+            })
             .map(|entry| entry.languages)
     }
 
     /// The named-resolved language types of parameter `parameter` of the function starting at
     /// `function`, when they differ from the name-free reading (the last declaration wins).
-    #[cfg_attr(not(test), allow(dead_code, reason = "the parameter table is read by the tests and the function's declared_parameters"))]
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the parameter table is read by the tests and the function's declared_parameters"
+        )
+    )]
     pub(crate) fn declared_parameter(&self, function: u32, parameter: u16) -> Option<u16> {
-        self.parameters.iter().rev()
+        self.parameters
+            .iter()
+            .rev()
             .find(|entry| entry.function == function && entry.parameter == parameter)
             .map(|entry| entry.languages)
     }

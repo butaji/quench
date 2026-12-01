@@ -41,7 +41,10 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
-    assert_eq!(expected.borrow().as_slice(), ["2080387084", "3850", "3", "1", "true", "16777231"]);
+    assert_eq!(
+        expected.borrow().as_slice(),
+        ["2080387084", "3850", "3", "1", "true", "16777231"]
+    );
 
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
@@ -50,25 +53,54 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     let native_runs = |vm: &Vm| {
-        vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
-            .get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap()
-            .osr_diagnostics().native_region_runs
+        vm.programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap()
+            .get(function_id)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics()
+            .native_region_runs
     };
     let before = native_runs(&vm);
-    assert!(before > 0, "array/numeric lifetime loop must execute a native body");
+    assert!(
+        before > 0,
+        "array/numeric lifetime loop must execute a native body"
+    );
     vm.collect_now(&program);
     let function_atom = vm.intern_atom("expandWords");
     let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
     let seed_atom = vm.intern_atom("lifetimeSeed");
     let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
-    let result = vm.call_value(&program, function, Value::UNDEFINED, &[seed, Value::number(65.0)]).unwrap();
-    assert_eq!(result, Value::number(expected.borrow().last().unwrap().parse().unwrap()));
-    assert!(native_runs(&vm) > before, "native entry must recover after collection");
+    let result = vm
+        .call_value(
+            &program,
+            function,
+            Value::UNDEFINED,
+            &[seed, Value::number(65.0)],
+        )
+        .unwrap();
+    assert_eq!(
+        result,
+        Value::number(expected.borrow().last().unwrap().parse().unwrap())
+    );
+    assert!(
+        native_runs(&vm) > before,
+        "native entry must recover after collection"
+    );
     // Check native recovery before growth exits exhaust the unchanged tier budget,
     // then exercise that budget and its interpreter continuation without resetting it.
     for _ in 0..200 {
-        assert_eq!(vm.call_value(&program, function, Value::UNDEFINED,
-            &[seed, Value::number(65.0)]).unwrap(), result);
+        assert_eq!(
+            vm.call_value(
+                &program,
+                function,
+                Value::UNDEFINED,
+                &[seed, Value::number(65.0)]
+            )
+            .unwrap(),
+            result
+        );
     }
 }
 
@@ -95,9 +127,16 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
       globalThis.growthSeed = [1, 2, 3, 4];
     "#;
     let program = Engine::specialize(source, "osr-append-alias-gc.js").unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "growAliases")
-    }).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "growAliases")
+        })
+        .unwrap();
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()));
     interpreter.execute(&program).unwrap();
@@ -108,9 +147,14 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
     let native_runs = |vm: &Vm| {
-        vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
-            .get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap()
-            .osr_diagnostics().native_region_runs
+        vm.programs
+            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .unwrap()
+            .get(function_id)
+            .and_then(super::super::program_store::derived_lane_view)
+            .unwrap()
+            .osr_diagnostics()
+            .native_region_runs
     };
     let before_runs = native_runs(&vm);
     assert!(before_runs > 0, "aliasing growth must execute natively");
@@ -121,12 +165,26 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
     let epoch = vm.heap.collection_epoch();
     vm.heap.make_collection_due_after_growth_for_test();
-    let result = vm.call_value(&program, function, Value::UNDEFINED,
-        &[seed, seed, seed, Value::integer(6000)]).unwrap();
-    let expected_sum: i32 = (4..6000).map(|i| i * 3 + i + if i & 1 == 1 { 3 } else { 7 }).sum();
+    let result = vm
+        .call_value(
+            &program,
+            function,
+            Value::UNDEFINED,
+            &[seed, seed, seed, Value::integer(6000)],
+        )
+        .unwrap();
+    let expected_sum: i32 = (4..6000)
+        .map(|i| i * 3 + i + if i & 1 == 1 { 3 } else { 7 })
+        .sum();
     assert_eq!(result, Value::integer(expected_sum));
-    assert!(native_runs(&vm) > before_runs, "growth after debt must retain native reachability");
-    assert!(vm.heap.collection_epoch() > epoch, "growth debt must reach a rooted VM safepoint");
+    assert!(
+        native_runs(&vm) > before_runs,
+        "growth after debt must retain native reachability"
+    );
+    assert!(
+        vm.heap.collection_epoch() > epoch,
+        "growth debt must reach a rooted VM safepoint"
+    );
     let elements = vm.heap.record_array(seed).unwrap().elements();
     assert_eq!(elements.len(), 6000);
     assert_eq!(elements[0], Value::integer(5999 * 3));
@@ -176,7 +234,22 @@ fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
-    assert_eq!(expected.borrow().as_slice(), ["128,128,127", "true", "1", "128,127", "128,127", "128,127", "128,127", "true", "true", "true,8", "2,3,127"]);
+    assert_eq!(
+        expected.borrow().as_slice(),
+        [
+            "128,128,127",
+            "true",
+            "1",
+            "128,127",
+            "128,127",
+            "128,127",
+            "128,127",
+            "true",
+            "true",
+            "true,8",
+            "2,3,127"
+        ]
+    );
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
@@ -213,7 +286,12 @@ fn shared_osr_appends_and_fills_holes_in_place() {
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "grow"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "grow")
+        })
         .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
@@ -223,14 +301,24 @@ fn shared_osr_appends_and_fills_holes_in_place() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
 
-        assert_eq!(output.borrow().as_slice(), ["6003994 2000 2000 | 6003934 2000 2000 22"], "{policy:?}");
+        assert_eq!(
+            output.borrow().as_slice(),
+            ["6003994 2000 2000 | 6003934 2000 2000 22"],
+            "{policy:?}"
+        );
         if !super::super::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = main_osr(&compiled, function_id);
-        assert!(osr.native_region_runs > 0, "no native run under {policy:?}: {osr:?}");
+        assert!(
+            osr.native_region_runs > 0,
+            "no native run under {policy:?}: {osr:?}"
+        );
         // A store leaves only where the backing is full, once per capacity growth.
-        assert!(osr.exits < osr.native_region_runs, "appends left native code under {policy:?}: {osr:?}");
+        assert!(
+            osr.exits < osr.native_region_runs,
+            "appends left native code under {policy:?}: {osr:?}"
+        );
     }
 }
 
@@ -277,12 +365,19 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
     let expected = ["2081041934 -575006534 -311107584 -869203481 2081041934 -1370797326 2"];
     let program = Engine::specialize(source, "osr-wavefront.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
     assert_eq!(interpreted.borrow().as_slice(), expected);
     let function_id = program
         .functions
         .iter()
-        .position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "sweep"))
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "sweep")
+        })
         .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
@@ -296,7 +391,10 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
             continue;
         }
         let osr = main_osr(&compiled, function_id);
-        assert!(osr.native_region_runs > 0, "no native sweep under {policy:?}: {osr:?}");
+        assert!(
+            osr.native_region_runs > 0,
+            "no native sweep under {policy:?}: {osr:?}"
+        );
     }
 }
 
@@ -322,9 +420,20 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
     "#;
     let program = Engine::specialize(source, "osr-append-grow.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone())).execute(&program).unwrap();
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
     let expected = interpreted.borrow().clone();
-    let function_id = program.functions.iter().position(|function| function.header().name.is_some_and(|name| &program.atoms[name as usize] == "fill")).unwrap();
+    let function_id = program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "fill")
+        })
+        .unwrap();
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -339,7 +448,10 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
         let osr = main_osr(&compiled, function_id);
         // The lane path enters the loop once per call and leaves only where a reserve or
         // collection debt needs the VM; the old lowering re-entered at each capacity growth.
-        assert!(osr.native_region_runs > 0, "fill left native code under {policy:?}: {osr:?}");
+        assert!(
+            osr.native_region_runs > 0,
+            "fill left native code under {policy:?}: {osr:?}"
+        );
         assert!(osr.exits < osr.native_region_runs, "{policy:?}: {osr:?}");
     }
 }

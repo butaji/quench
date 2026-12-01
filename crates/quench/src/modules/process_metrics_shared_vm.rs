@@ -22,30 +22,50 @@ fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let module = c.object_rooted()?;
         define(c, module, "hrtimeBuffer", buffer)?;
         for (name, operation) in [
-            ("hrtime", crate::host::shared_vm::operation!("processMetricsHrtime")),
-            ("hrtimeBigInt", crate::host::shared_vm::operation!("processMetricsHrtimeBigInt")),
+            (
+                "hrtime",
+                crate::host::shared_vm::operation!("processMetricsHrtime"),
+            ),
+            (
+                "hrtimeBigInt",
+                crate::host::shared_vm::operation!("processMetricsHrtimeBigInt"),
+            ),
         ] {
-            let function = c.host_function_named_with_data(
-                operation,
-                name,
-                buffer,
-            )?;
+            let function = c.host_function_named_with_data(operation, name, buffer)?;
             define(c, module, name, function)?;
         }
         functions(
             c,
             module,
             &[
-                ("cpuUsage", crate::host::shared_vm::operation!("processMetricsCpu")),
-                ("threadCpuUsage", crate::host::shared_vm::operation!("processMetricsThreadCpu")),
-                ("resourceUsage", crate::host::shared_vm::operation!("processMetricsResources")),
-                ("rss", crate::host::shared_vm::operation!("processMetricsRss")),
-                ("memoryUsage", crate::host::shared_vm::operation!("processMetricsMemoryUsage")),
+                (
+                    "cpuUsage",
+                    crate::host::shared_vm::operation!("processMetricsCpu"),
+                ),
+                (
+                    "threadCpuUsage",
+                    crate::host::shared_vm::operation!("processMetricsThreadCpu"),
+                ),
+                (
+                    "resourceUsage",
+                    crate::host::shared_vm::operation!("processMetricsResources"),
+                ),
+                (
+                    "rss",
+                    crate::host::shared_vm::operation!("processMetricsRss"),
+                ),
+                (
+                    "memoryUsage",
+                    crate::host::shared_vm::operation!("processMetricsMemoryUsage"),
+                ),
             ],
         )?;
         #[cfg(unix)]
         {
-            let function = c.host_function_named(crate::host::shared_vm::operation!("processExecve"), "execve")?;
+            let function = c.host_function_named(
+                crate::host::shared_vm::operation!("processExecve"),
+                "execve",
+            )?;
             define(c, module, "execve", function)?;
         }
         let patch_process_object = c.host_function_named(
@@ -56,7 +76,13 @@ fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         functions(
             c,
             module,
-            &[("cwd", crate::host::shared_vm::operation!("processCwd")), ("umask", crate::host::shared_vm::operation!("processRawUmask"))],
+            &[
+                ("cwd", crate::host::shared_vm::operation!("processCwd")),
+                (
+                    "umask",
+                    crate::host::shared_vm::operation!("processRawUmask"),
+                ),
+            ],
         )?;
         Ok(module)
     })
@@ -287,7 +313,11 @@ pub(crate) fn rss(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId
 /// `binding.memoryUsage(values)` (src/node_process_methods.cc): fills `rss, heapTotal,
 /// heapUsed, external, arrayBuffers`. ArrayBuffer backing stores are V8's only external
 /// memory here, so `external` and `arrayBuffers` agree.
-pub(crate) fn memory_usage(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn memory_usage(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let target = args
         .first()
         .copied()
@@ -303,7 +333,13 @@ const MEMORY_FIELDS: [&str; 5] = ["rss", "heapTotal", "heapUsed", "external", "a
 fn memory_values(c: &mut Context<'_>) -> Result<[f64; MEMORY_FIELDS.len()], RootedError> {
     let heap = c.heap_memory_composition();
     let external = heap.array_buffer_bytes as f64;
-    Ok([resident_bytes()?, heap.reserved_bytes() as f64, heap.used_bytes() as f64, external, external])
+    Ok([
+        resident_bytes()?,
+        heap.reserved_bytes() as f64,
+        heap.used_bytes() as f64,
+        external,
+        external,
+    ])
 }
 
 /// `{ field: value, ... }` in field order.
@@ -317,13 +353,21 @@ fn record(c: &mut Context<'_>, fields: &[&str], values: &[f64]) -> Result<RootId
 }
 
 /// `process.memoryUsage()`.
-pub(crate) fn public_memory_usage(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn public_memory_usage(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let values = memory_values(c)?;
     record(c, &MEMORY_FIELDS, &values)
 }
 
 /// `process.resourceUsage()`.
-pub(crate) fn public_resource_usage(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn public_resource_usage(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     record(c, &RESOURCE_FIELDS, &resource_values()?)
 }
 
@@ -338,20 +382,33 @@ fn previous_value_is_valid(c: &Context<'_>, value: RootId) -> bool {
 }
 
 /// `cpuUsage(prevValue)` over `who`'s reading: the reading, less `prevValue` when given.
-fn public_cpu(c: &mut Context<'_>, args: &[RootId], who: libc::c_int) -> Result<RootId, RootedError> {
+fn public_cpu(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    who: libc::c_int,
+) -> Result<RootId, RootedError> {
     let previous = args.first().copied().unwrap_or_else(|| c.undefined());
     let has_previous = c.truthy_rooted(previous)?;
     let mut prior = [0.0; CPU_FIELDS.len()];
     if has_previous {
         for (index, field) in CPU_FIELDS.iter().enumerate() {
-            let value = if c.is_object_rooted(previous)? { get(c, previous, field)? } else { c.undefined() };
+            let value = if c.is_object_rooted(previous)? {
+                get(c, previous, field)?
+            } else {
+                c.undefined()
+            };
             if !previous_value_is_valid(c, value) {
                 if index == 0 {
                     super::perf_hooks::validate_object(c, previous, "prevValue")?;
                 }
                 let name = format!("prevValue.{field}");
-                if c.rooted_value(value).and_then(|value| value.as_number()).is_none() {
-                    return Err(super::util_shared_vm::argument_type_error(c, value, &name, "number")?);
+                if c.rooted_value(value)
+                    .and_then(|value| value.as_number())
+                    .is_none()
+                {
+                    return Err(super::util_shared_vm::argument_type_error(
+                        c, value, &name, "number",
+                    )?);
                 }
                 return Err(invalid_property_range(c, &name, value)?);
             }
@@ -364,63 +421,112 @@ fn public_cpu(c: &mut Context<'_>, args: &[RootId], who: libc::c_int) -> Result<
 }
 
 /// `ERR_INVALID_ARG_VALUE.RangeError(name, value)`: "The property 'name' is invalid. Received …".
-fn invalid_property_range(c: &mut Context<'_>, name: &str, value: RootId) -> Result<RootedError, RootedError> {
+fn invalid_property_range(
+    c: &mut Context<'_>,
+    name: &str,
+    value: RootId,
+) -> Result<RootedError, RootedError> {
     let received = super::console_format_shared_vm::inspect(c, value, Default::default())?;
-    let error = c.range_error_rooted(&format!("The property '{name}' is invalid. Received {received}"))?;
-    super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::INVALID_ARG_VALUE)?;
+    let error = c.range_error_rooted(&format!(
+        "The property '{name}' is invalid. Received {received}"
+    ))?;
+    super::node_errors_shared_vm::decorate_range_error(
+        c,
+        error,
+        crate::modules::codes::INVALID_ARG_VALUE,
+    )?;
     Ok(c.throw(error))
 }
 
 /// `process.cpuUsage(prevValue)`.
-pub(crate) fn public_process_cpu(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn public_process_cpu(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     public_cpu(c, args, libc::RUSAGE_SELF)
 }
 
 /// `process.threadCpuUsage(prevValue)`.
-pub(crate) fn public_thread_cpu(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn public_thread_cpu(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     public_cpu(c, args, thread_rusage())
 }
 
 /// `process.execve(execPath[, args[, env]])`: validates, then replaces the process image.
-pub(crate) fn public_execve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn public_execve(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     super::process_warning_shared_vm::emit_experimental(c, "process.execve")?;
     if node_state(c).borrow().messaging.is_worker() {
         let error = c.type_error_rooted("Calling process.execve is not supported in a worker")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::WORKER_UNSUPPORTED_OPERATION)?;
+        super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::WORKER_UNSUPPORTED_OPERATION,
+        )?;
         return Err(c.throw(error));
     }
     let undefined = c.undefined();
     let path = args.first().copied().unwrap_or(undefined);
     if c.string_text(path)?.is_none() {
-        return Err(super::util_shared_vm::argument_type_error(c, path, "execPath", "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, path, "execPath", "string",
+        )?);
     }
-    let arguments = match args.get(1).copied().filter(|value| !c.rooted_value(*value).is_some_and(|value| value.is_undefined())) {
+    let arguments = match args.get(1).copied().filter(|value| {
+        !c.rooted_value(*value)
+            .is_some_and(|value| value.is_undefined())
+    }) {
         Some(arguments) => arguments,
         None => c.array_rooted(&[])?,
     };
     if !c.is_array_rooted(arguments)? {
-        return Err(super::util_shared_vm::argument_type_error(c, arguments, "args", "Array")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, arguments, "args", "Array",
+        )?);
     }
-    for (index, argument) in c.array_like_values_rooted(arguments)?.into_iter().enumerate() {
-        if c.string_text(argument)?.is_none_or(|text| text.contains('\0')) {
-            return Err(super::util_shared_vm::argument_value_error(c, argument, &format!("args[{index}]"), "must be a string without null bytes")?);
+    for (index, argument) in c
+        .array_like_values_rooted(arguments)?
+        .into_iter()
+        .enumerate()
+    {
+        if c.string_text(argument)?
+            .is_none_or(|text| text.contains('\0'))
+        {
+            return Err(super::util_shared_vm::argument_value_error(
+                c,
+                argument,
+                &format!("args[{index}]"),
+                "must be a string without null bytes",
+            )?);
         }
     }
     let environment = args.get(2).copied().unwrap_or(undefined);
     let mut pairs = Vec::new();
-    if !c.rooted_value(environment).is_some_and(|value| value.is_undefined()) {
+    if !c
+        .rooted_value(environment)
+        .is_some_and(|value| value.is_undefined())
+    {
         super::perf_hooks::validate_object(c, environment, "env")?;
         for key in c.enumerable_own_keys_rooted(environment, false, true)? {
             let value = c.get_property_rooted(environment, key)?;
             let pair = match (c.string_text(key)?, c.string_text(value)?) {
-                (Some(key), Some(value)) if !key.contains('\0') && !value.contains('\0') => format!("{key}={value}"),
+                (Some(key), Some(value)) if !key.contains('\0') && !value.contains('\0') => {
+                    format!("{key}={value}")
+                }
                 _ => {
                     return Err(super::util_shared_vm::argument_value_error(
                         c,
                         environment,
                         "env",
                         "must be an object with string keys and values without null bytes",
-                    )?)
+                    )?);
                 }
             };
             pairs.push(c.string_rooted(&pair));
@@ -434,15 +540,33 @@ pub(crate) fn public_execve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 pub(crate) fn define_methods(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     functions(c, process, &WRAPPED_METHODS)?;
     let memory_usage = get(c, process, "memoryUsage")?;
-    let rss = c.host_function_named(crate::host::shared_vm::operation!("processMetricsRss"), "rss")?;
+    let rss = c.host_function_named(
+        crate::host::shared_vm::operation!("processMetricsRss"),
+        "rss",
+    )?;
     define(c, memory_usage, "rss", rss)
 }
 
 /// The process methods Node's `wrapProcessMethods` makes over the native binding.
 const WRAPPED_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
-    ("cpuUsage", crate::host::shared_vm::marked_operation!("processCpuUsage")),
-    ("threadCpuUsage", crate::host::shared_vm::marked_operation!("processThreadCpuUsage")),
-    ("memoryUsage", crate::host::shared_vm::marked_operation!("processMemoryUsage")),
-    ("resourceUsage", crate::host::shared_vm::marked_operation!("processResourceUsage")),
-    ("execve", crate::host::shared_vm::marked_operation!("processExecvePublic")),
+    (
+        "cpuUsage",
+        crate::host::shared_vm::marked_operation!("processCpuUsage"),
+    ),
+    (
+        "threadCpuUsage",
+        crate::host::shared_vm::marked_operation!("processThreadCpuUsage"),
+    ),
+    (
+        "memoryUsage",
+        crate::host::shared_vm::marked_operation!("processMemoryUsage"),
+    ),
+    (
+        "resourceUsage",
+        crate::host::shared_vm::marked_operation!("processResourceUsage"),
+    ),
+    (
+        "execve",
+        crate::host::shared_vm::marked_operation!("processExecvePublic"),
+    ),
 ];

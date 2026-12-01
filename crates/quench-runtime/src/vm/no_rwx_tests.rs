@@ -1,17 +1,24 @@
 //! W^X: after compiled code has run, no mapping of the process is writable and executable at
 //! once (Linux; Apple's MAP_JIT views are the one platform exception).
 
+use super::Vm;
 use crate::Engine;
 use crate::test_host::TestHost;
-use super::Vm;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The `/proc/self/maps` lines whose permissions include both `w` and `x`.
 fn writable_executable_mappings() -> Vec<String> {
-    std::fs::read_to_string("/proc/self/maps").expect("maps readable").lines()
-        .filter(|line| line.split_whitespace().nth(1).is_some_and(|perms| perms.starts_with("rw") && perms.as_bytes().get(2) == Some(&b'x')))
-        .map(str::to_owned).collect()
+    std::fs::read_to_string("/proc/self/maps")
+        .expect("maps readable")
+        .lines()
+        .filter(|line| {
+            line.split_whitespace().nth(1).is_some_and(|perms| {
+                perms.starts_with("rw") && perms.as_bytes().get(2) == Some(&b'x')
+            })
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
@@ -31,7 +38,11 @@ fn compiled_code_never_maps_a_page_writable_and_executable() {
     assert_eq!(output.borrow().as_slice(), ["2000000"]);
     // The control: compiled code ran, so a read-execute view of the code heap is mapped.
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
-    assert!(maps.lines().any(|line| line.split_whitespace().nth(1) == Some("r-xs")), "no compiled code was published");
+    assert!(
+        maps.lines()
+            .any(|line| line.split_whitespace().nth(1) == Some("r-xs")),
+        "no compiled code was published"
+    );
     let bad = writable_executable_mappings();
     assert!(bad.is_empty(), "writable and executable mappings: {bad:?}");
 }

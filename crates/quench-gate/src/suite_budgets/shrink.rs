@@ -20,8 +20,14 @@ fn tighter(metric: Metric, recorded: f64, current: f64) -> f64 {
 /// measured count and no recorded ceiling gets one (adding a ceiling does not loosen anything).
 pub(super) fn shrink(before: &Debt, judged: &Judgement, ir: &IrCounts) -> Debt {
     if *before == Debt::default() {
-        let ceilings = ir.iter().filter_map(|(bench, count)| count.map(|count| (bench.clone(), count))).collect();
-        return Debt { misses: judged.misses.clone(), ceilings };
+        let ceilings = ir
+            .iter()
+            .filter_map(|(bench, count)| count.map(|count| (bench.clone(), count)))
+            .collect();
+        return Debt {
+            misses: judged.misses.clone(),
+            ceilings,
+        };
     }
     let mut misses = BTreeMap::new();
     for (key, recorded) in &before.misses {
@@ -38,7 +44,10 @@ pub(super) fn shrink(before: &Debt, judged: &Judgement, ir: &IrCounts) -> Debt {
     let mut ceilings = BTreeMap::new();
     for (bench, recorded) in &before.ceilings {
         let measured = ir.get(bench).copied().flatten();
-        ceilings.insert(bench.clone(), measured.map_or(*recorded, |count| count.min(*recorded)));
+        ceilings.insert(
+            bench.clone(),
+            measured.map_or(*recorded, |count| count.min(*recorded)),
+        );
     }
     for (bench, count) in ir {
         if let (Some(count), false) = (count, before.ceilings.contains_key(bench)) {

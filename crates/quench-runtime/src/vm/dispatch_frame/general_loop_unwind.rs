@@ -16,7 +16,13 @@ impl Vm {
         resume: Option<GeneralResume>,
     ) -> Result<FrameOutcome, JsError> {
         self.run_general_loop::<false>(
-            entry_program, frame, None, initial_error, allow_inline_calls, pending_calls, resume,
+            entry_program,
+            frame,
+            None,
+            initial_error,
+            allow_inline_calls,
+            pending_calls,
+            resume,
         )
     }
 
@@ -30,7 +36,12 @@ impl Vm {
     /// Records a rejected native execution and builds the error for guest code at `pc` that native tiers may not run.
     #[cold]
     #[inline(never)]
-    pub(super) fn native_execution_rejected(&mut self, p: &ResidualProgram, frame: usize, pc: usize) -> JsError {
+    pub(super) fn native_execution_rejected(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        pc: usize,
+    ) -> JsError {
         self.record_native_execution_rejection();
         JsError::validation(format!(
             "native guest code required: {} function {} at {}",
@@ -44,7 +55,9 @@ impl Vm {
     #[inline(never)]
     pub(super) fn interpreter_unavailable(&mut self) -> JsError {
         self.record_native_execution_rejection();
-        JsError::validation("native guest code required: interpreter dispatch is unavailable".into())
+        JsError::validation(
+            "native guest code required: interpreter dispatch is unavailable".into(),
+        )
     }
 
     /// The error for a callee whose residual program the VM no longer holds.
@@ -83,17 +96,37 @@ impl Vm {
             // The clone keeps the residual alive for the whole iteration, past any switch of `executing`.
             let retained = executing.retained.clone();
             let p = retained.as_deref().unwrap_or(entry_program);
-            match self.exception_handler_target(p, frame, self.frames[frame].function as usize, throwing_pc, error) {
+            match self.exception_handler_target(
+                p,
+                frame,
+                self.frames[frame].function as usize,
+                throwing_pc,
+                error,
+            ) {
                 Ok(target) => return Ok((frame, target)),
                 Err(unhandled) => {
                     self.frames[frame].pc = pc;
                     self.frames[frame].pc_is_resume = true;
-                    let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+                    let (mut pending, unhandled) =
+                        Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
                     error = self.abandon_failed_frame(unhandled);
-                    (frame, pc, throwing_pc) = self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
+                    (frame, pc, throwing_pc) = self.resume_abandoned_caller(
+                        entry_program,
+                        &mut pending,
+                        executing,
+                        cursor,
+                        fast_lane,
+                    );
                     // An async callee's or in-place request's abrupt completion settles its
                     // promise, which the call yields; the caller resumes after the call.
-                    match self.settle_abandoned_pending(entry_program, executing, frame, pending.destination, &mut pending.completion, error) {
+                    match self.settle_abandoned_pending(
+                        entry_program,
+                        executing,
+                        frame,
+                        pending.destination,
+                        &mut pending.completion,
+                        error,
+                    ) {
                         Ok(()) => return Ok((frame, pc)),
                         Err(next) => error = next,
                     }
@@ -202,7 +235,12 @@ impl Vm {
         } else {
             error
         };
-        self.settle_abandoned_call(executing.residual(entry_program), (frame, destination), completion, error)
+        self.settle_abandoned_call(
+            executing.residual(entry_program),
+            (frame, destination),
+            completion,
+            error,
+        )
     }
 
     pub(super) fn exception_handler_target(
@@ -213,7 +251,9 @@ impl Vm {
         throwing_pc: u32,
         error: JsError,
     ) -> Result<usize, JsError> {
-        if error.is_execution_terminated() { return Err(error); }
+        if error.is_execution_terminated() {
+            return Err(error);
+        }
         let error = self.name_non_callable_callee(program, frame, function, throwing_pc, error);
         let wasm = program.kind == crate::bytecode::ProgramKind::Wasm;
         // Wasm catches Wasm exceptions and JavaScript ones (`catch_all`, or
@@ -241,7 +281,9 @@ impl Vm {
             return Vec::new();
         }
         let mut layers = Vec::new();
-        while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) = self.heap.environment(env) {
+        while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
+            self.heap.environment(env)
+        {
             if !scope.with_objects().is_empty() {
                 layers.push(scope.with_objects().to_vec());
             }
@@ -296,7 +338,11 @@ impl Vm {
     /// An operand's value when reading it can run no guest code and cannot throw: a register
     /// or a constant. Field and local operands go through `resolve_operand`.
     #[inline(always)]
-    pub(super) fn inert_operand(&self, frame: usize, operand: crate::bytecode::Operand) -> Option<Value> {
+    pub(super) fn inert_operand(
+        &self,
+        frame: usize,
+        operand: crate::bytecode::Operand,
+    ) -> Option<Value> {
         match operand.kind() {
             Some(crate::bytecode::OperandKind::Register) => {
                 Some(self.read(frame, operand.payload() as Register))
@@ -351,8 +397,19 @@ impl Vm {
     ///
     /// # Safety
     /// As `read_validated_local`.
-    pub(in crate::vm) unsafe fn write_validated_local(&mut self, frame: usize, slot: usize, value: Value) {
+    pub(in crate::vm) unsafe fn write_validated_local(
+        &mut self,
+        frame: usize,
+        slot: usize,
+        value: Value,
+    ) {
         // SAFETY: as `read_validated_local`.
-        unsafe { *self.frames.get_unchecked_mut(frame).locals.get_unchecked_mut(slot) = value; }
+        unsafe {
+            *self
+                .frames
+                .get_unchecked_mut(frame)
+                .locals
+                .get_unchecked_mut(slot) = value;
+        }
     }
 }

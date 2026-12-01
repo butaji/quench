@@ -3,12 +3,7 @@
 use super::*;
 
 impl Vm {
-    pub fn set_property(
-        &mut self,
-        object: Value,
-        atom: Atom,
-        value: Value,
-    ) -> Result<(), JsError> {
+    pub fn set_property(&mut self, object: Value, atom: Atom, value: Value) -> Result<(), JsError> {
         self.set_shape_property(object, PropertyKey::string(atom), value)
     }
 
@@ -68,7 +63,14 @@ impl Vm {
             TypedArrayTargetSet::Ordinary => false,
         };
         if let Some((proxy, handler)) = self.proxy_parts(target) {
-            return self.proxy_set(p, proxy, handler, receiver, PropertyKey::string(atom), value);
+            return self.proxy_set(
+                p,
+                proxy,
+                handler,
+                receiver,
+                PropertyKey::string(atom),
+                value,
+            );
         }
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
         let found = match self.ordinary_set_owner(p, target, receiver, atom, value, in_range)? {
@@ -94,7 +96,9 @@ impl Vm {
         match Self::typed_array_index_key(self.atom_name(atom)) {
             TypedArrayIndexKey::Index(index) => {
                 if target == receiver {
-                    return self.typed_array_set(p, target, index, value).map(TypedArrayTargetSet::Settled);
+                    return self
+                        .typed_array_set(p, target, index, value)
+                        .map(TypedArrayTargetSet::Settled);
                 }
                 if self
                     .typed_array_length(target)
@@ -161,7 +165,14 @@ impl Vm {
         }
         if let Some((target, handler)) = self.proxy_parts(current) {
             return self
-                .proxy_set(p, target, handler, receiver, PropertyKey::string(atom), value)
+                .proxy_set(
+                    p,
+                    target,
+                    handler,
+                    receiver,
+                    PropertyKey::string(atom),
+                    value,
+                )
                 .map(OrdinarySetLevel::Settled);
         }
         if let Some(attributes) = self.own_held_attributes(current, atom) {
@@ -208,14 +219,20 @@ impl Vm {
             {
                 OrdinarySetLevel::Held(DEFAULT_PROPERTY_ATTRIBUTES)
             }
-            TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => OrdinarySetLevel::Settled(true),
+            TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => {
+                OrdinarySetLevel::Settled(true)
+            }
             TypedArrayIndexKey::NotCanonical => return Ok(None),
         };
         Ok(Some(level))
     }
 
     /// The attributes of the own property `atom` of `current` that `ordinary_set_level` finds held.
-    pub(super) fn own_held_attributes(&self, current: Value, atom: Atom) -> Option<PropertyAttributes> {
+    pub(super) fn own_held_attributes(
+        &self,
+        current: Value,
+        atom: Atom,
+    ) -> Option<PropertyAttributes> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
         {
@@ -289,7 +306,13 @@ impl Vm {
 
     /// Whether the write of `set_on_receiver` creates the property on `receiver`: the owner it found
     /// is the receiver itself, or the receiver does not hold the name.
-    pub(super) fn receiver_new_property(&self, target: Value, receiver: Value, atom: Atom, found: Option<(Value, PropertyAttributes)>) -> bool {
+    pub(super) fn receiver_new_property(
+        &self,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        found: Option<(Value, PropertyAttributes)>,
+    ) -> bool {
         if target == receiver {
             found.is_none_or(|(owner, _)| owner != receiver)
         } else {
@@ -299,12 +322,23 @@ impl Vm {
 
     /// The write `set_on_receiver` makes to an exotic receiver, a typed array or a proxy: `None` where
     /// the receiver is ordinary, or a typed array's name is not one of its indices.
-    pub(super) fn exotic_receiver_set(&mut self, p: &ResidualProgram, receiver: Value, atom: Atom, value: Value) -> Option<Result<bool, JsError>> {
+    pub(super) fn exotic_receiver_set(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Option<Result<bool, JsError>> {
         if let Some(done) = self.typed_array_receiver_set(p, receiver, atom, value) {
             return Some(done);
         }
         if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
-            return Some(self.set_receiver_proxy_data_property(p, receiver, PropertyKey::string(atom), value));
+            return Some(self.set_receiver_proxy_data_property(
+                p,
+                receiver,
+                PropertyKey::string(atom),
+                value,
+            ));
         }
         None
     }
@@ -367,8 +401,13 @@ impl Vm {
             return Ok(defined);
         }
         // A String wrapper receiver's own index is read-only (`string_wrapper`).
-        if self.string_wrapper_index(receiver, PropertyKey::string(atom)).is_some()
-            || (new_property && !self.object_data(receiver).is_some_and(Object::is_extensible))
+        if self
+            .string_wrapper_index(receiver, PropertyKey::string(atom))
+            .is_some()
+            || (new_property
+                && !self
+                    .object_data(receiver)
+                    .is_some_and(Object::is_extensible))
         {
             return Ok(false);
         }
@@ -471,19 +510,27 @@ impl Vm {
         value: crate::heap::RootId,
     ) -> Result<Option<super::object_descriptors::PropertyDescriptorRecord>, JsError> {
         if current.is_undefined() {
-            return Ok(Some(super::object_descriptors::PropertyDescriptorRecord::data(
-                self.heap.root_value(value).unwrap(),
-            )));
+            return Ok(Some(
+                super::object_descriptors::PropertyDescriptorRecord::data(
+                    self.heap.root_value(value).unwrap(),
+                ),
+            ));
         }
-        if self.descriptor_field(p, current, self.runtime_atoms.get)?.is_some()
-            || self.descriptor_field(p, current, self.runtime_atoms.set)?.is_some()
+        if self
+            .descriptor_field(p, current, self.runtime_atoms.get)?
+            .is_some()
+            || self
+                .descriptor_field(p, current, self.runtime_atoms.set)?
+                .is_some()
             || !self.descriptor_flag(current, self.runtime_atoms.writable)
         {
             return Ok(None);
         }
-        Ok(Some(super::object_descriptors::PropertyDescriptorRecord::value(
-            self.heap.root_value(value).unwrap(),
-        )))
+        Ok(Some(
+            super::object_descriptors::PropertyDescriptorRecord::value(
+                self.heap.root_value(value).unwrap(),
+            ),
+        ))
     }
 
     pub(in crate::vm) fn set_shape_property(
@@ -550,7 +597,10 @@ impl Vm {
         key: PropertyKey,
         attributes: PropertyAttributes,
     ) -> Result<(), JsError> {
-        debug_assert!(attributes.accessor, "an accessor property has accessor attributes");
+        debug_assert!(
+            attributes.accessor,
+            "an accessor property has accessor attributes"
+        );
         let shape = self
             .object_data(object)
             .ok_or_else(|| JsError("property write on non-object".into()))?
@@ -562,7 +612,10 @@ impl Vm {
         let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
         let next_shape = self.append_cached_shape_transition(
             added,
-            ShapeTransition::Descriptor { slot, attributes: recorded },
+            ShapeTransition::Descriptor {
+                slot,
+                attributes: recorded,
+            },
         );
         let value = self.slot_accessor_value(attributes, recorded);
         self.heap.property_add(object, value, next_shape);

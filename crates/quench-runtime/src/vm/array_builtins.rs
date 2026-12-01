@@ -30,9 +30,9 @@ impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let array = self.native_value(Native::Array);
         self.array_proto = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.object_proto),
-                Vec::new(),
-            ));
+            Self::empty_object(self.object_proto),
+            Vec::new(),
+        ));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -140,7 +140,9 @@ impl Vm {
         for &(name, native) in ARRAY_STATIC_METHODS {
             self.set_realm_builtin_named(program, array, name, native, Some(global))?;
         }
-        self.install_species(array, |vm| vm.native_with_realm(Native::ArraySpecies, global, global))?;
+        self.install_species(array, |vm| {
+            vm.native_with_realm(Native::ArraySpecies, global, global)
+        })?;
         self.install_array_unscopables(prototype)?;
         self.set_builtin_value_named(global, "Array", array)
     }
@@ -151,14 +153,15 @@ impl Vm {
     }
 
     pub(super) fn install_array_unscopables(&mut self, array_proto: Value) -> Result<(), JsError> {
-        let unscopables = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let unscopables = self.heap.alloc_object(Self::empty_object(Value::NULL));
         for name in UNSCOPABLE_NAMES {
             let atom = self.intern_atom(name);
             self.set_property(unscopables, atom, Value::TRUE)?;
         }
-        let symbol = self.well_known_symbols.get(WellKnownSymbol::Unscopables).unwrap();
+        let symbol = self
+            .well_known_symbols
+            .get(WellKnownSymbol::Unscopables)
+            .unwrap();
         self.set_symbol_property(array_proto, symbol, unscopables)?;
         self.set_property_attributes(
             array_proto,

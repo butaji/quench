@@ -35,7 +35,9 @@ impl ProgramStore {
     /// the program's root has run at most once: a value a read found initialized there is then
     /// every later read's.
     pub(crate) fn root_slot_written_once(&self, id: ProgramId, slot: u16) -> bool {
-        let Some(entry) = self.entry(id) else { return false };
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
         if entry.root_constants.root_runs.get() > ONE_ROOT_RUN
             || self.root_slot(id, slot) != crate::bytecode::RootSlotRule::Binding
         {
@@ -43,13 +45,15 @@ impl ProgramStore {
         }
         let mut held = entry.root_constants.written_once.borrow_mut();
         let stale = held.as_ref().is_none_or(|(words, unbuilt)| {
-            !crate::bitset::words_contain(words, usize::from(slot)) && entry.residual.any_record_built(unbuilt)
+            !crate::bitset::words_contain(words, usize::from(slot))
+                && entry.residual.any_record_built(unbuilt)
         });
         if stale {
             let derived = entry.residual.root_slots_written_once();
             *held = Some((derived.once.words().into(), derived.unbuilt));
         }
-        held.as_ref().is_some_and(|(words, _)| crate::bitset::words_contain(words, usize::from(slot)))
+        held.as_ref()
+            .is_some_and(|(words, _)| crate::bitset::words_contain(words, usize::from(slot)))
     }
 
     /// Notes another run of program `id`'s root (its root closure is made); whether it is its
@@ -57,7 +61,9 @@ impl ProgramStore {
     /// its readers retire: its root
     /// environment is no longer the program's only one.
     pub(crate) fn note_root_run(&self, id: ProgramId) -> bool {
-        let Some(entry) = self.entry(id) else { return false };
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
         let runs = &entry.root_constants.root_runs;
         runs.set(runs.get().saturating_add(1).min(ONE_ROOT_RUN + 1));
         if runs.get() > ONE_ROOT_RUN {
@@ -69,15 +75,27 @@ impl ProgramStore {
 
     /// Makes `code`, which folded a written-once root slot of program `id`, retire at the root's
     /// second run (`note_root_run`); `false` where a reader table is full.
-    pub(crate) fn subscribe_root_constant(&self, id: ProgramId, code: &Rc<dyn DependentCode>) -> bool {
-        let Some(entry) = self.entry(id) else { return false };
+    pub(crate) fn subscribe_root_constant(
+        &self,
+        id: ProgramId,
+        code: &Rc<dyn DependentCode>,
+    ) -> bool {
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
         entry.root_constants.readers.borrow_mut().subscribe(0, code)
     }
 
     /// `subscribe_root_constant` for each of `programs`, the programs whose root constants a body
     /// folds (`LaneDependencies::root_programs`); whether all subscribed.
-    pub fn subscribe_root_constants(&self, programs: &[ProgramId], code: &Rc<dyn DependentCode>) -> bool {
-        programs.iter().all(|program| self.subscribe_root_constant(*program, code))
+    pub fn subscribe_root_constants(
+        &self,
+        programs: &[ProgramId],
+        code: &Rc<dyn DependentCode>,
+    ) -> bool {
+        programs
+            .iter()
+            .all(|program| self.subscribe_root_constant(*program, code))
     }
 
     /// Records `environment`, the environment a root activation of program `id` promoted its
@@ -85,7 +103,12 @@ impl ProgramStore {
     /// (`root_environment`). Its entry is marked traced anew (`entry_mut`), so a minor collection
     /// that finds it young keeps it.
     pub(crate) fn note_root_environment(&mut self, id: ProgramId, environment: Value) {
-        if self.entry(id).is_none_or(|entry| entry.root_constants.environment.get().is_some()) { return; }
+        if self
+            .entry(id)
+            .is_none_or(|entry| entry.root_constants.environment.get().is_some())
+        {
+            return;
+        }
         if let Some(entry) = self.entry_mut(id) {
             entry.root_constants.environment.set(Some(environment));
         }
@@ -94,6 +117,7 @@ impl ProgramStore {
     /// The root environment of program `id`: its module environment, or the one its root
     /// activation recorded (`note_root_environment`).
     pub fn root_environment(&self, id: ProgramId) -> Option<Value> {
-        self.module_environment(id).or_else(|| self.entry(id)?.root_constants.environment.get())
+        self.module_environment(id)
+            .or_else(|| self.entry(id)?.root_constants.environment.get())
     }
 }

@@ -1,37 +1,45 @@
 use super::*;
 use wasmparser::Operator;
-mod jit_entry;
-mod simd_and_vectors;
-mod memory_bounds;
+mod fallback_entries;
+mod function_import_identity;
+mod import_roots;
 mod indirect_call_memory;
 mod indirect_call_signatures;
-mod indirect_target_tiering;
 mod indirect_target_reuse;
-mod fallback_entries;
-mod import_roots;
+mod indirect_target_tiering;
 mod instance_bindings;
-mod function_import_identity;
-mod serialized_bindings;
+mod jit_entry;
 mod loop_safepoints;
-mod traps;
+mod memory_bounds;
 mod root_selection;
 mod selective_tiering;
-
+mod serialized_bindings;
+mod simd_and_vectors;
+mod traps;
 
 /// Asserts that entry 1 of `instance` traps `unreachable`.
 fn assert_unreachable_trap(vm: &mut Vm, instance: &crate::WasmInstance) {
-    assert_eq!(vm.invoke_wasm(instance, 1, &[]).unwrap_err().wasm_trap(), Some(crate::WasmTrap::Unreachable));
+    assert_eq!(
+        vm.invoke_wasm(instance, 1, &[]).unwrap_err().wasm_trap(),
+        Some(crate::WasmTrap::Unreachable)
+    );
 }
 
 /// A function body of the embedded type `ty` with no locals, running `operators`.
 fn embedded_body(
     ty: crate::WasmSignature,
     operators: Vec<Operator<'static>>,
-) -> crate::WasmFunctionBody<std::vec::IntoIter<Result<Operator<'static>, wasmparser::BinaryReaderError>>> {
+) -> crate::WasmFunctionBody<
+    std::vec::IntoIter<Result<Operator<'static>, wasmparser::BinaryReaderError>>,
+> {
     crate::WasmFunctionBody {
         ty: crate::WasmCallableType::Embedded(ty),
         locals: vec![],
-        operators: operators.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
+        operators: operators
+            .into_iter()
+            .map(Ok)
+            .collect::<Vec<_>>()
+            .into_iter(),
     }
 }
 
@@ -57,7 +65,11 @@ fn active_function_element(functions: &[u32]) -> crate::WasmElement {
             offset: crate::WasmValue::I32(0).into(),
         },
         element_type: wasmparser::RefType::FUNCREF,
-        items: functions.iter().map(|&function| crate::WasmReferenceInitializer::Function(function)).collect::<Vec<_>>().into(),
+        items: functions
+            .iter()
+            .map(|&function| crate::WasmReferenceInitializer::Function(function))
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 
@@ -135,7 +147,11 @@ fn root_first_hot_fallback_fixture() -> crate::WasmI32Function {
 /// 2 and 3 the walk's) and returns local 2: run in a selective
 /// module, whose lane run raises the floor (`Vm::credits_backedges_in_lane`), so every
 /// backward jump takes the safepoint.
-fn walk_list_at_safepoints(name: &str, nodes: i32, walk: Vec<Operator<'static>>) -> Option<crate::WasmValue> {
+fn walk_list_at_safepoints(
+    name: &str,
+    nodes: i32,
+    walk: Vec<Operator<'static>>,
+) -> Option<crate::WasmValue> {
     const WORD: i32 = 4;
     const LIST_HEAD: i32 = WORD;
     let memarg = wasmparser::MemArg {
@@ -147,7 +163,9 @@ fn walk_list_at_safepoints(name: &str, nodes: i32, walk: Vec<Operator<'static>>)
     let mut operators = vec![
         Operator::I32Const { value: LIST_HEAD },
         Operator::LocalSet { local_index: 1 },
-        Operator::Loop { blockty: wasmparser::BlockType::Empty },
+        Operator::Loop {
+            blockty: wasmparser::BlockType::Empty,
+        },
         // [address] = address + WORD, up to the last node.
         Operator::LocalGet { local_index: 1 },
         Operator::LocalGet { local_index: 1 },
@@ -207,7 +225,8 @@ fn walk_list_at_safepoints(name: &str, nodes: i32, walk: Vec<Operator<'static>>)
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     // Selective mode: no eager artifact.
     vm.programs.set_compiled(program, None);
-    vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(nodes)]).unwrap()
+    vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(nodes)])
+        .unwrap()
 }
 
 const WALK_MEMARG: wasmparser::MemArg = wasmparser::MemArg {

@@ -7,20 +7,28 @@
 //! a row still emits jumps to the frame's miss block, and a projection with a reachable miss is no
 //! Jones-optimal residual: it is refused, so the caller keeps nothing a Static fact decides.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::compiled::object_slots::Emit;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 use quench_runtime::staged::NumericStage as _;
-use quench_runtime::staged::{self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation};
+use quench_runtime::staged::{
+    self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
+};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an object's address (or 0 for `null`) as a word, a boolean as a byte; a
 /// value the build knows, or one no single word holds, is no register word at all (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rep { Int32, Float64, Word, Byte, Static }
+pub enum Rep {
+    Int32,
+    Float64,
+    Word,
+    Byte,
+    Static,
+}
 
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
@@ -28,44 +36,88 @@ pub trait Homes {
     /// The representation `register` holds before the step.
     fn fact(&self, register: Register) -> Rep;
     /// `operand`'s value and representation (a register's, or a constant's), `None` where no word holds it.
-    fn read(&mut self, builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Rep)>;
+    fn read(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        operand: Operand,
+    ) -> Option<(ir::Value, Rep)>;
     /// Defines `register` as `value` of representation `rep`.
-    fn write(&mut self, builder: &mut FunctionBuilder<'_>, register: Register, value: ir::Value, rep: Rep);
+    fn write(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        register: Register,
+        value: ir::Value,
+        rep: Rep,
+    );
     /// Defines `destination` as whatever `source` holds, in every word it takes: the word copied, `None`
     /// where it is no single word.
-    fn copy(&mut self, builder: &mut FunctionBuilder<'_>, destination: Register, source: Register) -> Option<ir::Value>;
+    fn copy(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        destination: Register,
+        source: Register,
+    ) -> Option<ir::Value>;
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
-    fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> { None }
+    fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
+        None
+    }
     /// Environment local `slot`, which the caller keeps in a frame slot (a closed function's environment,
     /// scalar-replaced): its word and representation (`Rep::Static` and no meaningful word for a value the
     /// build holds whole), `None` where it keeps no such slot.
-    fn local_load(&mut self, _builder: &mut FunctionBuilder<'_>, _slot: u16) -> Option<(ir::Value, Rep)> { None }
+    fn local_load(
+        &mut self,
+        _builder: &mut FunctionBuilder<'_>,
+        _slot: u16,
+    ) -> Option<(ir::Value, Rep)> {
+        None
+    }
     /// Copies register `source` into environment local `slot`'s frame slot, with every fact it carries.
-    fn local_store(&mut self, _builder: &mut FunctionBuilder<'_>, _slot: u16, _source: Register) -> Option<()> { None }
+    fn local_store(
+        &mut self,
+        _builder: &mut FunctionBuilder<'_>,
+        _slot: u16,
+        _source: Register,
+    ) -> Option<()> {
+        None
+    }
 }
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
 /// record's place, or a value the caller already holds (a method or prototype the build knows, `None`,
 /// or a host value it read at the edge) with its representation.
 #[derive(Debug, Clone, Copy)]
-pub enum FieldAt { Sealed(staged::sealed::Place), Known(Option<(ir::Value, Rep)>) }
+pub enum FieldAt {
+    Sealed(staged::sealed::Place),
+    Known(Option<(ir::Value, Rep)>),
+}
 
 /// Where a field store of the running instruction goes: a sealed record's place, or nowhere (a store
 /// the build made, a prototype's method).
 #[derive(Debug, Clone, Copy)]
-pub enum StoreAt { Sealed(staged::sealed::Place), Folded }
+pub enum StoreAt {
+    Sealed(staged::sealed::Place),
+    Folded,
+}
 
 /// Where an element read of a closed array literal is: its word in the sealed array at the fixed index, at
 /// the place past the word the key's int32 indexes (a key its fact bounds into the literal: `Indexed`, the
 /// place's offset from that word), or the value the caller already holds (an element it keeps in a
 /// variable, defined once and never written after).
 #[derive(Debug, Clone, Copy)]
-pub enum ElementAt { Sealed(staged::sealed::Place), Indexed(staged::sealed::Place), Known(ir::Value, Rep) }
+pub enum ElementAt {
+    Sealed(staged::sealed::Place),
+    Indexed(staged::sealed::Place),
+    Known(ir::Value, Rep),
+}
 
 /// An element definition of a closed array literal: its word in the sealed array, whether the value is an
 /// int32 the element holds as a binary64, and the variable the caller keeps the element in, if any.
 #[derive(Debug, Clone, Copy)]
-pub struct ElementWrite { pub place: staged::sealed::Place, pub widen: bool, pub kept: Option<cranelift_frontend::Variable> }
+pub struct ElementWrite {
+    pub place: staged::sealed::Place,
+    pub widen: bool,
+    pub kept: Option<cranelift_frontend::Variable>,
+}
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
 /// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
@@ -100,7 +152,10 @@ pub struct ClosedPlans {
 }
 
 impl staged::property::PlanSource for ClosedPlans {
-    fn field_plan(&self, _lookup: quench_runtime::bytecode::FieldLookup) -> Option<staged::property::FieldPlan<'_>> {
+    fn field_plan(
+        &self,
+        _lookup: quench_runtime::bytecode::FieldLookup,
+    ) -> Option<staged::property::FieldPlan<'_>> {
         Some(match self.field? {
             FieldAt::Sealed(place) => staged::property::FieldPlan::Sealed(place),
             FieldAt::Known(_) => staged::property::FieldPlan::Known,
@@ -119,9 +174,13 @@ impl ClosedPlans {
     /// that the row did not define itself).
     fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
         // A Number row defines its destination itself, in the representation of its domain.
-        if self.number.is_some() { return None }
+        if self.number.is_some() {
+            return None;
+        }
         match self.element_read {
-            Some(ElementAt::Sealed(place) | ElementAt::Indexed(place)) => return Some((word, held_rep(place.held))),
+            Some(ElementAt::Sealed(place) | ElementAt::Indexed(place)) => {
+                return Some((word, held_rep(place.held)));
+            }
             Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
             None => {}
         }
@@ -139,7 +198,11 @@ pub struct Residue;
 /// Where a step's control goes, which the caller's blocks realize: the jump target, the jump target
 /// where a condition holds (else the next instruction), or out of the function with a register.
 #[derive(Debug, Clone, Copy)]
-pub enum Flow { Jump, Branch(ir::Value), Return(Register) }
+pub enum Flow {
+    Jump,
+    Branch(ir::Value),
+    Return(Register),
+}
 
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
 /// homes, its facts their representations, Static. A row that reads a register no word holds marks
@@ -159,8 +222,13 @@ impl<H: Homes> ClosedFrame<'_, H> {
     /// `operand`'s word and representation: a register's from its home, a constant's by its value.
     fn operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<(ir::Value, Rep)> {
         if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
-            if let Some(constant) = self.context.constant_at.and_then(|at| at(usize::from(operand.payload()))) {
-                return Some(constant_word(stage, constant.value)).filter(|(_, rep)| *rep != Rep::Static);
+            if let Some(constant) = self
+                .context
+                .constant_at
+                .and_then(|at| at(usize::from(operand.payload())))
+            {
+                return Some(constant_word(stage, constant.value))
+                    .filter(|(_, rep)| *rep != Rep::Static);
             }
         }
         self.homes.read(stage.builder, operand)
@@ -169,7 +237,10 @@ impl<H: Homes> ClosedFrame<'_, H> {
     fn word(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
         match self.operand(stage, Operand::register(register)) {
             Some((word, _)) => word,
-            None => { self.residue = true; stage.constant(0) }
+            None => {
+                self.residue = true;
+                stage.constant(0)
+            }
         }
     }
 }
@@ -178,8 +249,18 @@ impl<H: Homes> ClosedFrame<'_, H> {
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
     match value.as_number() {
-        Some(number) if number == f64::from(number as i32) && !(number == 0.0 && number.is_sign_negative()) =>
-            (stage.builder.ins().iconst(ir::types::I32, i64::from(number as i32)), Rep::Int32),
+        Some(number)
+            if number == f64::from(number as i32)
+                && !(number == 0.0 && number.is_sign_negative()) =>
+        {
+            (
+                stage
+                    .builder
+                    .ins()
+                    .iconst(ir::types::I32, i64::from(number as i32)),
+                Rep::Int32,
+            )
+        }
         Some(number) => (stage.builder.ins().f64const(number), Rep::Float64),
         None if value.is_null() => (stage.constant(0), Rep::Word),
         None => (stage.constant(0), Rep::Static),
@@ -190,20 +271,39 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Fact = Rep;
     type Control = Flow;
 
-    fn fact(&self, register: Register) -> Rep { self.homes.fact(register) }
-    fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value { self.word(stage, register) }
+    fn fact(&self, register: Register) -> Rep {
+        self.homes.fact(register)
+    }
+    fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
+        self.word(stage, register)
+    }
     fn write(&mut self, stage: &mut Emit<'_, '_>, register: Register, word: ir::Value, fact: Rep) {
         self.homes.write(stage.builder, register, word, fact);
     }
-    fn move_register(&mut self, stage: &mut Emit<'_, '_>, destination: Register, source: Register) -> ir::Value {
+    fn move_register(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        destination: Register,
+        source: Register,
+    ) -> ir::Value {
         match self.homes.copy(stage.builder, destination, source) {
             Some(word) => word,
             None => stage.constant(0),
         }
     }
-    fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value { unreachable!("a closed register row reads no this") }
-    fn define_this(&mut self, _stage: &mut Emit<'_, '_>, _destination: Register, _this: ir::Value) { unreachable!("a closed register row reads no this") }
-    fn constant(&mut self, stage: &mut Emit<'_, '_>, constant: staged::Constant) -> (ir::Value, Rep) { constant_word(stage, constant.value) }
+    fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value {
+        unreachable!("a closed register row reads no this")
+    }
+    fn define_this(&mut self, _stage: &mut Emit<'_, '_>, _destination: Register, _this: ir::Value) {
+        unreachable!("a closed register row reads no this")
+    }
+    fn constant(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        constant: staged::Constant,
+    ) -> (ir::Value, Rep) {
+        constant_word(stage, constant.value)
+    }
     /// A boolean's truthiness is its byte; any other representation's is no Static fact here.
     fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
         match self.operand(stage, Operand::register(register))? {
@@ -211,34 +311,75 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => None,
         }
     }
-    fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow { Flow::Branch(condition) }
-    fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow { Flow::Jump }
-    fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) { (condition, Rep::Byte) }
-    fn ret(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> Option<Flow> { Some(Flow::Return(register)) }
+    fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow {
+        Flow::Branch(condition)
+    }
+    fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow {
+        Flow::Jump
+    }
+    fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) {
+        (condition, Rep::Byte)
+    }
+    fn ret(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> Option<Flow> {
+        Some(Flow::Return(register))
+    }
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
-    fn allocate_value(&mut self, stage: &mut Emit<'_, '_>, destination: Register, _allocation: staged::Allocation, _proof: EmitProof) -> Option<ir::Value> {
+    fn allocate_value(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        destination: Register,
+        _allocation: staged::Allocation,
+        _proof: EmitProof,
+    ) -> Option<ir::Value> {
         let word = self.plans.allocated?;
-        self.homes.write(stage.builder, destination, word, Rep::Word);
+        self.homes
+            .write(stage.builder, destination, word, Rep::Word);
         Some(word)
     }
     /// An element definition is one store at its sealed place (`ClosedPlans::element_write`), and the
     /// caller's variable for it where it keeps one.
-    fn define_element(&mut self, stage: &mut Emit<'_, '_>, array: ir::Value, _index: u32, value: ir::Value) -> Option<()> {
+    fn define_element(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        array: ir::Value,
+        _index: u32,
+        value: ir::Value,
+    ) -> Option<()> {
         let write = self.plans.element_write?;
-        let value = if write.widen { stage.i32_to_f64(value) } else { value };
+        let value = if write.widen {
+            stage.i32_to_f64(value)
+        } else {
+            value
+        };
         staged::sealed::write(stage, array, write.place, value);
-        if let Some(kept) = write.kept { stage.builder.def_var(kept, value) }
+        if let Some(kept) = write.kept {
+            stage.builder.def_var(kept, value)
+        }
         Some(())
     }
     /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
-    fn vm_step(&mut self, stage: &mut Emit<'_, '_>, call: staged::CallOut, _result: Option<Register>) -> Option<(ir::Value, Rep)> {
+    fn vm_step(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        call: staged::CallOut,
+        _result: Option<Register>,
+    ) -> Option<(ir::Value, Rep)> {
         match call {
-            staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => self.homes.local_load(stage.builder, slot),
+            staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => {
+                self.homes.local_load(stage.builder, slot)
+            }
             _ => self.plans.host,
         }
     }
-    fn environment_copy(&mut self, stage: &mut Emit<'_, '_>, slot: u16, source: Register) -> Option<()> {
-        if !self.plans.environment { return None }
+    fn environment_copy(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        source: Register,
+    ) -> Option<()> {
+        if !self.plans.environment {
+            return None;
+        }
         self.homes.local_store(stage.builder, slot, source)
     }
 }
@@ -250,15 +391,27 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     const METHOD_CALLEES: bool = false;
     /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
     /// closed function (or host edge) its facts name (`Stepped::Call`).
-    fn call_helper(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, _direct: Option<ir::Value>) -> Option<ir::Value> {
-        if !self.plans.call { return None }
+    fn call_helper(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        site: &staged::Invocation,
+        _direct: Option<ir::Value>,
+    ) -> Option<ir::Value> {
+        if !self.plans.call {
+            return None;
+        }
         self.called = Some(*site);
         Some(stage.constant(0))
     }
 }
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
-    fn planned_element(&mut self, stage: &mut Emit<'_, '_>, base: Register, key: Operand) -> Option<ir::Value> {
+    fn planned_element(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Operand,
+    ) -> Option<ir::Value> {
         match self.plans.element_read? {
             ElementAt::Known(word, _) => Some(word),
             ElementAt::Sealed(place) => {
@@ -267,7 +420,9 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             }
             ElementAt::Indexed(place) => {
                 let array = self.word(stage, base);
-                let (index, Rep::Int32) = self.operand(stage, key)? else { return None };
+                let (index, Rep::Int32) = self.operand(stage, key)? else {
+                    return None;
+                };
                 let address = staged::sealed::element(stage, array, index);
                 Some(staged::sealed::read(stage, address, place))
             }
@@ -276,18 +431,30 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Plans = ClosedPlans;
-    fn plans(&self) -> ClosedPlans { self.plans }
+    fn plans(&self) -> ClosedPlans {
+        self.plans
+    }
     /// A closed function's `this` is bound by its Static fact: no test.
-    fn field_this(&mut self, stage: &mut Emit<'_, '_>, _miss: ir::Block) -> Option<ir::Value> { self.homes.this(stage.builder) }
+    fn field_this(&mut self, stage: &mut Emit<'_, '_>, _miss: ir::Block) -> Option<ir::Value> {
+        self.homes.this(stage.builder)
+    }
     /// A read whose value the caller already holds (`FieldAt::Known`) answers before the row reads its base,
     /// which may hold no word (a host object the build knows).
-    fn hoisted(&mut self, stage: &mut Emit<'_, '_>, _lookup: quench_runtime::bytecode::FieldLookup) -> Option<ir::Value> {
+    fn hoisted(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _lookup: quench_runtime::bytecode::FieldLookup,
+    ) -> Option<ir::Value> {
         match self.plans.field? {
             FieldAt::Known(_) => self.known_value(stage, staged::property::Owner::Temporary),
             FieldAt::Sealed(_) => None,
         }
     }
-    fn known_value(&mut self, stage: &mut Emit<'_, '_>, _owner: staged::property::Owner) -> Option<ir::Value> {
+    fn known_value(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _owner: staged::property::Owner,
+    ) -> Option<ir::Value> {
         match self.plans.field? {
             FieldAt::Known(Some((word, _))) => Some(word),
             FieldAt::Known(None) => Some(stage.constant(0)),
@@ -295,36 +462,66 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
     }
     /// A binary64 place takes the Number word of an int32 or binary64 register.
-    fn stored_number(&mut self, stage: &mut Emit<'_, '_>, register: Register, miss: ir::Block) -> Option<ir::Value> {
+    fn stored_number(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        miss: ir::Block,
+    ) -> Option<ir::Value> {
         use staged::NumericFrame as _;
-        Some(self.number_operand(stage, Operand::register(register), miss)?.word())
+        Some(
+            self.number_operand(stage, Operand::register(register), miss)?
+                .word(),
+        )
     }
 }
 
 impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// Two numbers compare in int32 where both are, else in binary64; two addresses (or `null`) or two
     /// booleans by their words: all by the operands' Static representations.
-    fn static_operands(&mut self, stage: &mut Emit<'_, '_>, [left, right]: [Operand; 2]) -> Option<staged::compare::PairFact> {
+    fn static_operands(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        [left, right]: [Operand; 2],
+    ) -> Option<staged::compare::PairFact> {
         use staged::compare::PairFact;
-        let (Some((_, left)), Some((_, right))) = (self.operand(stage, left), self.operand(stage, right)) else { return None };
+        let (Some((_, left)), Some((_, right))) =
+            (self.operand(stage, left), self.operand(stage, right))
+        else {
+            return None;
+        };
         match (left, right) {
             (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
-            (Rep::Int32 | Rep::Float64, Rep::Int32 | Rep::Float64) => Some(PairFact::Number(staged::Domain::Float64)),
+            (Rep::Int32 | Rep::Float64, Rep::Int32 | Rep::Float64) => {
+                Some(PairFact::Number(staged::Domain::Float64))
+            }
             (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
             _ => None,
         }
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
-    fn int_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Int32<ir::Value>> {
-        if self.plans.float { return None }
+    fn int_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+        _miss: ir::Block,
+    ) -> Option<Int32<ir::Value>> {
+        if self.plans.float {
+            return None;
+        }
         match self.operand(stage, operand)? {
             (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
             _ => None,
         }
     }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
-    fn number_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Float64<ir::Value>> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: Operand,
+        _miss: ir::Block,
+    ) -> Option<Float64<ir::Value>> {
         let word = match self.operand(stage, operand)? {
             (word, Rep::Int32) => stage.i32_to_f64(word),
             (word, Rep::Float64) => word,
@@ -332,31 +529,66 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         };
         Some(Float64::by_fact(word, NumberFact::float64_home()))
     }
-    fn prove_number(&mut self, _stage: &mut Emit<'_, '_>, _register: Register, _miss: ir::Block) -> Option<()> { Some(()) }
+    fn prove_number(
+        &mut self,
+        _stage: &mut Emit<'_, '_>,
+        _register: Register,
+        _miss: ir::Block,
+    ) -> Option<()> {
+        Some(())
+    }
     fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
         let (word, rep) = self.operand(stage, operand)?;
         (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
     }
-    fn miss(&self) -> ir::Block { self.miss }
-    fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation { self.plans.number.unwrap_or(decoded) }
+    fn miss(&self) -> ir::Block {
+        self.miss
+    }
+    fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
+        self.plans.number.unwrap_or(decoded)
+    }
     /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).
-    fn general_operators(&self) -> bool { self.plans.host.is_some() }
+    fn general_operators(&self) -> bool {
+        self.plans.host.is_some()
+    }
     /// An operand's word is the word its representation holds (a register's or a constant's).
     fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
         self.operand(stage, operand).map(|(word, _)| word)
     }
-    fn int_fact(&self) -> Rep { Rep::Int32 }
-    fn number_fact(&self) -> Rep { Rep::Float64 }
+    fn int_fact(&self) -> Rep {
+        Rep::Int32
+    }
+    fn number_fact(&self) -> Rep {
+        Rep::Float64
+    }
 }
 
 /// `operation` emitted into `builder` by its staged Number row (`staged::numeric::step`) over the caller's
 /// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
 /// must not keep (it declines the function, whose builder then holds a jump to a miss with no code).
-pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operation: NumberOperation) -> Result<ir::Value, Residue> {
+pub fn number(
+    builder: &mut FunctionBuilder<'_>,
+    homes: &mut impl Homes,
+    operation: NumberOperation,
+) -> Result<ir::Value, Residue> {
     let miss = builder.create_block();
-    let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans: ClosedPlans::default(), called: None, context: DecodeContext::EMPTY };
-    let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, operation);
+    let mut stage = Emit {
+        builder: &mut *builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    let mut frame = ClosedFrame {
+        homes,
+        miss,
+        residue: false,
+        plans: ClosedPlans::default(),
+        called: None,
+        context: DecodeContext::EMPTY,
+    };
+    let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(
+        &mut stage, &mut frame, operation,
+    );
     let residue = frame.residue;
     match step {
         staged::Step::Value(word) if !residue && !has_predecessor(builder, miss) => Ok(word),
@@ -376,7 +608,11 @@ fn held_rep(held: staged::sealed::Held) -> Rep {
 /// What a register or flow step did: defined its registers, ended in control the caller realizes, or
 /// decoded a call site the caller realizes (its callee is a closed function or host edge of its facts).
 #[derive(Debug, Clone, Copy)]
-pub enum Stepped { Value, Control(Flow), Call(staged::Invocation) }
+pub enum Stepped {
+    Value,
+    Control(Flow),
+    Call(staged::Invocation),
+}
 
 /// `instruction` emitted into `builder` by its staged row (`staged::step`, decoded by `Operation::decode`
 /// over `context`) over the caller's `homes` and the instruction's property `plans`, where its row family
@@ -384,8 +620,13 @@ pub enum Stepped { Value, Control(Flow), Call(staged::Invocation) }
 /// with a plan: sealed fields): `Ok(None)` for any other instruction (no code emitted), `Err(Residue)` where
 /// the row read a register no word holds, reached the miss, or left the step unresolved. A field read
 /// defines the instruction's result register with the word its plan names.
-pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: ClosedPlans, instruction: WideInstruction,
-    context: DecodeContext<'_>) -> Result<Option<Stepped>, Residue> {
+pub fn step(
+    builder: &mut FunctionBuilder<'_>,
+    homes: &mut impl Homes,
+    plans: ClosedPlans,
+    instruction: WideInstruction,
+    context: DecodeContext<'_>,
+) -> Result<Option<Stepped>, Residue> {
     use quench_runtime::bytecode::Decoder;
     let admitted = match instruction.op().staged() {
         Some(Decoder::Flow) => true,
@@ -398,22 +639,47 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
         Some(Decoder::Element) => plans.element_read.is_some(),
         _ => false,
     };
-    if !admitted { return Ok(None) }
+    if !admitted {
+        return Ok(None);
+    }
     let miss = builder.create_block();
     let decoded = match instruction.op().staged() {
         // A literal decodes under its allocation's proof, whose miss is the frame's.
-        Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(instruction, EmitProof::Allocation { miss }),
+        Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(
+            instruction,
+            EmitProof::Allocation { miss },
+        ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };
-    let Some(operation) = decoded else { return Ok(None) };
-    let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context };
+    let Some(operation) = decoded else {
+        return Ok(None);
+    };
+    let mut stage = Emit {
+        builder: &mut *builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    let mut frame = ClosedFrame {
+        homes,
+        miss,
+        residue: false,
+        plans,
+        called: None,
+        context,
+    };
     let step = staged::step(&mut stage, &mut frame, operation);
-    if frame.residue || has_predecessor(builder, miss) { return Err(Residue) }
-    if let Some(site) = frame.called { return Ok(Some(Stepped::Call(site))) }
+    if frame.residue || has_predecessor(builder, miss) {
+        return Err(Residue);
+    }
+    if let Some(site) = frame.called {
+        return Ok(Some(Stepped::Call(site)));
+    }
     match step {
         staged::Step::Value(word) => {
-            if let Some((word, rep)) = plans.defined(word) { homes.write(builder, instruction.result_register(), word, rep) }
+            if let Some((word, rep)) = plans.defined(word) {
+                homes.write(builder, instruction.result_register(), word, rep)
+            }
             Ok(Some(Stepped::Value))
         }
         staged::Step::Control(flow) => Ok(Some(Stepped::Control(flow))),
@@ -424,7 +690,12 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
 /// Branches to `taken` where `condition` holds, else to `on` (a `Flow::Branch` the caller realizes). A
 /// condition that is a word's test for zero (`Stage::not`, a row's negation) branches on the word itself
 /// with the targets swapped, so the code keeps the polarity of the word's own test.
-pub fn branch(builder: &mut FunctionBuilder<'_>, condition: ir::Value, taken: ir::Block, on: ir::Block) {
+pub fn branch(
+    builder: &mut FunctionBuilder<'_>,
+    condition: ir::Value,
+    taken: ir::Block,
+    on: ir::Block,
+) {
     if let Some(word) = zero_test(&builder.func.dfg, condition) {
         builder.ins().brif(word, on, &[], taken, &[]);
         return;
@@ -434,32 +705,64 @@ pub fn branch(builder: &mut FunctionBuilder<'_>, condition: ir::Value, taken: ir
 
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.
 fn zero_test(dfg: &ir::DataFlowGraph, condition: ir::Value) -> Option<ir::Value> {
-    let ir::ValueDef::Result(inst, 0) = dfg.value_def(condition) else { return None };
-    let ir::InstructionData::IntCompare { cond: ir::condcodes::IntCC::Equal, args: [word, zero], .. } = dfg.insts[inst] else { return None };
-    let ir::ValueDef::Result(constant, 0) = dfg.value_def(zero) else { return None };
+    let ir::ValueDef::Result(inst, 0) = dfg.value_def(condition) else {
+        return None;
+    };
+    let ir::InstructionData::IntCompare {
+        cond: ir::condcodes::IntCC::Equal,
+        args: [word, zero],
+        ..
+    } = dfg.insts[inst]
+    else {
+        return None;
+    };
+    let ir::ValueDef::Result(constant, 0) = dfg.value_def(zero) else {
+        return None;
+    };
     matches!(dfg.insts[constant], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } if imm.bits() == 0).then_some(word)
 }
 
 /// Whether any instruction jumps to `block`.
 fn has_predecessor(builder: &FunctionBuilder<'_>, block: ir::Block) -> bool {
-    builder.func.layout.blocks().any(|from| builder.func.layout.block_insts(from).any(|inst| {
-        builder.func.dfg.insts[inst].branch_destination(&builder.func.dfg.jump_tables, &builder.func.dfg.exception_tables)
-            .iter().any(|call| call.block(&builder.func.dfg.value_lists) == block)
-    }))
+    builder.func.layout.blocks().any(|from| {
+        builder.func.layout.block_insts(from).any(|inst| {
+            builder.func.dfg.insts[inst]
+                .branch_destination(
+                    &builder.func.dfg.jump_tables,
+                    &builder.func.dfg.exception_tables,
+                )
+                .iter()
+                .any(|call| call.block(&builder.func.dfg.value_lists) == block)
+        })
+    })
 }
 
 /// The Emit stage over `builder` for a row that needs no frame: a sealed record's place, read or written.
 fn stage<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
-    Emit { builder, property_values: None, gate: None, payload: None }
+    Emit {
+        builder,
+        property_values: None,
+        gate: None,
+        payload: None,
+    }
 }
 
 /// The field at `place` of the sealed record `record` (`staged::sealed::read`).
-pub fn field_read(builder: &mut FunctionBuilder<'_>, record: ir::Value, place: staged::sealed::Place) -> ir::Value {
+pub fn field_read(
+    builder: &mut FunctionBuilder<'_>,
+    record: ir::Value,
+    place: staged::sealed::Place,
+) -> ir::Value {
     staged::sealed::read(&mut stage(builder), record, place)
 }
 
 /// Writes `value` to the field at `place` of the sealed record `record` (`staged::sealed::write`).
-pub fn field_write(builder: &mut FunctionBuilder<'_>, record: ir::Value, place: staged::sealed::Place, value: ir::Value) {
+pub fn field_write(
+    builder: &mut FunctionBuilder<'_>,
+    record: ir::Value,
+    place: staged::sealed::Place,
+    value: ir::Value,
+) {
     staged::sealed::write(&mut stage(builder), record, place, value)
 }
 

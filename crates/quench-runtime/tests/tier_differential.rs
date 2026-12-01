@@ -18,27 +18,77 @@ const EXPRESSION_DEPTH: u32 = 3;
 /// numeric and type edges, and calls of small leaf callees (`PRELUDE`) that store fields past
 /// their caches and read through getters, as a lane leaf call runs them.
 const LEAVES: &[&str] = &[
-    "a", "b", "t0", "t1", "o.p", "o.q", "arr[0]", "arr[i & 3]", "arr.length", "0", "-0", "1", "-1",
-    "2147483647", "-2147483648", "4294967295", "0.5", "-1.5", "1e21", "NaN", "Infinity", "'7'",
-    "'x'", "''", "true", "null", "undefined", "c()", "put(o, a)", "put(sh[i & 7], b)", "take(g)",
-    "take(sh[i & 7])", "size(m)", "keys(o)",
-    "keys(sh[i & 7])", "keys(arr)",
+    "a",
+    "b",
+    "t0",
+    "t1",
+    "o.p",
+    "o.q",
+    "arr[0]",
+    "arr[i & 3]",
+    "arr.length",
+    "0",
+    "-0",
+    "1",
+    "-1",
+    "2147483647",
+    "-2147483648",
+    "4294967295",
+    "0.5",
+    "-1.5",
+    "1e21",
+    "NaN",
+    "Infinity",
+    "'7'",
+    "'x'",
+    "''",
+    "true",
+    "null",
+    "undefined",
+    "c()",
+    "put(o, a)",
+    "put(sh[i & 7], b)",
+    "take(g)",
+    "take(sh[i & 7])",
+    "size(m)",
+    "keys(o)",
+    "keys(sh[i & 7])",
+    "keys(arr)",
 ];
 const BINARY: &[&str] = &[
     "+", "-", "*", "/", "%", "|", "&", "^", "<<", ">>", ">>>", "<", "<=", ">", "===", "==", "!==",
     "!=", "&&", "||", "??",
 ];
 const UNARY: &[&str] = &["-", "~", "!", "typeof ", "+", "void "];
-const CALLS: &[&str] = &["Math.floor", "Math.abs", "Math.imul(3, ", "String", "Number", "Boolean"];
+const CALLS: &[&str] = &[
+    "Math.floor",
+    "Math.abs",
+    "Math.imul(3, ",
+    "String",
+    "Number",
+    "Boolean",
+];
 /// Per-call argument rotations: steady numbers first, then other types late in the run.
 const ARGUMENTS: &[&str] = &[
-    "i", "i * 0.5", "i - 750", "(i * 65537) | 0", "i % 3 === 0 ? -0 : i",
-    "i < 1400 ? i : 'k' + i", "i < 1450 ? i : undefined", "i < 1490 ? i | 0 : 1.25",
-    "i < 1300 ? i : {valueOf() { return i; }}", "i < 1495 ? i : null",
+    "i",
+    "i * 0.5",
+    "i - 750",
+    "(i * 65537) | 0",
+    "i % 3 === 0 ? -0 : i",
+    "i < 1400 ? i : 'k' + i",
+    "i < 1450 ? i : undefined",
+    "i < 1490 ? i | 0 : 1.25",
+    "i < 1300 ? i : {valueOf() { return i; }}",
+    "i < 1495 ? i : null",
 ];
 const SHAPE_EVENTS: &[&str] = &[
-    "o = {q: i, p: o.p};", "delete o.q;", "o.r = i;", "arr.push(i);", "arr.length = 2;",
-    "arr[7] = i;", "Object.defineProperty(o, 'p', {value: i, writable: true, configurable: true});",
+    "o = {q: i, p: o.p};",
+    "delete o.q;",
+    "o.r = i;",
+    "arr.push(i);",
+    "arr.length = 2;",
+    "arr[7] = i;",
+    "Object.defineProperty(o, 'p', {value: i, writable: true, configurable: true});",
 ];
 
 struct Rng(u64);
@@ -67,12 +117,24 @@ fn expression(rng: &mut Rng, depth: u32) -> String {
     let left = expression(rng, depth - 1);
     match rng.below(6) {
         0 => format!("({}{left})", rng.pick(UNARY)),
-        1 => format!("({left} ? {} : {})", expression(rng, depth - 1), expression(rng, depth - 1)),
+        1 => format!(
+            "({left} ? {} : {})",
+            expression(rng, depth - 1),
+            expression(rng, depth - 1)
+        ),
         2 => {
             let call = rng.pick(CALLS);
-            if call.ends_with(", ") { format!("{call}{left})") } else { format!("{call}({left})") }
+            if call.ends_with(", ") {
+                format!("{call}{left})")
+            } else {
+                format!("{call}({left})")
+            }
         }
-        _ => format!("({left} {} {})", rng.pick(BINARY), expression(rng, depth - 1)),
+        _ => format!(
+            "({left} {} {})",
+            rng.pick(BINARY),
+            expression(rng, depth - 1)
+        ),
     }
 }
 
@@ -81,11 +143,16 @@ fn statement(rng: &mut Rng, out: &mut String, depth: u32) {
     let _ = match rng.below(if depth == 0 { 5 } else { 8 }) {
         0 | 1 => write!(out, "t{} = {value};", rng.below(2)),
         2 => write!(out, "o.{} = {value};", ["p", "q"][rng.below(2)]),
-        3 => write!(out, "arr[{}] = {value};", ["0", "i & 3", "t0 & 7"][rng.below(3)]),
+        3 => write!(
+            out,
+            "arr[{}] = {value};",
+            ["0", "i & 3", "t0 & 7"][rng.below(3)]
+        ),
         4 => write!(out, "if (i % 97 === 5) {{ {} }}", rng.pick(SHAPE_EVENTS)),
         5 => block(rng, out, &format!("if ({value}) "), depth),
         6 => block(rng, out, "for (var j = 0; j < 3; j++) ", depth),
-        _ => block(rng, out, "try ", depth).and_then(|()| write!(out, " catch (e) {{ t1 = String(e && e.name); }}")),
+        _ => block(rng, out, "try ", depth)
+            .and_then(|()| write!(out, " catch (e) {{ t1 = String(e && e.name); }}")),
     };
 }
 
@@ -98,7 +165,10 @@ fn block(rng: &mut Rng, out: &mut String, head: &str, depth: u32) -> std::fmt::R
 }
 
 fn function(rng: &mut Rng, index: usize, out: &mut String) {
-    let _ = write!(out, "function f{index}(a, b, o, arr, i, c) {{ var t0 = a, t1 = b; ");
+    let _ = write!(
+        out,
+        "function f{index}(a, b, o, arr, i, c) {{ var t0 = a, t1 = b; "
+    );
     for _ in 0..STATEMENTS {
         statement(rng, out, 2);
     }
@@ -128,13 +198,22 @@ fn program(seed: u64) -> String {
     for index in 0..FUNCTIONS {
         function(&mut rng, index, &mut out);
     }
-    let _ = writeln!(out, "var o = {{p: 1, q: 2}}, arr = [1, 2, 3, 4], c = counter();");
+    let _ = writeln!(
+        out,
+        "var o = {{p: 1, q: 2}}, arr = [1, 2, 3, 4], c = counter();"
+    );
     let _ = write!(out, "for (var i = 0; i < {HOT_CALLS}; i++) {{ ");
     for index in 0..FUNCTIONS {
         let (a, b) = (rng.pick(ARGUMENTS), rng.pick(ARGUMENTS));
-        let _ = write!(out, "try {{ mix(f{index}({a}, {b}, o, arr, i, c)); }} catch (e) {{ mix(String(e)); }} ");
+        let _ = write!(
+            out,
+            "try {{ mix(f{index}({a}, {b}, o, arr, i, c)); }} catch (e) {{ mix(String(e)); }} "
+        );
     }
-    let _ = write!(out, "}}\nthrow h + ' ' + JSON.stringify(o) + ' ' + JSON.stringify(arr);\n");
+    let _ = write!(
+        out,
+        "}}\nthrow h + ' ' + JSON.stringify(o) + ' ' + JSON.stringify(arr);\n"
+    );
     out
 }
 
@@ -155,7 +234,10 @@ fn run(source: &str, mode: ExecutionMode) -> (String, u64) {
 }
 
 fn environment(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(default)
 }
 
 #[test]
@@ -169,11 +251,21 @@ fn compiled_tiers_end_as_the_interpreter_does() {
             let (interpreted, _) = run(&source, ExecutionMode::Interpreted);
             let (compiled, bodies) = run(&source, ExecutionMode::Compiled);
             entered += bodies;
-            (interpreted != compiled).then(|| format!("seed {seed}:\n  interpreter {interpreted}\n  jit {compiled}\n{source}"))
+            (interpreted != compiled).then(|| {
+                format!("seed {seed}:\n  interpreter {interpreted}\n  jit {compiled}\n{source}")
+            })
         })
         .collect();
-    assert!(divergent.is_empty(), "{} of {cases} programs diverge\n{}", divergent.len(), divergent.join("\n"));
-    assert!(entered > 0, "the compiled tier entered no lane body in {cases} programs: the campaign compared the interpreter with itself");
+    assert!(
+        divergent.is_empty(),
+        "{} of {cases} programs diverge\n{}",
+        divergent.len(),
+        divergent.join("\n")
+    );
+    assert!(
+        entered > 0,
+        "the compiled tier entered no lane body in {cases} programs: the campaign compared the interpreter with itself"
+    );
 }
 
 /// Regressions the campaigns found, kept as fixed programs.
@@ -227,7 +319,11 @@ const FOUND: &[&str] = &[
 #[test]
 fn found_programs_end_as_the_interpreter_does() {
     for source in FOUND {
-        assert_eq!(run(source, ExecutionMode::Interpreted).0, run(source, ExecutionMode::Compiled).0, "{source}");
+        assert_eq!(
+            run(source, ExecutionMode::Interpreted).0,
+            run(source, ExecutionMode::Compiled).0,
+            "{source}"
+        );
     }
 }
 

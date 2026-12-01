@@ -89,7 +89,9 @@ impl Vm {
     /// value's low 64 bits (ToBigInt64 / ToBigUint64), which run no guest code. False leaves
     /// any other store to the general write.
     pub fn typed_array_set_bigint(&mut self, object: Value, index: usize, value: Value) -> bool {
-        let Some(Cell::BigInt(integer)) = self.heap.get(value) else { return false };
+        let Some(Cell::BigInt(integer)) = self.heap.get(value) else {
+            return false;
+        };
         let bits = integer.wrapping_u64();
         match self.typed_array_view(object) {
             Some(view) if view.kind.is_bigint() => {
@@ -104,18 +106,35 @@ impl Vm {
     /// view owns alone (`BufferBytes::mut_in_lane`): an integer's ToInt8 through ToUint32 is its low
     /// bytes, and Uint8Clamped clamps it. False leaves the store to the general write.
     #[inline]
-    pub(super) fn typed_array_set_integer(&mut self, object: Value, index: usize, integer: i32) -> bool {
-        let Some(view) = self.typed_array_view(object) else { return false };
+    pub(super) fn typed_array_set_integer(
+        &mut self,
+        object: Value,
+        index: usize,
+        integer: i32,
+    ) -> bool {
+        let Some(view) = self.typed_array_view(object) else {
+            return false;
+        };
         let width = match view.kind {
-            TypedArrayKind::Uint8Clamped | TypedArrayKind::Uint8 | TypedArrayKind::Int8 => size_of::<u8>(),
+            TypedArrayKind::Uint8Clamped | TypedArrayKind::Uint8 | TypedArrayKind::Int8 => {
+                size_of::<u8>()
+            }
             TypedArrayKind::Uint16 | TypedArrayKind::Int16 => size_of::<u16>(),
             TypedArrayKind::Uint32 | TypedArrayKind::Int32 => size_of::<u32>(),
             _ => return false,
         };
-        let Some(Cell::ArrayBuffer { bytes: store, detached: false, resizable, .. }) = self.heap.buffer_bytes_mut(view.buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes: store,
+            detached: false,
+            resizable,
+            ..
+        }) = self.heap.buffer_bytes_mut(view.buffer)
+        else {
             return false;
         };
-        let Some(store) = store.mut_in_lane() else { return false };
+        let Some(store) = store.mut_in_lane() else {
+            return false;
+        };
         // A fixed view of a fixed buffer is in bounds by its length; past it nothing is written.
         let start = match view.length.get() {
             Some(length) if !*resizable => (index < length).then(|| view.offset + index * width),
@@ -124,7 +143,13 @@ impl Vm {
         if let Some(start) = start {
             // SAFETY: `start` is an element of `view` in the store, so its `width` bytes are in bounds
             // (the slice checks them), and an integer kind's element store takes the integer.
-            unsafe { store_number_element(view.kind, store[start..start + width].as_mut_ptr(), Value::integer(integer)) };
+            unsafe {
+                store_number_element(
+                    view.kind,
+                    store[start..start + width].as_mut_ptr(),
+                    Value::integer(integer),
+                )
+            };
         }
         true
     }
@@ -144,9 +169,19 @@ impl Vm {
 
     /// Writes element `index` of the typed array `view` describes; an index past its
     /// current length, or a detached or shrunken buffer, writes nothing.
-    pub(super) fn typed_array_write_view(&mut self, view: TypedArrayView, index: usize, value: &TypedArrayElement) {
+    pub(super) fn typed_array_write_view(
+        &mut self,
+        view: TypedArrayView,
+        index: usize,
+        value: &TypedArrayElement,
+    ) {
         let encoded = Self::typed_array_element_bytes(view.kind, value);
-        let Some(Cell::ArrayBuffer { bytes, detached: false, .. }) = self.heap.buffer_bytes_mut(view.buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            ..
+        }) = self.heap.buffer_bytes_mut(view.buffer)
+        else {
             return;
         };
         // An owned store no other cell shares is written in place (`BufferBytes::mut_in_lane`);

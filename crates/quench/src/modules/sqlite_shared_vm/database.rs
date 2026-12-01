@@ -1,30 +1,40 @@
 //! `DatabaseSync`: one engine database, opened on demand, and the handles it prepares.
-use super::{define_accessors, define_methods, instance, invalid_this, string_argument, tagged, throw, with_state, Failure, Kind};
+use super::{
+    Failure, Kind, define_accessors, define_methods, instance, invalid_this, string_argument,
+    tagged, throw, with_state,
+};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
-use crate::modules::js::{arg, get, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use std::time::Duration;
-use turso_core::{ConnectOpts, Connection, Database, Dialect, LimboError, MemoryIO, OpenFlags, OpenOptions, PlatformIO, IO};
+use turso_core::{
+    ConnectOpts, Connection, Database, Dialect, IO, LimboError, MemoryIO, OpenFlags, OpenOptions,
+    PlatformIO,
+};
 
-members!(Member, "sqliteDatabase", [
-    /// `new DatabaseSync(path, options)`.
-    Construct,
-    /// `open()`.
-    Open,
-    /// `close()`.
-    Close,
-    /// `exec(sql)`.
-    Exec,
-    /// `prepare(sql)`, which captures the `StatementSync` prototype.
-    Prepare,
-    /// The `isOpen` getter.
-    IsOpen,
-    /// The `isTransaction` getter.
-    IsTransaction,
-    /// A feature this engine lacks; the captured label names it.
-    Unsupported,
-]);
+members!(
+    Member,
+    "sqliteDatabase",
+    [
+        /// `new DatabaseSync(path, options)`.
+        Construct,
+        /// `open()`.
+        Open,
+        /// `close()`.
+        Close,
+        /// `exec(sql)`.
+        Exec,
+        /// `prepare(sql)`, which captures the `StatementSync` prototype.
+        Prepare,
+        /// The `isOpen` getter.
+        IsOpen,
+        /// The `isTransaction` getter.
+        IsTransaction,
+        /// A feature this engine lacks; the captured label names it.
+        Unsupported,
+    ]
+);
 
 /// The methods a `DatabaseSync` prototype carries, in Node's order.
 const METHODS: [(&str, Member); 4] = [
@@ -35,7 +45,14 @@ const METHODS: [(&str, Member); 4] = [
 ];
 
 /// The prototype methods this engine does not provide.
-const UNSUPPORTED: [&str; 6] = ["createSession", "applyChangeset", "loadExtension", "enableLoadExtension", "function", "aggregate"];
+const UNSUPPORTED: [&str; 6] = [
+    "createSession",
+    "applyChangeset",
+    "loadExtension",
+    "enableLoadExtension",
+    "function",
+    "aggregate",
+];
 
 /// The options a handle is opened with.
 #[derive(Clone, Copy)]
@@ -73,14 +90,28 @@ impl Dialect for SqliteDialect {
 
 /// The `DatabaseSync` class and its prototype. `statement_prototype` is what `prepare` gives
 /// its statements.
-pub(crate) fn class(c: &mut Context<'_>, statement_prototype: RootId) -> Result<(RootId, RootId), RootedError> {
+pub(crate) fn class(
+    c: &mut Context<'_>,
+    statement_prototype: RootId,
+) -> Result<(RootId, RootId), RootedError> {
     let class = constructor(c, Member::Construct, "DatabaseSync")?;
     let prototype = get(c, class, "prototype")?;
     for &(name, member) in &METHODS {
-        let captures = if member == Member::Prepare { vec![statement_prototype] } else { Vec::new() };
+        let captures = if member == Member::Prepare {
+            vec![statement_prototype]
+        } else {
+            Vec::new()
+        };
         define_methods(c, prototype, &[(name, member)], &captures)?;
     }
-    define_accessors(c, prototype, &[("isOpen", Member::IsOpen), ("isTransaction", Member::IsTransaction)])?;
+    define_accessors(
+        c,
+        prototype,
+        &[
+            ("isOpen", Member::IsOpen),
+            ("isTransaction", Member::IsTransaction),
+        ],
+    )?;
     for name in UNSUPPORTED {
         let label = c.string_rooted(name);
         define_methods(c, prototype, &[(name, Member::Unsupported)], &[label])?;
@@ -114,9 +145,14 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Member::Unsupported => {
             let [label] = captured::<1>(c)?;
-            let name = c.string_text(label)?.unwrap_or_else(|| "this feature".to_owned());
+            let name = c
+                .string_text(label)?
+                .unwrap_or_else(|| "this feature".to_owned());
             let message = format!("{name} is not supported by this SQLite engine");
-            Err(throw(c, Failure::Coded(crate::modules::codes::INVALID_STATE, message)))
+            Err(throw(
+                c,
+                Failure::Coded(crate::modules::codes::INVALID_STATE, message),
+            ))
         }
     }
 }
@@ -147,31 +183,63 @@ fn new_handle(path: String, options: Options) -> Result<Handle, Failure> {
     } else {
         Arc::new(PlatformIO::new()?)
     };
-    Ok(Handle { path, io, options, connection: None })
+    Ok(Handle {
+        path,
+        io,
+        options,
+        connection: None,
+    })
 }
 
 /// The options object's fields, with Node's defaults.
 fn parse_options(c: &mut Context<'_>, options: RootId) -> Result<Options, RootedError> {
-    let defaults = Options { open: true, read_only: false, foreign_keys: true, double_quoted: false, timeout_ms: 0 };
-    if c.value_type_rooted(options).is_none_or(|kind| kind.is_nullish()) {
+    let defaults = Options {
+        open: true,
+        read_only: false,
+        foreign_keys: true,
+        double_quoted: false,
+        timeout_ms: 0,
+    };
+    if c.value_type_rooted(options)
+        .is_none_or(|kind| kind.is_nullish())
+    {
         return Ok(defaults);
     }
     if !c.is_object_rooted(options)? {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, options, "options", "object")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c, options, "options", "object",
+        )?);
     }
     Ok(Options {
         open: flag(c, options, "open", defaults.open)?,
         read_only: flag(c, options, "readOnly", defaults.read_only)?,
-        foreign_keys: flag(c, options, "enableForeignKeyConstraints", defaults.foreign_keys)?,
-        double_quoted: flag(c, options, "enableDoubleQuotedStringLiterals", defaults.double_quoted)?,
+        foreign_keys: flag(
+            c,
+            options,
+            "enableForeignKeyConstraints",
+            defaults.foreign_keys,
+        )?,
+        double_quoted: flag(
+            c,
+            options,
+            "enableDoubleQuotedStringLiterals",
+            defaults.double_quoted,
+        )?,
         timeout_ms: timeout(c, options)?,
     })
 }
 
 /// One boolean option, `default` when absent.
-fn flag(c: &mut Context<'_>, options: RootId, name: &str, default: bool) -> Result<bool, RootedError> {
+fn flag(
+    c: &mut Context<'_>,
+    options: RootId,
+    name: &str,
+    default: bool,
+) -> Result<bool, RootedError> {
     let value = get(c, options, name)?;
-    if c.value_type_rooted(value).is_none_or(|kind| kind.is_nullish()) {
+    if c.value_type_rooted(value)
+        .is_none_or(|kind| kind.is_nullish())
+    {
         return Ok(default);
     }
     super::boolean_argument(c, value, &format!("options.{name}"))
@@ -180,11 +248,18 @@ fn flag(c: &mut Context<'_>, options: RootId, name: &str, default: bool) -> Resu
 /// The `timeout` option in milliseconds, 0 when absent.
 fn timeout(c: &mut Context<'_>, options: RootId) -> Result<u64, RootedError> {
     let value = get(c, options, "timeout")?;
-    if c.value_type_rooted(value).is_none_or(|kind| kind.is_nullish()) {
+    if c.value_type_rooted(value)
+        .is_none_or(|kind| kind.is_nullish())
+    {
         return Ok(0);
     }
     if c.value_type_rooted(value) != Some(ValueType::Number) {
-        return Err(crate::modules::util_shared_vm::argument_type_error(c, value, "options.timeout", "number")?);
+        return Err(crate::modules::util_shared_vm::argument_type_error(
+            c,
+            value,
+            "options.timeout",
+            "number",
+        )?);
     }
     let milliseconds = c.to_number(value)?;
     Ok(milliseconds.max(0.0) as u64)
@@ -195,7 +270,10 @@ fn open_index(c: &mut Context<'_>, index: usize) -> Result<(), RootedError> {
     let result = with_state(c, |state| -> Result<(), Failure> {
         let handle = &mut state.databases[index];
         if handle.connection.is_some() {
-            return Err(Failure::Coded(crate::modules::codes::INVALID_STATE, "database is already open".to_owned()));
+            return Err(Failure::Coded(
+                crate::modules::codes::INVALID_STATE,
+                "database is already open".to_owned(),
+            ));
         }
         handle.connection = Some(open_connection_for(handle)?);
         Ok(())
@@ -205,7 +283,11 @@ fn open_index(c: &mut Context<'_>, index: usize) -> Result<(), RootedError> {
 
 /// A new connection to the handle's storage, configured as its options say.
 fn open_connection_for(handle: &Handle) -> Result<Arc<Connection>, LimboError> {
-    let flags = if handle.options.read_only { OpenFlags::ReadOnly } else { OpenFlags::Create };
+    let flags = if handle.options.read_only {
+        OpenFlags::ReadOnly
+    } else {
+        OpenFlags::Create
+    };
     let options = OpenOptions::new(Arc::new(SqliteDialect)).flags(flags);
     let database = Database::open(handle.io.clone(), &handle.path, options)?;
     let connection = database.connect(ConnectOpts::new())?;
@@ -257,7 +339,9 @@ fn prepare(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let result = with_state(c, |state| -> Result<usize, Failure> {
         let connection = state.connection(index).ok_or_else(not_open)?.clone();
         let stmt = connection.prepare(&sql)?;
-        state.statements.push(super::statement::Prepared::new(index, sql, stmt));
+        state
+            .statements
+            .push(super::statement::Prepared::new(index, sql, stmt));
         Ok(state.statements.len() - 1)
     });
     let statement = result.map_err(|failure| throw(c, failure))?;
@@ -273,12 +357,18 @@ fn database_index(c: &mut Context<'_>, this: RootId) -> Result<usize, RootedErro
 }
 
 /// The open connection of database `index`, or `ERR_INVALID_STATE`.
-pub(crate) fn open_connection(c: &mut Context<'_>, index: usize) -> Result<Arc<Connection>, RootedError> {
+pub(crate) fn open_connection(
+    c: &mut Context<'_>,
+    index: usize,
+) -> Result<Arc<Connection>, RootedError> {
     let connection = with_state(c, |state| state.connection(index).cloned());
     connection.ok_or_else(|| throw(c, not_open()))
 }
 
 /// The error for a closed database.
 pub(crate) fn not_open() -> Failure {
-    Failure::Coded(crate::modules::codes::INVALID_STATE, "database is not open".to_owned())
+    Failure::Coded(
+        crate::modules::codes::INVALID_STATE,
+        "database is not open".to_owned(),
+    )
 }

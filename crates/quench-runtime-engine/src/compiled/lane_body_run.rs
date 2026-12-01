@@ -1,11 +1,11 @@
 //! One run of a lane body: the words an entry binds in the thread's lane frame, and the call
 //! through the body's entry word.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::dispatch_fast::{LaneStackEntry, LaneStackStorage, LaneStackWords};
 use super::entry_protocol::{self, EntryDescriptor, EntryKind};
 use super::*;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::vm::tier_events::Event;
 
 /// The activations a run's window has no pending push for: its caller pushed the body's own.
@@ -79,23 +79,47 @@ impl Vm {
         // SAFETY: the frame lives for the thread and is never moved once made; no reference
         // into it is held across the body's run, which may enter it again
         // (`run_nested_lane_method`).
-        let outer_locals = unsafe { let dispatch = &(*frame).dispatch; (dispatch.native_locals, dispatch.local_count, dispatch.environment_storage) };
+        let outer_locals = unsafe {
+            let dispatch = &(*frame).dispatch;
+            (
+                dispatch.native_locals,
+                dispatch.local_count,
+                dispatch.environment_storage,
+            )
+        };
         let context = unsafe { self.bind_body_entry(frame, run) };
         let captures = entry_cell::capture_word(capture_values, capture_len, stores);
         // Every body takes the captures word as the entry's word; a stencil body's entry writes it to its
         // window's header (`entry_body`). The activation's receiver is in the header already (an arrow's
         // lexical one included), which the entry's receiver word is not.
-        let descriptor = EntryDescriptor { kind: EntryKind::Body, receiver: run.receiver.to_bits(), captures, registers: run.registers.cast_const().cast(), entry: run.method.entry };
+        let descriptor = EntryDescriptor {
+            kind: EntryKind::Body,
+            receiver: run.receiver.to_bits(),
+            captures,
+            registers: run.registers.cast_const().cast(),
+            entry: run.method.entry,
+        };
         // SAFETY: the body was compiled for this function, never allocates or collects, and
         // reads only the registers, constants and heap bases bound above.
         let returned = unsafe { self.call_body(run, &descriptor, context) };
         // A body re-reads its locals' address after each call-out, and a run its call-outs make
         // binds its own: the run it returns into gets back the address it entered with.
-        unsafe { let dispatch = &mut (*frame).dispatch; (dispatch.native_locals, dispatch.local_count, dispatch.environment_storage) = outer_locals };
+        unsafe {
+            let dispatch = &mut (*frame).dispatch;
+            (
+                dispatch.native_locals,
+                dispatch.local_count,
+                dispatch.environment_storage,
+            ) = outer_locals
+        };
         // SAFETY: as above; a completing body wrote the record before it returned.
-        let exit = entry_protocol::exit(&descriptor, returned, || unsafe { (*frame).dispatch.head.returned_pc });
+        let exit = entry_protocol::exit(&descriptor, returned, || unsafe {
+            (*frame).dispatch.head.returned_pc
+        });
         self.programs.tier_events().record(Event::ended(exit));
-        if let LaneExit::Returned { .. } = exit { self.programs.tier_events().record(Event::Returned); }
+        if let LaneExit::Returned { .. } = exit {
+            self.programs.tier_events().record(Event::Returned);
+        }
         exit
     }
 
@@ -105,10 +129,17 @@ impl Vm {
     ///
     /// # Safety
     /// `frame` is the thread's lane frame; no reference into it is live.
-    unsafe fn bind_body_entry(&mut self, frame: *mut BodyRunContext, run: &BodyRun) -> *mut CallContext {
+    unsafe fn bind_body_entry(
+        &mut self,
+        frame: *mut BodyRunContext,
+        run: &BodyRun,
+    ) -> *mut CallContext {
         // SAFETY: as the caller promises.
         unsafe {
-            debug_assert!((*frame).scratch.len() >= run.method.scratch_width, "a body's publication sized the scratch window");
+            debug_assert!(
+                (*frame).scratch.len() >= run.method.scratch_width,
+                "a body's publication sized the scratch window"
+            );
             let dispatch = &raw mut (*frame).dispatch;
             let bound = LaneRun {
                 vm: std::ptr::from_ref(self).addr(),
@@ -120,14 +151,33 @@ impl Vm {
             };
             // A run's field cache entries and lane stack storage are bound once per run (`bind_run`), not per entry;
             // the frame's word follows a moved field table from then on (`Vm::rebind_lane_field_entries`).
-            if (*frame).bind_run(bound, &self.execution_interrupt, || self.program_field_entries(run.program).unwrap_or(0), || self.stack_storage_in_lane()) {
+            if (*frame).bind_run(
+                bound,
+                &self.execution_interrupt,
+                || self.program_field_entries(run.program).unwrap_or(0),
+                || self.stack_storage_in_lane(),
+            ) {
                 self.programs.tier_events().record(Event::RunBound);
             }
-            debug_assert_eq!((*dispatch).head.field_entries, self.program_field_entries(run.program).unwrap_or(0), "the run's field cache entries stand");
+            debug_assert_eq!(
+                (*dispatch).head.field_entries,
+                self.program_field_entries(run.program).unwrap_or(0),
+                "the run's field cache entries stand"
+            );
             (*dispatch).native_registers = run.registers;
-            let locals = crate::dispatch_fast::body_locals(run.lane_context, run.registers, crate::dispatch_fast::LocalsOf::Body);
-            ((*dispatch).head.native_locals, (*dispatch).head.local_count, (*dispatch).head.environment_storage) = (locals.locals, locals.count, locals.environment);
-            if !run.bases_stand { (*dispatch).refresh_object_bases_at_entry(self); }
+            let locals = crate::dispatch_fast::body_locals(
+                run.lane_context,
+                run.registers,
+                crate::dispatch_fast::LocalsOf::Body,
+            );
+            (
+                (*dispatch).head.native_locals,
+                (*dispatch).head.local_count,
+                (*dispatch).head.environment_storage,
+            ) = (locals.locals, locals.count, locals.environment);
+            if !run.bases_stand {
+                (*dispatch).refresh_object_bases_at_entry(self);
+            }
             let vm = self as *mut Self;
             (*dispatch).bind_lane_storage(vm);
             // A run starts with no native frames; its direct calls push their callees' windows and
@@ -137,9 +187,12 @@ impl Vm {
             // A body that names no direct callee pushes no frame of its own (its call rows refuse to the
             // helper row, which spills first), so it binds no shadow frames: the plain frames stay
             // where they are, and its entry pays no spill of them (~800 Ir a richards body entry).
-            let frames = run.direct_calls && run.pending == NO_PENDING_ACTIVATIONS && (!run.method.direct.is_empty() || run.method.proven_calls);
+            let frames = run.direct_calls
+                && run.pending == NO_PENDING_ACTIVATIONS
+                && (!run.method.direct.is_empty() || run.method.proven_calls);
             let entry = self.stack_entry_in_lane(if frames { SHADOW_FRAMES } else { 0 });
-            (*frame).admits_frames = run.direct_calls && (!run.method.direct.is_empty() || run.method.proven_calls);
+            (*frame).admits_frames =
+                run.direct_calls && (!run.method.direct.is_empty() || run.method.proven_calls);
             // A b-jit body's direct call rows push whether or not the run names direct calls (`run.direct_calls` sizes
             // only the shadow frames), so in a leaf's window they refuse to the helper row.
             crate::dispatch_fast::refuse_direct_calls_in_leaf(run.lane_context, run.registers);
@@ -154,7 +207,12 @@ impl Vm {
     /// # Safety
     /// As `enter_body`, for `run`'s body and the registers `descriptor` names.
     #[inline(always)]
-    unsafe fn call_body(&self, run: &BodyRun, descriptor: &EntryDescriptor, context: *mut CallContext) -> BodyReturn {
+    unsafe fn call_body(
+        &self,
+        run: &BodyRun,
+        descriptor: &EntryDescriptor,
+        context: *mut CallContext,
+    ) -> BodyReturn {
         // SAFETY: the frame's context is the one this entry owns until it returns.
         let context = unsafe { &mut *context };
         if run.method.fault_poll {
@@ -162,7 +220,14 @@ impl Vm {
             return unsafe { self.call_polling_body(context, descriptor) };
         }
         // SAFETY: as the caller promises.
-        unsafe { (descriptor.entry)(context, descriptor.receiver, descriptor.captures, descriptor.registers) }
+        unsafe {
+            (descriptor.entry)(
+                context,
+                descriptor.receiver,
+                descriptor.captures,
+                descriptor.registers,
+            )
+        }
     }
 
     /// `call_body` of a body that polls by fault: through the trampoline that resumes the fault,
@@ -172,7 +237,11 @@ impl Vm {
     /// # Safety
     /// As `call_body`.
     #[inline(never)]
-    unsafe fn call_polling_body(&self, context: &mut CallContext, descriptor: &EntryDescriptor) -> BodyReturn {
+    unsafe fn call_polling_body(
+        &self,
+        context: &mut CallContext,
+        descriptor: &EntryDescriptor,
+    ) -> BodyReturn {
         // SAFETY: this entry owns the TLS binding until it returns. Reentrant entries
         // checkpoint it in `run_nested_lane_method`; the run bound the rest of it.
         context.bind_poll_page(native_poll_page(&self.execution_interrupt));

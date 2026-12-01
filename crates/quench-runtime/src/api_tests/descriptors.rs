@@ -47,8 +47,7 @@ try{Function('return {__proto__:null,"__proto__":null}');print(false);}catch(e){
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "object-proto.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-object-proto-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("quench-object-proto-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -81,10 +80,9 @@ fn regression_restricted_function_caller_uses_property_authority() {
             Object.defineProperty(object.generatorMethod, 'caller', {value: 13}); print(object.generatorMethod.caller);
             "#,
         &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "7", "11",
-            "13",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
+            "true", "true", "true", "true", "true", "true", "true", "7", "11", "13",
         ],
     );
 }
@@ -140,8 +138,8 @@ fn regression_definition_modes_execute_after_residual_round_trip() {
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "definition-modes.js").unwrap();
-        let path = std::env::temp_dir()
-            .join(format!("quench-definition-modes-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("quench-definition-modes-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path);
         std::fs::remove_file(path).unwrap();
@@ -153,8 +151,8 @@ fn regression_definition_modes_execute_after_residual_round_trip() {
         assert_eq!(
             output.lines().as_slice(),
             &[
-                "0", "42", "43", "44", "true", "false", "true", "function", "function",
-                "false", "function", "function", "true"
+                "0", "42", "43", "44", "true", "false", "true", "function", "function", "false",
+                "function", "function", "true"
             ]
         );
     }
@@ -238,8 +236,8 @@ fn regression_property_copy_snapshots_survive_collecting_getters() {
             print(({...{first:46}}).first);print(Object.keys({...null,...undefined}).length);
             "#,
         &[
-            "1", "42", "43", "44", "42", "43", "44", "42", "false", "43", "44", "42", "true",
-            "0", "45", "1", "46", "0",
+            "1", "42", "43", "44", "42", "43", "44", "42", "false", "43", "44", "42", "true", "0",
+            "45", "1", "46", "0",
         ],
     );
 }

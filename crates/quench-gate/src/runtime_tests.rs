@@ -36,22 +36,45 @@ pub fn tally(config: &Config, profile: &str, filters: &[String]) -> Result<Tally
 
 /// Runs `package`'s library tests whose names contain any of `filters`. A run that matched no test, or
 /// that ended without its summary (a failed build, a crashed test binary), is an error; test failures are the caller's to judge.
-pub fn package_tally(config: &Config, package: &str, profile: &str, filters: &[String]) -> Result<Tally, String> {
+pub fn package_tally(
+    config: &Config,
+    package: &str,
+    profile: &str,
+    filters: &[String],
+) -> Result<Tally, String> {
     let mut command = config.cargo_in("test", profile);
     command.args(["-p", package, "--lib", "--"]).args(filters);
     let finished = process::run(&mut command)?;
-    let (passed, failed) = (named(&finished.stdout, PASSED), named(&finished.stdout, FAILED));
-    if !finished.stdout.lines().any(|line| line.starts_with(SUMMARY)) {
-        return Err(format!("the {package} test run ended without its summary:\n{}", finished.excerpt()));
+    let (passed, failed) = (
+        named(&finished.stdout, PASSED),
+        named(&finished.stdout, FAILED),
+    );
+    if !finished
+        .stdout
+        .lines()
+        .any(|line| line.starts_with(SUMMARY))
+    {
+        return Err(format!(
+            "the {package} test run ended without its summary:\n{}",
+            finished.excerpt()
+        ));
     }
     if passed.is_empty() && failed.is_empty() {
         return Err(format!("no {package} test matched {filters:?}"));
     }
-    Ok(Tally { passed, failed, excerpt: finished.excerpt() })
+    Ok(Tally {
+        passed,
+        failed,
+        excerpt: finished.excerpt(),
+    })
 }
 
 /// Runs the selection, every test of which must pass; returns how many did.
 pub fn run(config: &Config, filters: &[String]) -> Result<usize, String> {
     let tally = tally(config, crate::config::PROFILE, filters)?;
-    if tally.failed.is_empty() { Ok(tally.passed.len()) } else { Err(tally.excerpt) }
+    if tally.failed.is_empty() {
+        Ok(tally.passed.len())
+    } else {
+        Err(tally.excerpt)
+    }
 }

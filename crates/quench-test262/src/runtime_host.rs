@@ -1,12 +1,13 @@
 //! Test262 capability adapter for the canonical shared runtime.
 
-use std::path::Path;
 #[allow(unused_imports)]
 use quench_layers::engine::NativeJsProgramOps1 as _;
+use std::path::Path;
 
 use quench_runtime::{
-    CapabilityId, Engine, ExecutionMode, ExecutionRequest, NativeImageSupport, Host, HostFunction, HostFunctionId,
-    HostGlobal, ModuleSource, NativeContext, RootId, RootedError, Runtime, SourceKind, SystemHost,
+    CapabilityId, Engine, ExecutionMode, ExecutionRequest, Host, HostFunction, HostFunctionId,
+    HostGlobal, ModuleSource, NativeContext, NativeImageSupport, RootId, RootedError, Runtime,
+    SourceKind, SystemHost,
 };
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,11 @@ pub enum CompilationSite {
 }
 
 fn compile_failure(errors: &[quench_runtime::Diagnostic], site: CompilationSite) -> String {
-    if !errors.is_empty() && errors.iter().all(quench_runtime::Diagnostic::is_syntax_error) {
+    if !errors.is_empty()
+        && errors
+            .iter()
+            .all(quench_runtime::Diagnostic::is_syntax_error)
+    {
         let phase = match site {
             CompilationSite::Harness => "harness",
             CompilationSite::Entry => "runtime",
@@ -34,31 +39,50 @@ fn compile_failure(errors: &[quench_runtime::Diagnostic], site: CompilationSite)
 
 #[derive(Debug)]
 pub enum NativePreparationError {
-    Source { site: CompilationSite, diagnostics: Vec<quench_runtime::Diagnostic> },
+    Source {
+        site: CompilationSite,
+        diagnostics: Vec<quench_runtime::Diagnostic>,
+    },
     Other(String),
 }
 impl From<String> for NativePreparationError {
-    fn from(message:String)->Self { Self::Other(message) }
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
 }
 impl std::fmt::Display for NativePreparationError {
-    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Source {site:CompilationSite::Harness,diagnostics}=>write!(f,"quench AOT harness SyntaxError: {diagnostics:?}"),
-            Self::Source {site,diagnostics}=>f.write_str(&compile_failure(diagnostics,*site)),
-            Self::Other(message)=>f.write_str(message),
+            Self::Source {
+                site: CompilationSite::Harness,
+                diagnostics,
+            } => write!(f, "quench AOT harness SyntaxError: {diagnostics:?}"),
+            Self::Source { site, diagnostics } => f.write_str(&compile_failure(diagnostics, *site)),
+            Self::Other(message) => f.write_str(message),
         }
     }
 }
 impl NativePreparationError {
-    pub fn expected_syntax_negative(&self,metadata:&crate::TestMetadata)->bool {
+    pub fn expected_syntax_negative(&self, metadata: &crate::TestMetadata) -> bool {
         match self {
-            Self::Source {site,diagnostics} if !diagnostics.is_empty() && diagnostics.iter().all(quench_runtime::Diagnostic::is_syntax_error)
-                && metadata.negative_type.as_deref()==Some("SyntaxError") => match site {
-                    CompilationSite::Entry=>matches!(metadata.negative_phase.as_deref(),Some("parse"|"early")),
-                    CompilationSite::Dependency=>metadata.negative_phase.as_deref()==Some("resolution"),
-                    CompilationSite::Harness=>false,
-                },
-            _=>false,
+            Self::Source { site, diagnostics }
+                if !diagnostics.is_empty()
+                    && diagnostics
+                        .iter()
+                        .all(quench_runtime::Diagnostic::is_syntax_error)
+                    && metadata.negative_type.as_deref() == Some("SyntaxError") =>
+            {
+                match site {
+                    CompilationSite::Entry => {
+                        matches!(metadata.negative_phase.as_deref(), Some("parse" | "early"))
+                    }
+                    CompilationSite::Dependency => {
+                        metadata.negative_phase.as_deref() == Some("resolution")
+                    }
+                    CompilationSite::Harness => false,
+                }
+            }
+            _ => false,
         }
     }
 }
@@ -68,12 +92,21 @@ const HARNESS_SCRIPT_NAME: &str = "<test262-harness>";
 const TIMER_MIN_DELAY_MS: f64 = 1.0;
 const TIMER_MAX_DELAY_MS: f64 = 2_147_483_647.0;
 
-fn native_output_directory(name: &str, variant: &str) -> Result<Option<std::path::PathBuf>, String> {
-    let Some(root) = std::env::var_os("TEST262_AOT_OUTPUT_DIR") else { return Ok(None); };
-    let suite = std::env::var_os("TEST262_DIR").map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "tests/test262".into()).join("test");
+fn native_output_directory(
+    name: &str,
+    variant: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(root) = std::env::var_os("TEST262_AOT_OUTPUT_DIR") else {
+        return Ok(None);
+    };
+    let suite = std::env::var_os("TEST262_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "tests/test262".into())
+        .join("test");
     let path = Path::new(name);
-    let relative = path.strip_prefix(&suite).unwrap_or_else(|_| Path::new(path.file_name().unwrap_or_default()));
+    let relative = path
+        .strip_prefix(&suite)
+        .unwrap_or_else(|_| Path::new(path.file_name().unwrap_or_default()));
     let directory = std::path::PathBuf::from(root).join(relative).join(variant);
     std::fs::create_dir_all(&directory).map_err(|error| format!("quench AOT output: {error}"))?;
     Ok(Some(directory))
@@ -85,17 +118,24 @@ fn compile_native_unit(
     output: Option<&Path>,
 ) -> Result<quench_runtime::NativeJsProgram, String> {
     let name = format!("test262_unit_{}", compilation.units.len());
-    let module = quench_layers::engine::lower_native_js_module(&program, &name).map_err(|error| format!("quench AOT lowering: {error}"))?;
+    let module = quench_layers::engine::lower_native_js_module(&program, &name)
+        .map_err(|error| format!("quench AOT lowering: {error}"))?;
     let object = quench_layers::engine::emit_native_module(&name, module.functions, module.data)
         .map_err(|error| format!("quench AOT object: {error}"))?;
     let object_bytes = object.len();
     let path = output.map(|directory| directory.join(format!("{name}.o")));
     if let Some(path) = &path {
-        std::fs::write(path, object).map_err(|error| format!("quench AOT object write: {error}"))?;
+        std::fs::write(path, object)
+            .map_err(|error| format!("quench AOT object write: {error}"))?;
     }
     let functions = program.function_count();
-    let native = quench_runtime::NativeJsProgram::compile_eager(program).map_err(|error| format!("quench AOT publication: {error}"))?;
-    compilation.units.push(crate::NativeCompiledUnit { functions, object_bytes, object: path });
+    let native = quench_runtime::NativeJsProgram::compile_eager(program)
+        .map_err(|error| format!("quench AOT publication: {error}"))?;
+    compilation.units.push(crate::NativeCompiledUnit {
+        functions,
+        object_bytes,
+        object: path,
+    });
     Ok(native)
 }
 
@@ -114,14 +154,30 @@ fn compile_native_dependencies(
     while let Some((referrer, requests)) = pending.pop_front() {
         for request in requests {
             if request.phase == quench_runtime::ModuleRequestPhase::Source
-                || request.module_type.as_deref().unwrap_or("javascript") != "javascript" { continue; }
-            let Some(mut module) = host.resolve_dynamic_import(&referrer, &request.source)
-                .map_err(|error| format!("quench AOT dependency resolution: {}", error.message))? else {
-                return Err(format!("quench AOT dependency unresolved: {} from {referrer}", request.source).into());
+                || request.module_type.as_deref().unwrap_or("javascript") != "javascript"
+            {
+                continue;
+            }
+            let Some(mut module) = host
+                .resolve_dynamic_import(&referrer, &request.source)
+                .map_err(|error| format!("quench AOT dependency resolution: {}", error.message))?
+            else {
+                return Err(format!(
+                    "quench AOT dependency unresolved: {} from {referrer}",
+                    request.source
+                )
+                .into());
             };
             module.name = quench_runtime::normalized_module_name(&module.name).into_owned();
-            if !seen.insert(module.name.clone()) { continue; }
-            let program = compiler.compile_module_source(&module).map_err(|diagnostics| NativePreparationError::Source {site:CompilationSite::Dependency,diagnostics})?;
+            if !seen.insert(module.name.clone()) {
+                continue;
+            }
+            let program = compiler
+                .compile_module_source(&module)
+                .map_err(|diagnostics| NativePreparationError::Source {
+                    site: CompilationSite::Dependency,
+                    diagnostics,
+                })?;
             pending.push_back((module.name.clone(), program.module_requests().to_vec()));
             modules.push((module, program));
         }
@@ -174,7 +230,10 @@ pub struct Test262RuntimeHost {
 pub struct NativeCasePrograms {
     pub harness: Vec<quench_runtime::ResidualProgram>,
     pub modules: Vec<(ModuleSource, quench_runtime::ResidualProgram)>,
-    pub source_requests: std::collections::BTreeMap<quench_runtime::NativeSourceKey, quench_runtime::NativeSourceCompilation>,
+    pub source_requests: std::collections::BTreeMap<
+        quench_runtime::NativeSourceKey,
+        quench_runtime::NativeSourceCompilation,
+    >,
     pub entry: quench_runtime::ResidualProgram,
     pub entry_module: Option<ModuleSource>,
     /// Any of the harness, entry or declared modules can reach source first known at execution.
@@ -287,7 +346,9 @@ impl Host for Test262RuntimeHost {
             return Ok(Some(module.clone()));
         }
         if matches!(self.module_input_access, ModuleInputAccess::Embedded) {
-            if self.missing_module_input.is_none() { self.missing_module_input = Some(name.clone()); }
+            if self.missing_module_input.is_none() {
+                self.missing_module_input = Some(name.clone());
+            }
             return Err(format!("native image has no module input: {name}").into());
         }
         let bytes =
@@ -329,40 +390,76 @@ impl Test262RuntimeHost {
         name: &str,
         kind: SourceKind,
     ) -> Result<NativeCasePrograms, String> {
-        self.prepare_native_programs_typed(harness,source,name,kind).map_err(|error|error.to_string())
+        self.prepare_native_programs_typed(harness, source, name, kind)
+            .map_err(|error| error.to_string())
     }
 
     pub fn prepare_native_programs_typed(
-        &mut self,harness:&[&str],source:&str,name:&str,kind:SourceKind,
-    )->Result<NativeCasePrograms,NativePreparationError> {
+        &mut self,
+        harness: &[&str],
+        source: &str,
+        name: &str,
+        kind: SourceKind,
+    ) -> Result<NativeCasePrograms, NativePreparationError> {
         self.native_module_sources.clear();
         self.module_input_access = ModuleInputAccess::Filesystem;
         self.missing_module_input = None;
-        let mut compiler = quench_runtime::NativeJsCompiler::new(false).with_function_source_discovery()
+        let mut compiler = quench_runtime::NativeJsCompiler::new(false)
+            .with_function_source_discovery()
             .with_global_script_source_discovery("$262", "evalScript");
         let mut scripts = Vec::new();
         for script in harness {
-            scripts.push(compiler.compile_script(script, HARNESS_SCRIPT_NAME, Default::default())
-                .map_err(|diagnostics|NativePreparationError::Source {site:CompilationSite::Harness,diagnostics})?);
+            scripts.push(
+                compiler
+                    .compile_script(script, HARNESS_SCRIPT_NAME, Default::default())
+                    .map_err(|diagnostics| NativePreparationError::Source {
+                        site: CompilationSite::Harness,
+                        diagnostics,
+                    })?,
+            );
         }
-        let entry_module = (kind == SourceKind::Module).then(||
-            ModuleSource::text(quench_runtime::normalized_module_name(name).into_owned(), source));
+        let entry_module = (kind == SourceKind::Module).then(|| {
+            ModuleSource::text(
+                quench_runtime::normalized_module_name(name).into_owned(),
+                source,
+            )
+        });
         let program = match kind {
             SourceKind::Module => {
                 let module = entry_module.as_ref().expect("module source goal");
-                self.native_module_sources.insert(module.name.clone(), module.clone());
+                self.native_module_sources
+                    .insert(module.name.clone(), module.clone());
                 compiler.compile_module_source(module)
             }
             SourceKind::Script => compiler.compile_script(source, name, Default::default()),
-            SourceKind::Eval => return Err(NativePreparationError::Other("quench AOT: eval source goal is not a static entry".into())),
-        }.map_err(|diagnostics|NativePreparationError::Source {site:CompilationSite::Entry,diagnostics})?;
+            SourceKind::Eval => {
+                return Err(NativePreparationError::Other(
+                    "quench AOT: eval source goal is not a static entry".into(),
+                ));
+            }
+        }
+        .map_err(|diagnostics| NativePreparationError::Source {
+            site: CompilationSite::Entry,
+            diagnostics,
+        })?;
         let modules = compile_native_dependencies(self, &mut compiler, &program, name)?;
-        let source_requests = compiler.compile_discovered_sources()
+        let source_requests = compiler
+            .compile_discovered_sources()
             .map_err(|error| format!("quench AOT source compilation: {error}"))?;
-        let entry = compiler.finish(program).map_err(|error| format!("quench AOT namespace: {error}"))?;
-        let requires_dynamic_source = native_support::requires_dynamic_source(harness, source, kind, &modules);
+        let entry = compiler
+            .finish(program)
+            .map_err(|error| format!("quench AOT namespace: {error}"))?;
+        let requires_dynamic_source =
+            native_support::requires_dynamic_source(harness, source, kind, &modules);
         self.resolve_native_support(requires_dynamic_source);
-        Ok(NativeCasePrograms { harness: scripts, modules, source_requests, entry, entry_module, requires_dynamic_source })
+        Ok(NativeCasePrograms {
+            harness: scripts,
+            modules,
+            source_requests,
+            entry,
+            entry_module,
+            requires_dynamic_source,
+        })
     }
 
     fn execute_after_harness(
@@ -382,44 +479,79 @@ impl Test262RuntimeHost {
         runtime.set_execution_mode(runtime_mode);
         let result = (|| {
             let prepared = if execution_mode == ExecutionMode::NativeOnly {
-                Some(Self::prepare_for_runtime(&mut runtime, harness, source, name, kind)?)
-            } else { None };
+                Some(Self::prepare_for_runtime(
+                    &mut runtime,
+                    harness,
+                    source,
+                    name,
+                    kind,
+                )?)
+            } else {
+                None
+            };
             let program = if execution_mode == ExecutionMode::NativeOnly {
                 prepared.as_ref().expect("native preparation").entry.clone()
-            } else { match kind {
-                SourceKind::Script => Engine::specialize(source, name),
-                SourceKind::Module => Engine::specialize_module_unspecialized(source, name),
-                SourceKind::Eval => Engine::compile(ExecutionRequest { source, name, kind }),
-            }
-            .map_err(|errors| compile_failure(&errors, CompilationSite::Entry))? };
+            } else {
+                match kind {
+                    SourceKind::Script => Engine::specialize(source, name),
+                    SourceKind::Module => Engine::specialize_module_unspecialized(source, name),
+                    SourceKind::Eval => Engine::compile(ExecutionRequest { source, name, kind }),
+                }
+                .map_err(|errors| compile_failure(&errors, CompilationSite::Entry))?
+            };
             let harness = harness
                 .iter()
                 .map(|script| (*script, HARNESS_SCRIPT_NAME))
                 .collect::<Vec<_>>();
             let execution = if execution_mode == ExecutionMode::NativeOnly {
                 {
-                    let NativeCasePrograms { harness: native_harness, modules: native_dependencies,
-                        source_requests: native_sources, .. } = prepared.expect("native preparation");
+                    let NativeCasePrograms {
+                        harness: native_harness,
+                        modules: native_dependencies,
+                        source_requests: native_sources,
+                        ..
+                    } = prepared.expect("native preparation");
                     let host = runtime.host_mut();
                     let output = native_output_directory(name, host.native_variant)?;
                     let mut scripts = Vec::new();
                     for script in native_harness {
-                        scripts.push(compile_native_unit(script, &mut host.native_compilation, output.as_deref())?);
+                        scripts.push(compile_native_unit(
+                            script,
+                            &mut host.native_compilation,
+                            output.as_deref(),
+                        )?);
                     }
                     let mut modules = Vec::new();
                     for (source, program) in native_dependencies {
-                        modules.push(compile_native_unit(program, &mut host.native_compilation, output.as_deref())?);
-                        host.native_module_sources.insert(source.name.clone(), source);
+                        modules.push(compile_native_unit(
+                            program,
+                            &mut host.native_compilation,
+                            output.as_deref(),
+                        )?);
+                        host.native_module_sources
+                            .insert(source.name.clone(), source);
                     }
                     let mut catalog = std::collections::BTreeMap::new();
                     for (key, compiled) in native_sources {
                         let artifact = match compiled {
-                            quench_runtime::NativeSourceCompilation::Program(program) => Ok(compile_native_unit(program, &mut host.native_compilation, output.as_deref())?),
-                            quench_runtime::NativeSourceCompilation::SyntaxError(message) => Err(quench_runtime::NativeSourceError::Syntax(message)),
+                            quench_runtime::NativeSourceCompilation::Program(program) => {
+                                Ok(compile_native_unit(
+                                    program,
+                                    &mut host.native_compilation,
+                                    output.as_deref(),
+                                )?)
+                            }
+                            quench_runtime::NativeSourceCompilation::SyntaxError(message) => {
+                                Err(quench_runtime::NativeSourceError::Syntax(message))
+                            }
                         };
                         catalog.insert(key, artifact);
                     }
-                    let native = compile_native_unit(program.clone(), &mut host.native_compilation, output.as_deref())?;
+                    let native = compile_native_unit(
+                        program.clone(),
+                        &mut host.native_compilation,
+                        output.as_deref(),
+                    )?;
                     if !catalog.is_empty() {
                         runtime.set_native_program_resolver(move |name, parts| {
                             let key = quench_runtime::NativeSourceKey::new(name, parts)?;
@@ -428,66 +560,88 @@ impl Test262RuntimeHost {
                     }
                     runtime.execute_native_module_graph(&scripts, &modules, &native)
                 }
-            } else { runtime.execute_after_scripts(&harness, &program) };
-            execution
-                .map_err(|error| {
-                    format!("quench runtime: {}", runtime.format_error(&program, &error))
-                })?;
+            } else {
+                runtime.execute_after_scripts(&harness, &program)
+            };
+            execution.map_err(|error| {
+                format!("quench runtime: {}", runtime.format_error(&program, &error))
+            })?;
             Self::drain_completion(&mut runtime, &program)
         })();
         self.finish_runtime(runtime, result)
     }
 
-    fn drain_completion(runtime: &mut Runtime<Self>, program: &quench_runtime::ResidualProgram) -> Result<(), String> {
-            if runtime.host_mut().async_test {
-                loop {
-                    runtime.run_jobs(program).map_err(|error| {
-                        format!(
-                            "quench runtime jobs: {}",
-                            runtime.format_error(program, &error)
-                        )
-                    })?;
-                    if let Some(error) = runtime.host_mut().done.clone() {
-                        if !error.is_empty() {
-                            return Err(format!("quench runtime async: {error}"));
-                        }
-                        break;
+    fn drain_completion(
+        runtime: &mut Runtime<Self>,
+        program: &quench_runtime::ResidualProgram,
+    ) -> Result<(), String> {
+        if runtime.host_mut().async_test {
+            loop {
+                runtime.run_jobs(program).map_err(|error| {
+                    format!(
+                        "quench runtime jobs: {}",
+                        runtime.format_error(program, &error)
+                    )
+                })?;
+                if let Some(error) = runtime.host_mut().done.clone() {
+                    if !error.is_empty() {
+                        return Err(format!("quench runtime async: {error}"));
                     }
-                    let Some(timer) = runtime.host_mut().take_next_timer() else {
-                        return Err("quench runtime async: $DONE was not called".into());
-                    };
-                    let args = timer.args;
-                    let queued = runtime.enqueue_rooted_job(timer.callback, &args);
-                    runtime.release_root(timer.callback);
-                    for arg in args {
-                        runtime.release_root(arg);
-                    }
-                    if !queued {
-                        return Err("quench runtime async: timer callback root expired".into());
-                    }
+                    break;
+                }
+                let Some(timer) = runtime.host_mut().take_next_timer() else {
+                    return Err("quench runtime async: $DONE was not called".into());
+                };
+                let args = timer.args;
+                let queued = runtime.enqueue_rooted_job(timer.callback, &args);
+                runtime.release_root(timer.callback);
+                for arg in args {
+                    runtime.release_root(arg);
+                }
+                if !queued {
+                    return Err("quench runtime async: timer callback root expired".into());
                 }
             }
-            if program.is_module() && runtime.module_evaluation_pending(program)
-                .map_err(|error| format!("quench runtime module: {error}"))? {
-                return Err("quench runtime module: evaluation did not settle".into());
-            }
+        }
+        if program.is_module()
+            && runtime
+                .module_evaluation_pending(program)
+                .map_err(|error| format!("quench runtime module: {error}"))?
+        {
+            return Err("quench runtime module: evaluation did not settle".into());
+        }
         Ok(())
     }
 
-    fn finish_runtime(&mut self, mut runtime: Runtime<Self>, result: Result<(), String>) -> Result<(), String> {
+    fn finish_runtime(
+        &mut self,
+        mut runtime: Runtime<Self>,
+        result: Result<(), String>,
+    ) -> Result<(), String> {
         for timer in runtime.host_mut().take_all_timers() {
             runtime.release_root(timer.callback);
-            for arg in timer.args { runtime.release_root(arg); }
+            for arg in timer.args {
+                runtime.release_root(arg);
+            }
         }
         let missing = runtime.host_mut().missing_module_input.take();
-        let rejections = runtime.native_execution_rejections().saturating_add(u64::from(missing.is_some()));
+        let rejections = runtime
+            .native_execution_rejections()
+            .saturating_add(u64::from(missing.is_some()));
         runtime.host_mut().native_compilation.rejections = rejections;
         *self = runtime.into_host();
         self.native_module_sources.clear();
         self.module_input_access = ModuleInputAccess::Filesystem;
         if rejections != 0 {
-            Err(format!("quench AOT capability rejection: {rejections} native code requests unavailable; outcome: {result:?}{}", missing.map(|name|format!("; missing module: {name}")).unwrap_or_default()))
-        } else { result }
+            Err(format!(
+                "quench AOT capability rejection: {rejections} native code requests unavailable; outcome: {result:?}{}",
+                missing
+                    .map(|name| format!("; missing module: {name}"))
+                    .unwrap_or_default()
+            ))
+        } else {
+            result
+        }
     }
 
     /// Execute compiler-bound objects through the same harness/job/completion
@@ -497,42 +651,58 @@ impl Test262RuntimeHost {
     pub fn execute_linked_programs(
         &mut self,
         graph: LinkedCasePrograms,
-        resolver: impl Fn(&str, &[&str]) -> Result<Option<quench_runtime::NativeJsProgram>, quench_runtime::NativeSourceError> + 'static,
+        resolver: impl Fn(
+            &str,
+            &[&str],
+        ) -> Result<
+            Option<quench_runtime::NativeJsProgram>,
+            quench_runtime::NativeSourceError,
+        > + 'static,
     ) -> Result<(), String> {
-        self.execute_linked_programs_resolved(graph,Box::new(resolver))
+        self.execute_linked_programs_resolved(graph, Box::new(resolver))
     }
 
     // One SDK execution body serves every catalog. The resolver's concrete
     // closure type does not specialize VM construction or the completion loop.
     #[inline(never)]
     fn execute_linked_programs_resolved(
-        &mut self, graph:LinkedCasePrograms, resolver:Box<quench_runtime::NativeProgramResolver>,
-    ) -> Result<(),String> {
+        &mut self,
+        graph: LinkedCasePrograms,
+        resolver: Box<quench_runtime::NativeProgramResolver>,
+    ) -> Result<(), String> {
         self.done = None;
         let execution_mode = self.runtime_execution_mode();
-        self.native_module_sources = graph.module_sources.into_iter().map(|mut source| {
-            source.name = quench_runtime::normalized_module_name(&source.name).into_owned();
-            (source.name.clone(), source)
-        }).collect();
+        self.native_module_sources = graph
+            .module_sources
+            .into_iter()
+            .map(|mut source| {
+                source.name = quench_runtime::normalized_module_name(&source.name).into_owned();
+                (source.name.clone(), source)
+            })
+            .collect();
         self.module_input_access = ModuleInputAccess::Embedded;
         self.missing_module_input = None;
         let mut runtime = Runtime::new(std::mem::take(self));
         runtime.set_execution_mode(execution_mode);
         runtime.set_native_program_resolver_boxed(resolver);
         let program = graph.entry.residual();
-        let result = runtime.execute_native_module_graph(&graph.harness, &graph.modules, &graph.entry)
+        let result = runtime
+            .execute_native_module_graph(&graph.harness, &graph.modules, &graph.entry)
             .map_err(|error| format!("quench runtime: {}", runtime.format_error(program, &error)))
             .and_then(|_| Self::drain_completion(&mut runtime, program));
         self.finish_runtime(runtime, result)
     }
 
     fn execute_harnessed_script(
-        &mut self, harness: &[&str], source: &str, strict: bool, name: &str,
+        &mut self,
+        harness: &[&str],
+        source: &str,
+        strict: bool,
+        name: &str,
     ) -> Result<(), String> {
         let source = crate::script_source(source, strict);
         self.execute_after_harness(harness, &source, name, SourceKind::Script)
     }
-
 }
 
 impl Test262Host for Test262RuntimeHost {
@@ -540,8 +710,19 @@ impl Test262Host for Test262RuntimeHost {
         self.async_test = metadata.is_async;
         self.can_block = metadata.can_block;
         self.native_support = self.native_request.unwrap_or_default();
-        self.native_compilation = crate::NativeCompilation { dynamic_source: self.native_support.allows_dynamic_source(), ..Default::default() };
-        self.native_variant = if metadata.is_module { "module" } else if metadata.is_raw { "raw" } else if metadata.only_strict { "strict" } else { "sloppy" };
+        self.native_compilation = crate::NativeCompilation {
+            dynamic_source: self.native_support.allows_dynamic_source(),
+            ..Default::default()
+        };
+        self.native_variant = if metadata.is_module {
+            "module"
+        } else if metadata.is_raw {
+            "raw"
+        } else if metadata.only_strict {
+            "strict"
+        } else {
+            "sloppy"
+        };
     }
 
     fn native_compilation(&self) -> Option<&crate::NativeCompilation> {
@@ -673,7 +854,10 @@ fn clear_timeout(
         .map(|value| context.to_number(value))
         .transpose()?;
     if let Some(id) = id.filter(|id| id.is_finite() && *id >= 0.0) {
-        if let Some(timer) = context.host_as::<Test262RuntimeHost>().cancel_timer(id as u64) {
+        if let Some(timer) = context
+            .host_as::<Test262RuntimeHost>()
+            .cancel_timer(id as u64)
+        {
             context.release_root(timer.callback);
             for arg in timer.args {
                 context.release_root(arg);
@@ -710,30 +894,43 @@ mod tests {
         "#;
         for mode in [ExecutionMode::NativeOnly, ExecutionMode::Compiled] {
             let mut host = Test262RuntimeHost::new(ExecutionMode::NativeOnly)
-                .with_native_support(Some((mode == ExecutionMode::Compiled).into())).unwrap();
+                .with_native_support(Some((mode == ExecutionMode::Compiled).into()))
+                .unwrap();
             for _ in 0..2 {
                 host.async_test = true;
-                let prepared = host.prepare_native_programs(&[], source, "linked-dynamic.js", SourceKind::Script).unwrap();
+                let prepared = host
+                    .prepare_native_programs(&[], source, "linked-dynamic.js", SourceKind::Script)
+                    .unwrap();
                 let graph = super::LinkedCasePrograms {
-                    harness: vec![], modules: vec![],
+                    harness: vec![],
+                    modules: vec![],
                     entry: NativeJsProgram::compile_eager(prepared.entry).unwrap(),
                     module_sources: vec![],
                 };
-                let result = host.execute_linked_programs(graph, |_, _| Ok::<_, NativeSourceError>(None));
+                let result =
+                    host.execute_linked_programs(graph, |_, _| Ok::<_, NativeSourceError>(None));
                 if mode == ExecutionMode::Compiled {
                     result.unwrap();
                     assert_eq!(host.native_compilation.rejections, 0);
                     assert!(host.native_compilation.dynamic_source);
                 } else {
-                    assert!(result.unwrap_err().starts_with("quench AOT capability rejection:"));
+                    assert!(
+                        result
+                            .unwrap_err()
+                            .starts_with("quench AOT capability rejection:")
+                    );
                     assert!(host.native_compilation.rejections > 0);
                 }
                 assert!(host.native_module_sources.is_empty());
                 assert!(host.timers.is_empty());
-                assert!(matches!(host.module_input_access, super::ModuleInputAccess::Filesystem));
+                assert!(matches!(
+                    host.module_input_access,
+                    super::ModuleInputAccess::Filesystem
+                ));
             }
             if mode == ExecutionMode::Compiled {
-                host.execute(source, "hybrid-source-verification.js").unwrap();
+                host.execute(source, "hybrid-source-verification.js")
+                    .unwrap();
                 assert!(!host.native_compilation.units.is_empty());
                 assert_eq!(host.native_compilation.rejections, 0);
             }
@@ -742,7 +939,8 @@ mod tests {
 
     #[test]
     fn strict_dynamic_scripts_preserve_hashbangs_and_captured_global_bindings() {
-        let sources = [r#"
+        let sources = [
+            r#"
             'use strict';
             for (const text of ['#!', '#!comment', '#!\n', '#!\r', '#!\u2028', '#!\u2029']) {
                 if (eval(text) !== undefined) throw Error('hashbang completion');
@@ -755,7 +953,8 @@ mod tests {
             if (new PrivateContext().read() !== 42) throw Error('private eval context');
             try { eval(' #!\n'); throw Error('accepted misplaced hashbang'); }
             catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-        "#, r#"
+        "#,
+            r#"
             'use strict';
             globalThis.objectBinding = 1;
             Object.preventExtensions(globalThis);
@@ -774,7 +973,8 @@ mod tests {
             try { $262.evalScript('throw 1; let uninitializedBinding;'); } catch (error) { if (error !== 1) throw error; }
             try { uninitializedBinding = (trace += 'rhs', 2); throw Error('TDZ assignment accepted'); }
             catch (error) { if (!(error instanceof ReferenceError) || trace !== 'rhs') throw error; }
-        "#, r#"
+        "#,
+            r#"
             'use strict';
             let callerLexical = 1;
             $262.evalScript('callerLexical = 2;');
@@ -786,7 +986,8 @@ mod tests {
             catch (error) { if (!(error instanceof TypeError)) throw error; }
             $262.evalScript('let nestedLexical = 1; $262.evalScript("nestedLexical = 2;");');
             if (nestedLexical !== 2) throw Error('finished script overwrote nested lexical');
-        "#, r#"
+        "#,
+            r#"
             'use strict';
             let capturedCaller = 1;
             const readCaller = () => capturedCaller;
@@ -802,12 +1003,19 @@ mod tests {
             if (readRetained() !== 3) throw Error('retained global lexical closure');
             writeRetained(4);
             if ($262.evalScript('retained') !== 4) throw Error('retained closure write');
-        "#];
+        "#,
+        ];
         for source in sources {
-            for mode in [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly] {
+            for mode in [
+                super::ExecutionMode::Interpreted,
+                super::ExecutionMode::Compiled,
+                super::ExecutionMode::NativeOnly,
+            ] {
                 let mut host = Test262RuntimeHost::new(mode)
-                    .with_native_support(Some((mode == super::ExecutionMode::NativeOnly).into())).unwrap();
-                host.execute(source, "dynamic-script-contract.js").unwrap_or_else(|error| panic!("{mode:?}: {error}"));
+                    .with_native_support(Some((mode == super::ExecutionMode::NativeOnly).into()))
+                    .unwrap();
+                host.execute(source, "dynamic-script-contract.js")
+                    .unwrap_or_else(|error| panic!("{mode:?}: {error}"));
                 assert_eq!(host.native_compilation.rejections, 0);
             }
         }
@@ -825,11 +1033,17 @@ mod tests {
                 if ($262.evalScript('laterLive') !== 3) throw Error('completed root closure write');
             }).then($DONE, $DONE);
         "#;
-        for mode in [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly] {
+        for mode in [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ] {
             let mut host = Test262RuntimeHost::new(mode)
-                .with_native_support(Some((mode == super::ExecutionMode::NativeOnly).into())).unwrap();
+                .with_native_support(Some((mode == super::ExecutionMode::NativeOnly).into()))
+                .unwrap();
             host.async_test = true;
-            host.execute(source, "completed-script-root.js").unwrap_or_else(|error| panic!("{mode:?}: {error}"));
+            host.execute(source, "completed-script-root.js")
+                .unwrap_or_else(|error| panic!("{mode:?}: {error}"));
             assert_eq!(host.native_compilation.rejections, 0);
         }
     }
@@ -838,11 +1052,17 @@ mod tests {
     fn async_module_imports_preserve_waiter_order_and_namespace_resolution() {
         let directory = tempfile::tempdir().unwrap();
         let entry = directory.path().join("entry.js");
-        std::fs::write(directory.path().join("waiting.mjs"),
-            "globalThis.started.resolve(); await globalThis.release.promise;").unwrap();
+        std::fs::write(
+            directory.path().join("waiting.mjs"),
+            "globalThis.started.resolve(); await globalThis.release.promise;",
+        )
+        .unwrap();
         std::fs::write(directory.path().join("empty.mjs"), "").unwrap();
-        std::fs::write(directory.path().join("then.mjs"),
-            "await 0; export function then(resolve) { resolve(42); }").unwrap();
+        std::fs::write(
+            directory.path().join("then.mjs"),
+            "await 0; export function then(resolve) { resolve(42); }",
+        )
+        .unwrap();
         let source = r#"
             globalThis.started = Promise.withResolvers();
             globalThis.release = Promise.withResolvers();
@@ -858,11 +1078,17 @@ mod tests {
                 if (value !== 42) throw Error('namespace then was not resolved');
             }).then($DONE, $DONE);
         "#;
-        for mode in [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly] {
+        for mode in [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ] {
             let mut host = Test262RuntimeHost::new(mode)
-                .with_native_support(Some((mode == super::ExecutionMode::NativeOnly).into())).unwrap();
+                .with_native_support(Some((mode == super::ExecutionMode::NativeOnly).into()))
+                .unwrap();
             host.async_test = true;
-            host.execute(source, entry.to_str().unwrap()).unwrap_or_else(|error| panic!("{mode:?}: {error}"));
+            host.execute(source, entry.to_str().unwrap())
+                .unwrap_or_else(|error| panic!("{mode:?}: {error}"));
             assert_eq!(host.native_compilation.rejections, 0);
         }
     }
@@ -888,9 +1114,17 @@ mod tests {
             })();
             if (effects.join(',') !== 'get,default,abrupt') throw Error(effects.join(','));
         "#;
-        let modes = [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled].into_iter();
+        let modes = [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+        ]
+        .into_iter();
         let modes = modes.chain([super::ExecutionMode::NativeOnly]);
-        for mode in modes { Test262RuntimeHost::new(mode).execute(source, "strict-destructuring.js").unwrap(); }
+        for mode in modes {
+            Test262RuntimeHost::new(mode)
+                .execute(source, "strict-destructuring.js")
+                .unwrap();
+        }
     }
 
     #[test]
@@ -898,10 +1132,14 @@ mod tests {
         use std::fs;
         let directory = tempfile::tempdir().unwrap();
         let entry = directory.path().join("entry.mjs");
-        fs::write(directory.path().join("dep.mjs"), r#"
+        fs::write(
+            directory.path().join("dep.mjs"),
+            r#"
             export const fromModule = Function('x', 'return x + 2;');
             export const nested = Function("return Function('return 42;');");
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
         let source = r#"
             import { fromModule, nested } from './dep.mjs';
             if (fromHarness() !== 40 || fromModule(40) !== 42 || nested()() !== 42) throw Error('source graph');
@@ -912,16 +1150,30 @@ mod tests {
             try { Function({toString() { effects += 'body'; return 'let invalid = ;'; }}); throw Error('accepted syntax'); }
             catch (error) { if (!(error instanceof SyntaxError) || effects !== 'body') throw error; }
         "#;
-        let modes = [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly];
+        let modes = [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ];
         for mode in modes {
             let mut host = Test262RuntimeHost::new(mode);
-            host.execute_after_harness(&["function fromHarness() { return Function('return 40;')(); }"],
-                source, entry.to_str().unwrap(), super::SourceKind::Module).unwrap();
+            host.execute_after_harness(
+                &["function fromHarness() { return Function('return 40;')(); }"],
+                source,
+                entry.to_str().unwrap(),
+                super::SourceKind::Module,
+            )
+            .unwrap();
             assert_eq!(host.native_compilation.rejections, 0);
             assert!(host.native_module_sources.is_empty());
             if mode == super::ExecutionMode::NativeOnly {
-                let error = host.execute("const body = 'return 42;'; Function(body)();", "unknown.js").unwrap_err();
-                assert!(error.starts_with("quench AOT capability rejection:"), "{error}");
+                let error = host
+                    .execute("const body = 'return 42;'; Function(body)();", "unknown.js")
+                    .unwrap_err();
+                assert!(
+                    error.starts_with("quench AOT capability rejection:"),
+                    "{error}"
+                );
             }
         }
     }
@@ -938,7 +1190,11 @@ mod tests {
                 $DONE();
             });
         "#;
-        for mode in [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly] {
+        for mode in [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ] {
             let mut host = Test262RuntimeHost::new(mode);
             host.async_test = true;
             host.execute(source, "constructor-kinds.js").unwrap();
@@ -958,8 +1214,14 @@ mod tests {
                 catch (error) { if (!(error instanceof SyntaxError) || error.message !== 'Invalid or unexpected token') throw error; }
             }
         "#;
-        for mode in [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly] {
-            Test262RuntimeHost::new(mode).execute(source, "parameter-comment-context.js").unwrap();
+        for mode in [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ] {
+            Test262RuntimeHost::new(mode)
+                .execute(source, "parameter-comment-context.js")
+                .unwrap();
         }
     }
 
@@ -990,7 +1252,11 @@ mod tests {
                 catch (error) { if (!(error instanceof SyntaxError)) throw error; }
             }
         "#;
-        for mode in [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly] {
+        for mode in [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ] {
             let mut host = Test262RuntimeHost::new(mode);
             host.execute(source, "constructor-aliases.js").unwrap();
             assert_eq!(host.native_compilation.rejections, 0);
@@ -999,7 +1265,8 @@ mod tests {
 
     #[test]
     fn native_regions_keep_exact_loop_and_exception_continuations() {
-        let program = super::Engine::specialize_unspecialized(r#"
+        let program = super::Engine::specialize_unspecialized(
+            r#"
             function calculate(n = 8) {
                 let sum = 0;
                 for (let i = 0; i < n; i++) {
@@ -1010,11 +1277,16 @@ mod tests {
                 return sum;
             }
             if (calculate() !== 39) throw Error('wrong region continuation');
-        "#, "region-continuations.js").unwrap();
+        "#,
+            "region-continuations.js",
+        )
+        .unwrap();
         let module = quench_layers::engine::lower_native_js_module(&program, "regions").unwrap();
-        quench_layers::engine::emit_native_module("regions", module.functions, module.data).unwrap();
+        quench_layers::engine::emit_native_module("regions", module.functions, module.data)
+            .unwrap();
         let native = quench_runtime::NativeJsProgram::compile_eager(program).unwrap();
-        let mut runtime = super::Runtime::new(Test262RuntimeHost::new(super::ExecutionMode::NativeOnly));
+        let mut runtime =
+            super::Runtime::new(Test262RuntimeHost::new(super::ExecutionMode::NativeOnly));
         runtime.set_execution_mode(super::ExecutionMode::NativeOnly);
         runtime.execute_native(&native).unwrap();
         assert_eq!(runtime.native_execution_rejections(), 0);
@@ -1022,31 +1294,62 @@ mod tests {
 
     #[test]
     fn strict_call_assignment_is_a_syntax_error_not_a_backend_rejection() {
-        let errors = super::Engine::specialize("'use strict'; f() = 1;", "strict-call-assignment.js").unwrap_err();
-        assert!(super::compile_failure(&errors, super::CompilationSite::Entry).starts_with("quench runtime SyntaxError:"));
+        let errors =
+            super::Engine::specialize("'use strict'; f() = 1;", "strict-call-assignment.js")
+                .unwrap_err();
+        assert!(
+            super::compile_failure(&errors, super::CompilationSite::Entry)
+                .starts_with("quench runtime SyntaxError:")
+        );
     }
 
     #[test]
     fn compiler_negatives_require_matching_type_phase_and_compilation_site() {
-        let mut host=Test262RuntimeHost::new(super::ExecutionMode::NativeOnly);
-        let error=host.prepare_native_programs_typed(&[],"'use strict'; arguments=7;","negative.js",super::SourceKind::Script)
-            .err().expect("strict assignment compiled");
-        let mut metadata=crate::TestMetadata {negative_phase:Some("parse".into()),negative_type:Some("SyntaxError".into()),..Default::default()};
+        let mut host = Test262RuntimeHost::new(super::ExecutionMode::NativeOnly);
+        let error = host
+            .prepare_native_programs_typed(
+                &[],
+                "'use strict'; arguments=7;",
+                "negative.js",
+                super::SourceKind::Script,
+            )
+            .err()
+            .expect("strict assignment compiled");
+        let mut metadata = crate::TestMetadata {
+            negative_phase: Some("parse".into()),
+            negative_type: Some("SyntaxError".into()),
+            ..Default::default()
+        };
         assert!(error.expected_syntax_negative(&metadata));
-        metadata.negative_phase=Some("runtime".into());
+        metadata.negative_phase = Some("runtime".into());
         assert!(!error.expected_syntax_negative(&metadata));
-        metadata.negative_phase=Some("parse".into());metadata.negative_type=Some("TypeError".into());
+        metadata.negative_phase = Some("parse".into());
+        metadata.negative_type = Some("TypeError".into());
         assert!(!error.expected_syntax_negative(&metadata));
-        metadata.negative_type=Some("SyntaxError".into());
-        let harness=host.prepare_native_programs_typed(&["let invalid = ;"],"'use strict'; arguments=7;","negative.js",super::SourceKind::Script)
-            .err().expect("invalid harness compiled");
+        metadata.negative_type = Some("SyntaxError".into());
+        let harness = host
+            .prepare_native_programs_typed(
+                &["let invalid = ;"],
+                "'use strict'; arguments=7;",
+                "negative.js",
+                super::SourceKind::Script,
+            )
+            .err()
+            .expect("invalid harness compiled");
         assert!(!harness.expected_syntax_negative(&metadata));
-        assert!(!super::NativePreparationError::Other("SyntaxError: fabricated backend text".into()).expected_syntax_negative(&metadata));
+        assert!(
+            !super::NativePreparationError::Other("SyntaxError: fabricated backend text".into())
+                .expected_syntax_negative(&metadata)
+        );
     }
 
     #[test]
     fn strict_test_does_not_make_harness_functions_strict() {
-        let modes = [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled].into_iter();
+        let modes = [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+        ]
+        .into_iter();
         let modes = modes.chain([super::ExecutionMode::NativeOnly]);
         for mode in modes {
             let mut host = Test262RuntimeHost::new(mode);
@@ -1062,7 +1365,11 @@ mod tests {
     fn native_qualification_rejects_caught_missing_source_compilation() {
         let mut host = Test262RuntimeHost::new(super::ExecutionMode::NativeOnly);
         let result = host.execute("try { eval('1'); } catch (error) {} ", "caught-eval.js");
-        assert!(result.unwrap_err().starts_with("quench AOT capability rejection:"));
+        assert!(
+            result
+                .unwrap_err()
+                .starts_with("quench AOT capability rejection:")
+        );
         assert_eq!(host.native_compilation.rejections, 1);
     }
 
@@ -1086,36 +1393,66 @@ mod tests {
         fs::write(&entry, source).unwrap();
         fs::write(directory.path().join("dep.mjs"), "import { seed } from './sub/../entry.mjs'; export let count = await seed(); export function bump() { count++; }").unwrap();
         let mut host = Test262RuntimeHost::new(super::ExecutionMode::NativeOnly);
-        host.execute_after_harness(&["const harnessSeed = 41;"], source, entry.to_str().unwrap(), super::SourceKind::Module).unwrap();
+        host.execute_after_harness(
+            &["const harnessSeed = 41;"],
+            source,
+            entry.to_str().unwrap(),
+            super::SourceKind::Module,
+        )
+        .unwrap();
         assert_eq!(host.native_compilation.units.len(), 3);
         assert_eq!(host.native_compilation.rejections, 0);
         assert!(host.native_module_sources.is_empty());
     }
 
     #[test]
-    fn native_static_graph_freezes_sources_before_execution_and_rejects_uncompiled_dynamic_source() {
+    fn native_static_graph_freezes_sources_before_execution_and_rejects_uncompiled_dynamic_source()
+    {
         use std::fs;
         let directory = tempfile::tempdir().unwrap();
         let entry = directory.path().join("entry.mjs");
         let source = "import { value } from './dep.mjs'; globalThis.saved = () => value; if (value !== 42) throw Error('bad dependency');";
-        fs::write(directory.path().join("dep.mjs"), "export const value = harnessSeed;").unwrap();
+        fs::write(
+            directory.path().join("dep.mjs"),
+            "export const value = harnessSeed;",
+        )
+        .unwrap();
         let mut host = Test262RuntimeHost::new(super::ExecutionMode::NativeOnly);
         let mut compiler = quench_runtime::NativeJsCompiler::new(false);
-        let harness = compiler.compile_script("const harnessSeed = 42;", "harness.js", Default::default()).unwrap();
-        let program = compiler.compile_module(source, entry.to_str().unwrap()).unwrap();
-        let dependencies = super::compile_native_dependencies(&mut host, &mut compiler, &program, entry.to_str().unwrap()).unwrap();
+        let harness = compiler
+            .compile_script("const harnessSeed = 42;", "harness.js", Default::default())
+            .unwrap();
+        let program = compiler
+            .compile_module(source, entry.to_str().unwrap())
+            .unwrap();
+        let dependencies = super::compile_native_dependencies(
+            &mut host,
+            &mut compiler,
+            &program,
+            entry.to_str().unwrap(),
+        )
+        .unwrap();
         let program = compiler.finish(program).unwrap();
         fs::remove_file(directory.path().join("dep.mjs")).unwrap();
-        let modules = dependencies.into_iter().map(|(source, program)| {
-            let code = super::compile_native_unit(program, &mut host.native_compilation, None).unwrap();
-            host.native_module_sources.insert(source.name.clone(), source);
-            code
-        }).collect::<Vec<_>>();
-        let harness = super::compile_native_unit(harness, &mut host.native_compilation, None).unwrap();
-        let native = super::compile_native_unit(program, &mut host.native_compilation, None).unwrap();
+        let modules = dependencies
+            .into_iter()
+            .map(|(source, program)| {
+                let code = super::compile_native_unit(program, &mut host.native_compilation, None)
+                    .unwrap();
+                host.native_module_sources
+                    .insert(source.name.clone(), source);
+                code
+            })
+            .collect::<Vec<_>>();
+        let harness =
+            super::compile_native_unit(harness, &mut host.native_compilation, None).unwrap();
+        let native =
+            super::compile_native_unit(program, &mut host.native_compilation, None).unwrap();
         let mut runtime = super::Runtime::new(host);
         runtime.set_execution_mode(super::ExecutionMode::NativeOnly);
-        runtime.execute_native_module_graph(&[harness], &modules, &native).unwrap();
+        runtime
+            .execute_native_module_graph(&[harness], &modules, &native)
+            .unwrap();
         let program = native.residual().clone();
         drop(modules);
         drop(native);
@@ -1125,14 +1462,25 @@ mod tests {
         let saved = runtime.get_property_rooted(global, key).unwrap();
         let receiver = runtime.root(quench_runtime::Value::UNDEFINED);
         let result = runtime.call_rooted(saved, receiver, &[]).unwrap();
-        assert_eq!(runtime.rooted_value(result).unwrap().as_number(), Some(42.0));
+        assert_eq!(
+            runtime.rooted_value(result).unwrap().as_number(),
+            Some(42.0)
+        );
         assert_eq!(runtime.native_execution_rejections(), 0);
         drop(runtime);
         let mut host = Test262RuntimeHost::new(super::ExecutionMode::NativeOnly);
         fs::write(directory.path().join("dep.mjs"), "export const value = 42;").unwrap();
         host.async_test = true;
-        let result = host.execute_kind("import('./dep.mjs').then(() => $DONE(), () => $DONE());", entry.to_str().unwrap(), super::SourceKind::Module);
-        assert!(result.unwrap_err().starts_with("quench AOT capability rejection:"));
+        let result = host.execute_kind(
+            "import('./dep.mjs').then(() => $DONE(), () => $DONE());",
+            entry.to_str().unwrap(),
+            super::SourceKind::Module,
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .starts_with("quench AOT capability rejection:")
+        );
         assert!(host.native_compilation.rejections > 0);
     }
 
@@ -1151,30 +1499,63 @@ mod tests {
         fs::write(&entry, source).unwrap();
         fs::write(directory.path().join("dep.mjs"), "import './first.mjs'; import defer * as child from './child.mjs'; effects.push('dep'); export { child };").unwrap();
         fs::write(directory.path().join("first.mjs"), "effects.push('first');").unwrap();
-        fs::write(directory.path().join("child.mjs"), "effects.push('child'); export const answer = 42;").unwrap();
-        let modes = [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled, super::ExecutionMode::NativeOnly];
+        fs::write(
+            directory.path().join("child.mjs"),
+            "effects.push('child'); export const answer = 42;",
+        )
+        .unwrap();
+        let modes = [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+            super::ExecutionMode::NativeOnly,
+        ];
         for mode in modes {
             let mut host = Test262RuntimeHost::new(mode);
-            host.execute_after_harness(&["globalThis.effects = [];"], source, entry.to_str().unwrap(), super::SourceKind::Module).unwrap();
+            host.execute_after_harness(
+                &["globalThis.effects = [];"],
+                source,
+                entry.to_str().unwrap(),
+                super::SourceKind::Module,
+            )
+            .unwrap();
             assert_eq!(host.native_compilation.rejections, 0);
         }
     }
 
     #[test]
     fn unsettled_module_evaluation_is_never_a_conformance_pass() {
-        let modes = [super::ExecutionMode::Interpreted, super::ExecutionMode::Compiled].into_iter();
+        let modes = [
+            super::ExecutionMode::Interpreted,
+            super::ExecutionMode::Compiled,
+        ]
+        .into_iter();
         let modes = modes.chain([super::ExecutionMode::NativeOnly]);
         for mode in modes {
             let mut host = Test262RuntimeHost::new(mode);
-            let result = host.execute_kind("await new Promise(() => {});", "pending.mjs", super::SourceKind::Module);
-            assert_eq!(result.unwrap_err(), "quench runtime module: evaluation did not settle");
-            host.execute_kind("await Promise.resolve();", "settled.mjs", super::SourceKind::Module).unwrap();
+            let result = host.execute_kind(
+                "await new Promise(() => {});",
+                "pending.mjs",
+                super::SourceKind::Module,
+            );
+            assert_eq!(
+                result.unwrap_err(),
+                "quench runtime module: evaluation did not settle"
+            );
+            host.execute_kind(
+                "await Promise.resolve();",
+                "settled.mjs",
+                super::SourceKind::Module,
+            )
+            .unwrap();
         }
     }
 
     #[test]
     fn async_timer_is_a_macrotask_and_then_reactions_stay_microtasks() {
-        let mut host = Test262RuntimeHost { async_test: true, ..Default::default() };
+        let mut host = Test262RuntimeHost {
+            async_test: true,
+            ..Default::default()
+        };
         host.execute(
             r#"
               const order = [];

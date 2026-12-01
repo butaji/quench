@@ -1,14 +1,14 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
-use crate::{host::node_host::NodeHost, modules::js::node_state};
+use crate::host::node_host::PollSlot;
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
+use crate::{host::node_host::NodeHost, modules::js::node_state};
 use quench_runtime::{
     NativeArithmetic, NativeContext, PromiseRejectionEvent, RootId, RootedError, Value,
 };
 use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
-use crate::host::node_host::PollSlot;
 
 mod callbacks;
 pub(crate) use callbacks::*;
@@ -60,10 +60,7 @@ const MAX_SAFE_EXIT_CODE: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
 const UNHANDLED_REJECTION_CLI_GUIDANCE: &str = "To terminate the node process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode).";
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    node_state(context)
-        .borrow_mut()
-        .scheduler
-        .reset_shared();
+    node_state(context).borrow_mut().scheduler.reset_shared();
     let process = context.object_rooted()?;
     install_capture_state(context)?;
     install_exit_and_streams(context, process)?;
@@ -91,14 +88,15 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         context.define_data_property_rooted(capture_state, key, value, true, true, true)?;
     }
     let capture_state = context.retain(capture_state)?;
-    node_state(context)
-        .borrow_mut()
-        .process_capture_state = Some(capture_state);
+    node_state(context).borrow_mut().process_capture_state = Some(capture_state);
     Ok(())
 }
 
 /// `uptime`, the exit surface and the standard streams.
-fn install_exit_and_streams(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+fn install_exit_and_streams(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     let function = context.host_function(crate::host::shared_vm::operation!("uptime"))?;
     install(context, process, "uptime", function)?;
     install_exit_code(context, process)?;
@@ -122,15 +120,51 @@ fn install_exit_and_streams(context: &mut NativeContext<'_>, process: RootId) ->
 fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
     // Property, native operation and the function name Node reports.
     for (name, operation, function_name) in [
-        ("nextTick", crate::host::shared_vm::marked_operation!("nextTick"), "nextTick"),
-        ("cwd", crate::host::shared_vm::marked_operation!("processCwd"), "wrappedCwd"),
-        ("chdir", crate::host::shared_vm::marked_operation!("processChdir"), "wrappedChdir"),
-        ("getuid", crate::host::shared_vm::marked_operation!("processGetuid"), "getuid"),
-        ("geteuid", crate::host::shared_vm::marked_operation!("processGeteuid"), "geteuid"),
-        ("getgid", crate::host::shared_vm::marked_operation!("processGetgid"), "getgid"),
-        ("getegid", crate::host::shared_vm::marked_operation!("processGetegid"), "getegid"),
-        ("umask", crate::host::shared_vm::marked_operation!("processUmask"), "wrappedUmask"),
-        ("dlopen", crate::host::shared_vm::marked_operation!("processDlopen"), "dlopen"),
+        (
+            "nextTick",
+            crate::host::shared_vm::marked_operation!("nextTick"),
+            "nextTick",
+        ),
+        (
+            "cwd",
+            crate::host::shared_vm::marked_operation!("processCwd"),
+            "wrappedCwd",
+        ),
+        (
+            "chdir",
+            crate::host::shared_vm::marked_operation!("processChdir"),
+            "wrappedChdir",
+        ),
+        (
+            "getuid",
+            crate::host::shared_vm::marked_operation!("processGetuid"),
+            "getuid",
+        ),
+        (
+            "geteuid",
+            crate::host::shared_vm::marked_operation!("processGeteuid"),
+            "geteuid",
+        ),
+        (
+            "getgid",
+            crate::host::shared_vm::marked_operation!("processGetgid"),
+            "getgid",
+        ),
+        (
+            "getegid",
+            crate::host::shared_vm::marked_operation!("processGetegid"),
+            "getegid",
+        ),
+        (
+            "umask",
+            crate::host::shared_vm::marked_operation!("processUmask"),
+            "wrappedUmask",
+        ),
+        (
+            "dlopen",
+            crate::host::shared_vm::marked_operation!("processDlopen"),
+            "dlopen",
+        ),
     ] {
         let function = context.host_function_named(operation.id(), function_name)?;
         install(context, process, name, function)?;
@@ -146,12 +180,30 @@ fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(
     }
     #[cfg(unix)]
     for (name, operation) in [
-        ("setuid", crate::host::shared_vm::marked_operation!("processSetuid")),
-        ("seteuid", crate::host::shared_vm::marked_operation!("processSeteuid")),
-        ("setgid", crate::host::shared_vm::marked_operation!("processSetgid")),
-        ("setegid", crate::host::shared_vm::marked_operation!("processSetegid")),
-        ("setgroups", crate::host::shared_vm::marked_operation!("processSetgroups")),
-        ("initgroups", crate::host::shared_vm::marked_operation!("processInitgroups")),
+        (
+            "setuid",
+            crate::host::shared_vm::marked_operation!("processSetuid"),
+        ),
+        (
+            "seteuid",
+            crate::host::shared_vm::marked_operation!("processSeteuid"),
+        ),
+        (
+            "setgid",
+            crate::host::shared_vm::marked_operation!("processSetgid"),
+        ),
+        (
+            "setegid",
+            crate::host::shared_vm::marked_operation!("processSetegid"),
+        ),
+        (
+            "setgroups",
+            crate::host::shared_vm::marked_operation!("processSetgroups"),
+        ),
+        (
+            "initgroups",
+            crate::host::shared_vm::marked_operation!("processInitgroups"),
+        ),
     ] {
         let function = context.host_function(operation.id())?;
         install(context, process, name, function)?;
@@ -160,12 +212,16 @@ fn install_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(
 }
 
 /// The signal, debugging, binding and capture-callback methods.
-fn install_control_methods(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+fn install_control_methods(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     let kill = context.host_function(crate::host::shared_vm::operation!("processKillNative"))?;
     install(context, process, "_kill", kill)?;
     #[cfg(target_os = "linux")]
     {
-        let signals = super::os_shared_vm::signal_constants(context, super::process_signals_state::SIGNALS)?;
+        let signals =
+            super::os_shared_vm::signal_constants(context, super::process_signals_state::SIGNALS)?;
         let data = context.array_rooted(&[process, signals])?;
         let operation = crate::host::shared_vm::operation!("processKill");
         let kill = context.host_function_named_with_data(operation, "kill", data)?;
@@ -175,7 +231,10 @@ fn install_control_methods(context: &mut NativeContext<'_>, process: RootId) -> 
     let raw_debug = context.host_function(crate::host::shared_vm::operation!("processRawDebug"))?;
     install(context, process, "_rawDebug", raw_debug)?;
     for (name, operation) in [
-        ("binding", crate::host::shared_vm::marked_operation!("processBinding")),
+        (
+            "binding",
+            crate::host::shared_vm::marked_operation!("processBinding"),
+        ),
         (
             "setUncaughtExceptionCaptureCallback",
             crate::host::shared_vm::marked_operation!("processSetUncaughtExceptionCaptureCallback"),
@@ -192,8 +251,9 @@ fn install_control_methods(context: &mut NativeContext<'_>, process: RootId) -> 
         let function = context.host_constructor_named(operation.id(), name)?;
         install(context, process, name, function)?;
     }
-    let active_handles =
-        context.host_function(crate::host::shared_vm::operation!("processGetActiveHandles"))?;
+    let active_handles = context.host_function(crate::host::shared_vm::operation!(
+        "processGetActiveHandles"
+    ))?;
     install(context, process, "_getActiveHandles", active_handles)?;
     Ok(())
 }
@@ -204,13 +264,25 @@ const EVAL_FLAGS: &[&str] = &["-e", "--eval", "-p", "--print", "-pe", "-ep"];
 /// The source a run evaluates (`process._eval`): the argument after its last eval flag.
 fn eval_source(exec_argv: &[String]) -> Option<&str> {
     let pairs = exec_argv.iter().zip(exec_argv.iter().skip(1));
-    pairs.rev().find(|(flag, _)| EVAL_FLAGS.contains(&flag.as_str())).map(|(_, source)| source.as_str())
+    pairs
+        .rev()
+        .find(|(flag, _)| EVAL_FLAGS.contains(&flag.as_str()))
+        .map(|(_, source)| source.as_str())
 }
 
 /// The run's title: `--title=` among its execution arguments, else a nonempty `--title` option.
-fn cli_title(exec_argv: &[String], options: &crate::modules::cli_options::CliOptions) -> Option<String> {
-    let argument = exec_argv.iter().find_map(|argument| argument.strip_prefix("--title="));
-    let option = || options.string_value("--title").filter(|title| !title.is_empty());
+fn cli_title(
+    exec_argv: &[String],
+    options: &crate::modules::cli_options::CliOptions,
+) -> Option<String> {
+    let argument = exec_argv
+        .iter()
+        .find_map(|argument| argument.strip_prefix("--title="));
+    let option = || {
+        options
+            .string_value("--title")
+            .filter(|title| !title.is_empty())
+    };
     argument.or_else(option).map(str::to_owned)
 }
 
@@ -224,7 +296,10 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
     let shared_state = node_state(context);
     let (eval, title) = {
         let state = shared_state.borrow();
-        (eval_source(&state.exec_argv).map(str::to_owned), cli_title(&state.exec_argv, &state.cli_options))
+        (
+            eval_source(&state.exec_argv).map(str::to_owned),
+            cli_title(&state.exec_argv, &state.cli_options),
+        )
     };
     if let Some(eval) = eval {
         set_text(context, process, "_eval", &eval)?;
@@ -242,10 +317,14 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
 }
 
 /// `env`, `loadEnvFile`, identity, `version`, the tag, `config`, `features` and `versions`.
-fn install_environment(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
+fn install_environment(
+    context: &mut NativeContext<'_>,
+    process: RootId,
+) -> Result<(), RootedError> {
     // Copied from the OS environment on the first read of `process.env`: most runs never read
     // it, and every variable costs a key and a string.
-    let initializer = context.host_function(crate::host::shared_vm::operation!("processEnvInitialize"))?;
+    let initializer =
+        context.host_function(crate::host::shared_vm::operation!("processEnvInitialize"))?;
     context.define_lazy_data_properties_rooted(process, &["env"], true, initializer)?;
     let load_env_file =
         context.host_function(crate::host::shared_vm::operation!("processLoadEnvFile"))?;

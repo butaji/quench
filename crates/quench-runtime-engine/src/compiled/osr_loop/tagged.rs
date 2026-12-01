@@ -5,7 +5,9 @@ use super::*;
 /// Traces a tagged-register rejection at `offset` (`QUENCH_TRACE=osr-reject`).
 pub(crate) fn trace_tagged_reject(header: u32, offset: usize, result: Register, reason: &str) {
     if quench_runtime::trace::Channel::OsrReject.on() {
-        eprintln!("QUENCH_JS_JIT_OSR_TAGGED_REJECT header={header} offset={offset} reason={reason} result={result}");
+        eprintln!(
+            "QUENCH_JS_JIT_OSR_TAGGED_REJECT header={header} offset={offset} reason={reason} result={result}"
+        );
     }
 }
 
@@ -25,11 +27,12 @@ pub(crate) fn tagged_registers_with_failure(
         .filter(|instruction| !is_move_row(*instruction))
         .flat_map(number_reads)
         .collect();
-    let mut tagged: std::collections::BTreeSet<Register> = tag_sources(instructions, constants, dynamic_arrays, &numeric_uses)
-        .chain(held.iter().copied())
-        .chain(callee_and_receiver_tags(instructions))
-        .chain(store_tags(instructions))
-        .collect();
+    let mut tagged: std::collections::BTreeSet<Register> =
+        tag_sources(instructions, constants, dynamic_arrays, &numeric_uses)
+            .chain(held.iter().copied())
+            .chain(callee_and_receiver_tags(instructions))
+            .chain(store_tags(instructions))
+            .collect();
     propagate_tagged(instructions, constants, header, &mut tagged)?;
     Ok(tagged)
 }
@@ -44,26 +47,45 @@ pub(crate) fn tag_sources<'a>(
 ) -> impl Iterator<Item = Register> + 'a {
     instructions
         .iter()
-        .filter_map(|instruction| identity_branch(*instruction, constants).map(|branch| branch.register))
+        .filter_map(|instruction| {
+            identity_branch(*instruction, constants).map(|branch| branch.register)
+        })
         .chain(
             instructions
                 .iter()
-                .filter(|instruction| reads_type(**instruction) || instruction.op().allocates()
-                    || number_comparison(**instruction).is_some())
+                .filter(|instruction| {
+                    reads_type(**instruction)
+                        || instruction.op().allocates()
+                        || number_comparison(**instruction).is_some()
+                })
                 .map(|instruction| instruction.result_register()),
         )
         // An entry array's register; a dynamic array's (one the region defines) is tagged by
         // its values' webs instead (`representations`), as its register may hold Numbers too.
-        .chain(instructions.iter().filter_map(|instruction| array_read(*instruction))
-            .filter(|register| !dynamic_arrays.contains(register)))
-        .chain(instructions.iter().enumerate().flat_map(|(offset, instruction)| call_window_tagged(instructions, numeric_uses, offset, instruction)))
+        .chain(
+            instructions
+                .iter()
+                .filter_map(|instruction| array_read(*instruction))
+                .filter(|register| !dynamic_arrays.contains(register)),
+        )
+        .chain(
+            instructions
+                .iter()
+                .enumerate()
+                .flat_map(|(offset, instruction)| {
+                    call_window_tagged(instructions, numeric_uses, offset, instruction)
+                }),
+        )
         // The register a strict test against a non-Number constant compares is tagged: its value may be a string.
-        .chain(instructions.iter().filter_map(|instruction| strict_constant_test(*instruction, constants).map(|(register, _)| register)))
+        .chain(instructions.iter().filter_map(|instruction| {
+            strict_constant_test(*instruction, constants).map(|(register, _)| register)
+        }))
         .chain(instructions.iter().filter_map(|instruction| {
             if !quench_runtime::staged::loads_constant(instruction.op()) {
                 return None;
             }
-            let (destination, index) = (instruction.result_register(), instruction.constant_index());
+            let (destination, index) =
+                (instruction.result_register(), instruction.constant_index());
             constants
                 .get(index)?
                 .as_number()
@@ -75,23 +97,41 @@ pub(crate) fn tag_sources<'a>(
 /// The registers a region's objects and callees hold: a call's callee that only field or element reads define, a field
 /// receiver the region's field or element reads give (or one it never writes), and a truthiness test of a value only field
 /// reads give (a field may hold an object).
-pub(crate) fn callee_and_receiver_tags(instructions: &[WideInstruction]) -> impl Iterator<Item = Register> + '_ {
+pub(crate) fn callee_and_receiver_tags(
+    instructions: &[WideInstruction],
+) -> impl Iterator<Item = Register> + '_ {
     // A call's callee that only field or element reads define holds a function (a native one the
     // region calls in place); a register the loop also computes numbers into stays untagged.
-    instructions.iter().filter(|instruction| quench_runtime::staged::calls_ordinary(instruction.op())).map(|instruction| instruction.register_b())
+    instructions
+        .iter()
+        .filter(|instruction| quench_runtime::staged::calls_ordinary(instruction.op()))
+        .map(|instruction| instruction.register_b())
         .filter(move |callee| loads_alone_define(instructions, *callee, is_receiver_load))
         // A field receiver the region's field or element reads give, or one it never writes (its entry value), holds an object.
-        .chain(instructions.iter().filter(|instruction| quench_runtime::staged::reads_named_field(instruction.op())).filter_map(move |instruction| {
-            let receiver = object_reads(*instruction)?;
-            (loads_alone_define(instructions, receiver, is_receiver_load) || !instructions.iter().any(|candidate| candidate.defined_register() == Some(receiver)))
-                .then_some(receiver)
-        }))
+        .chain(
+            instructions
+                .iter()
+                .filter(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
+                .filter_map(move |instruction| {
+                    let receiver = object_reads(*instruction)?;
+                    (loads_alone_define(instructions, receiver, is_receiver_load)
+                        || !instructions
+                            .iter()
+                            .any(|candidate| candidate.defined_register() == Some(receiver)))
+                    .then_some(receiver)
+                }),
+        )
         // A branch on a value only field reads give tests its truthiness tagged:
         // a field may hold an object.
-        .chain(instructions.iter().filter(|instruction| is_truthiness_row(**instruction)).filter_map(move |instruction| {
-            let value = instruction.register_a();
-            field_reads_alone_define(instructions, value).then_some(value)
-        }))
+        .chain(
+            instructions
+                .iter()
+                .filter(|instruction| is_truthiness_row(**instruction))
+                .filter_map(move |instruction| {
+                    let value = instruction.register_a();
+                    field_reads_alone_define(instructions, value).then_some(value)
+                }),
+        )
 }
 
 /// The registers a region's stores tag: a store whose receiver the region redefines passes its receiver, and a store of a value
@@ -100,19 +140,36 @@ pub(crate) fn store_tags(instructions: &[WideInstruction]) -> impl Iterator<Item
     // A store whose receiver the region redefines passes its receiver, and a value only
     // field reads give (which may be an object), tagged to the VM's cached store
     // (`LoopRegion::dynamic_field_stores`); a Number result is boxed at the store.
-    instructions.iter().filter_map(|instruction| instruction.field_store_register().filter(|&receiver|
-            instructions.iter().any(|candidate| candidate.defined_register() == Some(receiver))))
+    instructions
+        .iter()
+        .filter_map(|instruction| {
+            instruction.field_store_register().filter(|&receiver| {
+                instructions
+                    .iter()
+                    .any(|candidate| candidate.defined_register() == Some(receiver))
+            })
+        })
         // Any store of a value only field reads give stores it tagged: it may be an object,
         // which the entry's barrier on the receiver covers (`loop_entry_in_lane`).
-        .chain(instructions.iter().filter(|instruction| admitted_store(**instruction)).filter_map(move |instruction| {
-            let value = instruction.register_a();
-            field_reads_alone_define(instructions, value).then_some(value)
-        }))
+        .chain(
+            instructions
+                .iter()
+                .filter(|instruction| admitted_store(**instruction))
+                .filter_map(move |instruction| {
+                    let value = instruction.register_a();
+                    field_reads_alone_define(instructions, value).then_some(value)
+                }),
+        )
 }
 
 /// Extends `tagged` along moves and type tests to the fixed point where every number definition
 /// of a tagged register is one that may carry a boxed value; the offset of one that cannot.
-pub(crate) fn propagate_tagged(instructions: &[WideInstruction], constants: &[Value], header: u32, tagged: &mut std::collections::BTreeSet<Register>) -> Result<(), usize> {
+pub(crate) fn propagate_tagged(
+    instructions: &[WideInstruction],
+    constants: &[Value],
+    header: u32,
+    tagged: &mut std::collections::BTreeSet<Register>,
+) -> Result<(), usize> {
     let boxed = boxed(instructions);
     loop {
         let before = tagged.len();
@@ -126,7 +183,12 @@ pub(crate) fn propagate_tagged(instructions: &[WideInstruction], constants: &[Va
 }
 
 /// What one number definition adds to `tagged`, or the offset where it cannot be admitted.
-pub(crate) fn tag_definition(instruction: WideInstruction, offset: usize, (constants, header, boxed): (&[Value], u32, &std::collections::BTreeSet<Register>), tagged: &mut std::collections::BTreeSet<Register>) -> Result<(), usize> {
+pub(crate) fn tag_definition(
+    instruction: WideInstruction,
+    offset: usize,
+    (constants, header, boxed): (&[Value], u32, &std::collections::BTreeSet<Register>),
+    tagged: &mut std::collections::BTreeSet<Register>,
+) -> Result<(), usize> {
     let Some(result) = number_definition(instruction) else {
         return Ok(());
     };
@@ -154,10 +216,16 @@ pub(crate) fn tag_definition(instruction: WideInstruction, offset: usize, (const
 
 /// The register a tagged number definition `instruction` tags in turn (a type test's operand), or the
 /// reason it cannot be admitted: only a definition that may carry a boxed value can be tagged.
-pub(crate) fn tagged_operand(instruction: WideInstruction, constants: &[Value]) -> Result<Option<Register>, String> {
+pub(crate) fn tagged_operand(
+    instruction: WideInstruction,
+    constants: &[Value],
+) -> Result<Option<Register>, String> {
     let op = instruction.op();
     if quench_runtime::staged::loads_constant(op) {
-        return constants.get(instruction.constant_index()).map(|_| None).ok_or_else(|| "missing_constant".to_owned());
+        return constants
+            .get(instruction.constant_index())
+            .map(|_| None)
+            .ok_or_else(|| "missing_constant".to_owned());
     }
     if carries_boxed(instruction) {
         return Ok(None);
@@ -174,7 +242,9 @@ pub(crate) fn tagged_operand(instruction: WideInstruction, constants: &[Value]) 
 /// capture, a cached field, a global binding, an element, a fresh allocation or a comparison.
 pub(crate) fn carries_boxed(instruction: WideInstruction) -> bool {
     let op = instruction.op();
-    op.boxes_result() || op.allocates() || (quench_runtime::staged::computes_binary(op) && number_comparison(instruction).is_some())
+    op.boxes_result()
+        || op.allocates()
+        || (quench_runtime::staged::computes_binary(op) && number_comparison(instruction).is_some())
 }
 
 /// The registers of an ordinary call at `offset` that stay boxed: its callee and the arguments
@@ -182,8 +252,15 @@ pub(crate) fn carries_boxed(instruction: WideInstruction) -> bool {
 /// defined stays under the existing inliner's representation and ownership rules; dynamic and
 /// direct calls leave at this exact PC, so their input window must remain boxed through
 /// preceding Moves.
-pub(crate) fn call_window_tagged(instructions: &[WideInstruction], numeric_uses: &std::collections::BTreeSet<Register>, offset: usize, instruction: &WideInstruction) -> Vec<Register> {
-    if !quench_runtime::staged::calls_ordinary(instruction.op()) || callee_read_by_field(instructions, offset, instruction) {
+pub(crate) fn call_window_tagged(
+    instructions: &[WideInstruction],
+    numeric_uses: &std::collections::BTreeSet<Register>,
+    offset: usize,
+    instruction: &WideInstruction,
+) -> Vec<Register> {
+    if !quench_runtime::staged::calls_ordinary(instruction.op())
+        || callee_read_by_field(instructions, offset, instruction)
+    {
         return Vec::new();
     }
     let base = ImmediateLayout::call_window_base(instruction.imm());
@@ -193,14 +270,26 @@ pub(crate) fn call_window_tagged(instructions: &[WideInstruction], numeric_uses:
         usize::from(ImmediateLayout::argument_count(instruction.imm()))
     };
     let mut registers = vec![instruction.register_b()];
-    registers.extend((0..count)
-        .filter_map(|offset| usize::from(base).checked_add(offset).and_then(|register| u16::try_from(register).ok()))
-        .filter(|argument| moved_without_numeric_use(instructions, numeric_uses, offset, *argument)));
+    registers.extend(
+        (0..count)
+            .filter_map(|offset| {
+                usize::from(base)
+                    .checked_add(offset)
+                    .and_then(|register| u16::try_from(register).ok())
+            })
+            .filter(|argument| {
+                moved_without_numeric_use(instructions, numeric_uses, offset, *argument)
+            }),
+    );
     registers
 }
 
 /// Whether the call at `offset` reads its callee from a register a field read defined.
-pub(crate) fn callee_read_by_field(instructions: &[WideInstruction], offset: usize, call: &WideInstruction) -> bool {
+pub(crate) fn callee_read_by_field(
+    instructions: &[WideInstruction],
+    offset: usize,
+    call: &WideInstruction,
+) -> bool {
     instructions[..offset]
         .iter()
         .rev()
@@ -210,7 +299,12 @@ pub(crate) fn callee_read_by_field(instructions: &[WideInstruction], offset: usi
 
 /// Whether `argument` of the call at `offset` is the end of a chain of moves none of whose registers a
 /// number use reads, or an alias of one a number use reads.
-pub(crate) fn moved_without_numeric_use(instructions: &[WideInstruction], numeric_uses: &std::collections::BTreeSet<Register>, offset: usize, argument: Register) -> bool {
+pub(crate) fn moved_without_numeric_use(
+    instructions: &[WideInstruction],
+    numeric_uses: &std::collections::BTreeSet<Register>,
+    offset: usize,
+    argument: Register,
+) -> bool {
     let mut value = argument;
     let mut moved_argument = false;
     let mut moved_chain = std::collections::BTreeSet::new();

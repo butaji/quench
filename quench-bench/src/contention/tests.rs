@@ -12,10 +12,7 @@ fn ipc_reference_rejects_the_measured_contention_band() {
     let reference = percentile(vec![5.7, 5.8, 5.9, 6.0, 5.75], 75).unwrap();
     let references = References {
         ipc: BTreeMap::from([(COHORT, metric_reference(reference))]),
-        effective_cycle_rate: BTreeMap::from([(
-            COHORT,
-            metric_reference(4_000_000_000.0),
-        )]),
+        effective_cycle_rate: BTreeMap::from([(COHORT, metric_reference(4_000_000_000.0))]),
         ..References::default()
     };
     let quiet = sample(5.7, 100, 1_000_000_000, None);
@@ -45,14 +42,8 @@ fn switch_rate_reference_rejects_the_measured_contention_band() {
     let quiet_rates = [78.0, 95.0, 156.0, 174.0, 249.0];
     let reference = percentile(quiet_rates.to_vec(), 25).unwrap();
     let references = References {
-        effective_cycle_rate: BTreeMap::from([(
-            COHORT,
-            metric_reference(4_000_000_000.0),
-        )]),
-        involuntary_switch_rate: BTreeMap::from([(
-            COHORT,
-            metric_reference(reference),
-        )]),
+        effective_cycle_rate: BTreeMap::from([(COHORT, metric_reference(4_000_000_000.0))]),
+        involuntary_switch_rate: BTreeMap::from([(COHORT, metric_reference(reference))]),
         ..References::default()
     };
     let quiet = sample(5.8, 174, 1_000_000_000, None);
@@ -86,10 +77,7 @@ fn saturated_load_is_flagged_even_when_counters_are_typical() {
     let sample = sample(5.8, 100, 1_000_000_000, Some(10.0));
     let references = References {
         ipc: BTreeMap::from([(COHORT, metric_reference(5.8))]),
-        effective_cycle_rate: BTreeMap::from([(
-            COHORT,
-            metric_reference(4_000_000_000.0),
-        )]),
+        effective_cycle_rate: BTreeMap::from([(COHORT, metric_reference(4_000_000_000.0))]),
         involuntary_switch_rate: BTreeMap::from([(COHORT, metric_reference(100.0))]),
     };
     let assessment = assess_sample(
@@ -115,10 +103,7 @@ fn cycle_rate_rejects_a_descheduled_sample_with_normal_ipc() {
     let ipc = instructions as f64 / cycles as f64;
     let references = References {
         ipc: BTreeMap::from([(COHORT, metric_reference(ipc))]),
-        effective_cycle_rate: BTreeMap::from([(
-            COHORT,
-            metric_reference(3_950_000_000.0),
-        )]),
+        effective_cycle_rate: BTreeMap::from([(COHORT, metric_reference(3_950_000_000.0))]),
         involuntary_switch_rate: BTreeMap::from([(COHORT, metric_reference(105.0))]),
     };
     let mut measured = sample(ipc, 105, wall_ns, Some(9.47));
@@ -150,10 +135,7 @@ fn setup_only_samples_skip_the_work_cycle_rate_check() {
     let ipc = 6.2;
     let references = References {
         ipc: BTreeMap::from([(setup_cohort.clone(), metric_reference(ipc))]),
-        involuntary_switch_rate: BTreeMap::from([(
-            setup_cohort.clone(),
-            metric_reference(100.0),
-        )]),
+        involuntary_switch_rate: BTreeMap::from([(setup_cohort.clone(), metric_reference(100.0))]),
         ..References::default()
     };
     let mut setup = sample(ipc, 100, 1_000_000_000, Some(1.0));

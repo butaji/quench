@@ -26,8 +26,8 @@ fn slot_count(count: usize) -> u32 {
 const HOLE: Value = Value::DELETED;
 
 mod index;
-mod table;
 mod lazy;
+mod table;
 mod weak;
 pub(crate) use lazy::Entries;
 pub(crate) use weak::{WeakMapEntries, WeakSetEntries};
@@ -79,7 +79,13 @@ fn word_key_hash(word: u64) -> u64 {
 /// other number by its bits (`word_key_hash`).
 #[inline(always)]
 pub(crate) fn number_key_hash(number: f64) -> u64 {
-    let bits = if number == 0.0 { 0 } else if number.is_nan() { f64::NAN.to_bits() } else { number.to_bits() };
+    let bits = if number == 0.0 {
+        0
+    } else if number.is_nan() {
+        f64::NAN.to_bits()
+    } else {
+        number.to_bits()
+    };
     word_key_hash(bits)
 }
 
@@ -148,7 +154,12 @@ const _: () = assert!(size_of::<CollectionEntries<(Value, Value)>>() == 32);
 
 impl<T> Default for CollectionEntries<T> {
     fn default() -> Self {
-        Self { table: table::Table::new(), live: 0, head: 0, rare: None }
+        Self {
+            table: table::Table::new(),
+            live: 0,
+            head: 0,
+            rare: None,
+        }
     }
 }
 
@@ -175,17 +186,40 @@ impl<T: CollectionEntry> CollectionEntries<T> {
     /// walk holds slot positions outside any iterator.
     pub(crate) fn snapshot_parts(&self) -> crate::snapshot::SnapshotResult<SnapshotParts<'_, T>> {
         if self.walks() != 0 {
-            return Err(crate::snapshot::SnapshotError::unsupported("a collection being walked"));
+            return Err(crate::snapshot::SnapshotError::unsupported(
+                "a collection being walked",
+            ));
         }
-        let iterators = self.rare.as_ref().map_or(&[][..], |rare| &rare.walking.iterators[..]);
-        Ok((self.table.slots(), self.table.hashes(), self.live as usize, iterators))
+        let iterators = self
+            .rare
+            .as_ref()
+            .map_or(&[][..], |rare| &rare.walking.iterators[..]);
+        Ok((
+            self.table.slots(),
+            self.table.hashes(),
+            self.live as usize,
+            iterators,
+        ))
     }
 
     /// The entries `snapshot_parts` gave; the key index is rebuilt from the hashes.
-    pub(crate) fn from_snapshot_parts(slots: Vec<T>, hashes: Vec<u32>, live: usize, iterators: Vec<Value>) -> Self {
+    pub(crate) fn from_snapshot_parts(
+        slots: Vec<T>,
+        hashes: Vec<u32>,
+        live: usize,
+        iterators: Vec<Value>,
+    ) -> Self {
         let mut table = table::Table::with_capacity(slots.len());
-        slots.into_iter().zip(hashes).for_each(|(slot, hash)| table.push(slot, hash));
-        let mut entries = Self { table, live: slot_count(live), head: 0, rare: None };
+        slots
+            .into_iter()
+            .zip(hashes)
+            .for_each(|(slot, hash)| table.push(slot, hash));
+        let mut entries = Self {
+            table,
+            live: slot_count(live),
+            head: 0,
+            rare: None,
+        };
         entries.reindex();
         if !iterators.is_empty() {
             entries.rare_mut().walking.iterators = iterators;
@@ -196,7 +230,9 @@ impl<T: CollectionEntry> CollectionEntries<T> {
     /// Entries with distinct keys, each with its key's hash.
     pub(crate) fn from_hashed(entries: impl IntoIterator<Item = (T, u64)>) -> Self {
         let mut collection = Self::default();
-        entries.into_iter().for_each(|(entry, hash)| collection.push(entry, hash));
+        entries
+            .into_iter()
+            .for_each(|(entry, hash)| collection.push(entry, hash));
         collection
     }
 
@@ -208,7 +244,12 @@ impl<T: CollectionEntry> CollectionEntries<T> {
         (self.head as usize..slots.len())
             .filter(|&slot| slots[slot].key() != HOLE)
             .for_each(|slot| table.push(slots[slot], hashes[slot]));
-        let mut copy = Self { live: slot_count(table.len()), table, head: 0, rare: None };
+        let mut copy = Self {
+            live: slot_count(table.len()),
+            table,
+            head: 0,
+            rare: None,
+        };
         copy.reindex();
         copy
     }
@@ -287,7 +328,12 @@ impl<T: CollectionEntry> CollectionEntries<T> {
     /// hash, under which SameValueZero-equal keys agree. Identical bits are SameValueZero (a
     /// NaN included), so `same` runs only for keys spelled differently.
     #[inline(always)]
-    pub(crate) fn position(&self, key: Value, key_hash: u64, same: impl Fn(Value) -> bool) -> Option<usize> {
+    pub(crate) fn position(
+        &self,
+        key: Value,
+        key_hash: u64,
+        same: impl Fn(Value) -> bool,
+    ) -> Option<usize> {
         let hash = folded_hash(key_hash);
         let slots = self.table.slots();
         let matches = |slot: usize| {
@@ -326,7 +372,12 @@ impl<T: CollectionEntry> CollectionEntries<T> {
         slots[slot] = T::hole();
         self.live -= 1;
         if slot == self.head as usize {
-            self.head += slot_count(slots[slot..].iter().take_while(|entry| entry.key() == HOLE).count());
+            self.head += slot_count(
+                slots[slot..]
+                    .iter()
+                    .take_while(|entry| entry.key() == HOLE)
+                    .count(),
+            );
         }
         let holes = self.table.len() - self.live as usize;
         (self.walks() == 0 && holes >= MIN_COMPACTED_HOLES && holes > self.live as usize)
@@ -375,14 +426,20 @@ impl<T: CollectionEntry> CollectionEntries<T> {
 
     /// The registered iterators, for the caller to renumber or reset and re-register.
     pub(crate) fn take_iterators(&mut self) -> Vec<Value> {
-        let Some(rare) = self.rare.as_mut() else { return Vec::new() };
+        let Some(rare) = self.rare.as_mut() else {
+            return Vec::new();
+        };
         let iterators = std::mem::take(&mut rare.walking.iterators);
         self.drop_empty_rare();
         iterators
     }
 
     fn drop_empty_rare(&mut self) {
-        if self.rare.as_ref().is_some_and(|rare| rare.index.is_none() && rare.walking.is_empty()) {
+        if self
+            .rare
+            .as_ref()
+            .is_some_and(|rare| rare.index.is_none() && rare.walking.is_empty())
+        {
             self.rare = None;
         }
     }
@@ -437,17 +494,25 @@ mod tests {
             original.register_iterator(Value::integer(7));
             for key in (0..count).step_by(2) {
                 let hash = number_key_hash(f64::from(key));
-                let slot = original.position(Value::integer(key), hash, |_| false).expect("the key is present");
+                let slot = original
+                    .position(Value::integer(key), hash, |_| false)
+                    .expect("the key is present");
                 original.remove(slot);
             }
             let mut copy = original.duplicate();
             assert_eq!(copy.to_vec(), original.to_vec());
             assert_eq!(copy.len(), original.len());
             for key in 0..count {
-                let found = copy.position(Value::integer(key), number_key_hash(f64::from(key)), |_| false);
+                let found =
+                    copy.position(Value::integer(key), number_key_hash(f64::from(key)), |_| {
+                        false
+                    });
                 assert_eq!(found.is_some(), key % 2 == 1, "key {key} of {count}");
             }
-            assert!(copy.take_iterators().is_empty(), "a copy registers no iterator of the original");
+            assert!(
+                copy.take_iterators().is_empty(),
+                "a copy registers no iterator of the original"
+            );
             copy.push(Value::integer(count), number_key_hash(f64::from(count)));
             assert_eq!(copy.len(), original.len() + 1);
         }

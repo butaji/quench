@@ -1,7 +1,7 @@
 //! Atomics builtins: atomic values.
 
-use super::*;
 use super::operands::{ATOMIC_REPLACEMENT_ARGUMENT, ATOMIC_VALUE_ARGUMENT};
+use super::*;
 
 /// The argument at `index`, or undefined when the call has fewer arguments.
 fn atomic_argument(args: &[Value], index: usize) -> Value {
@@ -22,7 +22,8 @@ impl Vm {
         let old_number = old.as_number().unwrap_or(0.0);
         let (next, store_result) = if native == Native::AtomicsCompareExchange {
             let expected = self.to_number(p, atomic_argument(args, ATOMIC_VALUE_ARGUMENT))?;
-            let replacement = self.to_number(p, atomic_argument(args, ATOMIC_REPLACEMENT_ARGUMENT))?;
+            let replacement =
+                self.to_number(p, atomic_argument(args, ATOMIC_REPLACEMENT_ARGUMENT))?;
             let expected = self.atomic_number_value(kind, expected);
             let matches = self.atomic_number_value(kind, old_number) == expected;
             if !matches && self.test262_agent.active_callback && self.agent_spin_escape() {
@@ -66,30 +67,39 @@ impl Vm {
             }),
             _ => None,
         };
-        Ok((Some(self.atomic_number_combine(native, kind, old_number, input)), result))
+        Ok((
+            Some(self.atomic_number_combine(native, kind, old_number, input)),
+            result,
+        ))
     }
 
     /// The element value an operation other than compare-exchange leaves: `input` for a store
     /// or exchange, and otherwise the old value combined with `input` by the operation.
-    fn atomic_number_combine(&self, native: Native, kind: TypedArrayKind, old_number: f64, input: f64) -> f64 {
+    fn atomic_number_combine(
+        &self,
+        native: Native,
+        kind: TypedArrayKind,
+        old_number: f64,
+        input: f64,
+    ) -> f64 {
         match native {
             Native::AtomicsStore | Native::AtomicsExchange => input,
             Native::AtomicsAdd => old_number + input,
             Native::AtomicsSub => old_number - input,
             Native::AtomicsAnd => self.atomic_number_value(
                 kind,
-                (Self::atomic_number_bits(kind, old_number)
-                    & Self::atomic_number_bits(kind, input)) as f64,
+                (Self::atomic_number_bits(kind, old_number) & Self::atomic_number_bits(kind, input))
+                    as f64,
             ),
             Native::AtomicsOr => self.atomic_number_value(
                 kind,
-                (Self::atomic_number_bits(kind, old_number)
-                    | Self::atomic_number_bits(kind, input)) as f64,
+                (Self::atomic_number_bits(kind, old_number) | Self::atomic_number_bits(kind, input))
+                    as f64,
             ),
             Native::AtomicsXor => self.atomic_number_value(
                 kind,
-                (Self::atomic_number_bits(kind, old_number)
-                    ^ Self::atomic_number_bits(kind, input)) as f64,
+                (Self::atomic_number_bits(kind, old_number) ^ Self::atomic_number_bits(kind, input))
+                    as f64,
             ),
             _ => unreachable!(),
         }
@@ -119,9 +129,11 @@ impl Vm {
             | TypedArrayKind::Int16
             | TypedArrayKind::Uint16
             | TypedArrayKind::Int32
-            | TypedArrayKind::Uint32 => {
-                element_number(kind, &element_word(kind, value)[..kind.width()], NATIVE_LITTLE_ENDIAN)
-            }
+            | TypedArrayKind::Uint32 => element_number(
+                kind,
+                &element_word(kind, value)[..kind.width()],
+                NATIVE_LITTLE_ENDIAN,
+            ),
             _ => value,
         }
     }
@@ -129,7 +141,10 @@ impl Vm {
     /// The bits of `value` as an element of the integer `kind`: the low `kind.width()` bytes of its
     /// element word, read as an unsigned integer. The bitwise Atomics operations combine these.
     pub(super) fn atomic_number_bits(kind: TypedArrayKind, value: f64) -> u32 {
-        field_bits(&element_word(kind, value)[..kind.width()], NATIVE_LITTLE_ENDIAN) as u32
+        field_bits(
+            &element_word(kind, value)[..kind.width()],
+            NATIVE_LITTLE_ENDIAN,
+        ) as u32
     }
 
     pub(super) fn atomic_bigint(

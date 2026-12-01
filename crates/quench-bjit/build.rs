@@ -48,43 +48,48 @@ mod row_names;
 use library::TYPED_KINDS;
 #[path = "build/macho.rs"]
 mod macho;
-#[path = "build/sources.rs"]
-mod sources;
 #[path = "stencils/shards.rs"]
 mod shards;
+#[path = "build/sources.rs"]
+mod sources;
 #[path = "build/supernodes.rs"]
 mod supernodes;
 // Shared definitions (library, row names, supernode rules): the build script reads a subset of each; the
 // lib and the stencil crate mount the same files and keep the dead-code check on every item.
-#[allow(dead_code)]
-#[path = "stencils/supernode_rules.rs"]
-mod supernode_rules;
-#[path = "stencils/wasm_families.rs"]
-mod wasm_families;
-#[path = "stencils/wasm_kinds.rs"]
-mod wasm_kinds;
-#[path = "stencils/wasm_library.rs"]
-mod wasm_library;
-#[allow(dead_code)]
-#[path = "stencils/regexp_layout.rs"]
-mod regexp_layout;
-#[path = "build/transfer.rs"]
-mod transfer;
 #[path = "build/inputs.rs"]
 mod inputs;
 #[path = "build/instances.rs"]
 mod instances;
 #[path = "build/memory.rs"]
 mod memory;
-#[path = "build/shared.rs"]
-mod shared;
+#[allow(dead_code)]
+#[path = "stencils/regexp_layout.rs"]
+mod regexp_layout;
 #[path = "build/shard_compile.rs"]
 mod shard_compile;
+#[path = "build/shared.rs"]
+mod shared;
+#[allow(dead_code)]
+#[path = "stencils/supernode_rules.rs"]
+mod supernode_rules;
 #[path = "build/table.rs"]
 mod table;
+#[path = "build/transfer.rs"]
+mod transfer;
+#[path = "stencils/wasm_families.rs"]
+mod wasm_families;
+#[path = "stencils/wasm_kinds.rs"]
+mod wasm_kinds;
+#[path = "stencils/wasm_library.rs"]
+mod wasm_library;
 
 use bytes::{ObjectReloc, ObjectRow};
 use class::{EXIT as EXIT_BASE, MOVW, MOVW_GROUPS, NEXT, TAKEN, is_successor};
+use inputs::*;
+use instances::*;
+use memory::*;
+use shard_compile::*;
+use shared::*;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -93,13 +98,8 @@ use std::{
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
     thread,
 };
-use transfer::{Arch, check_call, check_no_return, check_transfer, check_value_field};
-use inputs::*;
-use instances::*;
-use memory::*;
-use shard_compile::*;
-use shared::*;
 use table::*;
+use transfer::{Arch, check_call, check_no_return, check_transfer, check_value_field};
 
 const SOURCE: &str = "stencils/rows.rs";
 /// Environment variable of each rustc process naming its shard's instance file (`rows.rs` reads
@@ -154,7 +154,13 @@ enum Family {
 }
 
 impl Family {
-    const ALL: [Family; 5] = [Family::Fixed, Family::Js, Family::Wasm, Family::Regexp, Family::Call];
+    const ALL: [Family; 5] = [
+        Family::Fixed,
+        Family::Js,
+        Family::Wasm,
+        Family::Regexp,
+        Family::Call,
+    ];
 
     /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`.
     fn args(self) -> Vec<String> {
@@ -185,24 +191,37 @@ const SUPERNODES_VAR: &str = "QUENCH_SUPERNODES";
 const EXIT_PREFIX: usize = "EXIT".len();
 /// The stencil libraries of an x86-64 build: the table's name and the `-C target-cpu` it is built for. Another
 /// target has the baseline table alone, which also names the second.
-const VARIANTS: [(&str, Option<&str>); 2] = [("BASELINE", Some("x86-64-v2")), ("V3", Some("x86-64-v3"))];
+const VARIANTS: [(&str, Option<&str>); 2] =
+    [("BASELINE", Some("x86-64-v2")), ("V3", Some("x86-64-v3"))];
 /// The flags every stencil object is built with beyond the target (`stencil-rustc-flags.txt`, next to `Cargo.toml`).
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 /// The files beyond the stencil sources (`stencil_sources`) whose change reruns the build script, relative to the crate.
-const EXTRA_WATCHED: [&str; 3] = ["supernodes.txt", RUSTC_FLAGS_FILE, "../quench-runtime/src/bytecode.rs"];
+const EXTRA_WATCHED: [&str; 3] = [
+    "supernodes.txt",
+    RUSTC_FLAGS_FILE,
+    "../quench-runtime/src/bytecode.rs",
+];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.
 fn rustc_flags() -> Vec<String> {
     let path = manifest_dir().join(RUSTC_FLAGS_FILE);
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    text.lines().flat_map(|line| line.split('#').next().unwrap_or("").split_whitespace()).map(String::from).collect()
+    text.lines()
+        .flat_map(|line| line.split('#').next().unwrap_or("").split_whitespace())
+        .map(String::from)
+        .collect()
 }
 
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<(Arch, fn(&[u8]) -> Vec<ObjectRow>)> {
     let var = |name| env::var(name).unwrap_or_default();
-    if !var("QUENCH_NO_STENCILS").is_empty() { return None; }
-    match (var("CARGO_CFG_TARGET_ARCH").as_str(), var("CARGO_CFG_TARGET_OS").as_str()) {
+    if !var("QUENCH_NO_STENCILS").is_empty() {
+        return None;
+    }
+    match (
+        var("CARGO_CFG_TARGET_ARCH").as_str(),
+        var("CARGO_CFG_TARGET_OS").as_str(),
+    ) {
         ("x86_64", "linux") => Some((Arch::X86_64, elf::rows)),
         ("aarch64", "linux") => Some((Arch::Aarch64, elf::rows)),
         ("aarch64", "macos") => Some((Arch::Aarch64, macho::rows)),
@@ -217,7 +236,14 @@ fn manifest_dir() -> &'static Path {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
         let package = Path::new(env!("CARGO_MANIFEST_DIR"));
-        if package.ends_with("quench-bjit") { package.to_path_buf() } else { package.join("../quench-bjit").canonicalize().expect("the quench-bjit crate") }
+        if package.ends_with("quench-bjit") {
+            package.to_path_buf()
+        } else {
+            package
+                .join("../quench-bjit")
+                .canonicalize()
+                .expect("the quench-bjit crate")
+        }
     })
 }
 
@@ -231,7 +257,9 @@ fn main() {
     // The stencil sources and arguments are relative to the `quench-bjit` crate.
     env::set_current_dir(manifest).expect("enter the quench-bjit crate");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
-    println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\", \"call\"))");
+    println!(
+        "cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\", \"call\"))"
+    );
     for extra in EXTRA_WATCHED {
         println!("cargo::rerun-if-changed={}", manifest.join(extra).display());
     }
@@ -257,9 +285,35 @@ fn main() {
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
     let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
     let inputs_file = out.join("inputs.key");
-    INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
-    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, part))| shard_job(&out, shard, *family, *cpu, part.iter().flat_map(|unit| unit.iter()).map(|(_, (weight, _), _)| weight).sum())).collect::<Vec<_>>()).collect();
-    let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
+    INPUTS_UNCHANGED.store(
+        fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs),
+        Ordering::Relaxed,
+    );
+    let jobs: Vec<Shard> = variants
+        .iter()
+        .flat_map(|(_, cpu)| {
+            parts
+                .iter()
+                .enumerate()
+                .map(|(shard, (family, part))| {
+                    shard_job(
+                        &out,
+                        shard,
+                        *family,
+                        *cpu,
+                        part.iter()
+                            .flat_map(|unit| unit.iter())
+                            .map(|(_, (weight, _), _)| weight)
+                            .sum(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let built: Vec<_> = variants
+        .iter()
+        .map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu)))
+        .collect();
     check_wasm_routines(&built);
     fs::write(&table, tables_source(&out, &built)).unwrap();
     prune_objects(&out, &built_keys());
@@ -281,9 +335,16 @@ fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
         let start = instances.iter().position(|row| row.2 == family);
         let Some(start) = start else { continue };
         let end = instances.iter().rposition(|row| row.2 == family).unwrap() + 1;
-        assert!(instances[start..end].iter().all(|row| row.2 == family), "the {family:?} rows are contiguous");
+        assert!(
+            instances[start..end].iter().all(|row| row.2 == family),
+            "the {family:?} rows are contiguous"
+        );
         let units = shards::units(&instances[start..end], |(_, (_, unit), _)| *unit);
-        parts.extend(shards::split(&units, |(_, (weight, _), _)| *weight).into_iter().map(|part| (family, part)));
+        parts.extend(
+            shards::split(&units, |(_, (weight, _), _)| *weight)
+                .into_iter()
+                .map(|part| (family, part)),
+        );
     }
     parts
 }
@@ -292,22 +353,40 @@ fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
 /// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
 fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
     for (shard, (family, part)) in parts.iter().enumerate() {
-        let rows = part.iter().enumerate().map(|(unit, rows)| {
-            format!("mod unit_{unit} {{\nuse super::*;\n{}}}\n", rows.iter().map(|(row, _, _)| row.as_str()).collect::<String>())
-        }).collect::<String>();
-        let (calls, generated) = if *family == Family::Call { (rows, String::new()) } else { (String::new(), rows) };
+        let rows = part
+            .iter()
+            .enumerate()
+            .map(|(unit, rows)| {
+                format!(
+                    "mod unit_{unit} {{\nuse super::*;\n{}}}\n",
+                    rows.iter()
+                        .map(|(row, _, _)| row.as_str())
+                        .collect::<String>()
+                )
+            })
+            .collect::<String>();
+        let (calls, generated) = if *family == Family::Call {
+            (rows, String::new())
+        } else {
+            (String::new(), rows)
+        };
         fs::write(instance_file(out, shard), generated).unwrap();
         fs::write(call_rows_file(out, shard), calls).unwrap();
     }
 }
 
 /// The source files every family's first shard reads (`stencil_sources`), or the `#[path]` graph where rustc cannot.
-fn watched_sources(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) -> std::collections::BTreeSet<PathBuf> {
+fn watched_sources(
+    out: &Path,
+    parts: &[(Family, Vec<&[Instance]>)],
+) -> std::collections::BTreeSet<PathBuf> {
     let first = |family: Family| parts.iter().position(|(of, _)| *of == family);
     let mut all_watched = std::collections::BTreeSet::new();
     for family in Family::ALL {
         let Some(shard) = first(family) else { continue };
-        all_watched.extend(stencil_sources(out, family, shard).unwrap_or_else(|| sources::watched(manifest_dir())));
+        all_watched.extend(
+            stencil_sources(out, family, shard).unwrap_or_else(|| sources::watched(manifest_dir())),
+        );
     }
     all_watched
 }
@@ -317,7 +396,10 @@ fn check_wasm_routines(built: &[(&str, (Rows, Counts))]) {
     if env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default() != "apple" {
         for (name, (rows, _)) in built {
             for routine in wasm_library::ROUTINES {
-                assert!(rows.iter().any(|(row, _)| row.as_str() == routine), "variant {name} lacks the Wasm routine {routine}");
+                assert!(
+                    rows.iter().any(|(row, _)| row.as_str() == routine),
+                    "variant {name} lacks the Wasm routine {routine}"
+                );
             }
         }
     }
@@ -391,7 +473,9 @@ impl Shard {
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`ir_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
     fn key(&self, shard: usize) -> String {
-        if inputs_unchanged() && let Ok(key) = fs::read_to_string(self.stem.with_extension("key")) {
+        if inputs_unchanged()
+            && let Ok(key) = fs::read_to_string(self.stem.with_extension("key"))
+        {
             let key = key.trim().to_string();
             BUILT_KEYS.lock().unwrap().insert(key.clone());
             return key;
@@ -401,8 +485,16 @@ impl Shard {
         let mut at = 0;
         while at < self.args.len() {
             let arg = &self.args[at];
-            let value = self.args.get(at + 1).map(String::as_str).unwrap_or_default();
-            if arg == "-C" && (value.starts_with("opt-level=") || value.starts_with("passes=") || value.starts_with("codegen-units=")) {
+            let value = self
+                .args
+                .get(at + 1)
+                .map(String::as_str)
+                .unwrap_or_default();
+            if arg == "-C"
+                && (value.starts_with("opt-level=")
+                    || value.starts_with("passes=")
+                    || value.starts_with("codegen-units="))
+            {
                 at += FLAG_VALUE_STRIDE;
             } else {
                 if !arg.starts_with("--emit") {
@@ -412,14 +504,37 @@ impl Shard {
             }
         }
         let status = {
-            let _shared = MEMORY.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-            shard_command().args(args).args(["--emit=llvm-ir", "-C", "opt-level=0", "-C", "no-prepopulate-passes", "-o"]).arg(&ll).arg(SOURCE)
-                .envs(self.envs.iter().map(|(name, path)| (*name, path))).status().expect("run rustc")
+            let _shared = MEMORY
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            shard_command()
+                .args(args)
+                .args([
+                    "--emit=llvm-ir",
+                    "-C",
+                    "opt-level=0",
+                    "-C",
+                    "no-prepopulate-passes",
+                    "-o",
+                ])
+                .arg(&ll)
+                .arg(SOURCE)
+                .envs(self.envs.iter().map(|(name, path)| (*name, path)))
+                .status()
+                .expect("run rustc")
         };
-        assert!(status.success(), "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}", self.family);
+        assert!(
+            status.success(),
+            "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}",
+            self.family
+        );
         let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
         let _ = fs::remove_file(&ll);
-        let key = cache::object_key(&rustc(), &self.args, &ir_key::closure(&text, bytes::is_row_name));
+        let key = cache::object_key(
+            &rustc(),
+            &self.args,
+            &ir_key::closure(&text, bytes::is_row_name),
+        );
         BUILT_KEYS.lock().unwrap().insert(key.clone());
         key
     }
@@ -427,14 +542,18 @@ impl Shard {
     /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
     fn was_built(&self) -> bool {
         let out = self.stem.parent().expect("OUT_DIR");
-        fs::read_to_string(self.stem.with_extension("key")).is_ok_and(|key| object(out, key.trim()).is_file())
+        fs::read_to_string(self.stem.with_extension("key"))
+            .is_ok_and(|key| object(out, key.trim()).is_file())
     }
 }
 
 /// The arguments of every shard compile beyond its instances and output: the target, the flags file's flags, and
 /// the stencil cfgs.
 fn base_args() -> Vec<String> {
-    let mut args = vec!["--target".to_string(), env::var("TARGET").expect("cargo sets TARGET")];
+    let mut args = vec![
+        "--target".to_string(),
+        env::var("TARGET").expect("cargo sets TARGET"),
+    ];
     // Every AArch64 target has NEON (ASIMD) in its architectural baseline, and an Apple one has no
     // other vector unit: the stencil words name `vreg` operands for it, which rustc admits only
     // where the feature is enabled for the crate it compiles.
@@ -442,11 +561,29 @@ fn base_args() -> Vec<String> {
         args.extend(["-C".to_string(), "target-feature=+neon".to_string()]);
     }
     args.extend(rustc_flags());
-    args.extend(["--check-cfg", "cfg(fixed_rows)", "--check-cfg", "cfg(stencil_build)", "--check-cfg", "cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))", "--cfg", "stencil_build"].map(String::from));
+    args.extend(
+        [
+            "--check-cfg",
+            "cfg(fixed_rows)",
+            "--check-cfg",
+            "cfg(stencil_build)",
+            "--check-cfg",
+            "cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))",
+            "--cfg",
+            "stencil_build",
+        ]
+        .map(String::from),
+    );
     args
 }
 
-fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>, weight: usize) -> Shard {
+fn shard_job(
+    out: &Path,
+    shard: usize,
+    family: Family,
+    cpu: Option<&'static str>,
+    weight: usize,
+) -> Shard {
     let name = cpu.unwrap_or("native");
     let mut args = base_args();
     if let Some(cpu) = cpu {
@@ -457,8 +594,18 @@ fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>
     // Not `-C incremental`: rustc's incremental mode partitions and inlines differently (with one codegen unit
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
-    let envs = [(INSTANCES_VAR, instance_file(out, shard)), (CALL_ROWS_VAR, call_rows_file(out, shard))];
-    Shard { cpu, family, args, envs, weight, stem: out.join(format!("rows_{name}_{shard}")) }
+    let envs = [
+        (INSTANCES_VAR, instance_file(out, shard)),
+        (CALL_ROWS_VAR, call_rows_file(out, shard)),
+    ];
+    Shard {
+        cpu,
+        family,
+        args,
+        envs,
+        weight,
+        stem: out.join(format!("rows_{name}_{shard}")),
+    }
 }
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).
@@ -471,7 +618,12 @@ const V3_VAR: &str = "QUENCH_STENCILS_V3";
 /// `<target>/[<triple>/]<profile>/build/<package>/out`.
 fn builds_v3(out: &Path) -> bool {
     println!("cargo::rerun-if-env-changed={V3_VAR}");
-    let profile = out.ancestors().nth(PROFILE_ANCESTOR).and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or_default();
+    let profile = out
+        .ancestors()
+        .nth(PROFILE_ANCESTOR)
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
     profile == "release" || !env::var(V3_VAR).unwrap_or_default().is_empty()
 }
 

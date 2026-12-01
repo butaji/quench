@@ -72,10 +72,18 @@ impl Vm {
     /// entered, no scope ever declared the name dynamically (`note_dynamic_scope_name`), and
     /// the layers of the search hold nothing of it (`resolve_name_source`). The name is then
     /// recorded as depending on it, which a dynamic declaration of it retires.
-    fn name_lands_on_global_object(&mut self, p: &ResidualProgram, owner: VarOwner, atom: Atom) -> bool {
+    fn name_lands_on_global_object(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+    ) -> bool {
         let lands = !self.with_scope_entered
             && !self.scope_names.declared(atom)
-            && matches!(self.resolve_name_source(p, owner, atom), NameLocation::Global);
+            && matches!(
+                self.resolve_name_source(p, owner, atom),
+                NameLocation::Global
+            );
         if lands {
             self.scope_names.landed.insert_growing(atom as usize);
         }
@@ -99,15 +107,31 @@ impl Vm {
     /// global read if the name lands on the global object, else it exits. A probe left at
     /// another instruction is dropped, its record probing again.
     pub(super) fn settle_name_probe(&mut self, p: &ResidualProgram, atom: Atom) {
-        let Some(probe) = self.scope_names.probe.take() else { return };
-        let Some(frame) = self.frames.last() else { return };
-        let Some(pc) = frame.binding_site_pc.and_then(|resume| resume.checked_sub(1)) else { return };
-        if probe != (NameProbe { program: frame.program, function: frame.function, pc }) {
+        let Some(probe) = self.scope_names.probe.take() else {
+            return;
+        };
+        let Some(frame) = self.frames.last() else {
+            return;
+        };
+        let Some(pc) = frame
+            .binding_site_pc
+            .and_then(|resume| resume.checked_sub(1))
+        else {
+            return;
+        };
+        if probe
+            != (NameProbe {
+                program: frame.program,
+                function: frame.function,
+                pc,
+            })
+        {
             return;
         }
         let function = p.function(frame.function as usize);
         let op = function.widened(function.code[pc as usize]).op();
-        let lands = self.name_lands_on_global_object(p, VarOwner::Frame(self.frames.len() - 1), atom);
+        let lands =
+            self.name_lands_on_global_object(p, VarOwner::Frame(self.frames.len() - 1), atom);
         if let Some(view) = self
             .programs
             .views_in_lane(probe.program)
@@ -124,10 +148,23 @@ impl Vm {
     /// searches before the global object binds the name. `None`, before any effect, where one
     /// does (a named binding of the activation or its closures, its own local, an outer static
     /// owner, an active global lexical binding) or the global read is not decided in place.
-    pub fn read_past_scopes(&mut self, p: &ResidualProgram, caller: &dyn CallerView, atom: Atom, site: u16) -> Option<Value> {
+    pub fn read_past_scopes(
+        &mut self,
+        p: &ResidualProgram,
+        caller: &dyn CallerView,
+        atom: Atom,
+        site: u16,
+    ) -> Option<Value> {
         // Once a `with` was entered, a scope the window does not hold may bind the name: the chain
         // eval code's environment captured (`captured_with_objects_for_function`).
-        if self.with_scope_entered || self.binds_before_global_object(p, &NameLookup::new(caller, atom), caller.function(), atom) {
+        if self.with_scope_entered
+            || self.binds_before_global_object(
+                p,
+                &NameLookup::new(caller, atom),
+                caller.function(),
+                atom,
+            )
+        {
             return None;
         }
         match self.global_name_read(p, atom, site) {
@@ -140,10 +177,18 @@ impl Vm {
     /// before the global object's, binds the name (`resolve_name_source`,
     /// `name_value_beyond_bindings`). Each answers as or before the realm's global lexical
     /// bindings, which `global_name_read` reads first, so the read past them is the general one.
-    fn binds_before_global_object(&self, p: &ResidualProgram, lookup: &NameLookup, function: u32, atom: Atom) -> bool {
+    fn binds_before_global_object(
+        &self,
+        p: &ResidualProgram,
+        lookup: &NameLookup,
+        function: u32,
+        atom: Atom,
+    ) -> bool {
         lookup.named(self).is_some()
             || self.function_environment_binding(p, function, atom)
-            || p.function(function as usize).global_lexical_atoms().contains(&atom)
+            || p.function(function as usize)
+                .global_lexical_atoms()
+                .contains(&atom)
             || self.root_local_var_binding(p, function, atom)
             || lookup.static_owner(self).is_some()
             || self.realm.global_lexical_bindings.contains_key(&atom)
@@ -151,7 +196,12 @@ impl Vm {
 
     /// Where a by-name read of `atom` in `owner`, the executing activation, lands once no `with`
     /// object holds it: the layers of the search in order, each of which only reads.
-    pub(super) fn resolve_name_source(&self, p: &ResidualProgram, owner: VarOwner, atom: Atom) -> NameLocation {
+    pub(super) fn resolve_name_source(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+    ) -> NameLocation {
         let internal = self.atom_class(atom).contains(AtomClass::INTERNAL);
         if !internal && let Some(location) = self.static_scope_name_location(p, owner, atom) {
             return location;
@@ -165,7 +215,8 @@ impl Vm {
         if let Some(binding) = lookup.named(self) {
             return NameLocation::Named(binding);
         }
-        if !internal && let Some(location) = self.location_beyond_bindings(p, owner, atom, &lookup) {
+        if !internal && let Some(location) = self.location_beyond_bindings(p, owner, atom, &lookup)
+        {
             return location;
         }
         NameLocation::Global
@@ -174,7 +225,12 @@ impl Vm {
     /// Where a by-name read of `atom` lands where names resolve statically: the global object
     /// when no global lexical declaration shadows it, else the realm's binding, which no layer
     /// searched before it can hold the name past.
-    fn static_scope_name_location(&self, p: &ResidualProgram, owner: VarOwner, atom: Atom) -> Option<NameLocation> {
+    fn static_scope_name_location(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+    ) -> Option<NameLocation> {
         if self.names_resolve_to_global_object(p, owner, atom) {
             return Some(NameLocation::Global);
         }
@@ -185,12 +241,20 @@ impl Vm {
 
     /// The location of the layers a by-name read of `atom` searches after the named bindings:
     /// the activation's own local, the realm's global lexical bindings and the outer static owner.
-    fn location_beyond_bindings(&self, p: &ResidualProgram, owner: VarOwner, atom: Atom, lookup: &NameLookup) -> Option<NameLocation> {
+    fn location_beyond_bindings(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        atom: Atom,
+        lookup: &NameLookup,
+    ) -> Option<NameLocation> {
         let view = self.owner_view(owner);
         let function = view.function();
         if (self.function_environment_binding(p, function, atom)
-                || p.function(function as usize).global_lexical_atoms().contains(&atom)
-                || self.root_local_var_binding(p, function, atom))
+            || p.function(function as usize)
+                .global_lexical_atoms()
+                .contains(&atom)
+            || self.root_local_var_binding(p, function, atom))
             && let Some(slot) = self.local_binding_slot(p, function, atom)
         {
             return Some(if view.owns_environment() {

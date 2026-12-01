@@ -105,6 +105,8 @@ pub(crate) fn trim_slack<T>(items: &mut Vec<T>) {
 
 /// The instructions a function compiled from `span` reserves before it emits any.
 pub(crate) fn code_capacity_hint(span: Option<SourceSpan>) -> usize {
-    span.map_or(0, |span| (span.end.saturating_sub(span.start) / SOURCE_BYTES_PER_INSTRUCTION) as usize)
-        .min(MAX_RESERVED_INSTRUCTIONS)
+    span.map_or(0, |span| {
+        (span.end.saturating_sub(span.start) / SOURCE_BYTES_PER_INSTRUCTION) as usize
+    })
+    .min(MAX_RESERVED_INSTRUCTIONS)
 }

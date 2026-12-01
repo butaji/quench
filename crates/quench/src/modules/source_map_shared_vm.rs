@@ -2,7 +2,7 @@
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
 use super::util_shared_vm::validate_boolean;
-use crate::host::shared_vm::{commonjs, marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
 use crate::modules::js::{Context, arg, define, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::cell::Cell;
@@ -32,15 +32,27 @@ pub(crate) fn support(c: &mut Context<'_>) -> Support {
     if let Some(support) = SUPPORT.get() {
         return support;
     }
-    let enabled = node_state(c).borrow().cli_options.enabled("--enable-source-maps");
-    let support = Support { enabled, node_modules: enabled, generated_code: enabled };
+    let enabled = node_state(c)
+        .borrow()
+        .cli_options
+        .enabled("--enable-source-maps");
+    let support = Support {
+        enabled,
+        node_modules: enabled,
+        generated_code: enabled,
+    };
     SUPPORT.set(Some(support));
     support
 }
 
 pub(crate) fn set_support(c: &mut Context<'_>, support: Support) {
     SUPPORT.set(Some(support));
-    if let Some(cell) = node_state(c).borrow().builtin_cache.get(SUPPORT_OBJECT).copied() {
+    if let Some(cell) = node_state(c)
+        .borrow()
+        .builtin_cache
+        .get(SUPPORT_OBJECT)
+        .copied()
+    {
         let undefined = c.undefined();
         let key = c.string_rooted("0");
         let _ = c.set_property_rooted(cell, key, undefined, cell);
@@ -48,7 +60,11 @@ pub(crate) fn set_support(c: &mut Context<'_>, support: Support) {
 }
 
 /// `module.getSourceMapsSupport()`: a frozen `{ enabled, nodeModules, generatedCode }`.
-pub(crate) fn get_support(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_support(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let cell = commonjs::cached_native_binding(c, SUPPORT_OBJECT, |c| c.array_rooted(&[]))?;
     let memoized = get(c, cell, "0")?;
     if !is_undefined(c, memoized) {
@@ -67,7 +83,11 @@ pub(crate) fn get_support(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
     c.prevent_extensions_rooted(object)?;
     for name in ["enabled", "nodeModules", "generatedCode"] {
         let key = c.string_rooted(name);
-        let fields = DescriptorFields { writable: Some(false), configurable: Some(false), ..DescriptorFields::default() };
+        let fields = DescriptorFields {
+            writable: Some(false),
+            configurable: Some(false),
+            ..DescriptorFields::default()
+        };
         c.define_property_fields_rooted(object, key, fields)?;
     }
     define(c, cell, "0", object)?;
@@ -75,7 +95,11 @@ pub(crate) fn get_support(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
 }
 
 /// `module.setSourceMapsSupport(enabled[, { nodeModules, generatedCode }])`.
-pub(crate) fn set_support_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn set_support_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let enabled = arg(c, args, 0);
     let enabled = validate_boolean(c, enabled, "enabled")?;
     let options = arg(c, args, 1);
@@ -89,33 +113,58 @@ pub(crate) fn set_support_operation(c: &mut Context<'_>, _: RootId, args: &[Root
             }
         }
     }
-    set_support(c, Support { enabled, node_modules: switches[0], generated_code: switches[1] });
+    set_support(
+        c,
+        Support {
+            enabled,
+            node_modules: switches[0],
+            generated_code: switches[1],
+        },
+    );
     Ok(c.undefined())
 }
 
 /// The support functions `node:module` and `internal/source_map/source_map_cache` export.
 const SUPPORT_FUNCTIONS: [(&str, MarkedOperation); 3] = [
     ("findSourceMap", marked_operation!("sourceMapFind")),
-    ("getSourceMapsSupport", marked_operation!("sourceMapsSupportGet")),
-    ("setSourceMapsSupport", marked_operation!("sourceMapsSupportSet")),
+    (
+        "getSourceMapsSupport",
+        marked_operation!("sourceMapsSupportGet"),
+    ),
+    (
+        "setSourceMapsSupport",
+        marked_operation!("sourceMapsSupportSet"),
+    ),
 ];
 
 /// Defines `findSourceMap`, `getSourceMapsSupport`, `setSourceMapsSupport` and, for
 /// `node:module`, `SourceMap` on `target`.
-pub(crate) fn install(c: &mut Context<'_>, target: RootId, with_class: bool) -> Result<(), RootedError> {
+pub(crate) fn install(
+    c: &mut Context<'_>,
+    target: RootId,
+    with_class: bool,
+) -> Result<(), RootedError> {
     functions(c, target, &SUPPORT_FUNCTIONS)?;
     if with_class {
         // The class is built on its first read: `module` holds it, and nearly no run reads it, while building it
         // was about 207K instructions of every start-up's 11.6M (hello.js, x86_64, 2026-11-26).
         let data = c.record_rooted(false, &["target"], &[target])?;
-        let initializer = c.host_function_named_with_data(marked_operation!("sourceMapClassExport").id(), "", data)?;
+        let initializer = c.host_function_named_with_data(
+            marked_operation!("sourceMapClassExport").id(),
+            "",
+            data,
+        )?;
         c.define_lazy_data_properties_rooted(target, &["SourceMap"], true, initializer)?;
     }
     Ok(())
 }
 
 /// The lazy `SourceMap` export's initializer (`install`): builds the class and puts it on its holder.
-pub(crate) fn class_export(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn class_export(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let target = get(c, data, "target")?;
     let class = source_map_class(c)?;
@@ -182,7 +231,12 @@ fn source_map_data(module_url: &url::Url, url: &str) -> Option<String> {
             }
             let text = if format.split(';').next_back() == Some("base64") {
                 use base64::Engine;
-                String::from_utf8(base64::engine::general_purpose::STANDARD.decode(data).ok()?).ok()?
+                String::from_utf8(
+                    base64::engine::general_purpose::STANDARD
+                        .decode(data)
+                        .ok()?,
+                )
+                .ok()?
             } else {
                 data.to_owned()
             };
@@ -194,13 +248,20 @@ fn source_map_data(module_url: &url::Url, url: &str) -> Option<String> {
             serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?
         }
     };
-    let root = map.get("sourceRoot").and_then(|root| root.as_str()).unwrap_or_default().to_owned();
+    let root = map
+        .get("sourceRoot")
+        .and_then(|root| root.as_str())
+        .unwrap_or_default()
+        .to_owned();
     let sources = map.get_mut("sources")?.as_array_mut()?;
     for source in sources.iter_mut() {
         let relative = format!("{root}{}", source.as_str()?);
         *source = serde_json::Value::String(module_url.join(&relative).ok()?.to_string());
     }
-    map.as_object_mut()?.insert("sourceRoot".into(), serde_json::Value::String(String::new()));
+    map.as_object_mut()?.insert(
+        "sourceRoot".into(),
+        serde_json::Value::String(String::new()),
+    );
     serde_json::to_string(&map).ok()
 }
 
@@ -210,7 +271,11 @@ fn under_node_modules(url: &str) -> bool {
 
 /// Node's `maybeCacheSourceMap` for a CommonJS module compiled from `source`: with source
 /// maps enabled, records the map its magic comment names under the module's URL.
-pub(crate) fn maybe_cache(c: &mut Context<'_>, filename: &std::path::Path, source: &str) -> Result<(), RootedError> {
+pub(crate) fn maybe_cache(
+    c: &mut Context<'_>,
+    filename: &std::path::Path,
+    source: &str,
+) -> Result<(), RootedError> {
     let support = support(c);
     if !support.enabled {
         return Ok(());
@@ -225,7 +290,10 @@ pub(crate) fn maybe_cache(c: &mut Context<'_>, filename: &std::path::Path, sourc
         return Ok(());
     };
     let entry = c.null_object_rooted()?;
-    let lengths = line_lengths(source).into_iter().map(|length| c.number(length)).collect::<Vec<_>>();
+    let lengths = line_lengths(source)
+        .into_iter()
+        .map(|length| c.number(length))
+        .collect::<Vec<_>>();
     let lengths = c.array_rooted(&lengths)?;
     define(c, entry, "lineLengths", lengths)?;
     let data = match source_map_data(&module_url, map_url) {
@@ -239,7 +307,11 @@ pub(crate) fn maybe_cache(c: &mut Context<'_>, filename: &std::path::Path, sourc
 
 /// `module.findSourceMap(path)`: the `SourceMap` of the loaded module at `path` (a path or
 /// URL), made on first request.
-pub(crate) fn find_source_map(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn find_source_map(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let path = arg(c, args, 0);
     let Some(path) = c.string_text(path)? else {
@@ -280,9 +352,15 @@ pub(crate) fn find_source_map(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 /// `module.SourceMap`.
 pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     commonjs::cached_native_binding(c, "\0native:SourceMap", |c| {
-        let class = c.host_constructor_named(crate::host::shared_vm::operation!("sourceMapConstruct"), "SourceMap")?;
+        let class = c.host_constructor_named(
+            crate::host::shared_vm::operation!("sourceMapConstruct"),
+            "SourceMap",
+        )?;
         let prototype = get(c, class, "prototype")?;
-        for (name, operation) in [("payload", marked_operation!("sourceMapPayload")), ("lineLengths", marked_operation!("sourceMapLineLengths"))] {
+        for (name, operation) in [
+            ("payload", marked_operation!("sourceMapPayload")),
+            ("lineLengths", marked_operation!("sourceMapLineLengths")),
+        ] {
             let getter = c.host_function_named(operation.id(), &format!("get {name}"))?;
             let key = c.string_rooted(name);
             let undefined = c.undefined();
@@ -295,7 +373,14 @@ pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedErro
             };
             c.define_property_fields_rooted(prototype, key, fields)?;
         }
-        methods(c, prototype, &[("findEntry", marked_operation!("sourceMapFindEntry")), ("findOrigin", marked_operation!("sourceMapFindOrigin"))])?;
+        methods(
+            c,
+            prototype,
+            &[
+                ("findEntry", marked_operation!("sourceMapFindEntry")),
+                ("findOrigin", marked_operation!("sourceMapFindOrigin")),
+            ],
+        )?;
         Ok(class)
     })
 }
@@ -327,7 +412,8 @@ struct Mapping {
 const VLQ_BASE_SHIFT: u32 = 5;
 const VLQ_BASE_MASK: i32 = (1 << VLQ_BASE_SHIFT) - 1;
 const VLQ_CONTINUATION_BIT: i32 = 1 << VLQ_BASE_SHIFT;
-const BASE64_DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE64_DIGITS: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Node's `StringCharIterator` over a mappings string's UTF-16 units.
 struct Units<'a> {
@@ -357,7 +443,11 @@ impl Units<'_> {
         loop {
             let digit = self
                 .next()
-                .and_then(|unit| BASE64_DIGITS.iter().position(|digit| u16::from(*digit) == unit))
+                .and_then(|unit| {
+                    BASE64_DIGITS
+                        .iter()
+                        .position(|digit| u16::from(*digit) == unit)
+                })
                 .map_or(0, |digit| digit as i32);
             result += f64::from((digit & VLQ_BASE_MASK).wrapping_shl(shift));
             shift += VLQ_BASE_SHIFT;
@@ -376,16 +466,32 @@ impl Units<'_> {
 }
 
 /// Node's `#parseMap(map, line, column)`, appending to `mappings`.
-fn parse_map(c: &mut Context<'_>, map: RootId, mut line: f64, mut column: f64, mappings: &mut Vec<Mapping>) -> Result<(), RootedError> {
+fn parse_map(
+    c: &mut Context<'_>,
+    map: RootId,
+    mut line: f64,
+    mut column: f64,
+    mappings: &mut Vec<Mapping>,
+) -> Result<(), RootedError> {
     let sources = get(c, map, "sources")?;
     let sources = c.array_like_values_rooted(sources)?;
     let names = get(c, map, "names")?;
     let text = get(c, map, "mappings")?;
     let units = c.to_string_code_units(text)?;
-    let mut units = Units { units: &units, position: 0 };
+    let mut units = Units {
+        units: &units,
+        position: 0,
+    };
     let undefined = c.undefined();
-    let source_at = |index: f64| if index >= 0.0 { sources.get(index as usize).copied() } else { None };
-    let (mut source_index, mut source_line, mut source_column, mut name_index) = (0.0, 0.0, 0.0, 0.0);
+    let source_at = |index: f64| {
+        if index >= 0.0 {
+            sources.get(index as usize).copied()
+        } else {
+            None
+        }
+    };
+    let (mut source_index, mut source_line, mut source_column, mut name_index) =
+        (0.0, 0.0, 0.0, 0.0);
     let mut source = source_at(source_index).unwrap_or(undefined);
     loop {
         if units.peek() == Some(u16::from(b',')) {
@@ -402,7 +508,11 @@ fn parse_map(c: &mut Context<'_>, map: RootId, mut line: f64, mut column: f64, m
         }
         column += units.vlq();
         if units.separator() {
-            mappings.push(Mapping { line, column, origin: None });
+            mappings.push(Mapping {
+                line,
+                column,
+                origin: None,
+            });
             continue;
         }
         let source_delta = units.vlq();
@@ -422,20 +532,33 @@ fn parse_map(c: &mut Context<'_>, map: RootId, mut line: f64, mut column: f64, m
         }
         let original_line = c.number(source_line);
         let original_column = c.number(source_column);
-        mappings.push(Mapping { line, column, origin: Some([source, original_line, original_column, name]) });
+        mappings.push(Mapping {
+            line,
+            column,
+            origin: Some([source, original_line, original_column, name]),
+        });
     }
     Ok(())
 }
 
 /// `new SourceMap(payload[, { lineLengths }])`.
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     if c.new_target_rooted().is_none() {
-        let error = c.type_error_rooted("Class constructor SourceMap cannot be invoked without 'new'")?;
+        let error =
+            c.type_error_rooted("Class constructor SourceMap cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
     let payload = arg(c, args, 0);
     let options = arg(c, args, 1);
-    let line_lengths = if is_undefined(c, options) { c.undefined() } else { get(c, options, "lineLengths")? };
+    let line_lengths = if is_undefined(c, options) {
+        c.undefined()
+    } else {
+        get(c, options, "lineLengths")?
+    };
     let payload = clone_payload(c, payload)?;
     let mut mappings = Vec::new();
     let sections = get(c, payload, "sections")?;
@@ -452,13 +575,19 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     } else {
         parse_map(c, payload, 0.0, 0.0, &mut mappings)?;
     }
-    mappings.sort_by(|left, right| left.line.total_cmp(&right.line).then(left.column.total_cmp(&right.column)));
+    mappings.sort_by(|left, right| {
+        left.line
+            .total_cmp(&right.line)
+            .then(left.column.total_cmp(&right.column))
+    });
     let mut entries = Vec::with_capacity(mappings.len());
     for mapping in mappings {
         let line = c.number(mapping.line);
         let column = c.number(mapping.column);
         let entry = match mapping.origin {
-            Some([source, original_line, original_column, name]) => c.array_rooted(&[line, column, source, original_line, original_column, name])?,
+            Some([source, original_line, original_column, name]) => {
+                c.array_rooted(&[line, column, source, original_line, original_column, name])?
+            }
             None => c.array_rooted(&[line, column])?,
         };
         entries.push(entry);
@@ -482,12 +611,20 @@ fn slot(c: &mut Context<'_>, this: RootId, name: &str) -> Result<RootId, RootedE
     }
 }
 
-pub(crate) fn payload(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn payload(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let payload = slot(c, this, PAYLOAD_SLOT)?;
     clone_payload(c, payload)
 }
 
-pub(crate) fn line_lengths_getter(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn line_lengths_getter(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let lengths = slot(c, this, LINE_LENGTHS_SLOT)?;
     if is_undefined(c, lengths) {
         return Ok(lengths);
@@ -497,11 +634,23 @@ pub(crate) fn line_lengths_getter(c: &mut Context<'_>, this: RootId, _: &[RootId
 }
 
 /// The fields of a mapping entry, in Node's order.
-const ENTRY_FIELDS: [&str; 6] = ["generatedLine", "generatedColumn", "originalSource", "originalLine", "originalColumn", "name"];
+const ENTRY_FIELDS: [&str; 6] = [
+    "generatedLine",
+    "generatedColumn",
+    "originalSource",
+    "originalLine",
+    "originalColumn",
+    "name",
+];
 
 /// The entry at or before generated `(line, column)`, by binary search over the sorted
 /// mappings, or `None` before the first.
-fn entry_at(c: &mut Context<'_>, this: RootId, line: f64, column: f64) -> Result<Option<RootId>, RootedError> {
+fn entry_at(
+    c: &mut Context<'_>,
+    this: RootId,
+    line: f64,
+    column: f64,
+) -> Result<Option<RootId>, RootedError> {
     let mappings = slot(c, this, MAPPINGS_SLOT)?;
     let mappings = c.array_like_values_rooted(mappings)?;
     let position = |c: &mut Context<'_>, entry: RootId| -> Result<(f64, f64), RootedError> {
@@ -509,7 +658,9 @@ fn entry_at(c: &mut Context<'_>, this: RootId, line: f64, column: f64) -> Result
         let column = get(c, entry, "1")?;
         Ok((c.to_number(line)?, c.to_number(column)?))
     };
-    let before = |(entry_line, entry_column): (f64, f64)| line < entry_line || (line == entry_line && column < entry_column);
+    let before = |(entry_line, entry_column): (f64, f64)| {
+        line < entry_line || (line == entry_line && column < entry_column)
+    };
     let (mut first, mut count) = (0, mappings.len());
     while count > 1 {
         let step = count >> 1;
@@ -535,7 +686,11 @@ fn entry_field(c: &mut Context<'_>, entry: RootId, index: usize) -> Result<RootI
 }
 
 /// `findEntry(lineOffset, columnOffset)`, zero-based.
-pub(crate) fn find_entry(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn find_entry(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let line = arg(c, args, 0);
     let line = c.to_number(line)?;
     let column = arg(c, args, 1);
@@ -552,7 +707,11 @@ pub(crate) fn find_entry(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 
 /// `findOrigin(lineNumber, columnNumber)`, one-based: the original position, offset from
 /// the entry's as the request is from the entry's generated position.
-pub(crate) fn find_origin(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn find_origin(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let line = arg(c, args, 0);
     let line = c.to_number(line)?;
     let column = arg(c, args, 1);
@@ -565,13 +724,34 @@ pub(crate) fn find_origin(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     for index in 0..ENTRY_FIELDS.len() {
         fields.push(entry_field(c, entry, index)?);
     }
-    if fields[..ENTRY_FIELDS.len() - 1].iter().any(|value| is_undefined(c, *value)) {
+    if fields[..ENTRY_FIELDS.len() - 1]
+        .iter()
+        .any(|value| is_undefined(c, *value))
+    {
         return Ok(result);
     }
-    let [generated_line, generated_column, source, original_line, original_column, name] = fields[..] else {
+    let [
+        generated_line,
+        generated_column,
+        source,
+        original_line,
+        original_column,
+        name,
+    ] = fields[..]
+    else {
         return Ok(result);
     };
-    let numbers = [generated_line, generated_column, original_line, original_column].map(|value| c.rooted_value(value).and_then(|value| value.as_number()).unwrap_or(f64::NAN));
+    let numbers = [
+        generated_line,
+        generated_column,
+        original_line,
+        original_column,
+    ]
+    .map(|value| {
+        c.rooted_value(value)
+            .and_then(|value| value.as_number())
+            .unwrap_or(f64::NAN)
+    });
     define(c, result, "name", name)?;
     define(c, result, "fileName", source)?;
     let line = c.number(numbers[2] + (line - numbers[0]));

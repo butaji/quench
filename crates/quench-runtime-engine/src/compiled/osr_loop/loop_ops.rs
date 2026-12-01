@@ -39,20 +39,24 @@ pub(crate) const FIELD_STORE_WORDS: usize = 1;
 /// The heap views native reads use (`LoopEntry::push_native_heap`): the object records'
 /// base, the property values' base and count, and the array records' base.
 pub(crate) const NATIVE_HEAP_WORDS: usize = 4;
-pub(crate) const ENTRY_WORDS: usize =
-    ENTRY_CAPTURES
-        + MAX_REGION_CAPTURES
-        + ARRAY_WORDS * MAX_REGION_ARRAYS
-        + MAX_REGION_FIELDS
-        + FIELD_STORE_WORDS * MAX_REGION_FIELD_STORES
-        + NATIVE_HEAP_WORDS;
+pub(crate) const ENTRY_WORDS: usize = ENTRY_CAPTURES
+    + MAX_REGION_CAPTURES
+    + ARRAY_WORDS * MAX_REGION_ARRAYS
+    + MAX_REGION_FIELDS
+    + FIELD_STORE_WORDS * MAX_REGION_FIELD_STORES
+    + NATIVE_HEAP_WORDS;
 
 impl LoopEntry {
     pub(crate) fn new() -> Self {
         let mut words = [std::mem::MaybeUninit::uninit(); ENTRY_WORDS];
         // The backward-edge budget is the one leading word native code reads before any push.
         words[ENTRY_BACKEDGE_COUNT].write(BACKEDGE_BUDGET as u64);
-        Self { words, length: ENTRY_CAPTURES, scratch: [std::mem::MaybeUninit::uninit(); MAX_REGION_REGISTERS], primed: BACKEDGE_BUDGET }
+        Self {
+            words,
+            length: ENTRY_CAPTURES,
+            scratch: [std::mem::MaybeUninit::uninit(); MAX_REGION_REGISTERS],
+            primed: BACKEDGE_BUDGET,
+        }
     }
 
     /// Number of taken executions of this region's backward edge in the most recent run: the budget the word was
@@ -67,7 +71,9 @@ impl LoopEntry {
     /// primed with it, and the stencil edge that debits it to zero leaves at the jump, so a loop due to move to u-jit
     /// leaves its stencil code mid-run. Never above `BACKEDGE_BUDGET`, the run's own bound.
     pub(crate) fn set_backedge_budget(&mut self, budget: u64) {
-        self.primed = i64::try_from(budget).unwrap_or(BACKEDGE_BUDGET).clamp(1, BACKEDGE_BUDGET);
+        self.primed = i64::try_from(budget)
+            .unwrap_or(BACKEDGE_BUDGET)
+            .clamp(1, BACKEDGE_BUDGET);
         self.words[ENTRY_BACKEDGE_COUNT].write(self.primed as u64);
     }
 
@@ -98,7 +104,12 @@ impl LoopEntry {
 
     /// Arrays follow the fields, in the region's order. An array longer than
     /// `MAX_INDEXED_LENGTH` declines the entry.
-    pub(crate) fn push_array<T>(&mut self, elements: *mut T, length: usize, capacity: usize) -> Option<()> {
+    pub(crate) fn push_array<T>(
+        &mut self,
+        elements: *mut T,
+        length: usize,
+        capacity: usize,
+    ) -> Option<()> {
         (length <= MAX_INDEXED_LENGTH).then_some(())?;
         let end = self.length + ARRAY_WORDS;
         self.words[self.length..end].copy_from_slice(&[
@@ -109,7 +120,6 @@ impl LoopEntry {
         self.length = end;
         Some(())
     }
-
 
     /// A warmed own-data field slot guarded by the VM during entry setup.
     pub(crate) fn push_field_store(&mut self, slot: *mut Value) {
@@ -160,7 +170,9 @@ impl LoopEntry {
     /// The exit wrote the register back: it is live at the callee's PC the exit names.
     pub(crate) unsafe fn scratch_value(&self, inlining: &Inlining, register: Register) -> Value {
         // SAFETY: as the caller promises.
-        Value::from_bits(unsafe { self.scratch[usize::from(register - inlining.caller_registers)].assume_init() })
+        Value::from_bits(unsafe {
+            self.scratch[usize::from(register - inlining.caller_registers)].assume_init()
+        })
     }
 
     /// A field's value; a Number field's must be a Number.

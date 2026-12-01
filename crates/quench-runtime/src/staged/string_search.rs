@@ -8,11 +8,11 @@
 
 use std::ops::Range;
 
+use super::Stage;
+use super::spans::{UnitSpan, concrete_span};
 use crate::Value;
 use crate::heap::Native;
 use crate::vm::wtf16::Units;
-use super::Stage;
-use super::spans::{concrete_span, UnitSpan};
 
 /// The index of a word's sign bit, shifted down to read it.
 const STRING_SIGN_BIT_INDEX: u64 = 63;
@@ -36,7 +36,11 @@ pub(crate) fn search_default(native: Native, length: usize) -> f64 {
 /// `lastIndexOf`, where it is the end, as +Infinity is.
 pub(crate) fn clamped_position(native: Native, number: f64, length: usize) -> usize {
     if number.is_nan() {
-        return if native == Native::StringLastIndexOf { length } else { 0 };
+        return if native == Native::StringLastIndexOf {
+            length
+        } else {
+            0
+        };
     }
     number.trunc().max(0.0).min(length as f64) as usize
 }
@@ -57,8 +61,13 @@ pub enum SearchMethod {
 /// `lastIndexOf` backward from `position`, `startsWith` compares the affix at `position` and
 /// `endsWith` the one ending there, each where the needle fits.
 #[inline(always)]
-pub fn search_row<S: Stage>(stage: &mut S, method: SearchMethod, text: UnitSpan<S::Word>, needle: UnitSpan<S::Word>,
-    position: S::Word) -> S::Word {
+pub fn search_row<S: Stage>(
+    stage: &mut S,
+    method: SearchMethod,
+    text: UnitSpan<S::Word>,
+    needle: UnitSpan<S::Word>,
+    position: S::Word,
+) -> S::Word {
     let (one, none) = (stage.constant(1), stage.constant(0));
     match method {
         SearchMethod::IndexOf => stage.find_span(text, needle, position).1,
@@ -70,21 +79,33 @@ pub fn search_row<S: Stage>(stage: &mut S, method: SearchMethod, text: UnitSpan<
         SearchMethod::StartsWith => {
             let left = stage.sub(text.length, position);
             let short = stage.ult(left, needle.length);
-            let word = stage.choose(short, #[inline(always)] |stage| stage.constant(0), #[inline(always)] |stage| {
-                let same = stage.span_equal_at(text, needle, position);
-                let (one, none) = (stage.constant(1), stage.constant(0));
-                stage.select(same, one, none)
-            });
+            let word = stage.choose(
+                short,
+                #[inline(always)]
+                |stage| stage.constant(0),
+                #[inline(always)]
+                |stage| {
+                    let same = stage.span_equal_at(text, needle, position);
+                    let (one, none) = (stage.constant(1), stage.constant(0));
+                    stage.select(same, one, none)
+                },
+            );
             word
         }
         SearchMethod::EndsWith => {
             let short = stage.ult(position, needle.length);
-            stage.choose(short, #[inline(always)] |stage| stage.constant(0), #[inline(always)] |stage| {
-                let start = stage.sub(position, needle.length);
-                let same = stage.span_equal_at(text, needle, start);
-                let (one, none) = (stage.constant(1), stage.constant(0));
-                stage.select(same, one, none)
-            })
+            stage.choose(
+                short,
+                #[inline(always)]
+                |stage| stage.constant(0),
+                #[inline(always)]
+                |stage| {
+                    let start = stage.sub(position, needle.length);
+                    let same = stage.span_equal_at(text, needle, start);
+                    let (one, none) = (stage.constant(1), stage.constant(0));
+                    stage.select(same, one, none)
+                },
+            )
         }
     }
 }
@@ -101,9 +122,17 @@ pub(crate) fn search(native: Native, text: Units<'_>, needle: Units<'_>, positio
         _ => SearchMethod::EndsWith,
     };
     let mut stage = super::Concrete::new(std::ptr::null());
-    let word = search_row(&mut stage, method, concrete_span(text), concrete_span(needle), position as u64);
+    let word = search_row(
+        &mut stage,
+        method,
+        concrete_span(text),
+        concrete_span(needle),
+        position as u64,
+    );
     match method {
-        SearchMethod::IndexOf | SearchMethod::LastIndexOf => index_value((word != u64::MAX).then_some(word as usize)),
+        SearchMethod::IndexOf | SearchMethod::LastIndexOf => {
+            index_value((word != u64::MAX).then_some(word as usize))
+        }
         _ => Value::boolean(word != 0),
     }
 }
@@ -139,7 +168,12 @@ fn min_word<S: Stage>(stage: &mut S, a: S::Word, b: S::Word) -> S::Word {
 /// (`strings::relative_index_row`, which counts a negative one back from the end where `from_end`:
 /// `slice`, `substr`'s start), below zero the start (`substring`), past the length the length.
 #[inline(always)]
-pub fn clamped_index<S: Stage>(stage: &mut S, length: S::Word, bound: S::Word, from_end: bool) -> S::Word {
+pub fn clamped_index<S: Stage>(
+    stage: &mut S,
+    length: S::Word,
+    bound: S::Word,
+    from_end: bool,
+) -> S::Word {
     let (_, position) = super::strings::relative_index_row(stage, bound, length, from_end);
     let below = negative(stage, position);
     let zero = stage.constant(0);
@@ -153,7 +187,13 @@ pub fn clamped_index<S: Stage>(stage: &mut S, length: S::Word, bound: S::Word, f
 /// `start` (negative counts from the end) and, in `end`, a count (`SUBSTR_REST` for every unit
 /// from the start). The one body of the three for every tier.
 #[inline(always)]
-pub fn cut_row<S: Stage>(stage: &mut S, method: CutMethod, length: S::Word, start: S::Word, end: S::Word) -> (S::Word, S::Word) {
+pub fn cut_row<S: Stage>(
+    stage: &mut S,
+    method: CutMethod,
+    length: S::Word,
+    start: S::Word,
+    end: S::Word,
+) -> (S::Word, S::Word) {
     match method {
         CutMethod::Substr => {
             let start = clamped_index(stage, length, start, true);
@@ -174,7 +214,10 @@ pub fn cut_row<S: Stage>(stage: &mut S, method: CutMethod, length: S::Word, star
             let start = clamped_index(stage, length, start, false);
             let end = clamped_index(stage, length, end, false);
             let swapped = stage.ult(end, start);
-            (stage.select(swapped, end, start), stage.select(swapped, start, end))
+            (
+                stage.select(swapped, end, start),
+                stage.select(swapped, start, end),
+            )
         }
     }
 }

@@ -58,7 +58,17 @@ impl Clone for NativeView {
 
 impl NativeView {
     fn unpublished(kind: u8) -> Self {
-        Self { head: NativeViewHead { data: 0, stamp: u64::MAX, length: 0, kind, detached: 1, unshared: 0, home: std::ptr::null_mut() } }
+        Self {
+            head: NativeViewHead {
+                data: 0,
+                stamp: u64::MAX,
+                length: 0,
+                kind,
+                detached: 1,
+                unshared: 0,
+                home: std::ptr::null_mut(),
+            },
+        }
     }
 
     /// Publishes the view's elements: `length` of them from `data`, over bytes `unshared` or not.
@@ -139,7 +149,9 @@ impl TypedViewTable {
     /// Names the record `view` of the typed array in legacy slot `slot`.
     pub(super) fn register(&mut self, slot: u32, view: &mut NativeView) {
         let page = slot as usize >> PAGE_SHIFT;
-        if self.directory.is_empty() { self.directory = vec![0_usize; DIRECTORY_PAGES].into_boxed_slice(); }
+        if self.directory.is_empty() {
+            self.directory = vec![0_usize; DIRECTORY_PAGES].into_boxed_slice();
+        }
         while self.pages.len() <= page {
             let mut entries = vec![0_usize; PAGE_ENTRIES].into_boxed_slice();
             self.directory[self.pages.len()] = entries.as_mut_ptr().addr();
@@ -175,12 +187,24 @@ pub const NATIVE_TYPED_ARRAY_LAYOUT: NativeTypedArrayLayout = NativeTypedArrayLa
     entry_size: std::mem::size_of::<usize>(),
     page_shift: PAGE_SHIFT,
     page_mask: PAGE_ENTRIES - 1,
-    kind_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, kind),
-    detached_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, detached),
-    unshared_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, unshared),
-    data_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, data),
-    length_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, length),
-    stamp_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, stamp),
+    kind_offset: super::cell::NATIVE_VIEW_OFFSET
+        + std::mem::offset_of!(NativeView, head)
+        + std::mem::offset_of!(NativeViewHead, kind),
+    detached_offset: super::cell::NATIVE_VIEW_OFFSET
+        + std::mem::offset_of!(NativeView, head)
+        + std::mem::offset_of!(NativeViewHead, detached),
+    unshared_offset: super::cell::NATIVE_VIEW_OFFSET
+        + std::mem::offset_of!(NativeView, head)
+        + std::mem::offset_of!(NativeViewHead, unshared),
+    data_offset: super::cell::NATIVE_VIEW_OFFSET
+        + std::mem::offset_of!(NativeView, head)
+        + std::mem::offset_of!(NativeViewHead, data),
+    length_offset: super::cell::NATIVE_VIEW_OFFSET
+        + std::mem::offset_of!(NativeView, head)
+        + std::mem::offset_of!(NativeViewHead, length),
+    stamp_offset: super::cell::NATIVE_VIEW_OFFSET
+        + std::mem::offset_of!(NativeView, head)
+        + std::mem::offset_of!(NativeViewHead, stamp),
 };
 
 #[cfg(test)]
@@ -196,13 +220,35 @@ mod tests {
         };
         let layout = NATIVE_TYPED_ARRAY_LAYOUT;
         let at = |offset: usize| (std::ptr::from_ref(&record).addr() + offset) as *const u8;
-        assert_eq!(std::ptr::from_ref(&record.native).addr(), std::ptr::from_ref(&record).addr(), "the prefix is first");
-        assert_eq!(at(layout.kind_offset), std::ptr::from_ref(&record.native.kind));
-        assert_eq!(at(layout.detached_offset), std::ptr::from_ref(&record.native.detached));
-        assert_eq!(at(layout.unshared_offset), std::ptr::from_ref(&record.native.unshared));
-        assert_eq!(at(layout.data_offset), std::ptr::from_ref(&record.native.data).cast());
-        assert_eq!(at(layout.length_offset), std::ptr::from_ref(&record.native.length).cast());
-        assert_eq!(at(layout.stamp_offset), std::ptr::from_ref(&record.native.stamp).cast());
+        assert_eq!(
+            std::ptr::from_ref(&record.native).addr(),
+            std::ptr::from_ref(&record).addr(),
+            "the prefix is first"
+        );
+        assert_eq!(
+            at(layout.kind_offset),
+            std::ptr::from_ref(&record.native.kind)
+        );
+        assert_eq!(
+            at(layout.detached_offset),
+            std::ptr::from_ref(&record.native.detached)
+        );
+        assert_eq!(
+            at(layout.unshared_offset),
+            std::ptr::from_ref(&record.native.unshared)
+        );
+        assert_eq!(
+            at(layout.data_offset),
+            std::ptr::from_ref(&record.native.data).cast()
+        );
+        assert_eq!(
+            at(layout.length_offset),
+            std::ptr::from_ref(&record.native.length).cast()
+        );
+        assert_eq!(
+            at(layout.stamp_offset),
+            std::ptr::from_ref(&record.native.stamp).cast()
+        );
     }
 
     #[test]
@@ -213,7 +259,11 @@ mod tests {
         let slot = PAGE_ENTRIES as u32 + 7;
         table.register(slot, &mut view);
         assert_eq!(table.directory().1, 2, "the pages up to the slot's");
-        let entry = || unsafe { (table.directory().0.add(1).read() as *const usize).add(7).read() };
+        let entry = || unsafe {
+            (table.directory().0.add(1).read() as *const usize)
+                .add(7)
+                .read()
+        };
         assert_eq!(entry(), std::ptr::from_ref(&*view).addr());
         assert_eq!(view.kind(), TypedArrayKind::Float64);
         let copy = view.clone();
@@ -229,7 +279,10 @@ mod tests {
         let mut view = NativeView::default();
         assert_eq!(view.detached, 1, "a new view is unpublished");
         view.publish(bytes.as_mut_ptr(), 2, true);
-        assert_eq!((view.detached, view.unshared, view.length, view.data), (0, 1, 2, bytes.as_ptr().addr()));
+        assert_eq!(
+            (view.detached, view.unshared, view.length, view.data),
+            (0, 1, 2, bytes.as_ptr().addr())
+        );
         assert_eq!(view.stamp, buffer_relocations());
         view.retract();
         assert_eq!(view.detached, 1);

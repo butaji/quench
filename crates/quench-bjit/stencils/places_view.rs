@@ -16,14 +16,17 @@
 use crate::bytecode::{Operand, Register};
 use crate::heap_rows::{stage_site, word_at};
 use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKind};
-use crate::typed_ir::{Representation, Type};
 use crate::places::Places;
 use crate::stage::StencilStage;
 use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
+use crate::staged::{
+    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalFrame, NumericFrame, PropertyFrame,
+    entry,
+};
 use crate::staged::{TypedViewFact, Viewed};
-use crate::staged::{CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalFrame, NumericFrame, PropertyFrame, entry};
+use crate::typed_ir::{Representation, Type};
 
 /// The hole holding the site table an element access reads its shape facts from (a dense access's
 /// stage; the entry rows' views are proved by the loop's entry, so they read no site table).
@@ -45,7 +48,11 @@ impl<'a> PlacesView<'a> {
     /// `ElementRead` or `ElementWrite` runs over (`step`), where the array is not read from its frame slot.
     #[inline(always)]
     pub(crate) fn new(places: &'a mut Places, array: Register, view: ElementView<u64>) -> Self {
-        Self { places, array, view }
+        Self {
+            places,
+            array,
+            view,
+        }
     }
 }
 
@@ -54,27 +61,45 @@ impl<'a> Frame<Concrete> for PlacesView<'a> {
     type Control = ();
 
     #[inline(always)]
-    fn fact(&self, register: Register) -> Representation { self.places.fact(register) }
+    fn fact(&self, register: Register) -> Representation {
+        self.places.fact(register)
+    }
 
     #[inline(always)]
-    fn register_type(&self, register: Register) -> Option<Type> { self.places.register_type(register) }
+    fn register_type(&self, register: Register) -> Option<Type> {
+        self.places.register_type(register)
+    }
 
     #[inline(always)]
-    fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 { self.places.read(stage, register) }
+    fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 {
+        self.places.read(stage, register)
+    }
 
     /// The array register answers 0: the entry row's array is not in its frame (see the module docs).
     #[inline(always)]
     fn tagged(&mut self, stage: &mut Concrete, register: Register) -> u64 {
-        if register == self.array { 0 } else { self.places.tagged(stage, register) }
+        if register == self.array {
+            0
+        } else {
+            self.places.tagged(stage, register)
+        }
     }
 
     #[inline(always)]
-    fn write(&mut self, stage: &mut Concrete, register: Register, value: u64, fact: Representation) {
+    fn write(
+        &mut self,
+        stage: &mut Concrete,
+        register: Register,
+        value: u64,
+        fact: Representation,
+    ) {
         self.places.write(stage, register, value, fact)
     }
 
     #[inline(always)]
-    fn this(&mut self, stage: &mut Concrete) -> u64 { self.places.this(stage) }
+    fn this(&mut self, stage: &mut Concrete) -> u64 {
+        self.places.this(stage)
+    }
 
     #[inline(always)]
     fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
@@ -82,47 +107,85 @@ impl<'a> Frame<Concrete> for PlacesView<'a> {
     }
 
     #[inline(always)]
-    fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) { self.places.constant(stage, constant) }
+    fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) {
+        self.places.constant(stage, constant)
+    }
 
     #[inline(always)]
-    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> { self.places.truthiness(stage, register) }
+    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
+        self.places.truthiness(stage, register)
+    }
 
     #[inline(always)]
-    fn branch(&mut self, stage: &mut Concrete, condition: bool) { self.places.branch(stage, condition) }
+    fn branch(&mut self, stage: &mut Concrete, condition: bool) {
+        self.places.branch(stage, condition)
+    }
 
     #[inline(always)]
-    fn jump(&mut self, stage: &mut Concrete) { self.places.jump(stage) }
+    fn jump(&mut self, stage: &mut Concrete) {
+        self.places.jump(stage)
+    }
 
     #[inline(always)]
-    fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) { self.places.boolean(stage, condition) }
+    fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) {
+        self.places.boolean(stage, condition)
+    }
 
     #[inline(always)]
-    fn load_local(&mut self, stage: &mut Concrete, slot: u16, miss: Option<()>) -> Option<(u64, Representation)> {
+    fn load_local(
+        &mut self,
+        stage: &mut Concrete,
+        slot: u16,
+        miss: Option<()>,
+    ) -> Option<(u64, Representation)> {
         self.places.load_local(stage, slot, miss)
     }
 
     #[inline(always)]
-    fn store_local(&mut self, stage: &mut Concrete, slot: u16, value: u64, miss: Option<()>) -> bool {
+    fn store_local(
+        &mut self,
+        stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        miss: Option<()>,
+    ) -> bool {
         self.places.store_local(stage, slot, value, miss)
     }
 
     #[inline(always)]
-    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> { self.places.heap_records(stage) }
+    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
+        self.places.heap_records(stage)
+    }
 }
 
 impl<'a> NumericFrame<Concrete> for PlacesView<'a> {
     #[inline(always)]
-    fn int32_operand(&mut self, stage: &mut Concrete, operand: Operand, miss: ()) -> Option<crate::staged::Int32<u64>> {
+    fn int32_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         self.places.int32_operand(stage, operand, miss)
     }
 
     #[inline(always)]
-    fn int_operand(&mut self, stage: &mut Concrete, operand: Operand, miss: ()) -> Option<crate::staged::Int32<u64>> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         self.places.int_operand(stage, operand, miss)
     }
 
     #[inline(always)]
-    fn number_operand(&mut self, stage: &mut Concrete, operand: Operand, miss: ()) -> Option<crate::staged::Float64<u64>> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        miss: (),
+    ) -> Option<crate::staged::Float64<u64>> {
         self.places.number_operand(stage, operand, miss)
     }
 
@@ -135,17 +198,23 @@ impl<'a> NumericFrame<Concrete> for PlacesView<'a> {
     fn miss(&self) {}
 
     #[inline(always)]
-    fn int_fact(&self) -> Representation { self.places.int_fact() }
+    fn int_fact(&self) -> Representation {
+        self.places.int_fact()
+    }
 
     #[inline(always)]
-    fn number_fact(&self) -> Representation { self.places.number_fact() }
+    fn number_fact(&self) -> Representation {
+        self.places.number_fact()
+    }
 }
 
 impl<'a> GlobalFrame<Concrete> for PlacesView<'a> {}
 impl<'a> CallFrame<Concrete> for PlacesView<'a> {}
 impl<'a> PropertyFrame<Concrete> for PlacesView<'a> {
     type Plans = crate::staged::NoPlans;
-    fn plans(&self) -> crate::staged::NoPlans { crate::staged::NoPlans }
+    fn plans(&self) -> crate::staged::NoPlans {
+        crate::staged::NoPlans
+    }
 }
 
 impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
@@ -160,13 +229,24 @@ impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
     }
 
     #[inline(always)]
-    fn array_store_gate(&mut self, stage: &mut Concrete, base: u64, value: u64, miss: ()) -> Option<()> {
+    fn array_store_gate(
+        &mut self,
+        stage: &mut Concrete,
+        base: u64,
+        value: u64,
+        miss: (),
+    ) -> Option<()> {
         ElementFrame::<Concrete>::array_store_gate(&mut *self.places, stage, base, value, miss)
     }
 
     /// The loop entry's view answers every access of the row, a read and a store alike.
     #[inline(always)]
-    fn kept_view(&mut self, _stage: &mut Concrete, _base: u64, _writable: bool) -> Option<ElementView<u64>> {
+    fn kept_view(
+        &mut self,
+        _stage: &mut Concrete,
+        _base: u64,
+        _writable: bool,
+    ) -> Option<ElementView<u64>> {
         Some(self.view)
     }
 }
@@ -179,7 +259,14 @@ pub(crate) fn entry_dense<const H: u8>(payload: usize) -> ElementView<u64> {
     let record = word_at(payload, JS_STEP_LOOP_ENTRY);
     let offset = stage_site(&mut stage);
     let (values, length) = entry::entry_backing(&mut stage, record, offset);
-    ElementView::Dense(DenseView { values, length, packed: false, within: false, double: None, uncounted: false })
+    ElementView::Dense(DenseView {
+        values,
+        length,
+        packed: false,
+        within: false,
+        double: None,
+        uncounted: false,
+    })
 }
 
 /// The native kind typed row `KIND` (counted from `first`) plans (`TypedArrayKind` in discriminant order).
@@ -191,13 +278,17 @@ pub(crate) fn typed_kind<const KIND: u8>(first: u8) -> Option<NativeKind> {
 /// The typed view the loop's entry recorded for the array whose entry words lie at the offset of the site
 /// at hole `at`, of the kind row `KIND` (counted from `first`) plans: the entry proved the kind once.
 #[inline(always)]
-pub(crate) fn entry_typed<const KIND: u8>(payload: usize, (at, first): (u8, u8)) -> Option<ElementView<u64>> {
+pub(crate) fn entry_typed<const KIND: u8>(
+    payload: usize,
+    (at, first): (u8, u8),
+) -> Option<ElementView<u64>> {
     let native = typed_kind::<KIND>(first)?;
     let mut stage = StencilStage::from_hole(at);
     let offset = stage_site(&mut stage);
     let record = word_at(payload, JS_STEP_LOOP_ENTRY);
     let values = entry::entry_word(&mut stage, record, offset);
     let length = entry::entry_word(&mut stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
-    Some(ElementView::Typed(Viewed::by_fact(values, length, native, TypedViewFact::entry_guard()).view()))
+    Some(ElementView::Typed(
+        Viewed::by_fact(values, length, native, TypedViewFact::entry_guard()).view(),
+    ))
 }
-

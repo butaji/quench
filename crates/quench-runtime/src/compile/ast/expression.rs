@@ -11,25 +11,33 @@ use crate::compile::early::ARGUMENTS;
 use crate::property_names::LENGTH;
 
 mod atom_loads;
-mod regexp_literals;
 mod atom_stores;
+mod conditional_exits;
 mod function_expressions;
 mod property_access;
-mod conditional_exits;
+mod regexp_literals;
 impl FunctionCompiler<'_, '_> {
     pub(crate) fn expression(&mut self, expression: &Expression<'_>) -> Register {
         self.expression_with_debug_name(expression, None)
     }
 
-    pub(crate) fn expression_with_debug_name(&mut self, expression: &Expression<'_>, debug_name: Option<Atom>) -> Register {
+    pub(crate) fn expression_with_debug_name(
+        &mut self,
+        expression: &Expression<'_>,
+        debug_name: Option<Atom>,
+    ) -> Register {
         let start = match expression {
             Expression::CallExpression(call) => self.call_source_offset(call),
             Expression::StaticMemberExpression(member) => self.static_access_source_offset(member),
-            Expression::ComputedMemberExpression(member) => self.computed_access_source_offset(member),
+            Expression::ComputedMemberExpression(member) => {
+                self.computed_access_source_offset(member)
+            }
             Expression::PrivateFieldExpression(member) => member.field.span.start,
             _ => expression.span().start,
         };
-        let previous = self.current_source_position.replace(self.owner.source_offset(start));
+        let previous = self
+            .current_source_position
+            .replace(self.owner.source_offset(start));
         let start = self.next_reg;
         let result = self.expression_at_current_position(expression, debug_name);
         self.current_source_position = previous;
@@ -42,12 +50,21 @@ impl FunctionCompiler<'_, '_> {
     /// Compiles `expression` so that its value ends in `dst`, which the caller reads in place of
     /// the register it would otherwise get. `dst` is a register the caller allocated before the
     /// call, so the expression's temporaries sit above it.
-    pub(in crate::compile) fn expression_into(&mut self, expression: &Expression<'_>, dst: Register) {
+    pub(in crate::compile) fn expression_into(
+        &mut self,
+        expression: &Expression<'_>,
+        dst: Register,
+    ) {
         self.expression_into_named(expression, None, dst);
     }
 
     /// `expression_into` for an expression that may name a function (`debug_name`).
-    pub(in crate::compile) fn expression_into_named(&mut self, expression: &Expression<'_>, debug_name: Option<Atom>, dst: Register) {
+    pub(in crate::compile) fn expression_into_named(
+        &mut self,
+        expression: &Expression<'_>,
+        debug_name: Option<Atom>,
+        dst: Register,
+    ) {
         let first_pc = self.code.len();
         let start = self.next_reg;
         let value = self.expression_with_debug_name(expression, debug_name);
@@ -123,16 +140,30 @@ impl FunctionCompiler<'_, '_> {
         true
     }
 
-    fn expression_at_current_position(&mut self, expression: &Expression<'_>, debug_name: Option<Atom>) -> Register {
+    fn expression_at_current_position(
+        &mut self,
+        expression: &Expression<'_>,
+        debug_name: Option<Atom>,
+    ) -> Register {
         // Only a direct read or update of a local consumes the last-operand mark; every
         // nested operand starts unmarked.
         let last_operand = std::mem::take(&mut self.last_operand);
         match expression {
-            Expression::TSAsExpression(value) => self.expression_with_debug_name(&value.expression, debug_name),
-            Expression::TSSatisfiesExpression(value) => self.expression_with_debug_name(&value.expression, debug_name),
-            Expression::TSTypeAssertion(value) => self.expression_with_debug_name(&value.expression, debug_name),
-            Expression::TSNonNullExpression(value) => self.expression_with_debug_name(&value.expression, debug_name),
-            Expression::TSInstantiationExpression(value) => self.expression_with_debug_name(&value.expression, debug_name),
+            Expression::TSAsExpression(value) => {
+                self.expression_with_debug_name(&value.expression, debug_name)
+            }
+            Expression::TSSatisfiesExpression(value) => {
+                self.expression_with_debug_name(&value.expression, debug_name)
+            }
+            Expression::TSTypeAssertion(value) => {
+                self.expression_with_debug_name(&value.expression, debug_name)
+            }
+            Expression::TSNonNullExpression(value) => {
+                self.expression_with_debug_name(&value.expression, debug_name)
+            }
+            Expression::TSInstantiationExpression(value) => {
+                self.expression_with_debug_name(&value.expression, debug_name)
+            }
             Expression::NumericLiteral(value) => self.literal(Constant::Number(value.value)),
             Expression::StringLiteral(value) => self.string_literal(value),
             Expression::BigIntLiteral(value) => self.bigint_literal(value),
@@ -144,7 +175,11 @@ impl FunctionCompiler<'_, '_> {
             Expression::Identifier(value) => {
                 self.last_operand = last_operand;
                 let name = value.name.as_str();
-                self.load_name(if self.arguments_alias.as_deref() == Some(name) { ARGUMENTS } else { name })
+                self.load_name(if self.arguments_alias.as_deref() == Some(name) {
+                    ARGUMENTS
+                } else {
+                    name
+                })
             }
             Expression::ThisExpression(_) => self.load_this_value(),
             Expression::NewTarget(_) => self.load_name(crate::bytecode::NEW_TARGET_BINDING),
@@ -162,14 +197,20 @@ impl FunctionCompiler<'_, '_> {
             Expression::Super(_) => self.super_base(),
             Expression::FunctionExpression(value) => {
                 let function = self.function_expression(value);
-                if value.id.is_none() && let Some(name) = debug_name { self.emit(Op::SetFunctionDebugName, function, 0, 0, name); }
+                if value.id.is_none()
+                    && let Some(name) = debug_name
+                {
+                    self.emit(Op::SetFunctionDebugName, function, 0, 0, name);
+                }
                 function
-            },
+            }
             Expression::ArrowFunctionExpression(value) => {
                 let function = self.arrow_function_expression(value);
-                if let Some(name) = debug_name { self.emit(Op::SetFunctionDebugName, function, 0, 0, name); }
+                if let Some(name) = debug_name {
+                    self.emit(Op::SetFunctionDebugName, function, 0, 0, name);
+                }
                 function
-            },
+            }
             Expression::ClassExpression(value) => self.class_expression(value),
             Expression::ArrayExpression(_) | Expression::ObjectExpression(_)
                 if let Some(literal) = self.literal_template(expression) =>
@@ -292,22 +333,44 @@ impl FunctionCompiler<'_, '_> {
             }
         }
     }
-
 }
 
 /// Whether a test of `operator`'s result is one compare-and-jump (`JumpBinaryFalse`): the
 /// relations, the equalities, `in` and `instanceof`, whose result is a boolean.
 fn fuses_with_jump(operator: oxc_ast::ast::BinaryOperator) -> bool {
     use oxc_ast::ast::BinaryOperator as B;
-    matches!(operator, B::LessThan | B::LessEqualThan | B::GreaterThan | B::GreaterEqualThan | B::Equality | B::Inequality
-        | B::StrictEquality | B::StrictInequality | B::In | B::Instanceof)
+    matches!(
+        operator,
+        B::LessThan
+            | B::LessEqualThan
+            | B::GreaterThan
+            | B::GreaterEqualThan
+            | B::Equality
+            | B::Inequality
+            | B::StrictEquality
+            | B::StrictInequality
+            | B::In
+            | B::Instanceof
+    )
 }
 
 /// `fuses_with_jump` of an operator's bytecode number.
 pub(crate) fn fuses_with_jump_operator(operator: u32) -> bool {
     use oxc_ast::ast::BinaryOperator as B;
-    [B::LessThan, B::LessEqualThan, B::GreaterThan, B::GreaterEqualThan, B::Equality, B::Inequality,
-        B::StrictEquality, B::StrictInequality, B::In, B::Instanceof].into_iter().any(|candidate| candidate as u32 == operator)
+    [
+        B::LessThan,
+        B::LessEqualThan,
+        B::GreaterThan,
+        B::GreaterEqualThan,
+        B::Equality,
+        B::Inequality,
+        B::StrictEquality,
+        B::StrictInequality,
+        B::In,
+        B::Instanceof,
+    ]
+    .into_iter()
+    .any(|candidate| candidate as u32 == operator)
 }
 
 /// A comparison of a constant with a register, `C < r`, as the mirrored comparison of the

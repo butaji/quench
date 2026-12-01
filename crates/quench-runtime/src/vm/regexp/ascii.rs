@@ -1,6 +1,6 @@
 //! Regexp searches of flat ASCII subjects made in place, from their bytes.
-use super::*;
 use super::replacement::{ReplaceResult, result_length};
+use super::*;
 use crate::staged::string_replace;
 
 /// The result of a replace of a flat ASCII subject by a flat ASCII template with no `$`, made
@@ -25,14 +25,19 @@ impl AsciiReplace {
         ranges: &mut smallvec::SmallVec<[Range<usize>; 8]>,
     ) -> Option<Self> {
         use crate::vm::wtf16::Units::Ascii;
-        let Some(Ascii(literal)) = heap.string(replacement)?.existing_flat().map(|flat| flat.view()) else {
+        let Some(Ascii(literal)) = heap
+            .string(replacement)?
+            .existing_flat()
+            .map(|flat| flat.view())
+        else {
             return None;
         };
         if flags.contains(RegExpFlags::STICKY) || literal.contains(&b'$') {
             return None;
         }
         let input = heap.string(this)?;
-        let mut plan = |bytes: &[u8]| Self::plan_bytes(bytes, literal, matcher, flags, build, ranges);
+        let mut plan =
+            |bytes: &[u8]| Self::plan_bytes(bytes, literal, matcher, flags, build, ranges);
         match input.existing_flat().map(|flat| flat.view()) {
             Some(Ascii(bytes)) => plan(bytes),
             Some(_) => None,
@@ -54,7 +59,9 @@ impl AsciiReplace {
         let length = result_length(bytes.len(), ranges.as_slice(), literal.len());
         let output = length
             .filter(|_| build == ReplaceResult::Value && !ranges.is_empty())
-            .map(|length| string_replace::replaced_ascii(bytes, literal, ranges.iter().cloned(), length));
+            .map(|length| {
+                string_replace::replaced_ascii(bytes, literal, ranges.iter().cloned(), length)
+            });
         Some(Self { output, length })
     }
 }
@@ -74,7 +81,9 @@ pub(super) fn ascii_search(
     if captures {
         return regex.find_ascii(bytes, start, sticky, true);
     }
-    regex.find_range_ascii(bytes, start, sticky).map(|found| found.map(quench_regexp::Match::native))
+    regex
+        .find_range_ascii(bytes, start, sticky)
+        .map(|found| found.map(quench_regexp::Match::native))
 }
 
 /// The ranges of the matches of `bytes` a replace reads: the first, or each of a global
@@ -87,7 +96,9 @@ fn ascii_match_ranges(
     ranges: &mut smallvec::SmallVec<[Range<usize>; 8]>,
 ) -> Option<()> {
     if global {
-        return matcher.find_all_ranges_ascii(bytes, |range| ranges.push(range)).then_some(());
+        return matcher
+            .find_all_ranges_ascii(bytes, |range| ranges.push(range))
+            .then_some(());
     }
     ranges.extend(matcher.find_range_ascii(bytes, 0, false)?);
     Some(())
@@ -97,9 +108,17 @@ impl Vm {
     /// The new RegExp object of regular expression literal site `site_index` of `program`
     /// when the site's record is cached for this realm: made from it alone, with no pattern
     /// or flags constant read again. `None` leaves the site to `regexp_literal_of`.
-    pub(super) fn regexp_from_cached_site(&mut self, program: ProgramId, site_index: usize) -> Option<Value> {
+    pub(super) fn regexp_from_cached_site(
+        &mut self,
+        program: ProgramId,
+        site_index: usize,
+    ) -> Option<Value> {
         let meta = self.programs.regexp_literal_meta(program, site_index)?;
-        let intrinsics = self.realm.intrinsics.regexp_intrinsics.get(&self.realm.globals)?;
+        let intrinsics = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&self.realm.globals)?;
         if meta.legacy_constructor.constructor() != intrinsics.constructor {
             return None;
         }

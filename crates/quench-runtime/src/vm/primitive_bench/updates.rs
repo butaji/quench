@@ -1,9 +1,9 @@
 //! Number updates and their indexed-read compositions. Each iteration has 64 steps;
 //! setup/proof establishment is excluded. These are helper costs, not lane dispatch.
 
-use super::*;
 use super::super::dispatch::number_increment;
 use super::super::dispatch_fast::{integer_increment, proof_index};
+use super::*;
 
 fn increment<const DECREMENT: bool>(b: &mut Bencher, inputs: Inputs) {
     let values = inputs.values();
@@ -42,14 +42,20 @@ increments! {
 }
 
 #[bench]
-fn primitive_update_increment_integer_chain_batch(b: &mut Bencher) { increment_chain::<false>(b); }
+fn primitive_update_increment_integer_chain_batch(b: &mut Bencher) {
+    increment_chain::<false>(b);
+}
 
 #[bench]
-fn primitive_update_increment_fraction_chain_batch(b: &mut Bencher) { increment_chain::<true>(b); }
+fn primitive_update_increment_fraction_chain_batch(b: &mut Bencher) {
+    increment_chain::<true>(b);
+}
 
 fn index_decode(b: &mut Bencher, values: [Value; BATCH_VALUES]) {
     b.iter(|| {
-        for &value in &values { black_box(proof_index(black_box(value))); }
+        for &value in &values {
+            black_box(proof_index(black_box(value)));
+        }
     });
 }
 
@@ -67,15 +73,15 @@ fn primitive_update_index_boundary_batch(b: &mut Bencher) {
 // advances one slot, including the last-to-first edge. This creates a real address
 // dependency without timing a modulo operation that the production helper does not own.
 fn update_read<const PROVED: bool, const CHAIN: bool, const ADD: bool>(b: &mut Bencher) {
-    let values: [Value; BATCH_VALUES] = std::array::from_fn(|index| {
-        Value::integer(((index + 1) % BATCH_VALUES) as i32 - 1)
-    });
+    let values: [Value; BATCH_VALUES] =
+        std::array::from_fn(|index| Value::integer(((index + 1) % BATCH_VALUES) as i32 - 1));
     let mut heap = Heap::new();
     let array = heap.alloc_array(ArrayObject::new(Object::new(Value::NULL), values));
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, array));
-    let cursors: [Value; BATCH_VALUES] = std::array::from_fn(|index| Value::integer(index as i32 - 1));
+    let cursors: [Value; BATCH_VALUES] =
+        std::array::from_fn(|index| Value::integer(index as i32 - 1));
     let initial = Value::integer(-1);
     let addend = Value::number(0.5);
     let step = |cursor| {
@@ -84,13 +90,17 @@ fn update_read<const PROVED: bool, const CHAIN: bool, const ADD: bool>(b: &mut B
         } else {
             proof_index(number_increment(cursor, false).unwrap()).unwrap()
         };
-        let loaded = black_box(&*proofs).element(0, black_box(array), index).unwrap();
+        let loaded = black_box(&*proofs)
+            .element(0, black_box(array), index)
+            .unwrap();
         if ADD {
             black_box(number_value_operator::<ADDITION>(loaded, black_box(addend)).unwrap());
         }
         loaded
     };
-    for (index, &cursor) in cursors.iter().enumerate() { assert_eq!(step(cursor), values[index]); }
+    for (index, &cursor) in cursors.iter().enumerate() {
+        assert_eq!(step(cursor), values[index]);
+    }
     b.iter(|| {
         let mut cursor = black_box(initial);
         for &independent in &cursors {
@@ -100,7 +110,9 @@ fn update_read<const PROVED: bool, const CHAIN: bool, const ADD: bool>(b: &mut B
         black_box(cursor);
     });
     let mut cursor = initial;
-    for _ in 0..BATCH_VALUES { cursor = step(cursor); }
+    for _ in 0..BATCH_VALUES {
+        cursor = step(cursor);
+    }
     assert_eq!(cursor, initial);
 }
 
@@ -125,12 +137,23 @@ fn primitive_update_boundaries_preserve_number_and_index_contracts() {
     for input in Inputs::Boundaries.numbers() {
         for decrement in [false, true] {
             let expected = input + if decrement { -1.0 } else { 1.0 };
-            let actual = number_increment(Value::number(input), decrement).unwrap().as_number().unwrap();
-            if expected.is_nan() { assert!(actual.is_nan()); }
-            else { assert_eq!(actual.to_bits(), expected.to_bits()); }
+            let actual = number_increment(Value::number(input), decrement)
+                .unwrap()
+                .as_number()
+                .unwrap();
+            if expected.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits());
+            }
         }
     }
-    for value in [Value::UNDEFINED, Value::NULL, Value::boolean(false), Value::boolean(true)] {
+    for value in [
+        Value::UNDEFINED,
+        Value::NULL,
+        Value::boolean(false),
+        Value::boolean(true),
+    ] {
         assert!(number_increment(value, false).is_none());
         assert!(number_increment(value, true).is_none());
         assert!(proof_index(value).is_none());

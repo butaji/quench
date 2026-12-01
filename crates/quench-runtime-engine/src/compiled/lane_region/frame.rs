@@ -1,21 +1,29 @@
 //! The lane specializer's register frame: `staged` register operations over the SSA homes.
-use quench_runtime::staged::{Float64, Int32};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::compiled::regions;
-#[path = "frame_calls.rs"] pub(crate) mod calls;
-#[path = "frame_call_out.rs"] pub(crate) mod call_out;
-#[path = "frame_truthiness.rs"] pub(crate) mod truthiness;
-#[path = "frame_operands.rs"] pub(crate) mod operands;
-pub(crate) use operands::{held_long, number_word, operand_int, operand_long, operand_number, operand_to_int32, register_int_value, register_number_value};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use quench_runtime::staged::{Float64, Int32};
+#[path = "frame_call_out.rs"]
+pub(crate) mod call_out;
+#[path = "frame_calls.rs"]
+pub(crate) mod calls;
+#[path = "frame_operands.rs"]
+pub(crate) mod operands;
+#[path = "frame_truthiness.rs"]
+pub(crate) mod truthiness;
+pub(crate) use operands::{
+    held_long, number_word, operand_int, operand_long, operand_number, operand_to_int32,
+    register_int_value, register_number_value,
+};
 use truthiness::register_truthiness;
 
 #[path = "frame/stage.rs"]
 mod stage;
 
 /// The lane's register file.
-pub(crate) const FRAME: quench_runtime::staged::Access = quench_runtime::staged::Region::Frame.mutable();
+pub(crate) const FRAME: quench_runtime::staged::Access =
+    quench_runtime::staged::Region::Frame.mutable();
 
 /// The control edges a `step` transfers to, and the exit a value's cell truthiness leaves at.
 #[derive(Clone, Copy)]
@@ -26,7 +34,11 @@ pub(crate) enum Edges {
     ValueGuarded { miss: ir::Block },
     /// The jump target and the following instruction; a value's cell truthiness leaves at
     /// `miss`.
-    Branch { target: ir::Block, following: ir::Block, miss: ir::Block },
+    Branch {
+        target: ir::Block,
+        following: ir::Block,
+        miss: ir::Block,
+    },
     /// The jump target, which the lowering continues at itself.
     Jump,
 }
@@ -102,48 +114,79 @@ pub(crate) struct EmitFrame<'a> {
 
 /// The address of the activation's local `slot` (`JsStepDispatch::native_locals`), which an
 /// instruction or a handler's entry reads or writes.
-pub(crate) fn local_slot_address(builder: &mut FunctionBuilder<'_>, payload: ir::Value, slot: u16) -> ir::Value {
-    let locals = super::super::emit_js_payload_word(builder, payload,
-        std::mem::offset_of!(super::super::JsStepDispatch, head.native_locals));
-    emit(builder).raw_binary_imm(Binary::Add, locals, i64::from(slot) * std::mem::size_of::<Value>() as i64)
+pub(crate) fn local_slot_address(
+    builder: &mut FunctionBuilder<'_>,
+    payload: ir::Value,
+    slot: u16,
+) -> ir::Value {
+    let locals = super::super::emit_js_payload_word(
+        builder,
+        payload,
+        std::mem::offset_of!(super::super::JsStepDispatch, head.native_locals),
+    );
+    emit(builder).raw_binary_imm(
+        Binary::Add,
+        locals,
+        i64::from(slot) * std::mem::size_of::<Value>() as i64,
+    )
 }
 
 /// `register`'s int32 view (`Registers::int`).
 #[inline(always)]
-pub(crate) fn register_int(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    register: usize) -> Variable {
+pub(crate) fn register_int(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    register: usize,
+) -> Variable {
     *registers.int[register].get_or_insert_with(|| builder.declare_var(types::I32))
 }
 
 /// `register`'s 64-bit integer view (`Registers::long`).
 #[inline(always)]
-pub(crate) fn register_long(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    register: usize) -> Variable {
+pub(crate) fn register_long(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    register: usize,
+) -> Variable {
     *registers.long[register].get_or_insert_with(|| builder.declare_var(types::I64))
 }
 
 /// `register`'s float64 view (`Registers::float`).
 #[inline(always)]
-pub(crate) fn register_float(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    register: usize) -> Variable {
+pub(crate) fn register_float(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    register: usize,
+) -> Variable {
     *registers.float[register].get_or_insert_with(|| builder.declare_var(types::F64))
 }
 
 /// `register`'s tagged bits, materializing them from its unboxed view where needed.
 #[inline(always)]
-pub(crate) fn register_tagged(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    state: &mut State, register: Register) -> ir::Value {
+pub(crate) fn register_tagged(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    state: &mut State,
+    register: Register,
+) -> ir::Value {
     let index = usize::from(register);
     let fact = state.values[index];
     let mut current = fact.tagged.current();
     if let TaggedView::Value(value) = fact.tagged {
-        if defined_here(builder, value) { return value; }
+        if defined_here(builder, value) {
+            return value;
+        }
         // A word made in another block may be a sibling path's, which this block does not see: a tagged
         // register's variable is its view everywhere, an unboxed one boxes its word again here.
         current = fact.value.representation == Representation::Tagged;
     }
     if !current {
-        let bits = super::number_domains::box_unboxed(builder, registers, fact.value.representation, index);
+        let bits = super::number_domains::box_unboxed(
+            builder,
+            registers,
+            fact.value.representation,
+            index,
+        );
         builder.def_var(registers.tagged[index], bits);
         state.values[index].tagged = TaggedView::Value(bits);
         return bits;
@@ -165,8 +208,12 @@ fn defined_here(builder: &FunctionBuilder<'_>, value: ir::Value) -> bool {
 
 /// `register`'s word in its fact's representation.
 #[inline(always)]
-pub(crate) fn register_read(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    state: &mut State, register: Register) -> ir::Value {
+pub(crate) fn register_read(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    state: &mut State,
+    register: Register,
+) -> ir::Value {
     let index = usize::from(register);
     match state.values[index].value.representation {
         Representation::Tagged => register_tagged(builder, registers, state, register),
@@ -187,9 +234,15 @@ pub(crate) fn register_read(builder: &mut FunctionBuilder<'_>, registers: &mut R
 
 /// Define `register` with `value` and `fact`, retiring the proofs it carried.
 #[inline(always)]
-pub(crate) fn register_define(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    written: &mut quench_runtime::dataflow::BitSet, state: &mut State, register: Register, value: ir::Value,
-    mut fact: RegisterFact) {
+pub(crate) fn register_define(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    written: &mut quench_runtime::dataflow::BitSet,
+    state: &mut State,
+    register: Register,
+    value: ir::Value,
+    mut fact: RegisterFact,
+) {
     let index = usize::from(register);
     written.insert(index);
     let variable = match fact.value.representation {
@@ -208,10 +261,14 @@ pub(crate) fn register_define(builder: &mut FunctionBuilder<'_>, registers: &mut
         Representation::Float64 => types::F64,
     };
     let actual = builder.func.dfg.value_type(value);
-    let value = if actual == expected { value } else {
+    let value = if actual == expected {
+        value
+    } else {
         super::note_mismatch();
         match (actual.is_int(), expected.is_int()) {
-            (true, true) if actual.bits() > expected.bits() => builder.ins().ireduce(expected, value),
+            (true, true) if actual.bits() > expected.bits() => {
+                builder.ins().ireduce(expected, value)
+            }
             (true, true) => builder.ins().uextend(expected, value),
             (false, true) => builder.ins().fcvt_to_sint_sat(expected, value),
             (true, false) => builder.ins().fcvt_from_sint(types::F64, value),
@@ -219,21 +276,35 @@ pub(crate) fn register_define(builder: &mut FunctionBuilder<'_>, registers: &mut
         }
     };
     builder.def_var(variable, value);
-    if fact.value.representation == Representation::Tagged { fact.tagged = TaggedView::Value(value); }
+    if fact.value.representation == Representation::Tagged {
+        fact.tagged = TaggedView::Value(value);
+    }
     state.values[index] = fact;
     state.proofs.homed.remove(index);
     state.proofs.headers[index] = None;
-    state.proofs.layouts.retain(|(owner, _), _| *owner != Some(register));
+    state
+        .proofs
+        .layouts
+        .retain(|(owner, _), _| *owner != Some(register));
     state.proofs.receivers.remove(&register);
     state.proofs.kept_shapes.remove(&register);
-    state.proofs.fields.retain(|field| field.owner != Some(register));
+    state
+        .proofs
+        .fields
+        .retain(|field| field.owner != Some(register));
     state.proofs.typed.retain(|view| view.register != register);
 }
 
 /// `source`'s value into `destination`, with every fact proved of it.
 #[inline(always)]
-pub(crate) fn register_copy(builder: &mut FunctionBuilder<'_>, registers: &mut Registers,
-    written: &mut quench_runtime::dataflow::BitSet, state: &mut State, destination: Register, source: Register) -> ir::Value {
+pub(crate) fn register_copy(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    written: &mut quench_runtime::dataflow::BitSet,
+    state: &mut State,
+    destination: Register,
+    source: Register,
+) -> ir::Value {
     let source_index = usize::from(source);
     let fact = state.values[source_index];
     let value = register_read(builder, registers, state, source);
@@ -242,23 +313,56 @@ pub(crate) fn register_copy(builder: &mut FunctionBuilder<'_>, registers: &mut R
     let header = state.proofs.headers[source_index];
     let receiver = state.proofs.receivers.contains(&source);
     let kept = state.proofs.kept_shapes.get(&source).copied();
-    let layouts: Vec<_> = state.proofs.layouts.iter().filter_map(|((owner, shape), projection)|
-        (*owner == Some(source)).then_some((*shape, *projection))).collect();
-    let fields: smallvec::SmallVec<[_; INLINE_FIELD_BINDINGS]> = state.proofs.fields.iter()
+    let layouts: Vec<_> = state
+        .proofs
+        .layouts
+        .iter()
+        .filter_map(|((owner, shape), projection)| {
+            (*owner == Some(source)).then_some((*shape, *projection))
+        })
+        .collect();
+    let fields: smallvec::SmallVec<[_; INLINE_FIELD_BINDINGS]> = state
+        .proofs
+        .fields
+        .iter()
         .filter(|field| field.owner == Some(source))
-        .map(|field| FieldValue { owner: Some(destination), ..*field }).collect();
-    let typed: smallvec::SmallVec<[_; 2]> = state.proofs.typed.iter().filter(|view| view.register == source)
-        .map(|view| super::TypedProof { register: destination, ..*view }).collect();
+        .map(|field| FieldValue {
+            owner: Some(destination),
+            ..*field
+        })
+        .collect();
+    let typed: smallvec::SmallVec<[_; 2]> = state
+        .proofs
+        .typed
+        .iter()
+        .filter(|view| view.register == source)
+        .map(|view| super::TypedProof {
+            register: destination,
+            ..*view
+        })
+        .collect();
     register_define(builder, registers, written, state, destination, value, fact);
     if let Some(bits) = tagged {
         builder.def_var(registers.tagged[usize::from(destination)], bits);
         state.values[usize::from(destination)].tagged = TaggedView::Value(bits);
     }
     state.proofs.headers[usize::from(destination)] = header;
-    state.proofs.set_readable(usize::from(destination), state.proofs.readable.contains(source_index));
-    for (shape, projection) in layouts { state.proofs.layouts.insert((Some(destination), shape), projection); }
-    if receiver { state.proofs.receivers.insert(destination); }
-    if let Some(shape) = kept { state.proofs.kept_shapes.insert(destination, shape); }
+    state.proofs.set_readable(
+        usize::from(destination),
+        state.proofs.readable.contains(source_index),
+    );
+    for (shape, projection) in layouts {
+        state
+            .proofs
+            .layouts
+            .insert((Some(destination), shape), projection);
+    }
+    if receiver {
+        state.proofs.receivers.insert(destination);
+    }
+    if let Some(shape) = kept {
+        state.proofs.kept_shapes.insert(destination, shape);
+    }
     state.proofs.fields.extend(fields);
     state.proofs.typed.extend(typed);
     value
@@ -269,50 +373,122 @@ impl quench_runtime::staged::NumericFrame<Emit<'_, '_>> for EmitFrame<'_> {
     /// calls the helper where the lowering made the record a call-out site, and leaves at the miss
     /// edge where it made none. Answering `false` left the row `Unresolved`, which a lane body ran as no
     /// instruction at all: `10 ** (b + 1)` returned its result register's last value.
-    fn general_operators(&self) -> bool { true }
+    fn general_operators(&self) -> bool {
+        true
+    }
 
     /// A register's tagged bits, or an immediate constant's.
-    fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: quench_runtime::bytecode::Operand) -> Option<ir::Value> {
+    fn operand_word(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: quench_runtime::bytecode::Operand,
+    ) -> Option<ir::Value> {
         use quench_runtime::bytecode::OperandKind;
         match operand.kind()? {
-            OperandKind::Register => Some(register_tagged(stage.builder, self.registers, self.state, operand.register_index()?)),
+            OperandKind::Register => Some(register_tagged(
+                stage.builder,
+                self.registers,
+                self.state,
+                operand.register_index()?,
+            )),
             OperandKind::Constant => {
-                let value = self.constants.get(usize::from(operand.payload())).and_then(super::super::facts::immediate)?;
+                let value = self
+                    .constants
+                    .get(usize::from(operand.payload()))
+                    .and_then(super::super::facts::immediate)?;
                 Some(stage.raw_const(Lane::I64, value.to_bits() as i64))
             }
             OperandKind::Field | OperandKind::Local => None,
         }
     }
 
-    fn int_operand(&mut self, stage: &mut Emit<'_, '_>, operand: quench_runtime::bytecode::Operand,
-        miss: ir::Block) -> Option<Int32<ir::Value>> {
-        Some(operand_int(stage.builder, self.registers, self.state, self.constants, operand, miss)
-            .expect("a numeric operand is a register or an immediate"))
+    fn int_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: quench_runtime::bytecode::Operand,
+        miss: ir::Block,
+    ) -> Option<Int32<ir::Value>> {
+        Some(
+            operand_int(
+                stage.builder,
+                self.registers,
+                self.state,
+                self.constants,
+                operand,
+                miss,
+            )
+            .expect("a numeric operand is a register or an immediate"),
+        )
     }
 
     /// A register its facts prove an int32: its int view, whose test (if any) never fails.
-    fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: quench_runtime::bytecode::Operand) -> Option<Int32<ir::Value>> {
+    fn held_int(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: quench_runtime::bytecode::Operand,
+    ) -> Option<Int32<ir::Value>> {
         let register = operand.register_index()?;
         // Only a register its type proves: `register_int_value` reads it by that fact, with no test.
-        quench_runtime::staged::IntFact::of_type(self.state.values[usize::from(register)].value.ty)?;
+        quench_runtime::staged::IntFact::of_type(
+            self.state.values[usize::from(register)].value.ty,
+        )?;
         let miss = quench_runtime::staged::NumericFrame::miss(self);
-        Some(register_int_value(stage.builder, self.registers, self.state, register, miss))
+        Some(register_int_value(
+            stage.builder,
+            self.registers,
+            self.state,
+            register,
+            miss,
+        ))
     }
 
-    fn number_operand(&mut self, stage: &mut Emit<'_, '_>, operand: quench_runtime::bytecode::Operand,
-        miss: ir::Block) -> Option<Float64<ir::Value>> {
-        Some(operand_number(stage.builder, self.registers, self.state, self.constants, operand, miss)
-            .expect("a numeric operand is a register or an immediate"))
+    fn number_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: quench_runtime::bytecode::Operand,
+        miss: ir::Block,
+    ) -> Option<Float64<ir::Value>> {
+        Some(
+            operand_number(
+                stage.builder,
+                self.registers,
+                self.state,
+                self.constants,
+                operand,
+                miss,
+            )
+            .expect("a numeric operand is a register or an immediate"),
+        )
     }
 
-    fn int32_operand(&mut self, stage: &mut Emit<'_, '_>, operand: quench_runtime::bytecode::Operand,
-        miss: ir::Block) -> Option<Int32<ir::Value>> {
-        operand_to_int32(stage.builder, self.registers, self.state, self.constants, operand, miss)
+    fn int32_operand(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operand: quench_runtime::bytecode::Operand,
+        miss: ir::Block,
+    ) -> Option<Int32<ir::Value>> {
+        operand_to_int32(
+            stage.builder,
+            self.registers,
+            self.state,
+            self.constants,
+            operand,
+            miss,
+        )
     }
 
-    fn prove_number(&mut self, stage: &mut Emit<'_, '_>, register: Register, miss: ir::Block) -> Option<()> {
+    fn prove_number(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        miss: ir::Block,
+    ) -> Option<()> {
         // A register its facts do not prove a Number is taken for an int32, tested once.
-        if !self.state.values[usize::from(register)].value.ty.is_subtype(Type::NUMBER) {
+        if !self.state.values[usize::from(register)]
+            .value
+            .ty
+            .is_subtype(Type::NUMBER)
+        {
             register_int_value(stage.builder, self.registers, self.state, register, miss);
         }
         Some(())
@@ -333,8 +509,13 @@ impl quench_runtime::staged::NumericFrame<Emit<'_, '_>> for EmitFrame<'_> {
         self.html_dda
     }
 
-    fn stable_prototype(&mut self, stage: &mut Emit<'_, '_>, _constructor: Register) -> Option<ir::Value> {
-        self.prototype.map(|link| stage.raw_const(Lane::I64, i64::from(link)))
+    fn stable_prototype(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        _constructor: Register,
+    ) -> Option<ir::Value> {
+        self.prototype
+            .map(|link| stage.raw_const(Lane::I64, i64::from(link)))
     }
 
     fn int_fact(&self) -> RegisterFact {

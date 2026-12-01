@@ -4,14 +4,21 @@ use super::*;
 
 #[test]
 fn deferred_math_joins_startup_intrinsics_before_guest_mutation() {
-    let program = Engine::specialize(r#"
+    let program = Engine::specialize(
+        r#"
         function mutate() {
             Math.abs = () => 99;
             globalThis.Math = { abs: () => 123 };
         }
         function read() { return Math.abs(-7); }
-    "#, "deferred-math-intrinsics.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    "#,
+        "deferred-math-intrinsics.js",
+    )
+    .unwrap();
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
@@ -20,11 +27,20 @@ fn deferred_math_joins_startup_intrinsics_before_guest_mutation() {
         let mutate = vm.own_property(vm.realm.globals, mutate).unwrap();
         let read = vm.lookup_atom("read").unwrap();
         let read = vm.own_property(vm.realm.globals, read).unwrap();
-        vm.call_value(&program, mutate, Value::UNDEFINED, &[]).unwrap();
+        vm.call_value(&program, mutate, Value::UNDEFINED, &[])
+            .unwrap();
         vm.enter_startup_intrinsics(&program).unwrap();
-        assert_eq!(vm.call_value(&program, read, Value::UNDEFINED, &[]).unwrap(), Value::integer(7));
+        assert_eq!(
+            vm.call_value(&program, read, Value::UNDEFINED, &[])
+                .unwrap(),
+            Value::integer(7)
+        );
         vm.leave_startup_intrinsics(&program).unwrap();
-        assert_eq!(vm.call_value(&program, read, Value::UNDEFINED, &[]).unwrap(), Value::integer(123));
+        assert_eq!(
+            vm.call_value(&program, read, Value::UNDEFINED, &[])
+                .unwrap(),
+            Value::integer(123)
+        );
     }
 }
 
@@ -53,7 +69,10 @@ fn deferred_builtin_namespaces_preserve_reflection_replacements_and_identity() {
         delete Object.prototype.abs;
         check(Object.freeze(Math) === Math && Object.isFrozen(Math), 'integrity');
     "#, "namespace-observation.js").unwrap();
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
@@ -188,7 +207,10 @@ fn lane_name_loads_resolve_undefined_intrinsics_and_call_receivers() {
       print(out.join(" "));
     "#;
     let run = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED);
-    assert_eq!(run.outcome.printed, ["3000 3000 3000 10515 3000 6000 3000 6000"]);
+    assert_eq!(
+        run.outcome.printed,
+        ["3000 3000 3000 10515 3000 6000 3000 6000"]
+    );
 }
 
 #[test]

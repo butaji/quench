@@ -28,9 +28,15 @@ impl ProgramStore {
         )
     }
 
-    pub(super) fn module_kind(&self, id: ProgramId) -> bool { self.entry(id).is_some_and(|entry| entry.residual.kind == crate::bytecode::ProgramKind::Module) }
+    pub(super) fn module_kind(&self, id: ProgramId) -> bool {
+        self.entry(id)
+            .is_some_and(|entry| entry.residual.kind == crate::bytecode::ProgramKind::Module)
+    }
 
-    pub(crate) fn insert_module_shared(&mut self, program: Rc<ResidualProgram>) -> Option<ProgramId> {
+    pub(crate) fn insert_module_shared(
+        &mut self,
+        program: Rc<ResidualProgram>,
+    ) -> Option<ProgramId> {
         let id = self.insert_shared(program)?;
         if let Some(entry) = self.entry_mut(id) {
             entry.module = true;
@@ -45,11 +51,26 @@ impl ProgramStore {
         let Some(entry) = self.entry(id) else {
             return RootSlotRule::Import;
         };
-        let import = |slot: usize| entry.module_imports.iter().any(|(local, _)| usize::from(*local) == slot);
+        let import = |slot: usize| {
+            entry
+                .module_imports
+                .iter()
+                .any(|(local, _)| usize::from(*local) == slot)
+        };
         let rules = entry.root_slots.get_or_init(|| {
-            let locals = entry.residual.functions.first().map_or(0, |root| root.local_atoms.len());
+            let locals = entry
+                .residual
+                .functions
+                .first()
+                .map_or(0, |root| root.local_atoms.len());
             (0..locals)
-                .map(|slot| if import(slot) { RootSlotRule::Import } else { entry.residual.root_slot_rule(slot) })
+                .map(|slot| {
+                    if import(slot) {
+                        RootSlotRule::Import
+                    } else {
+                        entry.residual.root_slot_rule(slot)
+                    }
+                })
                 .collect()
         });
         match rules.get(usize::from(slot)) {
@@ -67,14 +88,22 @@ impl ProgramStore {
     /// A module's imports read through their records, so a module that declares any (its
     /// residual's, known before linking) has none.
     pub fn root_slots_are_bindings(&self, id: ProgramId) -> bool {
-        let Some(entry) = self.entry(id) else { return false };
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
         *entry.root_bindings.get_or_init(|| {
             if !entry.module_imports.is_empty() || !entry.residual.module_imports.is_empty() {
                 return false;
             }
-            let locals = entry.residual.functions.first().map_or(0, |root| root.local_atoms.len());
+            let locals = entry
+                .residual
+                .functions
+                .first()
+                .map_or(0, |root| root.local_atoms.len());
             // Past the named locals every slot is a temporary, the binding itself (`root_slot`).
-            (0..locals).all(|slot| self.root_slot(id, slot as u16) == crate::bytecode::RootSlotRule::Binding)
+            (0..locals).all(|slot| {
+                self.root_slot(id, slot as u16) == crate::bytecode::RootSlotRule::Binding
+            })
         })
     }
 
@@ -109,7 +138,10 @@ impl ProgramStore {
 
     /// Every live program's compiled form.
     pub(crate) fn residuals(&self) -> impl Iterator<Item = &ResidualProgram> {
-        self.programs.iter().flatten().map(|entry| &**entry.residual)
+        self.programs
+            .iter()
+            .flatten()
+            .map(|entry| &**entry.residual)
     }
 
     /// The opcodes of every live program's lowered functions, which the lane's views run.
@@ -122,7 +154,10 @@ impl ProgramStore {
                 }
             }
         }
-        (0..seen.len()).filter(|&op| seen[op]).map(|op| op as u16).collect()
+        (0..seen.len())
+            .filter(|&op| seen[op])
+            .map(|op| op as u16)
+            .collect()
     }
 
     pub(crate) fn module_environment(&self, id: ProgramId) -> Option<Value> {
@@ -163,20 +198,30 @@ impl ProgramStore {
     }
 
     /// The cache site counts of program `id`, which a restored program knows undecoded.
-    pub(crate) fn cache_site_counts(&self, id: ProgramId) -> Option<crate::bytecode::CacheSiteCounts> {
+    pub(crate) fn cache_site_counts(
+        &self,
+        id: ProgramId,
+    ) -> Option<crate::bytecode::CacheSiteCounts> {
         Some(self.entry(id)?.residual.sites)
     }
 
     /// Borrows the residual without the reference-count traffic of `get`.
     /// The decoded residuals of the stored programs, a shared one once per program sharing it.
     pub(crate) fn decoded_residuals(&self) -> impl Iterator<Item = &ResidualProgram> {
-        self.programs.iter().flatten().filter_map(|entry| entry.residual.if_decoded().map(|program| &**program))
+        self.programs
+            .iter()
+            .flatten()
+            .filter_map(|entry| entry.residual.if_decoded().map(|program| &**program))
     }
 
     /// The registers of `function` of program `id` live before each pc that hold raw words,
     /// which a collection reads past (`RegisterMasks::extend_live_except`); `None` for a
     /// function with no raw op. Derived once per function, when a collection first asks.
-    pub(crate) fn raw_register_masks(&self, id: ProgramId, function: u32) -> Option<Rc<crate::compile::liveness::RegisterMasks>> {
+    pub(crate) fn raw_register_masks(
+        &self,
+        id: ProgramId,
+        function: u32,
+    ) -> Option<Rc<crate::compile::liveness::RegisterMasks>> {
         let entry = self.entry(id)?;
         if entry.residual.kind != crate::bytecode::ProgramKind::Wasm {
             return None;
@@ -193,7 +238,8 @@ impl ProgramStore {
         masks
     }
 
-    #[inline] pub fn residual(&self, id: ProgramId) -> Option<&ResidualProgram> {
+    #[inline]
+    pub fn residual(&self, id: ProgramId) -> Option<&ResidualProgram> {
         self.entry(id).map(|entry| &**entry.residual)
     }
 
@@ -205,7 +251,8 @@ impl ProgramStore {
     pub(crate) fn set_constants(&mut self, id: ProgramId, constants: Vec<Value>, headroom: usize) {
         if let Some(entry) = self.entry_mut(id) {
             entry.const_arrays.clear();
-            entry.constants = crate::bytecode::append_vec::AppendVec::with_headroom(constants, headroom);
+            entry.constants =
+                crate::bytecode::append_vec::AppendVec::with_headroom(constants, headroom);
             // Lane views carry constants, so they derive from the new set.
             entry.views_in_lane = LaneViews::default();
         }

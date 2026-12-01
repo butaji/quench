@@ -4,8 +4,8 @@
 //! loads' families, the I64 and float counts and the comparison bounds. The stencil crate does not
 //! include this file, so none of these compiles there.
 
-use crate::wasm_kinds::*;
 use crate::wasm_kinds::row_kind_table;
+use crate::wasm_kinds::*;
 
 #[macro_use]
 #[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
@@ -20,14 +20,29 @@ use const_text::same_text;
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum SimdFamily {
-    Unary, Binary, Splat, Extract, Replace, MoreBinary, MoreCompare, MoreFloat, MoreShift, MoreTest, MoreUnary, MoreWiden, MoreWide, MoreConvert,
+    Unary,
+    Binary,
+    Splat,
+    Extract,
+    Replace,
+    MoreBinary,
+    MoreCompare,
+    MoreFloat,
+    MoreShift,
+    MoreTest,
+    MoreUnary,
+    MoreWiden,
+    MoreWide,
+    MoreConvert,
 }
 
 /// A vector load's family: a scalar access, the whole vector, or a vector load that splats, widens or zeroes.
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum LoadFamily {
-    Scalar, Plain, Vector,
+    Scalar,
+    Plain,
+    Vector,
 }
 
 /// How many of `table`'s entries hold `code`.
@@ -116,7 +131,6 @@ const fn position_of(names: &[&str], name: &str) -> u32 {
     panic!("the named operator is not in its list")
 }
 
-
 // The counts and bounds of the operator lists (`wasm_lists.rs`), counted from the list's entries:
 // the runtime's families expand the same lists, and `wasm_codes_check.rs` asserts each count equals
 // its family's.
@@ -179,33 +193,63 @@ macro_rules! simd_family_table {
 simd_operator_list!(simd_family_table);
 
 /// The `Unary` family's operator tags, in tag order.
-pub const SIMD_UNARY_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Unary as u8) }>(SIMD_FAMILY_OF, SimdFamily::Unary as u8);
+pub const SIMD_UNARY_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Unary as u8) }>(
+    SIMD_FAMILY_OF,
+    SimdFamily::Unary as u8,
+);
 /// The `Binary` family's operator tags, in tag order.
-pub const SIMD_BINARY_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Binary as u8) }>(SIMD_FAMILY_OF, SimdFamily::Binary as u8);
+pub const SIMD_BINARY_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::Binary as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::Binary as u8);
 /// The `Splat` family's operator tags, in tag order.
-pub const SIMD_SPLAT_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Splat as u8) }>(SIMD_FAMILY_OF, SimdFamily::Splat as u8);
+pub const SIMD_SPLAT_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Splat as u8) }>(
+    SIMD_FAMILY_OF,
+    SimdFamily::Splat as u8,
+);
 /// The `Extract` family's operator tags, in tag order.
-pub const SIMD_EXTRACT_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Extract as u8) }>(SIMD_FAMILY_OF, SimdFamily::Extract as u8);
+pub const SIMD_EXTRACT_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::Extract as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::Extract as u8);
 /// The `Replace` family's operator tags, in tag order.
-pub const SIMD_REPLACE_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::Replace as u8) }>(SIMD_FAMILY_OF, SimdFamily::Replace as u8);
+pub const SIMD_REPLACE_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::Replace as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::Replace as u8);
 /// The `MoreBinary` family's operator tags, in tag order.
-pub const SIMD_MORE_BINARY_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreBinary as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreBinary as u8);
+pub const SIMD_MORE_BINARY_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreBinary as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreBinary as u8);
 /// The `MoreCompare` family's operator tags, in tag order.
-pub const SIMD_MORE_COMPARE_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreCompare as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreCompare as u8);
+pub const SIMD_MORE_COMPARE_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreCompare as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreCompare as u8);
 /// The `MoreFloat` family's operator tags, in tag order.
-pub const SIMD_MORE_FLOAT_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreFloat as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreFloat as u8);
+pub const SIMD_MORE_FLOAT_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreFloat as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreFloat as u8);
 /// The `MoreShift` family's operator tags, in tag order.
-pub const SIMD_MORE_SHIFT_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreShift as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreShift as u8);
+pub const SIMD_MORE_SHIFT_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreShift as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreShift as u8);
 /// The `MoreTest` family's operator tags, in tag order.
-pub const SIMD_MORE_TEST_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreTest as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreTest as u8);
+pub const SIMD_MORE_TEST_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreTest as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreTest as u8);
 /// The `MoreUnary` family's operator tags, in tag order.
-pub const SIMD_MORE_UNARY_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreUnary as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreUnary as u8);
+pub const SIMD_MORE_UNARY_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreUnary as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreUnary as u8);
 /// The `MoreWiden` family's operator tags, in tag order.
-pub const SIMD_MORE_WIDEN_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreWiden as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreWiden as u8);
+pub const SIMD_MORE_WIDEN_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreWiden as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreWiden as u8);
 /// The `MoreWide` family's operator tags, in tag order.
-pub const SIMD_MORE_WIDE_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreWide as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreWide as u8);
+pub const SIMD_MORE_WIDE_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreWide as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreWide as u8);
 /// The `MoreConvert` family's operator tags, in tag order.
-pub const SIMD_MORE_CONVERT_OPS: &[u32] = &tags_of::<{ count_of(SIMD_FAMILY_OF, SimdFamily::MoreConvert as u8) }>(SIMD_FAMILY_OF, SimdFamily::MoreConvert as u8);
+pub const SIMD_MORE_CONVERT_OPS: &[u32] = &tags_of::<
+    { count_of(SIMD_FAMILY_OF, SimdFamily::MoreConvert as u8) },
+>(SIMD_FAMILY_OF, SimdFamily::MoreConvert as u8);
 
 /// The memory loads' families, from the list: each load's family, by tag.
 macro_rules! memory_load_family_table {
@@ -217,5 +261,6 @@ macro_rules! memory_load_family_table {
 memory_load_list!(memory_load_family_table);
 
 /// The vector loads a `SIMD_MORE_LOAD` row computes (the splatting, widening and zeroing loads), by tag.
-pub const SIMD_MORE_LOAD_OPS: &[u32] = &tags_of::<{ count_of(MEMORY_LOAD_FAMILY_OF, LoadFamily::Vector as u8) }>(MEMORY_LOAD_FAMILY_OF, LoadFamily::Vector as u8);
-
+pub const SIMD_MORE_LOAD_OPS: &[u32] = &tags_of::<
+    { count_of(MEMORY_LOAD_FAMILY_OF, LoadFamily::Vector as u8) },
+>(MEMORY_LOAD_FAMILY_OF, LoadFamily::Vector as u8);

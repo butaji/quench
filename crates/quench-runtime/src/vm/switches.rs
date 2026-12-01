@@ -21,12 +21,16 @@ thread_local! {
 #[inline(always)]
 pub fn float_slots() -> bool {
     #[cfg(any(test, feature = "test-support"))]
-    if FLOAT_SLOTS_FOR_TEST.get() { return true; }
+    if FLOAT_SLOTS_FOR_TEST.get() {
+        return true;
+    }
     // One byte loaded and tested once on the decided path, not a `OnceLock`'s state and value:
     // every field read decodes through here (`value_vec::read_type`). Only the unread state takes
     // the cold reader, which stores the answer; OFF and ON are then one compare, not two.
     let state = FLOAT_SLOTS.load(std::sync::atomic::Ordering::Relaxed);
-    if state == SWITCH_UNREAD { return read_float_slots(); }
+    if state == SWITCH_UNREAD {
+        return read_float_slots();
+    }
     state == SWITCH_ON
 }
 
@@ -45,7 +49,10 @@ const SWITCH_ON: u8 = 2;
 #[inline(never)]
 fn read_float_slots() -> bool {
     let on = named("QUENCH_FLOAT_SLOTS");
-    FLOAT_SLOTS.store(if on { SWITCH_ON } else { SWITCH_OFF }, std::sync::atomic::Ordering::Relaxed);
+    FLOAT_SLOTS.store(
+        if on { SWITCH_ON } else { SWITCH_OFF },
+        std::sync::atomic::Ordering::Relaxed,
+    );
     on
 }
 
@@ -95,7 +102,8 @@ pub(crate) fn growth_allocator() -> Option<bool> {
 /// to a power of two.
 #[cfg(feature = "profile-memory")]
 pub(crate) fn memory_page_size() -> Option<usize> {
-    std::env::var("QUENCH_MEMORY_PAGE_SIZE").ok()
+    std::env::var("QUENCH_MEMORY_PAGE_SIZE")
+        .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|page_size| page_size.is_power_of_two())
 }

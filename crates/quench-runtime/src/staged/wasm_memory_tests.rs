@@ -87,7 +87,10 @@ fn a_store_of_the_stage_is_the_declared_write() {
 fn memory_size_is_the_length_in_pages() {
     for pages in [0, 1, 3] {
         let mut bytes = vec![0; pages * WASM_PAGE_BYTES];
-        assert_eq!(size(&mut instance(&mut bytes), WASM_PAGE_BITS), pages as u64);
+        assert_eq!(
+            size(&mut instance(&mut bytes), WASM_PAGE_BITS),
+            pages as u64
+        );
     }
 }
 
@@ -321,8 +324,14 @@ fn a_narrow_load_extends_its_little_endian_bytes() {
     assert_eq!(read(MemoryLoad::I32Load8S), Ok(WasmValue::I32(-0x80)));
     assert_eq!(read(MemoryLoad::I32Load8U), Ok(WasmValue::I32(0x80)));
     assert_eq!(read(MemoryLoad::I32Load16S), Ok(WasmValue::I32(-0x80)));
-    assert_eq!(read(MemoryLoad::I64Load32U), Ok(WasmValue::I64(0x0201_ff80)));
-    assert_eq!(read(MemoryLoad::I64Load32S), Ok(WasmValue::I64(0x0201_ff80)));
+    assert_eq!(
+        read(MemoryLoad::I64Load32U),
+        Ok(WasmValue::I64(0x0201_ff80))
+    );
+    assert_eq!(
+        read(MemoryLoad::I64Load32S),
+        Ok(WasmValue::I64(0x0201_ff80))
+    );
     assert_eq!(
         read(MemoryLoad::I64Load),
         Ok(WasmValue::I64(0x0605_0403_0201_ff80))

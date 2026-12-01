@@ -23,7 +23,8 @@ pub(super) unsafe fn call_read_in_lane(
     // kinds reach one leaf read, which the call handler then holds once.
     let (target, arguments, this) = if target.entry == CallEntry::ForwardsRead {
         // SAFETY: as for `ForwardRead::of`.
-        let (callee, receiver) = unsafe { ForwardRead::of(target) }?.method(vm, code, arguments, this)?;
+        let (callee, receiver) =
+            unsafe { ForwardRead::of(target) }?.method(vm, code, arguments, this)?;
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let inner = unsafe { &*vm.script_call_entry(callee)? };
         if !inner.entry.reads() {
@@ -56,11 +57,16 @@ pub(super) unsafe fn call_read_in_lane(
 pub(super) unsafe fn read_capture_in_lane(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Value> {
     // SAFETY: the program store keeps a derived view alive with its program.
     let imm = unsafe { &*(*target.view).records() }.imm();
-    let (depth, slot) = (ImmediateLayout::capture_depth(imm), ImmediateLayout::capture_slot(imm));
+    let (depth, slot) = (
+        ImmediateLayout::capture_depth(imm),
+        ImmediateLayout::capture_slot(imm),
+    );
     let slots = capture_reads(target.capture);
     if depth == 0 && !slots.is_null() {
         // SAFETY: as `ScriptCallTarget::capture`.
-        return unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot) };
+        return unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+        };
     }
     let (slots, root) = vm.walked_capture_slots(target.env, false, depth)?;
     // SAFETY: as `Vm::walked_capture_slots`; no collection runs in the lane.
@@ -113,8 +119,14 @@ pub(super) unsafe fn read_answer_in_lane(
 
 /// Every bound own-field read (`own_formed_handler`), of `this` and of a register.
 pub(super) fn own_bound_handlers() -> [*const (); OWN_FORMS.len() + OWN_FORMS.len()] {
-    if cfg!(not(feature = "jit")) { return [std::ptr::null(); OWN_FORMS.len() + OWN_FORMS.len()]; }
-    macro_rules! row { ($site:expr) => { generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as *const () } }
+    if cfg!(not(feature = "jit")) {
+        return [std::ptr::null(); OWN_FORMS.len() + OWN_FORMS.len()];
+    }
+    macro_rules! row {
+        ($site:expr) => {
+            generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as *const ()
+        };
+    }
     own_sites!(row)
 }
 
@@ -131,8 +143,13 @@ pub(super) fn memo_first_step(
     this_record: Option<&quench_runtime::tier_surface::Object>,
 ) -> Option<Value> {
     match this_record {
-        Some(record) if base == quench_runtime::bytecode::FieldBase::THIS.0 => vm.record_field_formed_hit_in(field, record),
-        _ => vm.record_field_formed_hit(field, read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)?),
+        Some(record) if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+            vm.record_field_formed_hit_in(field, record)
+        }
+        _ => vm.record_field_formed_hit(
+            field,
+            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)?,
+        ),
     }
 }
 
@@ -162,10 +179,15 @@ pub(super) fn script_call_memo_handler(shape: u8) -> Handler {
 /// The memo the call record `site` made, in the slot it names (`CallOperand::memo`); `None`
 /// before its first, or once the table refilled and gave the slot to another site.
 #[inline(always)]
-pub(super) fn site_read_memo<'a>(memos: &'a [ReadMemo], site: &LaneInstruction) -> Option<&'a ReadMemo> {
+pub(super) fn site_read_memo<'a>(
+    memos: &'a [ReadMemo],
+    site: &LaneInstruction,
+) -> Option<&'a ReadMemo> {
     // SAFETY: a memo's site is a call record (`Op::makes_script_call`), whose operand is `call`.
     let slot = unsafe { site.operand.call.memo };
-    memos.get(slot as usize).filter(|held| std::ptr::eq(held.site, site))
+    memos
+        .get(slot as usize)
+        .filter(|held| std::ptr::eq(held.site, site))
 }
 
 /// Records `target`'s read at the call record `site` (`memoize_read_in_lane`) unless the site's
@@ -180,7 +202,9 @@ pub(super) fn note_read_in_lane(
 ) {
     let stack = unsafe { &vm(cx).lane_stack };
     // SAFETY: `site` is a call record of the running view.
-    if site_read_memo(&stack.read_memos, unsafe { &*site }).is_none_or(|held| held.admission.generation() != stack.generation) {
+    if site_read_memo(&stack.read_memos, unsafe { &*site })
+        .is_none_or(|held| held.admission.generation() != stack.generation)
+    {
         memoize_read_in_lane(cx, site, target, arguments, this);
     }
 }
@@ -202,8 +226,13 @@ pub(super) fn memoize_read_in_lane(
     // The memo answers the site from now on, so no call of it links its record: its record
     // names the callee for the bodies that inline it (`site_targets_in_lane`).
     // SAFETY: `site` is a record of the running view.
-    vm.note_site_callee(unsafe { &(*site).call_link }, crate::compiled::CallTarget {
-        callee: crate::compiled::CalleeBinding::Identity(target.callee), function: target.function });
+    vm.note_site_callee(
+        unsafe { &(*site).call_link },
+        crate::compiled::CallTarget {
+            callee: crate::compiled::CalleeBinding::Identity(target.callee),
+            function: target.function,
+        },
+    );
     if target.this_binding == ThisBinding::Lexical {
         return;
     }
@@ -234,16 +263,24 @@ pub(super) fn memoize_read_in_lane(
         };
         // The steps as whole-word compares of the objects this call read (`MemoLeaf::formed`).
         let (field, method_field) = (entry(forward.field), entry(forward.method));
-        let base = read_base_in_lane(quench_runtime::bytecode::FieldBase(forward.base), arguments, this);
+        let base = read_base_in_lane(
+            quench_runtime::bytecode::FieldBase(forward.base),
+            arguments,
+            this,
+        );
         let receiver = base.and_then(|base| vm.record_field_entry_hit(field, base));
-        let read = match receiver.and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding, receiver)) {
+        let read = match receiver
+            .and_then(|receiver| receiver_this_in_lane(vm, inner.this_binding, receiver))
+        {
             Some(method_this) => leaf.formed(vm, arguments.within(target.params), method_this),
             None => leaf,
         };
         MemoRead::Forward {
             base: forward.base,
             field: base.map_or(field, |base| vm.formed_entry(field, base)),
-            method_field: receiver.map_or(method_field, |receiver| vm.formed_entry(method_field, receiver)),
+            method_field: receiver.map_or(method_field, |receiver| {
+                vm.formed_entry(method_field, receiver)
+            }),
             params: target.params,
             method,
             read,
@@ -318,13 +355,23 @@ pub(super) unsafe fn memo_read_in_lane<const SHAPE: u8>(
     };
     let leaf = SHAPE & !MEMO_FORWARD;
     match &held.read {
-        MemoRead::Leaf(read) if SHAPE & MEMO_FORWARD == 0 => read.run(leaf, vm, arguments, this, None),
-        MemoRead::Forward { base, field, method_field, params, method, read }
-            if SHAPE & MEMO_FORWARD != 0 =>
-        {
-            let base = read_base_in_lane(quench_runtime::bytecode::FieldBase(*base), arguments, this)?;
+        MemoRead::Leaf(read) if SHAPE & MEMO_FORWARD == 0 => {
+            read.run(leaf, vm, arguments, this, None)
+        }
+        MemoRead::Forward {
+            base,
+            field,
+            method_field,
+            params,
+            method,
+            read,
+        } if SHAPE & MEMO_FORWARD != 0 => {
+            let base =
+                read_base_in_lane(quench_runtime::bytecode::FieldBase(*base), arguments, this)?;
             let receiver = vm.record_field_formed_hit(*field, base)?;
-            let record = vm.heap_reads().object_record_by_id(receiver.direct_object_index()?);
+            let record = vm
+                .heap_reads()
+                .object_record_by_id(receiver.direct_object_index()?);
             if vm.record_field_formed_hit_in(*method_field, record)? != *method {
                 return None;
             }
@@ -360,13 +407,21 @@ pub(super) fn returning_kind(instruction: WideInstruction) -> Option<u8> {
         return None;
     }
     let traits = instruction.op().traits();
-    if traits.has(Traits::RETURNING_FIELD) { Some(RETURNING_FIELD) }
-    else if traits.has(Traits::RETURNING_UNARY) { Some(RETURNING_UNARY) }
-    else if traits.has(Traits::RETURNING_BINARY) { Some(RETURNING_BINARY) }
-    else if traits.has(Traits::RETURNING_OBJECT) { Some(RETURNING_OBJECT) }
-    else if traits.has(Traits::RETURNING_OBJECT_LITERAL) { Some(RETURNING_OBJECT_LITERAL) }
-    else if traits.has(Traits::RETURNING_LITERAL) { Some(RETURNING_LITERAL) }
-    else { None }
+    if traits.has(Traits::RETURNING_FIELD) {
+        Some(RETURNING_FIELD)
+    } else if traits.has(Traits::RETURNING_UNARY) {
+        Some(RETURNING_UNARY)
+    } else if traits.has(Traits::RETURNING_BINARY) {
+        Some(RETURNING_BINARY)
+    } else if traits.has(Traits::RETURNING_OBJECT) {
+        Some(RETURNING_OBJECT)
+    } else if traits.has(Traits::RETURNING_OBJECT_LITERAL) {
+        Some(RETURNING_OBJECT_LITERAL)
+    } else if traits.has(Traits::RETURNING_LITERAL) {
+        Some(RETURNING_LITERAL)
+    } else {
+        None
+    }
 }
 
 /// The value of a `Unary` (`unary`) or `Binary` record whose operands the lane's own values
@@ -376,13 +431,22 @@ pub(super) fn returning_kind(instruction: WideInstruction) -> Option<u8> {
 /// operand the lane cannot read. Out of line, so the returning handlers keep their code.
 #[cold]
 #[inline(never)]
-pub(super) fn operation_in_place(cx: *mut LaneContext, ip: Ip, r: Registers, i: &LaneInstruction, unary: bool) -> Result<Value, Ip> {
+pub(super) fn operation_in_place(
+    cx: *mut LaneContext,
+    ip: Ip,
+    r: Registers,
+    i: &LaneInstruction,
+    unary: bool,
+) -> Result<Value, Ip> {
     let operator = i.imm();
     if unary {
         let operand = r.get(i.b);
         return unwound_in_place(cx, ip, |vm, code| vm.unary(code, operator, operand));
     }
-    let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
+    let (Some(left), Some(right)) = (
+        operand_value_in_lane(cx, r, i.b),
+        operand_value_in_lane(cx, r, i.c),
+    ) else {
         return Err(exit(ip));
     };
     unwound_in_place(cx, ip, |vm, code| vm.binary(code, operator, left, right))
@@ -411,9 +475,12 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
         return field_return_row::<LEAF>(RETURNING_FIELD_PRIVATE);
     }
     if is_single_field_base(i.b) && !vm.reads_function_info(i.imm()) {
-        by_leaf!(LEAF, |L| single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, L)),
+        by_leaf!(LEAF, |L| single_base_handler(
+            i.b,
+            generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, L)),
             generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, L)),
-            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, L) as Handler))
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, L) as Handler
+        ))
     } else if field_site_tier_in_lane(vm, code, i) == FieldSiteTier::Nested {
         field_return_row::<LEAF>(RETURNING_FIELD_NESTED)
     } else {
@@ -425,14 +492,41 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
 /// `LEAF`: its RETURN code (`returning_code`), which `returning_miss` completes.
 pub(super) fn field_return_row<const LEAF: u8>(kind: u8) -> Handler {
     by_leaf!(LEAF, |L| match kind {
-        RETURNING_FIELD => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, L) as Handler,
-        RETURNING_FIELD_OWN => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, L) as Handler,
-        RETURNING_FIELD_POLYMORPHIC => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, L) as Handler,
-        RETURNING_FIELD_HOLDER => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, L) as Handler,
-        RETURNING_FIELD_INHERITED => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, L) as Handler,
-        RETURNING_FIELD_NESTED => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, L) as Handler,
-        RETURNING_FIELD_PRIVATE => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, L) as Handler,
-        RETURNING_FIELD_GETTER => returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, L) as Handler,
+        RETURNING_FIELD =>
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, L) as Handler,
+        RETURNING_FIELD_OWN =>
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, L)
+                as Handler,
+        RETURNING_FIELD_POLYMORPHIC => returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_POLYMORPHIC,
+            L
+        ) as Handler,
+        RETURNING_FIELD_HOLDER => returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_HOLDER,
+            L
+        ) as Handler,
+        RETURNING_FIELD_INHERITED => returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_INHERITED,
+            L
+        ) as Handler,
+        RETURNING_FIELD_NESTED => returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_NESTED,
+            L
+        ) as Handler,
+        RETURNING_FIELD_PRIVATE => returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_PRIVATE,
+            L
+        ) as Handler,
+        RETURNING_FIELD_GETTER => returning_row_of!(
+            quench_runtime::bytecode::FIELD_READ,
+            RETURNING_FIELD_GETTER,
+            L
+        ) as Handler,
         _ => unreachable!("a returning GetField's kind is a field kind"),
     })
 }

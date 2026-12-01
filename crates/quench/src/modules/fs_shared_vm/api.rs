@@ -3,8 +3,8 @@
 //! function is one host function whose data names its operation and face.
 
 use super::ops::Op;
-use crate::modules::stream_shared_vm::attempt;
 use crate::modules::js::{Context, Outcome, arg};
+use crate::modules::stream_shared_vm::attempt;
 use quench_runtime::{RootId, RootedError};
 
 /// How a public function delivers an operation's reply.
@@ -52,10 +52,17 @@ pub(crate) enum Reply {
     /// `open`: a number, or a `FileHandle` for the promise API.
     Descriptor(i32),
     /// A read or write: the bytes moved, and the buffer (or buffers, or string) involved.
-    Transfer { count: usize, data: RootId, kind: Transfer },
+    Transfer {
+        count: usize,
+        data: RootId,
+        kind: Transfer,
+    },
     /// A value an `AbortSignal` still cancels until it is delivered: Node's reads and writes
     /// check the signal between their asynchronous steps.
-    Abortable { value: RootId, signal: RootId },
+    Abortable {
+        value: RootId,
+        signal: RootId,
+    },
 }
 
 /// An operation's call: `Err` is an argument error, which the sync and callback APIs throw;
@@ -63,19 +70,34 @@ pub(crate) enum Reply {
 pub(crate) type Call = Result<Result<Reply, RootedError>, RootedError>;
 
 fn encode(op: Op, flavor: Flavor) -> f64 {
-    let op = Op::ALL.iter().position(|candidate| *candidate == op).expect("every operation is listed");
-    let flavor = Flavor::ALL.iter().position(|candidate| *candidate == flavor).expect("every flavor is listed");
+    let op = Op::ALL
+        .iter()
+        .position(|candidate| *candidate == op)
+        .expect("every operation is listed");
+    let flavor = Flavor::ALL
+        .iter()
+        .position(|candidate| *candidate == flavor)
+        .expect("every flavor is listed");
     (op * Flavor::ALL.len() + flavor) as f64
 }
 
 pub(crate) fn decode(c: &mut Context<'_>) -> Result<(Op, Flavor), RootedError> {
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
-    Ok((Op::ALL[index / Flavor::ALL.len()], Flavor::ALL[index % Flavor::ALL.len()]))
+    Ok((
+        Op::ALL[index / Flavor::ALL.len()],
+        Flavor::ALL[index % Flavor::ALL.len()],
+    ))
 }
 
 /// The public function `name` (of `length` parameters) running `op` as `flavor` delivers it.
-pub(crate) fn function(c: &mut Context<'_>, op: Op, flavor: Flavor, name: &str, length: usize) -> Outcome {
+pub(crate) fn function(
+    c: &mut Context<'_>,
+    op: Op,
+    flavor: Flavor,
+    name: &str,
+    length: usize,
+) -> Outcome {
     let operation = if flavor == Flavor::Handle {
         crate::host::shared_vm::operation!("fsHandleCall")
     } else {
@@ -132,12 +154,22 @@ pub(crate) fn run(c: &mut Context<'_>, op: Op, flavor: Flavor, args: &[RootId]) 
 }
 
 /// Settle `promise` from the immediate queue, as a completion arriving after this turn.
-pub(crate) fn settle_later(c: &mut Context<'_>, promise: RootId, outcome: Result<RootId, RootId>) -> Result<(), RootedError> {
+pub(crate) fn settle_later(
+    c: &mut Context<'_>,
+    promise: RootId,
+    outcome: Result<RootId, RootId>,
+) -> Result<(), RootedError> {
     settle_guarded(c, promise, outcome, None)
 }
 
-fn settle_guarded(c: &mut Context<'_>, promise: RootId, outcome: Result<RootId, RootId>, signal: Option<RootId>) -> Result<(), RootedError> {
-    let settle = c.host_function_with_data(crate::host::shared_vm::operation!("fsSettle"), promise)?;
+fn settle_guarded(
+    c: &mut Context<'_>,
+    promise: RootId,
+    outcome: Result<RootId, RootId>,
+    signal: Option<RootId>,
+) -> Result<(), RootedError> {
+    let settle =
+        c.host_function_with_data(crate::host::shared_vm::operation!("fsSettle"), promise)?;
     let settle = guarded(c, settle, signal, true)?;
     let (rejected, value) = match outcome {
         Ok(value) => (false, value),
@@ -154,7 +186,12 @@ fn guarded(c: &mut Context<'_>, deliver: RootId, signal: Option<RootId>, settles
         return Ok(deliver);
     };
     let settles = c.boolean(settles);
-    crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsAbortGuard"), "", &[deliver, signal, settles])
+    crate::modules::js::closure(
+        c,
+        crate::host::shared_vm::operation!("fsAbortGuard"),
+        "",
+        &[deliver, signal, settles],
+    )
 }
 
 /// The delivery `guarded` wraps.
@@ -192,7 +229,11 @@ pub(crate) fn settle(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
 /// The callback of a callback-API call and the arguments before it: the earliest function
 /// at or after the operation's required parameters (`typeof options === 'function'`), else
 /// the parameter after the last.
-fn split_callback<'a>(c: &mut Context<'_>, op: Op, args: &'a [RootId]) -> Result<(&'a [RootId], Option<RootId>), RootedError> {
+fn split_callback<'a>(
+    c: &mut Context<'_>,
+    op: Op,
+    args: &'a [RootId],
+) -> Result<(&'a [RootId], Option<RootId>), RootedError> {
     let (required, declared) = op.parameters();
     for index in required..=declared.min(args.len().saturating_sub(1)) {
         if c.is_callable_rooted(args[index])? {
@@ -227,7 +268,12 @@ fn callback_values(c: &mut Context<'_>, reply: Reply) -> (Vec<RootId>, Option<Ro
             let (values, _) = callback_values(c, Reply::Value(value));
             return (values, Some(signal));
         }
-        Reply::Value(value) if c.rooted_value(value).is_some_and(|value| value.is_undefined()) => vec![null],
+        Reply::Value(value)
+            if c.rooted_value(value)
+                .is_some_and(|value| value.is_undefined()) =>
+        {
+            vec![null]
+        }
         Reply::Value(value) => vec![null, value],
         Reply::Exists(exists) => vec![c.boolean(exists)],
         Reply::Descriptor(fd) => vec![null, c.number(f64::from(fd))],

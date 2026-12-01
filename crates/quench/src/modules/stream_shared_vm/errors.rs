@@ -1,6 +1,6 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
-use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream error, by its Node code.
@@ -64,8 +64,12 @@ impl StreamError<'_> {
     fn message(&self, c: &mut Context<'_>) -> Result<String, RootedError> {
         Ok(match self {
             Self::MethodNotImplemented(method) => format!("The {method} method is not implemented"),
-            Self::Destroyed(operation) => format!("Cannot call {operation} after a stream was destroyed"),
-            Self::AlreadyFinished(operation) => format!("Cannot call {operation} after a stream was finished"),
+            Self::Destroyed(operation) => {
+                format!("Cannot call {operation} after a stream was destroyed")
+            }
+            Self::AlreadyFinished(operation) => {
+                format!("Cannot call {operation} after a stream was finished")
+            }
             Self::PushAfterEof => "stream.push() after EOF".to_owned(),
             Self::UnshiftAfterEndEvent => "stream.unshift() after end event".to_owned(),
             Self::MultipleCallback => "Callback called multiple times".to_owned(),
@@ -76,7 +80,10 @@ impl StreamError<'_> {
             Self::MissingArgs(name) => format!("The \"{name}\" argument must be specified"),
             Self::UnknownEncoding(encoding) => format!("Unknown encoding: {encoding}"),
             Self::InvalidReturnValue(expected, name, value) => {
-                format!("Expected {expected} to be returned from the \"{name}\" function but got {}.", returned_type(c, *value)?)
+                format!(
+                    "Expected {expected} to be returned from the \"{name}\" function but got {}.",
+                    returned_type(c, *value)?
+                )
             }
         })
     }
@@ -132,8 +139,14 @@ pub(crate) fn throw(c: &mut Context<'_>, error: StreamError<'_>) -> RootedError 
 }
 
 /// An `ERR_INVALID_ARG_TYPE` error value: the thrown validation error, caught.
-pub(crate) fn invalid_argument_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> Outcome {
-    let thrown = super::super::util_shared_vm::argument_type_error_with_expected(c, value, name, expected)?;
+pub(crate) fn invalid_argument_type(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+    expected: &str,
+) -> Outcome {
+    let thrown =
+        super::super::util_shared_vm::argument_type_error_with_expected(c, value, name, expected)?;
     caught(thrown)
 }
 
@@ -146,7 +159,8 @@ pub(crate) fn caught(error: RootedError) -> Outcome {
 }
 
 /// The expected-type list for chunks Node accepts.
-pub(crate) const CHUNK_TYPES: &str = "of type string or an instance of Buffer, TypedArray, or DataView";
+pub(crate) const CHUNK_TYPES: &str =
+    "of type string or an instance of Buffer, TypedArray, or DataView";
 
 /// `new AbortError(undefined, { cause })`: `The operation was aborted`, named `AbortError`,
 /// coded `ABORT_ERR`; `cause` only when one is given.
@@ -186,11 +200,19 @@ pub(crate) fn aggregate_two(c: &mut Context<'_>, inner: RootId, outer: RootId) -
         put(c, error, "code", code)?;
         return Ok(error);
     }
-    Ok(if c.truthy_rooted(inner)? { inner } else { outer })
+    Ok(if c.truthy_rooted(inner)? {
+        inner
+    } else {
+        outer
+    })
 }
 
 /// Whether `error` carries `code`.
-pub(crate) fn has_code(c: &mut Context<'_>, error: RootId, code: &str) -> Result<bool, RootedError> {
+pub(crate) fn has_code(
+    c: &mut Context<'_>,
+    error: RootId,
+    code: &str,
+) -> Result<bool, RootedError> {
     if is_nullish(c, error) {
         return Ok(false);
     }

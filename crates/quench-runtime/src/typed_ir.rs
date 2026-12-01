@@ -15,9 +15,9 @@ mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 pub use representation::Representation;
 mod slot_type;
-pub use slot_type::SlotType;
 #[allow(unused_imports)]
 pub use int_range::{IntRange, WIDENING_ROUNDS};
+pub use slot_type::SlotType;
 
 /// An element index is below its array's length, which every layout stores in 32 bits: it
 /// lies within `IntRange::EXACT`, so an index word and the Number it came from agree on it.
@@ -25,7 +25,10 @@ const _: () = assert!((crate::bytecode::MAX_ARRAY_LENGTH as u64) <= (1 << int_ra
 
 /// Whether residual execution can export ownership or enter another guest activation.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Reentry { Closed, Possible }
+pub enum Reentry {
+    Closed,
+    Possible,
+}
 
 mod binding;
 pub use binding::{BindingTime, Division, Proof};
@@ -88,7 +91,9 @@ pub struct VerifiedFact(Fact);
 
 impl std::ops::Deref for VerifiedFact {
     type Target = Fact;
-    fn deref(&self) -> &Fact { &self.0 }
+    fn deref(&self) -> &Fact {
+        &self.0
+    }
 }
 
 impl Fact {
@@ -107,15 +112,20 @@ impl Fact {
                 self.binding == BindingTime::Dynamic
                     && self.proof == Proof::Definition
                     && self.representation == Representation::Int32
-                    && self.ty.is_subtype(Type::NUMBER) && self.ty != Type::NEVER
+                    && self.ty.is_subtype(Type::NUMBER)
+                    && self.ty != Type::NEVER
             }
         }
     }
 
     fn binding_proved(self) -> bool {
         match self.binding {
-            BindingTime::Static => self.proof == Proof::Static && self.ty.without_object_shape() == self.ty
-                && self.ty.function_identity().is_none() && self.ty.body_index().is_none(),
+            BindingTime::Static => {
+                self.proof == Proof::Static
+                    && self.ty.without_object_shape() == self.ty
+                    && self.ty.function_identity().is_none()
+                    && self.ty.body_index().is_none()
+            }
             BindingTime::Location | BindingTime::Site => {
                 self.proof == Proof::EntryGuard
                     || (self.proof == Proof::CanonicalValue
@@ -144,7 +154,9 @@ impl Fact {
             proof,
             projection: if representation == Representation::Int32 && proof != Proof::EntryGuard {
                 Projection::CheckedDefinitions
-            } else { Projection::Exact },
+            } else {
+                Projection::Exact
+            },
         }
     }
 

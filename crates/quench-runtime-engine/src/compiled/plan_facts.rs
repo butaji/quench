@@ -27,7 +27,10 @@ pub(crate) enum PlanCallee {
 impl PlanCallee {
     /// The closure, where the VM made it.
     pub(crate) fn live(self) -> Option<Value> {
-        match self { Self::Live(callee) => Some(callee), Self::Image(_) => None }
+        match self {
+            Self::Live(callee) => Some(callee),
+            Self::Image(_) => None,
+        }
     }
 }
 
@@ -59,7 +62,8 @@ pub(crate) fn names_length(program: &ResidualProgram, atom: Atom) -> bool {
 pub(crate) fn reads_length(program: &ResidualProgram, instruction: WideInstruction) -> bool {
     // Only a field op reads a `length`: `field_lookup` proves that of its reader.
     instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup
-        && !instruction.writes_current_this() && !instruction.returns_from_frame()
+        && !instruction.writes_current_this()
+        && !instruction.returns_from_frame()
         && matches!(instruction.field_lookup(), Some(FieldLookup::Atom { atom, .. }) if names_length(program, atom))
 }
 
@@ -121,6 +125,20 @@ pub(crate) struct HeldAtoms<'a> {
 impl VmFacts<'static> {
     /// The facts of no particular VM, for code shared across VMs, as a static image's is:
     /// an IsHTMLDDA object possible, no diagnostics, no known `call`, and no Stable facts.
-    pub(crate) const STATIC: Self = Self { html_dda: true, diagnostics: false, tiers: tier_policy::STATIC_ROWS, online: None, frozen: false,
-        frozen_fields: None, frozen_constants: None, scalar: None, held_atoms: None, construct_plans: None, ahead: None, closed: None, proven_entry: false, this_trusted: false };
+    pub(crate) const STATIC: Self = Self {
+        html_dda: true,
+        diagnostics: false,
+        tiers: tier_policy::STATIC_ROWS,
+        online: None,
+        frozen: false,
+        frozen_fields: None,
+        frozen_constants: None,
+        scalar: None,
+        held_atoms: None,
+        construct_plans: None,
+        ahead: None,
+        closed: None,
+        proven_entry: false,
+        this_trusted: false,
+    };
 }

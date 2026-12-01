@@ -25,24 +25,25 @@
 //! the same array are ordered by their index distance, fixed at entry: a load reaching an
 //! element an earlier iteration of the same chunk stores shortens the chunk below that
 //! distance. Chunks also end at the run's safepoint (`script_below_floor`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 pub(crate) mod machine;
 pub(crate) mod recur;
 pub(crate) mod run;
-pub(crate) mod typed;
 pub(crate) mod shape;
+pub(crate) mod typed;
 
-pub(crate) use shape::Shape;
 use recur::Recurrence;
 use run::State;
+pub(crate) use shape::Shape;
 
 /// Live kernels by slot: a kernel's test record names its slot in `call_link`, which a test
 /// record holds no call link in.
 #[thread_local]
-static KERNELS: std::cell::UnsafeCell<Vec<*const LoopKernel>> = std::cell::UnsafeCell::new(Vec::new());
+static KERNELS: std::cell::UnsafeCell<Vec<*const LoopKernel>> =
+    std::cell::UnsafeCell::new(Vec::new());
 
 /// The registry shrinks once its capacity exceeds this many times its slots in use...
 const REGISTRY_SHRINK_FACTOR: usize = 4;
@@ -71,7 +72,9 @@ pub(crate) struct LoopKernel {
 /// that interprets its recurrences per iteration is not under `--b-jit`: the loop's stencils run
 /// it faster (crc), while a fold or chain runs faster than they do (sum, dot).
 fn pass(shape: &Shape) -> Option<recur::Recurrence> {
-    recur::Recurrence::of(shape).filter(|recurrence| !(crate::compiled::admission::stencil_only() && recurrence.interprets()))
+    recur::Recurrence::of(shape).filter(|recurrence| {
+        !(crate::compiled::admission::stencil_only() && recurrence.interprets())
+    })
 }
 
 /// Drops the temps (registers the body writes before it reads them) dead where the loop exits:
@@ -80,21 +83,38 @@ fn pass(shape: &Shape) -> Option<recur::Recurrence> {
 /// the backedge; a register the masks do not cover stays.
 /// `false` where a register the body writes under a branch only (`Shape::guarded`) may be live
 /// past the loop, or no masks say: such a loop has no kernel.
-fn drop_dead_temps(shape: &mut Shape, decoded: &[WideInstruction], header: usize, backedge: usize,
-    live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> bool {
+fn drop_dead_temps(
+    shape: &mut Shape,
+    decoded: &[WideInstruction],
+    header: usize,
+    backedge: usize,
+    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+) -> bool {
     let guarded = shape.guarded.is_empty();
     let Some(masks) = live else { return guarded };
-    let Some(width) = super::int_kinds::covered(masks) else { return guarded };
+    let Some(width) = super::int_kinds::covered(masks) else {
+        return guarded;
+    };
     let exits: Vec<usize> = (header..=backedge)
-        .filter(|&pc| quench_runtime::staged::meaning::means(decoded[pc], quench_runtime::staged::meaning::Meaning::CompareJump))
+        .filter(|&pc| {
+            quench_runtime::staged::meaning::means(
+                decoded[pc],
+                quench_runtime::staged::meaning::Meaning::CompareJump,
+            )
+        })
         .map(|pc| decoded[pc].jump_target() as usize)
         .collect();
-    let Some(&exit) = exits.first() else { return guarded };
+    let Some(&exit) = exits.first() else {
+        return guarded;
+    };
     if exit != backedge + 1 {
         return guarded;
     }
-    let Some(after) = masks.get(exit) else { return guarded };
-    let live = |register: u16| usize::from(register) >= width || after.contains(usize::from(register));
+    let Some(after) = masks.get(exit) else {
+        return guarded;
+    };
+    let live =
+        |register: u16| usize::from(register) >= width || after.contains(usize::from(register));
     shape.temps.retain(|&(register, _)| live(register));
     !shape.guarded.iter().any(|&register| live(register))
 }
@@ -102,10 +122,16 @@ fn drop_dead_temps(shape: &mut Shape, decoded: &[WideInstruction], header: usize
 /// A register scalar of `shape` that every definition in the function loads with a non-number
 /// constant (`a === "abc"` in the body): the kernel runs on numbers, so every entry would decline,
 /// and an installed kernel costs the view its int kinds and proven loop step (`int_kinds`).
-fn never_number_scalar(shape: &Shape, decoded: &[WideInstruction], constants: &[Value]) -> Option<u16> {
-    use quench_runtime::compile::liveness::{definitions, register_in, RegisterSet};
+fn never_number_scalar(
+    shape: &Shape,
+    decoded: &[WideInstruction],
+    constants: &[Value],
+) -> Option<u16> {
+    use quench_runtime::compile::liveness::{RegisterSet, definitions, register_in};
     shape.scalars.iter().find_map(|scalar| {
-        let shape::Scalar::Register(register) = *scalar else { return None };
+        let shape::Scalar::Register(register) = *scalar else {
+            return None;
+        };
         if usize::from(register) >= RegisterSet::BITS as usize {
             return None;
         }
@@ -114,9 +140,13 @@ fn never_number_scalar(shape: &Shape, decoded: &[WideInstruction], constants: &[
             if !register_in(definitions(instruction, &[]), usize::from(register)) {
                 continue;
             }
-            let non_number = quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst)
-                && instruction.result_flags() == 0
-                && constants.get(instruction.constant_index()).is_some_and(|constant| constant.as_number().is_none());
+            let non_number = quench_runtime::staged::meaning::means(
+                instruction,
+                quench_runtime::staged::meaning::Meaning::LoadConst,
+            ) && instruction.result_flags() == 0
+                && constants
+                    .get(instruction.constant_index())
+                    .is_some_and(|constant| constant.as_number().is_none());
             if !non_number {
                 return None;
             }
@@ -130,26 +160,69 @@ fn never_number_scalar(shape: &Shape, decoded: &[WideInstruction], constants: &[
 impl LoopKernel {
     /// The recurrence of the loop `header..=backedge`'s kernel, where it has one: the tiers leave
     /// such a loop to it, as their rows run it slower (`install_loop_sites`, `base_region::kernel_entries`).
-    pub(crate) fn recurrence(decoded: &[WideInstruction], constants: &[Value], function: &Function, span: (usize, usize), live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> Option<recur::Recurrence> {
+    pub(crate) fn recurrence(
+        decoded: &[WideInstruction],
+        constants: &[Value],
+        function: &Function,
+        span: (usize, usize),
+        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    ) -> Option<recur::Recurrence> {
         Self::shaped(decoded, constants, function, span, live).map(|(_, recurrence)| recurrence)
     }
-    fn shaped(decoded: &[WideInstruction], constants: &[Value], function: &Function, (header, backedge): (usize, usize), live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> Option<(Shape, recur::Recurrence)> {
-        let mut shape = Shape::of(decoded, constants, usize::from(function.registers), header, backedge)?;
-        (drop_dead_temps(&mut shape, decoded, header, backedge, live) && never_number_scalar(&shape, decoded, constants).is_none()).then(|| pass(&shape).map(|recurrence| (shape, recurrence))).flatten()
+    fn shaped(
+        decoded: &[WideInstruction],
+        constants: &[Value],
+        function: &Function,
+        (header, backedge): (usize, usize),
+        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    ) -> Option<(Shape, recur::Recurrence)> {
+        let mut shape = Shape::of(
+            decoded,
+            constants,
+            usize::from(function.registers),
+            header,
+            backedge,
+        )?;
+        (drop_dead_temps(&mut shape, decoded, header, backedge, live)
+            && never_number_scalar(&shape, decoded, constants).is_none())
+        .then(|| pass(&shape).map(|recurrence| (shape, recurrence)))
+        .flatten()
     }
     /// Whether the kernel runs the loop in fewer instructions than a tier's rows (`Recurrence::beats_rows`); a word fold over a non-integer constant (`k * 0.5`) declines its every chunk.
-    pub(crate) fn beats_rows(decoded: &[WideInstruction], constants: &[Value], function: &Function, span: (usize, usize), live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> bool {
+    pub(crate) fn beats_rows(
+        decoded: &[WideInstruction],
+        constants: &[Value],
+        function: &Function,
+        span: (usize, usize),
+        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    ) -> bool {
         Self::shaped(decoded, constants, function, span, live).is_some_and(|(shape, recurrence)| recurrence.beats_rows() && !(recurrence.word_fold() && shape.scalars.iter().any(|scalar| matches!(scalar, shape::Scalar::Const(constant) if constant.fract() != 0.0))))
     }
 
     /// The registered kernel of the loop `header..=backedge`, if it has one.
-    fn of(decoded: &[WideInstruction], constants: &[Value], function: &Function, (header, backedge): (usize, usize), original: *const (),
-        live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> Option<Box<Self>> {
+    fn of(
+        decoded: &[WideInstruction],
+        constants: &[Value],
+        function: &Function,
+        (header, backedge): (usize, usize),
+        original: *const (),
+        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    ) -> Option<Box<Self>> {
         // The tiers judge the same shape and pass (`shaped`, `beats_rows`).
         let shaped = Self::shaped(decoded, constants, function, (header, backedge), live);
         if quench_runtime::trace::Channel::LoopKernel.on() {
-            eprintln!("loop-kernel: loop {header}..{backedge}: {}", shaped.as_ref().map_or("no shape or no recurrence pass", |(_, r)| r.name()));
-            if let Some((shape, _)) = &shaped { eprintln!("loop-kernel:   nodes {:?} phis {:?} temps {:?}", shape.nodes, shape.phis, shape.temps); }
+            eprintln!(
+                "loop-kernel: loop {header}..{backedge}: {}",
+                shaped
+                    .as_ref()
+                    .map_or("no shape or no recurrence pass", |(_, r)| r.name())
+            );
+            if let Some((shape, _)) = &shaped {
+                eprintln!(
+                    "loop-kernel:   nodes {:?} phis {:?} temps {:?}",
+                    shape.nodes, shape.phis, shape.temps
+                );
+            }
         }
         let (shape, recurrence) = shaped?;
         let mut kernel = Box::new(LoopKernel {
@@ -177,17 +250,20 @@ impl LoopKernel {
     }
 }
 
-
-
 /// Registers `kernel`, whose box keeps its address, in a free slot.
 fn register(kernel: &LoopKernel) -> Option<u16> {
     // SAFETY: the registry is this thread's; no reference into it is held.
     let kernels = unsafe { &mut *KERNELS.get() };
-    let slot = kernels.iter().position(|entry| entry.is_null()).unwrap_or_else(|| {
-        kernels.push(std::ptr::null());
-        kernels.len() - 1
-    });
-    let slot = u16::try_from(slot).ok().filter(|&slot| slot < NO_CALL_LINK)?;
+    let slot = kernels
+        .iter()
+        .position(|entry| entry.is_null())
+        .unwrap_or_else(|| {
+            kernels.push(std::ptr::null());
+            kernels.len() - 1
+        });
+    let slot = u16::try_from(slot)
+        .ok()
+        .filter(|&slot| slot < NO_CALL_LINK)?;
     kernels[usize::from(slot)] = kernel;
     Some(slot)
 }
@@ -206,7 +282,13 @@ pub(crate) fn install_loop_kernels(
     let mut kernels = Vec::new();
     for backedge in 0..decoded.len() {
         let jump = decoded[backedge];
-        if !matches!(quench_runtime::staged::Operation::<(), ()>::decode(jump, quench_runtime::staged::DecodeContext::EMPTY), Some(quench_runtime::staged::Operation::Jump)) {
+        if !matches!(
+            quench_runtime::staged::Operation::<(), ()>::decode(
+                jump,
+                quench_runtime::staged::DecodeContext::EMPTY
+            ),
+            Some(quench_runtime::staged::Operation::Jump)
+        ) {
             continue;
         }
         let header = jump.jump_target() as usize;
@@ -216,7 +298,14 @@ pub(crate) fn install_loop_kernels(
         if exits[header] || records[header].call_link.get() != NO_CALL_LINK {
             continue;
         }
-        let Some(kernel) = LoopKernel::of(decoded, constants, function, (header, backedge), records[header].handler, live) else {
+        let Some(kernel) = LoopKernel::of(
+            decoded,
+            constants,
+            function,
+            (header, backedge),
+            records[header].handler,
+            live,
+        ) else {
             continue;
         };
         records[header].handler = loop_kernel_head as Handler as *const ();
@@ -230,21 +319,31 @@ pub(crate) fn install_loop_kernels(
 /// itself) becomes `handler`, and the record keeps the kernel. `false` for any other record.
 #[inline(always)]
 pub(crate) unsafe fn requicken_kernel(ip: Ip, handler: Handler) -> bool {
-    unsafe { kernel_at(ip) }.map(|kernel| kernel.original.set(handler as *const ())).is_some()
+    unsafe { kernel_at(ip) }
+        .map(|kernel| kernel.original.set(handler as *const ()))
+        .is_some()
 }
 
 /// The kernel the live record `ip` of the running view holds (`loop_kernel_head`), if it holds one.
 pub(crate) unsafe fn kernel_at<'a>(ip: Ip) -> Option<&'a LoopKernel> {
     // SAFETY: the caller's contract; a record holding the head names a live kernel of its view (`install_loop_kernels`).
     let record = unsafe { &*ip };
-    (record.handler == loop_kernel_head as Handler as *const ()).then(|| unsafe { &*(&*KERNELS.get())[usize::from(record.call_link.get())] })
+    (record.handler == loop_kernel_head as Handler as *const ())
+        .then(|| unsafe { &*(&*KERNELS.get())[usize::from(record.call_link.get())] })
 }
 
 /// Runs `kernel` at its head record `ip` (`LoopKernel::run`), the interpreter's head and the b-jit's entry edge
 /// (`compiled::base_body::kernel_step_in_lane`) alike: whether it ran any iteration. One that declines too often stands down.
-pub(crate) unsafe fn enter_kernel(kernel: &LoopKernel, cx: *mut LaneContext, r: Registers, ip: Ip) -> bool {
+pub(crate) unsafe fn enter_kernel(
+    kernel: &LoopKernel,
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+) -> bool {
     let ran = unsafe { kernel.run(cx, r, ip) };
-    if kernel.declines.get() >= KERNEL_SHORT_DECLINES { kernel.stand_down(ip); }
+    if kernel.declines.get() >= KERNEL_SHORT_DECLINES {
+        kernel.stand_down(ip);
+    }
     ran
 }
 

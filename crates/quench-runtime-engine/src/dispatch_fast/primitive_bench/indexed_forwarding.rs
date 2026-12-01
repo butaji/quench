@@ -1,18 +1,38 @@
 //! Two indexed Number additions below dispatch. Register roles are distinct;
 //! production admission/alias analysis is deliberately not implemented here.
 use super::*;
-use crate::engine_prelude::operations::{ADDITION, immediate_number_pair, number_operator, number_value_operator};
+use crate::engine_prelude::operations::{
+    ADDITION, immediate_number_pair, number_operator, number_value_operator,
+};
 use quench_runtime::heap::{ArrayObject, ArrayStorageProofs, Heap, LaneProofScope, Object};
 
 #[derive(Clone, Copy)]
 #[repr(u16)]
-enum Slot { FirstBase, SecondBase, FirstIndex, SecondIndex, FirstRead, SecondRead, Accumulator, Intermediate, Result }
+enum Slot {
+    FirstBase,
+    SecondBase,
+    FirstIndex,
+    SecondIndex,
+    FirstRead,
+    SecondRead,
+    Accumulator,
+    Intermediate,
+    Result,
+}
 const REGISTER_COUNT: usize = Slot::Result as usize + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Step { First, Second }
+enum Step {
+    First,
+    Second,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Stop { Update(Step), Read(Step), Operator(Step), Complete }
+enum Stop {
+    Update(Step),
+    Read(Step),
+    Operator(Step),
+    Complete,
+}
 
 pub fn initial(first: Value, second: Value, accumulator: Value) -> [Value; REGISTER_COUNT] {
     let mut state = [Value::UNDEFINED; REGISTER_COUNT];
@@ -32,7 +52,8 @@ fn read(proofs: &ArrayStorageProofs, r: Registers, step: Step) -> Result<Value, 
     };
     let next = integer_increment::<false>(r.get(index as u16)).ok_or(Stop::Update(step))?;
     r.set(index as u16, Value::integer(next));
-    let value = usize::try_from(next).ok()
+    let value = usize::try_from(next)
+        .ok()
         .and_then(|index| proofs.element(base as u16, r.get(base as u16), index))
         .ok_or(Stop::Read(step))?;
     r.set(result as u16, value);
@@ -41,14 +62,23 @@ fn read(proofs: &ArrayStorageProofs, r: Registers, step: Step) -> Result<Value, 
 
 #[inline(always)]
 fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: Registers) -> Stop {
-    let element = match read(proofs, r, Step::First) { Ok(value) => value, Err(stop) => return stop };
+    let element = match read(proofs, r, Step::First) {
+        Ok(value) => value,
+        Err(stop) => return stop,
+    };
     let accumulator = r.get(Slot::Accumulator as u16);
     let first = if FORWARD {
-        let Some(value) = Value::number_pair(accumulator, element).or_else(|| immediate_number_pair(accumulator, element))
-            .and_then(|(a, b)| number_operator::<ADDITION>(a, b)) else { return Stop::Operator(Step::First) };
+        let Some(value) = Value::number_pair(accumulator, element)
+            .or_else(|| immediate_number_pair(accumulator, element))
+            .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
+        else {
+            return Stop::Operator(Step::First);
+        };
         value
     } else {
-        let Some(value) = number_value_operator::<ADDITION>(accumulator, element) else { return Stop::Operator(Step::First) };
+        let Some(value) = number_value_operator::<ADDITION>(accumulator, element) else {
+            return Stop::Operator(Step::First);
+        };
         r.set(Slot::Intermediate as u16, value);
         // Unused in the materialized variant; it reads the actual register below.
         0.0
@@ -56,7 +86,9 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
     let second = (|| {
         let element = read(proofs, r, Step::Second)?;
         let result = if FORWARD {
-            immediate_number_pair(Value::number(first), element).and_then(|(a, b)| number_operator::<ADDITION>(a, b)).map(Value::number)
+            immediate_number_pair(Value::number(first), element)
+                .and_then(|(a, b)| number_operator::<ADDITION>(a, b))
+                .map(Value::number)
         } else {
             number_value_operator::<ADDITION>(r.get(Slot::Intermediate as u16), element)
         };
@@ -68,7 +100,10 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
         r.set(Slot::Intermediate as u16, Value::number(first));
     }
     match second {
-        Ok(value) => { r.set(Slot::Result as u16, value); Stop::Complete }
+        Ok(value) => {
+            r.set(Slot::Result as u16, value);
+            Stop::Complete
+        }
         Err(stop) => stop,
     }
 }
@@ -81,10 +116,16 @@ fn compare(proofs: &ArrayStorageProofs, initial: [Value; REGISTER_COUNT]) -> Sto
     let mut expected = initial;
     let stop = pair::<false, true>(proofs, Registers(expected.as_mut_ptr()));
     let mut live = initial;
-    assert_eq!(pair::<true, true>(proofs, Registers(live.as_mut_ptr())), stop);
+    assert_eq!(
+        pair::<true, true>(proofs, Registers(live.as_mut_ptr())),
+        stop
+    );
     assert_eq!(live, expected, "live intermediate: {stop:?}");
     let mut dead = initial;
-    assert_eq!(pair::<true, false>(proofs, Registers(dead.as_mut_ptr())), stop);
+    assert_eq!(
+        pair::<true, false>(proofs, Registers(dead.as_mut_ptr())),
+        stop
+    );
     if stop == Stop::Complete {
         // This is the sole unobserved register under the kernel's dead-result contract.
         expected[Slot::Intermediate as usize] = initial[Slot::Intermediate as usize];
@@ -97,10 +138,32 @@ fn compare(proofs: &ArrayStorageProofs, initial: [Value; REGISTER_COUNT]) -> Sto
 fn indexed_number_forwarding_restores_every_fallback_boundary() {
     let mut heap = Heap::new();
     let object = heap.alloc_object(Object::new(Value::NULL));
-    let mut values = vec![0.0, -0.0, 0.25, -0.25, f64::from(i32::MIN), f64::from(i32::MAX),
-        f64::from(i32::MAX) + 1.0, f64::MIN_POSITIVE, f64::MIN_POSITIVE * f64::EPSILON,
-        f64::MAX, -f64::MAX, f64::INFINITY, f64::NEG_INFINITY, f64::NAN].into_iter().map(Value::number).collect::<Vec<_>>();
-    values.extend([Value::UNDEFINED, Value::NULL, Value::TRUE, object, Value::DELETED]);
+    let mut values = vec![
+        0.0,
+        -0.0,
+        0.25,
+        -0.25,
+        f64::from(i32::MIN),
+        f64::from(i32::MAX),
+        f64::from(i32::MAX) + 1.0,
+        f64::MIN_POSITIVE,
+        f64::MIN_POSITIVE * f64::EPSILON,
+        f64::MAX,
+        -f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ]
+    .into_iter()
+    .map(Value::number)
+    .collect::<Vec<_>>();
+    values.extend([
+        Value::UNDEFINED,
+        Value::NULL,
+        Value::TRUE,
+        object,
+        Value::DELETED,
+    ]);
     let first = array(&mut heap, &values);
     let second = array(&mut heap, &values);
     let mut proofs = ArrayStorageProofs::new();
@@ -119,7 +182,12 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
         }
     }
     for slot in [Slot::FirstIndex, Slot::SecondIndex] {
-        for index in [Value::integer(-2), Value::integer(i32::MAX), Value::number(0.5), Value::integer(values.len() as i32)] {
+        for index in [
+            Value::integer(-2),
+            Value::integer(i32::MAX),
+            Value::number(0.5),
+            Value::integer(values.len() as i32),
+        ] {
             let mut state = initial(first, second, Value::number(0.25));
             state[slot as usize] = index;
             reached.insert(compare(&proofs, state));
@@ -131,11 +199,29 @@ fn indexed_number_forwarding_restores_every_fallback_boundary() {
         reached.insert(compare(&proofs, state));
     }
     proofs.retire();
-    assert_eq!(compare(&proofs, initial(first, second, Value::number(0.25))), Stop::Read(Step::First));
+    assert_eq!(
+        compare(&proofs, initial(first, second, Value::number(0.25))),
+        Stop::Read(Step::First)
+    );
     assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
-    assert_eq!(compare(&proofs, initial(first, second, Value::number(0.25))), Stop::Read(Step::Second));
-    assert_eq!(reached, [Stop::Update(Step::First), Stop::Read(Step::First), Stop::Operator(Step::First),
-        Stop::Update(Step::Second), Stop::Read(Step::Second), Stop::Operator(Step::Second), Stop::Complete].into_iter().collect());
+    assert_eq!(
+        compare(&proofs, initial(first, second, Value::number(0.25))),
+        Stop::Read(Step::Second)
+    );
+    assert_eq!(
+        reached,
+        [
+            Stop::Update(Step::First),
+            Stop::Read(Step::First),
+            Stop::Operator(Step::First),
+            Stop::Update(Step::Second),
+            Stop::Read(Step::Second),
+            Stop::Operator(Step::Second),
+            Stop::Complete
+        ]
+        .into_iter()
+        .collect()
+    );
 }
 
 #[cfg(feature = "bench-primitives")]
@@ -147,11 +233,19 @@ mod measurements {
     const BATCH_PAIRS: usize = 64;
 
     #[derive(Clone, Copy)]
-    enum Case { Success, SecondProofMiss, SecondNonNumber }
+    enum Case {
+        Success,
+        SecondProofMiss,
+        SecondNonNumber,
+    }
 
-    fn measure<const FORWARD: bool, const LIVE: bool, const CHAIN: bool>(b: &mut Bencher, case: Case) {
+    fn measure<const FORWARD: bool, const LIVE: bool, const CHAIN: bool>(
+        b: &mut Bencher,
+        case: Case,
+    ) {
         let mut heap = Heap::new();
-        let inputs: [Value; BATCH_PAIRS] = std::array::from_fn(|i| Value::number(i as f64 * 0.0625 + 0.25));
+        let inputs: [Value; BATCH_PAIRS] =
+            std::array::from_fn(|i| Value::number(i as f64 * 0.0625 + 0.25));
         let second_inputs: [Value; BATCH_PAIRS] = std::array::from_fn(|i| match case {
             Case::SecondNonNumber => Value::UNDEFINED,
             _ => Value::number(-(i as f64) * 0.03125 - 0.125),
@@ -162,7 +256,11 @@ mod measurements {
         let _scope = LaneProofScope::enter();
         assert!(heap.prove_array_storage(&mut proofs, Slot::FirstBase as u16, first));
         assert!(heap.prove_array_storage(&mut proofs, Slot::SecondBase as u16, second));
-        let second = if matches!(case, Case::SecondProofMiss) { first } else { second };
+        let second = if matches!(case, Case::SecondProofMiss) {
+            first
+        } else {
+            second
+        };
         let state = initial(first, second, Value::number(0.25));
         compare(&proofs, state);
         b.iter(|| {

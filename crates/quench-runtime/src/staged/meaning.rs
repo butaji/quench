@@ -5,7 +5,7 @@
 //! an instruction is (to pick a path, to scan a loop for effects) asks here instead of naming
 //! opcodes: the semantics own the mapping from records to meanings, every tier reads it.
 
-use super::frame_arm::{frame_arm, FrameArm};
+use super::frame_arm::{FrameArm, frame_arm};
 use crate::bytecode::{Class, Op, WideInstruction};
 
 /// A family of staged operations. One record can mean more than one (a compare-jump is also a
@@ -96,7 +96,9 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
         Meaning::Jump => op.class() == Class::Jump,
         Meaning::TruthJump => matches!(op.class(), Class::JumpTrue | Class::JumpFalse),
         Meaning::CompareJump => op.class() == Class::JumpBinaryFalse,
-        Meaning::NumericBinary => op.js_denotation() == crate::bytecode::JsDenotation::NumericBinary,
+        Meaning::NumericBinary => {
+            op.js_denotation() == crate::bytecode::JsDenotation::NumericBinary
+        }
         Meaning::NumericUnary => op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
         Meaning::BranchTable => op.class() == Class::WasmBranchTable,
         Meaning::MethodCall => op.class() == Class::CallMethod,
@@ -109,5 +111,8 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
 /// one (`frame_arm`, the one opcode-to-arm map): the generic and numeric arithmetic and the element accesses.
 #[inline(always)]
 pub const fn records_operand_feedback(op: Op) -> bool {
-    matches!(frame_arm(op), FrameArm::Binary | FrameArm::NumericArith | FrameArm::GetIndex | FrameArm::SetIndex)
+    matches!(
+        frame_arm(op),
+        FrameArm::Binary | FrameArm::NumericArith | FrameArm::GetIndex | FrameArm::SetIndex
+    )
 }

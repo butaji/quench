@@ -59,9 +59,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::FinalizationRegistry, global, global);
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.set_builtin_function_name(constructor, "FinalizationRegistry")?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -163,7 +161,11 @@ impl Vm {
                         "FinalizationRegistry target and held value must differ".into(),
                     ));
                 }
-                let token = match args.get(UNREGISTER_TOKEN_ARGUMENT).copied().filter(|value| !value.is_undefined()) {
+                let token = match args
+                    .get(UNREGISTER_TOKEN_ARGUMENT)
+                    .copied()
+                    .filter(|value| !value.is_undefined())
+                {
                     None => None,
                     Some(value) => {
                         let value = self.weak_key(p, value)?;

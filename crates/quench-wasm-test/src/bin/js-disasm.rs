@@ -15,7 +15,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match quench_runtime::Engine::compile(quench_runtime::ExecutionRequest::script(&source, &path)) {
+    match quench_runtime::Engine::compile(quench_runtime::ExecutionRequest::script(&source, &path))
+    {
         Ok(program) => {
             print!("{}", program.disassemble());
             ExitCode::SUCCESS

@@ -10,13 +10,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let Some(keys) = keys else {
             return Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.array_proto),
-                    values,
-                )));
+                Self::empty_object(self.array_proto),
+                values,
+            )));
         };
-        let result = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
+        let result = self.heap.alloc_object(Self::empty_object(Value::NULL));
         for (key, value) in keys.into_iter().zip(values) {
             let key = if let Some(name) = self.heap.string(key).cloned() {
                 PropertyKey::string(self.intern_js_atom(&name))
@@ -30,12 +28,16 @@ impl Vm {
         Ok(result)
     }
 
-    pub(super) fn aggregate_error(&mut self, p: &ResidualProgram, errors: Vec<Value>) -> Result<Value, JsError> {
+    pub(super) fn aggregate_error(
+        &mut self,
+        p: &ResidualProgram,
+        errors: Vec<Value>,
+    ) -> Result<Value, JsError> {
         let array_prototype = self.array_prototype_for_realm(self.realm.globals);
         let errors = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(array_prototype),
-                errors,
-            ));
+            Self::empty_object(array_prototype),
+            errors,
+        ));
         let errors = self.heap.root(errors);
         let result = (|| {
             let message = self.heap.alloc_string("All promises were rejected".into());
@@ -90,7 +92,8 @@ impl Vm {
             self.perform_promise_then(p, input, fulfilled, rejected, Value::UNDEFINED);
             return Ok(());
         }
-        self.call_value(p, then, input, &[fulfilled, rejected]).map(drop)
+        self.call_value(p, then, input, &[fulfilled, rejected])
+            .map(drop)
     }
 
     pub(super) fn enqueue_aggregate_input(
@@ -155,7 +158,10 @@ impl Vm {
         rejected: bool,
     ) -> Value {
         let function = self.native_with_env(Native::PromiseAggregateJob, aggregate);
-        self.realm.promise.aggregate_jobs.insert(function, AggregateJob { index, rejected });
+        self.realm
+            .promise
+            .aggregate_jobs
+            .insert(function, AggregateJob { index, rejected });
         function
     }
 }

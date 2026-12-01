@@ -53,22 +53,33 @@ fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
     "#;
     for program in [
         Engine::compile(crate::ExecutionRequest {
-            source, name: "import-realm.js", kind: crate::SourceKind::Script,
-        }).unwrap(),
+            source,
+            name: "import-realm.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
         Engine::specialize(source, "import-realm.js").unwrap(),
     ] {
         let output = Rc::new(RefCell::new(Vec::new()));
-        let host = TestHost::writing_to(output.clone()).with_test262().with_modules(|name| {
-            let source = if name == "throws.js" {
-                "$262.gc(); throw new Error(globalThis.marker);"
-            } else {
-                "$262.gc(); export function read() { return globalThis.marker; }"
-            };
-            Ok(Some(crate::ModuleSource::text(name.to_owned(), source.to_owned())))
-        });
+        let host = TestHost::writing_to(output.clone())
+            .with_test262()
+            .with_modules(|name| {
+                let source = if name == "throws.js" {
+                    "$262.gc(); throw new Error(globalThis.marker);"
+                } else {
+                    "$262.gc(); export function read() { return globalThis.marker; }"
+                };
+                Ok(Some(crate::ModuleSource::text(
+                    name.to_owned(),
+                    source.to_owned(),
+                )))
+            });
         let mut vm = Vm::new(host);
         vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["outer", "outer", "inner", "true"]);
+        assert_eq!(
+            output.borrow().as_slice(),
+            ["outer", "outer", "inner", "true"]
+        );
     }
 }
 

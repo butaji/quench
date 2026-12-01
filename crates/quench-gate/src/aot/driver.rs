@@ -83,7 +83,13 @@ impl Driver {
                 "class" => driver.class = Class::parse(value)?,
                 "deterministic" => driver.deterministic = value == "true",
                 "preload" => driver.preload = preloads(value)?,
-                "exports" => driver.exports = value.split(',').filter(|name| !name.is_empty()).map(str::to_owned).collect(),
+                "exports" => {
+                    driver.exports = value
+                        .split(',')
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                }
                 "group" => driver.per_file = value == "file",
                 "namespace" => driver.namespaces = namespaces(value)?,
                 "worker" => driver.worker = value == "true",

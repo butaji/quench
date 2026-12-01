@@ -1,18 +1,18 @@
 use super::*;
 
-mod object_introspection;
 mod error_stack;
-mod type_checks;
-mod property_inspection;
-mod realm_scripts;
-mod property_mutation;
-mod operators;
-mod strings;
-mod promises;
 mod iterators;
 mod json_values;
-mod module_replacement;
 mod lazy_properties;
+mod module_replacement;
+mod object_introspection;
+mod operators;
+mod promises;
+mod property_inspection;
+mod property_mutation;
+mod realm_scripts;
+mod strings;
+mod type_checks;
 
 const TYPED_BRANDS: &[(crate::BuiltinBrand, TypedArrayKind)] = &[
     (crate::BuiltinBrand::Uint8Array, TypedArrayKind::Uint8),
@@ -43,14 +43,13 @@ pub(super) fn typed_array_brand(kind: TypedArrayKind) -> crate::BuiltinBrand {
 }
 
 impl Vm {
-
     pub(crate) fn create_embedding_array(&mut self, values: &[RootId]) -> Result<Value, JsError> {
         self.embedding_program()?;
         let elements = self.embedding_arguments(values)?;
         Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                elements,
-            )))
+            Self::empty_object(self.array_proto),
+            elements,
+        )))
     }
 
     pub(crate) fn create_embedding_exception(
@@ -97,9 +96,7 @@ impl Vm {
 
     pub(crate) fn embedding_private_symbol(&mut self, description: Option<String>) -> Value {
         self.heap
-            .alloc_symbol(crate::heap::SymbolData::host_private(
-                description,
-            ))
+            .alloc_symbol(crate::heap::SymbolData::host_private(description))
     }
 
     /// The ordinary object `{ [names[0]]: values[0], ... }` of the realm's `Object.prototype`
@@ -118,8 +115,16 @@ impl Vm {
         let values = values.iter().map(|root| self.embedding_value(*root))
             .collect::<Result<smallvec::SmallVec<[Value; crate::value_vec::INLINE_PROPERTY_COUNT]>, _>>()?;
         let (storage, inline) = self.heap.initial_object_storage(shape, &values, true);
-        let prototype = if null_prototype { Value::NULL } else { self.object_proto };
-        Ok(self.heap.alloc_object(crate::heap::Object::with_property_storage(prototype, storage, inline)))
+        let prototype = if null_prototype {
+            Value::NULL
+        } else {
+            self.object_proto
+        };
+        Ok(self
+            .heap
+            .alloc_object(crate::heap::Object::with_property_storage(
+                prototype, storage, inline,
+            )))
     }
 
     /// The shape adding `names` in order to an empty ordinary object reaches, memoized by
@@ -190,5 +195,4 @@ impl Vm {
         let program = self.embedding_program()?;
         self.construct_value_with_new_target(&program, callee, new_target, &args)
     }
-
 }

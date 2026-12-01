@@ -19,7 +19,11 @@ pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<Acti
     }
     let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| script.forwards)?;
-    let registers = usize::from(unsafe { &*(*cx).code }.function(activation.function() as usize).registers);
+    let registers = usize::from(
+        unsafe { &*(*cx).code }
+            .function(activation.function() as usize)
+            .registers,
+    );
     // SAFETY: the activation's window holds its registers, then its kept values.
     let values = unsafe { activation.window_ptr().add(registers) };
     Some(ActivationArguments::Kept(values, usize::from(script.argc)))
@@ -72,7 +76,10 @@ pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<
 /// # Safety
 /// `cx` is the running lane's context, and `slot` its function's validated local slot.
 #[inline(always)]
-pub(super) unsafe fn arguments_count<const KEPT: bool>(cx: *mut LaneContext, slot: u16) -> Option<Value> {
+pub(super) unsafe fn arguments_count<const KEPT: bool>(
+    cx: *mut LaneContext,
+    slot: u16,
+) -> Option<Value> {
     if let Some((argc, function)) = unsafe { keeping_activation_in_lane(cx) }
         // SAFETY: the context's program outlives the lane run.
         && (KEPT || unsafe { &*(*cx).code }.function(function as usize).arguments_slot == Some(slot))
@@ -91,7 +98,11 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(cx: *mut LaneContext, slo
 ///
 /// # Safety
 /// `cx` is the running lane's context, and `r` its register file.
-pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: Registers, slot: u16) -> Option<Value> {
+pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(
+    cx: *mut (),
+    r: Registers,
+    slot: u16,
+) -> Option<Value> {
     let cx = cx.cast::<LaneContext>();
     let vm = unsafe { vm(cx) };
     // The forwarding check: a frame run's registers hold the deleted environment marker.
@@ -102,8 +113,10 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: 
     if !OBJECT {
         return Some(Value::UNMATERIALIZED_ARGUMENTS);
     }
-    let Some((function, Some(script))) =
-        vm.lane_stack.top_frame().map(|activation| (activation.function(), activation.script()))
+    let Some((function, Some(script))) = vm
+        .lane_stack
+        .top_frame()
+        .map(|activation| (activation.function(), activation.script()))
     else {
         return None;
     };
@@ -129,7 +142,10 @@ pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
 }
 
 #[inline(always)]
-pub(super) fn script_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
+pub(super) fn script_target_in_lane(
+    cx: *mut LaneContext,
+    callee: Value,
+) -> Option<ScriptCallTarget> {
     script_target_in_in_lane(cx, callee, &mut None).copied()
 }
 
@@ -160,7 +176,8 @@ pub(super) fn script_target_in_in_lane(
         return None;
     }
     let active = vm.active_program;
-    *resolved = vm.resolve_script_call_target(unsafe { &*(*cx).code }, callee)
+    *resolved = vm
+        .resolve_script_call_target(unsafe { &*(*cx).code }, callee)
         .filter(|target| target.program() == active && admits_activation_in_lane(target));
     resolved.as_ref()
 }

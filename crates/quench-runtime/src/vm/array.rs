@@ -1,11 +1,11 @@
-use super::*;
 use super::array_view::{Match, Search};
+use super::*;
 
-mod splice_and_shift;
 mod fill_copy_and_delete;
-mod species_lookup;
-mod slice_concat_join;
 mod push_and_append;
+mod slice_concat_join;
+mod species_lookup;
+mod splice_and_shift;
 mod tail_removal;
 mod type_checks;
 
@@ -39,7 +39,6 @@ impl Vm {
         let value = self.heap.array_elements(array).and_then(|elements| {
             elements
                 .get(index)
-                
                 .filter(|value| !value.is_deleted())
                 .or_else(|| {
                     self.heap
@@ -120,7 +119,9 @@ impl Vm {
         value: Value,
         length: usize,
     ) -> Result<usize, JsError> {
-        Ok(crate::units::relative_index(self.to_number(p, value)?, length))
+        Ok(crate::units::relative_index(
+            self.to_number(p, value)?,
+            length,
+        ))
     }
-
 }

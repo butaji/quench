@@ -1,9 +1,9 @@
 //! What the interpreter's staged frame reads beyond its registers: the constants, local slots and
 //! capture slots a jump record or a capture row names; the frame answers each from the running lane.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::{Operand, OperandKind};
 
 /// The reads a staged frame makes outside its registers, erased of the lane's host so the frame
@@ -34,30 +34,50 @@ struct CaptureReads {
 
 impl Reads {
     /// The reads of a frame that makes none: its operands are registers.
-    pub(crate) const NONE: Self = Self { constants: &[], immediate: None, locals: None, captures: None };
+    pub(crate) const NONE: Self = Self {
+        constants: &[],
+        immediate: None,
+        locals: None,
+        captures: None,
+    };
 
     /// The reads of a comparison jump of the running lane's `cx`, whose record holds `immediate`.
     #[inline(always)]
     pub(crate) fn of_jump(cx: *mut LaneContext, immediate: Option<Value>) -> Self {
         let context: *mut () = cx.cast();
-        Self { constants: unsafe { (*cx).constants }, immediate,
-            locals: Some(LocalReads { context, read: |context, slot|
-                plain_local_operand(context.cast::<LaneContext>(), slot) }),
-            captures: None }
+        Self {
+            constants: unsafe { (*cx).constants },
+            immediate,
+            locals: Some(LocalReads {
+                context,
+                read: |context, slot| plain_local_operand(context.cast::<LaneContext>(), slot),
+            }),
+            captures: None,
+        }
     }
 
     /// These reads with every constant operand answered by `immediate`: a record whose one constant
     /// the view folded into the record (`specialize_plain_operators`' int32 form).
     #[inline(always)]
     pub(crate) fn with_immediate(self, immediate: Value) -> Self {
-        Self { immediate: Some(immediate), ..self }
+        Self {
+            immediate: Some(immediate),
+            ..self
+        }
     }
 
     /// The reads of a capture access of the running lane's `cx`.
     #[inline(always)]
     pub(crate) fn of_captures(cx: *mut LaneContext) -> Self {
-        Self { captures: Some(CaptureReads { context: cx.cast(), read: |context, depth, slot, root|
-            capture_slot_read(context.cast::<LaneContext>(), depth, slot, root) }), ..Self::NONE }
+        Self {
+            captures: Some(CaptureReads {
+                context: cx.cast(),
+                read: |context, depth, slot, root| {
+                    capture_slot_read(context.cast::<LaneContext>(), depth, slot, root)
+                },
+            }),
+            ..Self::NONE
+        }
     }
 
     /// The value of a constant or local operand. Inlined, as `capture`: a call here would take the
@@ -67,8 +87,11 @@ impl Reads {
     pub(crate) fn word(&self, operand: Operand) -> Option<Value> {
         match operand.kind()? {
             // SAFETY: the run's program keeps its constants (`LaneContext::constants`).
-            OperandKind::Constant => self.immediate.or_else(|| unsafe { &*self.constants }
-                .get(usize::from(operand.payload())).copied()),
+            OperandKind::Constant => self.immediate.or_else(|| {
+                unsafe { &*self.constants }
+                    .get(usize::from(operand.payload()))
+                    .copied()
+            }),
             OperandKind::Local => {
                 let LocalReads { context, read } = self.locals?;
                 read(context, operand.payload())
@@ -112,7 +135,9 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
         root.is_none().then_some(slots)?
     };
     // SAFETY: as `OuterWalk`; no collection runs in the lane.
-    let value = unsafe { &*slots }.dense().and_then(|dense| dense.dense_plain(usize::from(slot)))?;
+    let value = unsafe { &*slots }
+        .dense()
+        .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
     unsafe { (*cx).outer = OuterWalk { env, depth, slots } };
     Some(value)
 }

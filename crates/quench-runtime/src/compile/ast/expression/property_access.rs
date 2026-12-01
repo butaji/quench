@@ -3,7 +3,11 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn static_get(&mut self, object: &Expression<'_>, key: &str) -> Register {
+    pub(in crate::compile::ast) fn static_get(
+        &mut self,
+        object: &Expression<'_>,
+        key: &str,
+    ) -> Register {
         if key == LENGTH
             && let Some(slot) = self.arguments_binding_slot(object)
         {
@@ -24,9 +28,11 @@ impl FunctionCompiler<'_, '_> {
             let second = self.owner.atom(key);
             let site = self.owner.cache_site();
             let second_site = self.owner.cache_site();
-            let access = self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
+            let access =
+                self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
             let first_offset = self.owner.source_offset(inner.property.span.start);
-            self.owner.field_sites[access as usize].sources[0] = FieldSite::source_word(Some(first_offset));
+            self.owner.field_sites[access as usize].sources[0] =
+                FieldSite::source_word(Some(first_offset));
             self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
             return dst;
         }
@@ -155,10 +161,20 @@ impl FunctionCompiler<'_, '_> {
 
     /// The state's hidden local of the innermost for-in whose body this read `o[k]` is in, where
     /// `o` and `k` are the identifiers it lists and binds; the row guards they still are.
-    pub(super) fn enumerated_state(&self, object: &Expression<'_>, key: &Expression<'_>) -> Option<Atom> {
-        let (Expression::Identifier(object), Expression::Identifier(key)) = (object, key) else { return None };
-        self.enumerations.iter().rev()
-            .find(|enumeration| enumeration.object == object.name.as_str() && enumeration.key == key.name.as_str())
+    pub(super) fn enumerated_state(
+        &self,
+        object: &Expression<'_>,
+        key: &Expression<'_>,
+    ) -> Option<Atom> {
+        let (Expression::Identifier(object), Expression::Identifier(key)) = (object, key) else {
+            return None;
+        };
+        self.enumerations
+            .iter()
+            .rev()
+            .find(|enumeration| {
+                enumeration.object == object.name.as_str() && enumeration.key == key.name.as_str()
+            })
             .map(|enumeration| enumeration.state)
     }
 
@@ -177,7 +193,12 @@ impl FunctionCompiler<'_, '_> {
         self.emit(op, value, object, site, atom);
     }
 
-    pub(in crate::compile::ast) fn emit_set_this_field(&mut self, value: Register, site: u16, atom: Atom) {
+    pub(in crate::compile::ast) fn emit_set_this_field(
+        &mut self,
+        value: Register,
+        site: u16,
+        atom: Atom,
+    ) {
         let op = if self.strict {
             Op::SetThisFieldStrict
         } else {
@@ -188,10 +209,17 @@ impl FunctionCompiler<'_, '_> {
 
     /// Compiles an expression whose value is discarded. A postfix update then needs no
     /// separate ToNumeric of the old value: `IncDec` performs the conversion itself.
-    pub(in crate::compile) fn effect_expression(&mut self, expression: &Expression<'_>) -> Register {
+    pub(in crate::compile) fn effect_expression(
+        &mut self,
+        expression: &Expression<'_>,
+    ) -> Register {
         match expression {
             Expression::UpdateExpression(value) => self.update(value, false),
-            Expression::AssignmentExpression(value) if let Some(register) = self.literal_array_pattern(value) => register,
+            Expression::AssignmentExpression(value)
+                if let Some(register) = self.literal_array_pattern(value) =>
+            {
+                register
+            }
             _ => self.expression(expression),
         }
     }
@@ -201,18 +229,34 @@ impl FunctionCompiler<'_, '_> {
     fn update_write_source(&mut self, value: &UpdateExpression<'_>) -> u32 {
         if value.prefix {
             match &value.argument {
-                SimpleAssignmentTarget::StaticMemberExpression(member) => self.static_access_source_offset(member),
-                SimpleAssignmentTarget::ComputedMemberExpression(member) => self.computed_access_source_offset(member),
+                SimpleAssignmentTarget::StaticMemberExpression(member) => {
+                    self.static_access_source_offset(member)
+                }
+                SimpleAssignmentTarget::ComputedMemberExpression(member) => {
+                    self.computed_access_source_offset(member)
+                }
                 SimpleAssignmentTarget::PrivateFieldExpression(member) => member.field.span.start,
                 _ => value.argument.span().start,
             }
         } else {
-            self.owner.source_delimiter(value.argument.span().end, value.span.end,
-                value.operator.as_str().chars().next().expect("update operator"))
+            self.owner.source_delimiter(
+                value.argument.span().end,
+                value.span.end,
+                value
+                    .operator
+                    .as_str()
+                    .chars()
+                    .next()
+                    .expect("update operator"),
+            )
         }
     }
 
-    pub(in crate::compile::ast) fn update(&mut self, value: &UpdateExpression<'_>, result_used: bool) -> Register {
+    pub(in crate::compile::ast) fn update(
+        &mut self,
+        value: &UpdateExpression<'_>,
+        result_used: bool,
+    ) -> Register {
         let write_source = self.update_write_source(value);
         let last_operand = std::mem::take(&mut self.last_operand);
         // An update reads the name at once, so its reference is settled.
@@ -229,7 +273,9 @@ impl FunctionCompiler<'_, '_> {
         // whose value is unused, increments the register in place.
         if value.prefix && (last_operand || !result_used) && self.is_promoted_register(old) {
             self.emit(Op::IncDec, old, old, 0, u32::from(value.operator as u8));
-            self.with_source_offset(write_source, |compiler| compiler.store_assignment_reference(reference, old));
+            self.with_source_offset(write_source, |compiler| {
+                compiler.store_assignment_reference(reference, old)
+            });
             return old;
         }
         // A postfix update whose value is used yields the old value after ToNumeric.
@@ -248,7 +294,9 @@ impl FunctionCompiler<'_, '_> {
             0,
             u32::from(value.operator as u8),
         );
-        self.with_source_offset(write_source, |compiler| compiler.store_assignment_reference(reference, next));
+        self.with_source_offset(write_source, |compiler| {
+            compiler.store_assignment_reference(reference, next)
+        });
         if value.prefix || !result_used {
             next
         } else {

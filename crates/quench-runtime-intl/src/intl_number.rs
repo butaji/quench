@@ -8,14 +8,13 @@ mod parts;
 mod range;
 mod resolved;
 
+pub(crate) use affixes::*;
+pub(crate) use digits::*;
 pub(crate) use format::IntlNumberFormatVm;
 pub(crate) use options::IntlNumberOptionsVm;
 pub(crate) use parts::IntlNumberPartsVm;
 pub(crate) use range::IntlNumberRangeVm;
 pub(crate) use resolved::IntlNumberResolvedVm;
-pub(crate) use affixes::*;
-pub(crate) use digits::*;
-
 
 const DEFAULT_NUMBER_FORMAT_LOCALE: &str = "en-US";
 const NUMBER_FORMAT_MAX_FRACTION_DIGITS: f64 = 100.0;
@@ -140,10 +139,18 @@ impl Vm {
         self.set_hidden_string(formatter, NUMBER_FORMAT_STYLE_SLOT, &options.style)?;
         let currency = options.currency.as_deref().unwrap_or("");
         self.set_hidden_string(formatter, NUMBER_FORMAT_CURRENCY_SLOT, currency)?;
-        self.set_hidden_string(formatter, NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT, numbering_system)?;
+        self.set_hidden_string(
+            formatter,
+            NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT,
+            numbering_system,
+        )?;
         let unit = options.unit.as_deref().unwrap_or("");
         self.set_hidden_string(formatter, NUMBER_FORMAT_UNIT_SLOT, unit)?;
-        self.set_hidden_string(formatter, NUMBER_FORMAT_UNIT_DISPLAY_SLOT, &options.unit_display)?;
+        self.set_hidden_string(
+            formatter,
+            NUMBER_FORMAT_UNIT_DISPLAY_SLOT,
+            &options.unit_display,
+        )?;
         Ok(())
     }
 
@@ -153,16 +160,42 @@ impl Vm {
         formatter: Value,
         options: &NumberFormatOptions,
     ) -> Result<(), JsError> {
-        self.set_hidden_string(formatter, NUMBER_FORMAT_SIGN_DISPLAY_SLOT, &options.sign_display)?;
-        self.set_hidden_string(formatter, NUMBER_FORMAT_ROUNDING_MODE_SLOT, &options.rounding_mode)?;
+        self.set_hidden_string(
+            formatter,
+            NUMBER_FORMAT_SIGN_DISPLAY_SLOT,
+            &options.sign_display,
+        )?;
+        self.set_hidden_string(
+            formatter,
+            NUMBER_FORMAT_ROUNDING_MODE_SLOT,
+            &options.rounding_mode,
+        )?;
         for (slot, value) in [
-            (NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT, options.currency_display.as_str()),
-            (NUMBER_FORMAT_CURRENCY_SIGN_SLOT, options.currency_sign.as_str()),
+            (
+                NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,
+                options.currency_display.as_str(),
+            ),
+            (
+                NUMBER_FORMAT_CURRENCY_SIGN_SLOT,
+                options.currency_sign.as_str(),
+            ),
             (NUMBER_FORMAT_NOTATION_SLOT, options.notation.as_str()),
-            (NUMBER_FORMAT_COMPACT_DISPLAY_SLOT, options.compact_display.as_str()),
-            (NUMBER_FORMAT_GROUPING_MODE_SLOT, options.grouping_mode.as_str()),
-            (NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT, options.rounding_priority.as_str()),
-            (NUMBER_FORMAT_TRAILING_ZERO_SLOT, options.trailing_zero_display.as_str()),
+            (
+                NUMBER_FORMAT_COMPACT_DISPLAY_SLOT,
+                options.compact_display.as_str(),
+            ),
+            (
+                NUMBER_FORMAT_GROUPING_MODE_SLOT,
+                options.grouping_mode.as_str(),
+            ),
+            (
+                NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT,
+                options.rounding_priority.as_str(),
+            ),
+            (
+                NUMBER_FORMAT_TRAILING_ZERO_SLOT,
+                options.trailing_zero_display.as_str(),
+            ),
         ] {
             self.set_hidden_string(formatter, slot, value)?;
         }
@@ -196,11 +229,19 @@ impl Vm {
         let maximum_significant = options
             .maximum_significant_digits
             .map_or(Value::UNDEFINED, |digits| Value::number(digits as f64));
-        self.set_hidden_value(formatter, NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT, maximum_significant)?;
+        self.set_hidden_value(
+            formatter,
+            NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT,
+            maximum_significant,
+        )?;
         let minimum_significant = options
             .minimum_significant_digits
             .map_or(Value::UNDEFINED, |digits| Value::number(digits as f64));
-        self.set_hidden_value(formatter, NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT, minimum_significant)?;
+        self.set_hidden_value(
+            formatter,
+            NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT,
+            minimum_significant,
+        )?;
         let increment = Value::number(options.rounding_increment as f64);
         self.set_hidden_value(formatter, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT, increment)?;
         let maximum_fraction = options

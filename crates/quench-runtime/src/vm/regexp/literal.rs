@@ -52,7 +52,9 @@ impl Vm {
         program: ProgramId,
         site_index: usize,
     ) -> Result<Value, JsError> {
-        let site = p.regexp_literal_sites.get(site_index)
+        let site = p
+            .regexp_literal_sites
+            .get(site_index)
             .ok_or_else(|| JsError::validation("RegExp literal site is outside program".into()))?;
         if site.receiver {
             return self.regexp_literal_receiver(p, program, site_index);
@@ -65,13 +67,24 @@ impl Vm {
 
     /// The new object of literal site `site_index` made from the site's pattern and flags,
     /// whose record the site keeps for its later evaluations.
-    pub(in crate::vm) fn regexp_literal_fresh(&mut self, p: &ResidualProgram, program: ProgramId, site_index: usize) -> Result<Value, JsError> {
-        let site = p.regexp_literal_sites.get(site_index)
+    pub(in crate::vm) fn regexp_literal_fresh(
+        &mut self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        site_index: usize,
+    ) -> Result<Value, JsError> {
+        let site = p
+            .regexp_literal_sites
+            .get(site_index)
             .ok_or_else(|| JsError::validation("RegExp literal site is outside program".into()))?;
-        let source = self.programs.constant(program, site.pattern_constant as usize)
+        let source = self
+            .programs
+            .constant(program, site.pattern_constant as usize)
             .and_then(|value| self.heap.string(value).cloned())
             .ok_or_else(|| JsError::validation("RegExp literal pattern is not a string".into()))?;
-        let flags_text = self.programs.constant(program, site.flags_constant as usize)
+        let flags_text = self
+            .programs
+            .constant(program, site.flags_constant as usize)
             .filter(|value| self.heap.string(*value).is_some())
             .ok_or_else(|| JsError::validation("RegExp literal flags are not a string".into()))?;
         let (prototype, constructor) = self
@@ -84,14 +97,19 @@ impl Vm {
         let owner = crate::heap::RegExpLegacyOwner::Enabled(constructor);
         let meta = match self.programs.regexp_literal_meta(program, site_index) {
             Some(meta) => meta,
-            None => self.regexp_literal_site_meta(program, site_index, (source, flags_text), owner)?,
+            None => {
+                self.regexp_literal_site_meta(program, site_index, (source, flags_text), owner)?
+            }
         };
         // A site's record names the realm it was first evaluated in; another realm's
         // evaluation owns a record of its own.
         let meta = if meta.legacy_constructor.constructor() == constructor {
             meta
         } else {
-            Rc::new(crate::heap::RegExpMeta { legacy_constructor: owner, ..(*meta).clone() })
+            Rc::new(crate::heap::RegExpMeta {
+                legacy_constructor: owner,
+                ..(*meta).clone()
+            })
         };
         self.regexp_from_meta(prototype, meta)
     }
@@ -105,7 +123,11 @@ impl Vm {
         (source, flags_text): (JsString, Value),
         owner: crate::heap::RegExpLegacyOwner,
     ) -> Result<Rc<crate::heap::RegExpMeta>, JsError> {
-        let flags = self.heap.string(flags_text).expect("checked above").host_string();
+        let flags = self
+            .heap
+            .string(flags_text)
+            .expect("checked above")
+            .host_string();
         // The compiler checked the literal's pattern and flags (early errors), so its
         // matcher compiles on the first match (`Vm::regexp_matcher`), as a snapshot's
         // patterns do: a module evaluates every literal it holds, and most never run
@@ -116,8 +138,13 @@ impl Vm {
             legacy_constructor: owner,
             matcher: crate::heap::RegExpMatcher::default(),
         });
-        if !self.programs.cache_regexp_literal_meta(program, site_index, Rc::clone(&meta)) {
-            return Err(JsError::validation("RegExp literal cache site is invalid".into()));
+        if !self
+            .programs
+            .cache_regexp_literal_meta(program, site_index, Rc::clone(&meta))
+        {
+            return Err(JsError::validation(
+                "RegExp literal cache site is invalid".into(),
+            ));
         }
         Ok(meta)
     }
@@ -127,9 +154,15 @@ impl Vm {
     /// changed (`Fuses::ever_changed`), so only the builtins ever see it, and its flags hold
     /// neither `g` nor `y`, so they never write its `lastIndex`. Each evaluation is then a
     /// fresh object in every observable way; any other evaluation makes a fresh one.
-    fn regexp_literal_receiver(&mut self, p: &ResidualProgram, program: ProgramId, site_index: usize) -> Result<Value, JsError> {
+    fn regexp_literal_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        site_index: usize,
+    ) -> Result<Value, JsError> {
         let reusable = self.regexp_builtins_never_replaced();
-        if reusable && let Some(object) = self.programs.regexp_literal_receiver(program, site_index) {
+        if reusable && let Some(object) = self.programs.regexp_literal_receiver(program, site_index)
+        {
             return Ok(object);
         }
         let object = match self.regexp_from_cached_site(program, site_index) {
@@ -142,7 +175,8 @@ impl Vm {
             let fuses = self.heap.dependencies_mut().fuses_mut();
             fuses.guard(crate::code_dependencies::IntactFuse::RegExpTest);
             fuses.guard(crate::code_dependencies::IntactFuse::RegExpExec);
-            self.programs.cache_regexp_literal_receiver(program, site_index, object);
+            self.programs
+                .cache_regexp_literal_receiver(program, site_index, object);
         }
         Ok(object)
     }
@@ -163,7 +197,9 @@ impl Vm {
         callee: Value,
     ) -> Result<Value, JsError> {
         let callee_intact = self.regexp_argument_callee(callee);
-        if callee_intact && let Some(object) = self.regexp_argument_share_hit(program, frame, site_index) {
+        if callee_intact
+            && let Some(object) = self.regexp_argument_share_hit(program, frame, site_index)
+        {
             return Ok(object);
         }
         let object = match self.regexp_from_cached_site(program, site_index) {
@@ -177,10 +213,19 @@ impl Vm {
         match self.regexp_argument_share_proof(object) {
             Some((constructor, watch)) => {
                 let realm = self.realm.globals;
-                let share = crate::vm::program_store::RegExpArgumentShare { object, frame, realm, constructor, watch };
-                self.programs.cache_regexp_literal_argument(program, site_index, share);
+                let share = crate::vm::program_store::RegExpArgumentShare {
+                    object,
+                    frame,
+                    realm,
+                    constructor,
+                    watch,
+                };
+                self.programs
+                    .cache_regexp_literal_argument(program, site_index, share);
             }
-            None => self.programs.forget_regexp_literal_argument(program, site_index),
+            None => self
+                .programs
+                .forget_regexp_literal_argument(program, site_index),
         }
         Ok(object)
     }
@@ -198,16 +243,33 @@ impl Vm {
 
     /// The object literal site `site_index` of `program` shares, where every condition of
     /// `regexp_literal_argument_of` still holds for an evaluation in `frame`.
-    fn regexp_argument_share_hit(&mut self, program: ProgramId, frame: usize, site_index: usize) -> Option<Value> {
+    fn regexp_argument_share_hit(
+        &mut self,
+        program: ProgramId,
+        frame: usize,
+        site_index: usize,
+    ) -> Option<Value> {
         let (object, held_frame, realm, constructor, published) = self
             .programs
             .regexp_literal_argument(program, site_index)
-            .map(|share| (share.object, share.frame, share.realm, share.constructor, share.watch.is_published()))?;
+            .map(|share| {
+                (
+                    share.object,
+                    share.frame,
+                    share.realm,
+                    share.constructor,
+                    share.watch.is_published(),
+                )
+            })?;
         if held_frame != frame || realm != self.realm.globals || !published {
             return None;
         }
         let fuses = self.heap.dependencies().fuses();
-        if fuses.intact(crate::code_dependencies::IntactFuse::RegExpSpecies, constructor) != Some(true) {
+        if fuses.intact(
+            crate::code_dependencies::IntactFuse::RegExpSpecies,
+            constructor,
+        ) != Some(true)
+        {
             return None;
         }
         let (_, last_index) = self.regexp_last_index_value(object)?;
@@ -220,7 +282,10 @@ impl Vm {
     /// builtins, its `exec`, `flags` and flag getters the builtins, its `constructor` the
     /// realm's RegExp, whose `@@species` is the intrinsic getter. The watch is taken before
     /// the values are read, so any later write to them retires it.
-    fn regexp_argument_share_proof(&mut self, object: Value) -> Option<(Value, crate::heap::PrototypeValueWatch)> {
+    fn regexp_argument_share_proof(
+        &mut self,
+        object: Value,
+    ) -> Option<(Value, crate::heap::PrototypeValueWatch)> {
         use crate::code_dependencies::IntactFuse;
         let constructor = self.regexp_intrinsic_constructor();
         // Proving the fuse may make the constructor a watched prototype, which changes a
@@ -230,19 +295,25 @@ impl Vm {
         }
         let prototype = self.object_data(object)?.proto();
         self.heap.mark_prototype(prototype);
-        let watch = crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
+        let watch =
+            crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
         self.verify_regexp_builtin_layout(object, prototype)?;
         self.regexp_symbol_methods_held(object)?;
         let constructor_atom = self.intern_atom("constructor");
         let constructor_key = PropertyKey::string(constructor_atom);
         let constructor_held = self.property_attributes(object, constructor_key).is_none()
-            && self.property_attributes(prototype, constructor_key).is_some_and(|attributes| !attributes.accessor)
+            && self
+                .property_attributes(prototype, constructor_key)
+                .is_some_and(|attributes| !attributes.accessor)
             && self.own_property(prototype, constructor_atom) == Some(constructor);
         let last_index_zero = self
             .regexp_last_index_value(object)
             .is_some_and(|(_, value)| value.as_number() == Some(0.0));
-        (constructor_held && last_index_zero && watch.is_published() && self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor))
-            .then_some((constructor, watch))
+        (constructor_held
+            && last_index_zero
+            && watch.is_published()
+            && self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor))
+        .then_some((constructor, watch))
     }
 
     /// Whether the prototype of `object` holds this realm's builtin `@@replace`, `@@match`,
@@ -270,6 +341,9 @@ impl Vm {
     fn regexp_builtins_never_replaced(&mut self) -> bool {
         use crate::code_dependencies::IntactFuse;
         let fuses = [IntactFuse::RegExpTest, IntactFuse::RegExpExec];
-        fuses.into_iter().all(|fuse| self.fuse_intact(fuse)) && !fuses.into_iter().any(|fuse| self.heap.dependencies().fuses().ever_changed(fuse))
+        fuses.into_iter().all(|fuse| self.fuse_intact(fuse))
+            && !fuses
+                .into_iter()
+                .any(|fuse| self.heap.dependencies().fuses().ever_changed(fuse))
     }
 }

@@ -5,8 +5,8 @@
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_memory::effective_address;
 use super::wasm_simd::{Lanes, Native, NativeOp, Simd, WasmSimd};
-use super::wasm_simd_rules::{NATIVE, native, simd};
 use super::wasm_simd_concrete::{ConcreteSimd, execute};
+use super::wasm_simd_rules::{NATIVE, native, simd};
 use super::wasm_step::Step;
 use super::wasm_tests::Probe;
 use crate::bytecode::{InstructionField, Op, WideInstruction};
@@ -197,7 +197,10 @@ fn an_executed_operator_is_its_kernel_typed_by_its_table_entry() {
         SimdOperator::I8x16Splat,
         SimdOperator::I32x4ExtractLane,
     ];
-    let operators = NATIVE.map(|(operator, _)| operator).into_iter().chain(kernels);
+    let operators = NATIVE
+        .map(|(operator, _)| operator)
+        .into_iter()
+        .chain(kernels);
     for operator in operators {
         let selector = operator.selector(0);
         let (kernel, lane) = SimdKernel::of(selector).expect("an operator");
@@ -206,7 +209,10 @@ fn an_executed_operator_is_its_kernel_typed_by_its_table_entry() {
             let right = kernel.right.map(|ty| value_of(ty, *right));
             assert_eq!(
                 execute(kernel, selector, left, right),
-                value_of(kernel.result_type(lane), kernel.apply_bits(bits_of(left), right.map_or(0, bits_of), lane)),
+                value_of(
+                    kernel.result_type(lane),
+                    kernel.apply_bits(bits_of(left), right.map_or(0, bits_of), lane)
+                ),
                 "{operator:?} {left:?} {right:?}"
             );
         }

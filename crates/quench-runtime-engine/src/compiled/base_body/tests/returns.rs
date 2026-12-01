@@ -1,8 +1,8 @@
 //! Returning instructions and call forms: a body completes the activation as the interpreter does.
 
+use super::{assert_bodies_never_leave, run_both};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{assert_bodies_never_leave, run_both};
 
 /// An instruction that carries the return flag (`return a + b`, `-x`, `o.p`, `typeof v`, `a < b`,
 /// `f(x)`) is its row followed by the completion with its result: the body never leaves, and the
@@ -112,7 +112,10 @@ fn non_number_constants_and_local_initializations_are_fast_rows() {
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the bodies ran {runs} times");
     for (op, before) in ops.into_iter().zip(before) {
-        assert!(crate::compiled::base_region::fast_rows(op) > before, "{op:?} has no fast row");
+        assert!(
+            crate::compiled::base_region::fast_rows(op) > before,
+            "{op:?} has no fast row"
+        );
     }
 }
 
@@ -134,5 +137,8 @@ fn typeof_tests_and_indexes_are_fast_rows() {
     );
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the bodies ran {runs} times");
-    assert!(crate::compiled::base_region::fast_rows(Op::Unary) > before, "no typeof fast row");
+    assert!(
+        crate::compiled::base_region::fast_rows(Op::Unary) > before,
+        "no typeof fast row"
+    );
 }

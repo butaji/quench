@@ -26,7 +26,11 @@ impl Diagnostic {
     }
 
     /// A parse failure, reported with V8's message at OXC's position.
-    pub(super) fn parse_failure(source_name: &str, source: &str, error: &oxc_diagnostics::OxcDiagnostic) -> Self {
+    pub(super) fn parse_failure(
+        source_name: &str,
+        source: &str,
+        error: &oxc_diagnostics::OxcDiagnostic,
+    ) -> Self {
         let offset = error.labels.first().map_or(0, |label| label.offset());
         Self {
             kind: DiagnosticKind::Syntax,

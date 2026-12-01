@@ -49,18 +49,21 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize("print(0);", "continuation.js").unwrap();
     vm.initialize(&program).unwrap();
-    let live = vm.heap.alloc_environment(
-        Value::NULL,
-        u32::MAX,
-        Vec::<Value>::new().into_boxed_slice().into(),
-        crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: vec![].into(),
-            with_objects: Box::default(),
-        }),
-    ).0;
+    let live = vm
+        .heap
+        .alloc_environment(
+            Value::NULL,
+            u32::MAX,
+            Vec::<Value>::new().into_boxed_slice().into(),
+            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                program: None,
+                root_eval_scope: false,
+                binding_site_pc: None,
+                dynamic_bindings: vec![].into(),
+                with_objects: Box::default(),
+            }),
+        )
+        .0;
     let held = vm
         .heap
         .alloc(crate::heap::Cell::Error("suspended binding".into()));
@@ -71,13 +74,20 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
         .heap
         .alloc(crate::heap::Cell::Error("suspended scope".into()));
     let held_atom = vm.intern_atom("held");
-    let mut frame = Box::new(super::super::Frame::empty(super::super::program_store::ProgramId::MAIN, 0));
+    let mut frame = Box::new(super::super::Frame::empty(
+        super::super::program_store::ProgramId::MAIN,
+        0,
+    ));
     frame.original_arguments = vec![original];
     frame.with_objects = vec![scope];
     frame.env = live;
     frame.dynamic_bindings = vec![(held_atom, held)];
-    let continuation =
-        Continuation::suspend(frame, Completion::Yield(Value::UNDEFINED), None, Value::UNDEFINED);
+    let continuation = Continuation::suspend(
+        frame,
+        Completion::Yield(Value::UNDEFINED),
+        None,
+        Value::UNDEFINED,
+    );
     let state = vm.heap.alloc(crate::heap::Cell::AwaitState(Box::new(
         crate::heap::AwaitState::arm(
             crate::heap::AwaitKind::function(continuation),
@@ -95,7 +105,10 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
         Some(state) => state.take_function_continuation(),
         _ => panic!("await state"),
     };
-    assert_eq!(take(&mut vm).unwrap().frame.original_arguments(), [original]);
+    assert_eq!(
+        take(&mut vm).unwrap().frame.original_arguments(),
+        [original]
+    );
     assert!(take(&mut vm).is_none());
     vm.collect_now(&program);
     assert!(!vm.heap.is_live(live));
@@ -149,12 +162,10 @@ fn suspended_async_activations_keep_their_live_values_across_collections() {
 
 #[test]
 fn suspended_owners_trace_complete_frame_and_request_state() {
-    use super::super::activation::{AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord};
-    for completion in [
-        Completion::Return,
-        Completion::Yield,
-        Completion::Await,
-    ] {
+    use super::super::activation::{
+        AsyncGeneratorOperation, AsyncGeneratorRequest, GeneratorRecord,
+    };
+    for completion in [Completion::Return, Completion::Yield, Completion::Await] {
         for generator in [false, true] {
             let mut vm = Vm::new(TestHost::default());
             let program = Engine::specialize("", "suspended-owner-roots.js").unwrap();
@@ -209,7 +220,11 @@ fn suspended_owners_trace_complete_frame_and_request_state() {
                 locals: vec![local],
                 dynamic_bindings: vec![(atom, binding)],
                 captured: true,
-                registers: super::super::register_file::RegisterFile::from_registers(&[register, iterator, Value::FALSE]),
+                registers: super::super::register_file::RegisterFile::from_registers(&[
+                    register,
+                    iterator,
+                    Value::FALSE,
+                ]),
                 initialized_registers: 0,
                 capture_cache: super::super::CaptureCache::default(),
                 active_iterators: vec![super::super::ActiveIterator {
@@ -273,13 +288,13 @@ fn suspended_owners_trace_complete_frame_and_request_state() {
                 state.take_function_continuation().unwrap()
             } else {
                 match vm.heap.iterator_mut(value) {
-                Some(crate::heap::IteratorRecord { ext, .. }) => ext
-                    .generator
-                    .as_mut()
-                    .expect("generator owner")
-                    .take_suspended()
-                    .unwrap(),
-                _ => panic!("suspended owner"),
+                    Some(crate::heap::IteratorRecord { ext, .. }) => ext
+                        .generator
+                        .as_mut()
+                        .expect("generator owner")
+                        .take_suspended()
+                        .unwrap(),
+                    _ => panic!("suspended owner"),
                 }
             };
             assert_eq!(resumed.completion, completion(completion_value));
@@ -333,6 +348,10 @@ fn async_activations_await_again_through_their_spent_state() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-    vm.execute(&Engine::specialize(source, "await-again.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["40203,14523,6483|a39,b39,c39,a79,b79,c79,a119,b119,a159,a199"]);
+    vm.execute(&Engine::specialize(source, "await-again.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["40203,14523,6483|a39,b39,c39,a79,b79,c79,a119,b119,a159,a199"]
+    );
 }

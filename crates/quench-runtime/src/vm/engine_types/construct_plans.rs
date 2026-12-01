@@ -304,12 +304,15 @@ pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
 pub const NO_FORWARDED_METHOD: u16 = u16::MAX;
 
 impl InheritedConstant {
-
     /// The values `holders` (prototype link, value, and the prototypes from the link to the
     /// holder) give; `None` where there are none or more than the read folds.
     #[inline]
     pub fn of(holders: impl IntoIterator<Item = (u32, Value, u8)>) -> Option<Self> {
-        let mut constant = Self { values: [(0, Value::UNDEFINED); INHERITED_PROTOTYPES], depths: [0; INHERITED_PROTOTYPES], count: 0 };
+        let mut constant = Self {
+            values: [(0, Value::UNDEFINED); INHERITED_PROTOTYPES],
+            depths: [0; INHERITED_PROTOTYPES],
+            count: 0,
+        };
         for (link, value, depth) in holders {
             let at = usize::from(constant.count);
             *constant.values.get_mut(at)? = (link, value);
@@ -323,7 +326,12 @@ impl InheritedConstant {
     /// values or there are more than the read folds. A prototype both name keeps the longer
     /// chain, which covers the shorter.
     pub fn joined(self, other: Self) -> Option<Self> {
-        let mut values: Vec<(u32, Value, u8)> = self.values().iter().zip(self.depths).map(|((link, value), depth)| (*link, *value, depth)).collect();
+        let mut values: Vec<(u32, Value, u8)> = self
+            .values()
+            .iter()
+            .zip(self.depths)
+            .map(|((link, value), depth)| (*link, *value, depth))
+            .collect();
         for ((prototype, value), depth) in other.values().iter().zip(other.depths) {
             match values.iter_mut().find(|(known, _, _)| known == prototype) {
                 Some((_, held, _)) if held != value => return None,
@@ -336,7 +344,6 @@ impl InheritedConstant {
 }
 
 impl InheritedConstant {
-
     #[inline]
 
     pub fn values(&self) -> &[(u32, Value)] {
@@ -346,6 +353,13 @@ impl InheritedConstant {
 
 impl Clone for FrozenAssumptions {
     fn clone(&self) -> Self {
-        Self { invalidation: self.invalidation.clone(), atoms: self.atoms.clone(), globals: self.globals.clone(), fields: self.fields.clone(), watch: self.watch.clone(), constants: self.constants.clone() }
+        Self {
+            invalidation: self.invalidation.clone(),
+            atoms: self.atoms.clone(),
+            globals: self.globals.clone(),
+            fields: self.fields.clone(),
+            watch: self.watch.clone(),
+            constants: self.constants.clone(),
+        }
     }
 }

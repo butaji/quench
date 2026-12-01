@@ -11,10 +11,9 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::staged::Form;
-use quench_bjit::numeric::{library, Place};
 use quench_bjit::Stencil;
-
+use quench_bjit::numeric::{Place, library};
+use quench_runtime::staged::Form;
 
 /// The heap catalog's macro (`quench-bjit/stencils/row_catalog.rs`, exported by the lib) and its heap row names
 /// (`row_names.rs`, the lib's copy); `heap_code_of!` reads each row's catalog line.
@@ -119,19 +118,27 @@ pub(crate) enum Heap {
     /// The inline-cache store of a Number (hole 1) into that slot of the object register (hole 0),
     /// the atom, shape and slot byte offset in holes 2 to 4, where the slot's observed type holds
     /// Number (`int`: only int32, which takes only int32 words), so no observation widens.
-    IcSet { int: bool },
+    IcSet {
+        int: bool,
+    },
     /// `IcGet` and `IcSet` of a receiver every path proved a direct object (`base_region::proofs`): one compare
     /// of its auxiliary word with the entry's shape proves the shape and flat plain values (holes as theirs).
     IcKnownGet,
     /// `admitted`: the store's run-level test is the region's entry (`Heap::Stores`), which holds with no call since
     /// (`base_region::proofs`), so the row tests nothing of its own.
-    IcKnownSet { int: bool, admitted: bool },
+    IcKnownSet {
+        int: bool,
+        admitted: bool,
+    },
     /// `IcKnownGet` of a receiver whose entry proved its shape and flat form (`ShapeFlat`, `base_region::proofs`): the
     /// arena slot at hole 3 (its byte offset), no compare; hole 2 is zero and unread.
     IcKnownGetFlat,
     /// `IcKnownSet` of a receiver whose entry proved its shape and flat form: the flat slot's byte offset follows the
     /// atom (hole 3) where not `admitted`, else is hole 2; no shape is compared (holes as the stencil reads them).
-    IcKnownSetFlat { int: bool, admitted: bool },
+    IcKnownSetFlat {
+        int: bool,
+        admitted: bool,
+    },
     /// Leaves through exit 0 unless the object register at hole 0 is a direct object: what an access's miss
     /// runs after its site row, so the receiver is proved one on every edge out of the access.
     IcProof,
@@ -220,7 +227,10 @@ pub(crate) enum Heap {
     Instanceof,
     /// The fast arm of `Unary`'s `typeof` test: whether (or, where `negated`, whether not) that index is
     /// `index` (hole 2), as a boolean.
-    TypeofIs { index: u8, negated: bool },
+    TypeofIs {
+        index: u8,
+        negated: bool,
+    },
     /// The global object's data slot (hole 2: its byte offset in the arena run behind its extras) read into the
     /// destination, the object being the record id of hole 1: a Stable fact holds the object's layout.
     GlobalRead,
@@ -249,7 +259,10 @@ pub(crate) enum Heap {
     /// `ADD_OBJECT_AT`), where the receiver holds the before-shape in `form`'s storage and, for the
     /// row's `entry` variant, the prototype link hole 2 names. A hit continues at TAKEN; a miss leaves
     /// into the helper step after the row, or the leave a guarded row makes.
-    Add { form: Form, this: bool },
+    Add {
+        form: Form,
+        this: bool,
+    },
     /// The fast arm of `ForInNext` (`staged::iteration::for_in_next`): the for-in state in the frame slot of
     /// hole 1 yields its next key to the slot of hole 0 where its memo proves the snapshot current, else the row
     /// leaves into the helper step after it, which takes any other step and the exhausted one's jump.
@@ -258,7 +271,9 @@ pub(crate) enum Heap {
     /// whose offset hole 2 carries (`numeric::site_bits::NAME_FUNCTION_AT`) takes the name word of hole 1 in the slot
     /// hole 2 names, moving between the shapes of hole 0 (`numeric::site_bits::ADD_AFTER_AT`), where it holds the empty
     /// name in `form`'s storage. A hit continues at TAKEN; a miss leaves into the helper step after the row.
-    Name { form: Form },
+    Name {
+        form: Form,
+    },
     /// A staged row of the `library::STAGED_FIRST..=STAGED_LAST` run (`staged_rows.rs`), by its code: a fast arm over the
     /// register operands the planner names (`steps::fast_arm`), its destination a frame slot, which a miss leaves for the
     /// helper step after the row. A hit continues at TAKEN.
@@ -292,20 +307,67 @@ impl Heap {
     /// Whether a hit continues at the row's TAKEN exit, not its NEXT: the rows of one convention with the fast arms, whose
     /// hit hops past the step laid out after them (`base_region::steps::plan_fast`).
     pub(crate) fn continues_at_taken(self) -> bool {
-        matches!(self, Heap::StoreLocal(_) | Heap::Capture(_) | Heap::CaptureSet(_) | Heap::EnvLocal(_) | Heap::EnvStore(_) | Heap::EnvDefine(_))
+        matches!(
+            self,
+            Heap::StoreLocal(_)
+                | Heap::Capture(_)
+                | Heap::CaptureSet(_)
+                | Heap::EnvLocal(_)
+                | Heap::EnvStore(_)
+                | Heap::EnvDefine(_)
+        )
     }
 
     /// Whether the row reads a snapshot of the heap the loop's entry took (the record's captures,
     /// fields and array views) or tables a helper may move: not the activation's `this` and local
     /// slots, which every run reads live, and the rows that read no heap.
     pub(crate) fn reads_snapshot(self) -> bool {
-        !matches!(self, Heap::This | Heap::LoadLocal(_) | Heap::StoreLocal(_) | Heap::LoadChecked(_) | Heap::StoreChecked(_) | Heap::EnvLocal(_) | Heap::EnvStore(_) | Heap::EnvDefine(_) | Heap::Identity | Heap::Live | Heap::Realm | Heap::Word | Heap::EmptyObject | Heap::EmptyArray | Heap::Object | Heap::Key | Heap::Append | Heap::Add { .. } | Heap::ForIn | Heap::Name { .. } | Heap::TypeofIndex | Heap::TypeofString | Heap::Instanceof | Heap::TypeofIs { .. })
+        !matches!(
+            self,
+            Heap::This
+                | Heap::LoadLocal(_)
+                | Heap::StoreLocal(_)
+                | Heap::LoadChecked(_)
+                | Heap::StoreChecked(_)
+                | Heap::EnvLocal(_)
+                | Heap::EnvStore(_)
+                | Heap::EnvDefine(_)
+                | Heap::Identity
+                | Heap::Live
+                | Heap::Realm
+                | Heap::Word
+                | Heap::EmptyObject
+                | Heap::EmptyArray
+                | Heap::Object
+                | Heap::Key
+                | Heap::Append
+                | Heap::Add { .. }
+                | Heap::ForIn
+                | Heap::Name { .. }
+                | Heap::TypeofIndex
+                | Heap::TypeofString
+                | Heap::Instanceof
+                | Heap::TypeofIs { .. }
+        )
     }
 
     /// Whether the row reads a word of its operand's frame slot (a fast arm that tests the word),
     /// which a register held in a pinned register as a Number does not have there.
     pub(crate) fn reads_frame_word(self) -> bool {
-        matches!(self, Heap::Object | Heap::Key | Heap::ForIn | Heap::Declared | Heap::Prototype | Heap::Shape | Heap::ShapeFlat | Heap::TypeofIndex | Heap::TypeofString | Heap::Instanceof | Heap::TypeofIs { .. })
+        matches!(
+            self,
+            Heap::Object
+                | Heap::Key
+                | Heap::ForIn
+                | Heap::Declared
+                | Heap::Prototype
+                | Heap::Shape
+                | Heap::ShapeFlat
+                | Heap::TypeofIndex
+                | Heap::TypeofString
+                | Heap::Instanceof
+                | Heap::TypeofIs { .. }
+        )
     }
 
     /// Whether the row's result is a tagged word whatever the registers around it hold: a value
@@ -316,14 +378,29 @@ impl Heap {
     }
 
     pub(crate) fn yields_tagged(self) -> bool {
-        matches!(self, Heap::This | Heap::LoadLocal(_) | Heap::Word | Heap::EmptyObject | Heap::EmptyArray | Heap::CharCodeAt | Heap::ParseInt)
+        matches!(
+            self,
+            Heap::This
+                | Heap::LoadLocal(_)
+                | Heap::Word
+                | Heap::EmptyObject
+                | Heap::EmptyArray
+                | Heap::CharCodeAt
+                | Heap::ParseInt
+        )
     }
 }
 
 impl HeapRow {
     /// The row's canonical code in `quench_bjit::numeric::library`.
     pub(crate) fn code(self) -> library::HeapCode {
-        library::heap_canonical((self.heap.code(), self.entry, self.dst.code(), self.a.code(), self.b.code()))
+        library::heap_canonical((
+            self.heap.code(),
+            self.entry,
+            self.dst.code(),
+            self.a.code(),
+            self.b.code(),
+        ))
     }
 }
 
@@ -331,7 +408,10 @@ impl HeapRow {
 pub(crate) fn stencil(row: HeapRow) -> Result<&'static Stencil, String> {
     static TABLE: quench_bjit::rustc::Memo<library::HeapCode> = std::sync::OnceLock::new();
     let code = row.code();
-    quench_bjit::rustc::memoized(&TABLE, code, || quench_bjit::rustc::stencil(&library::heap_name(code)).ok_or_else(|| format!("no stencil row {row:?}")))
+    quench_bjit::rustc::memoized(&TABLE, code, || {
+        quench_bjit::rustc::stencil(&library::heap_name(code))
+            .ok_or_else(|| format!("no stencil row {row:?}"))
+    })
 }
 
 /// The runtime's heap codes are the catalog's rows (`quench-bjit/stencils/row_catalog.rs`): a `Heap` variant
@@ -344,22 +424,82 @@ mod catalog_tests {
     /// Every variant, with each payload value its arms distinguish: every typed kind, every staged code, every flag and form.
     fn every_variant() -> Vec<Heap> {
         let mut all = vec![
-            Heap::Capture(0), Heap::Index, Heap::Store, Heap::TypedLength, Heap::Field, Heap::Site, Heap::SiteChain,
-            Heap::ThisSite, Heap::ThisChain, Heap::Length, Heap::CharCodeAt, Heap::ParseInt, Heap::SiteStore, Heap::ThisStore,
-            Heap::IcGet, Heap::IcKnownGet, Heap::IcKnownGetFlat, Heap::IcProof, Heap::CaptureSet(0), Heap::This, Heap::LoadLocal(0), Heap::EnvLocal(0),
-            Heap::EnvStore(0), Heap::EnvDefine(0), Heap::StoreLocal(0), Heap::LoadChecked(0), Heap::StoreChecked(0), Heap::Identity,
-            Heap::Declared, Heap::CaptureIdentity, Heap::Prototype, Heap::Shape, Heap::ShapeFlat, Heap::Stores, Heap::Held, Heap::ThisHeld, Heap::Realm,
-            Heap::Live, Heap::Object, Heap::Key, Heap::TypeofIndex, Heap::TypeofString, Heap::Instanceof, Heap::GlobalRead,
-            Heap::GlobalStore, Heap::LexicalRead, Heap::LexicalWrite, Heap::Word, Heap::CalleeCapture, Heap::Append, Heap::ForIn,
+            Heap::Capture(0),
+            Heap::Index,
+            Heap::Store,
+            Heap::TypedLength,
+            Heap::Field,
+            Heap::Site,
+            Heap::SiteChain,
+            Heap::ThisSite,
+            Heap::ThisChain,
+            Heap::Length,
+            Heap::CharCodeAt,
+            Heap::ParseInt,
+            Heap::SiteStore,
+            Heap::ThisStore,
+            Heap::IcGet,
+            Heap::IcKnownGet,
+            Heap::IcKnownGetFlat,
+            Heap::IcProof,
+            Heap::CaptureSet(0),
+            Heap::This,
+            Heap::LoadLocal(0),
+            Heap::EnvLocal(0),
+            Heap::EnvStore(0),
+            Heap::EnvDefine(0),
+            Heap::StoreLocal(0),
+            Heap::LoadChecked(0),
+            Heap::StoreChecked(0),
+            Heap::Identity,
+            Heap::Declared,
+            Heap::CaptureIdentity,
+            Heap::Prototype,
+            Heap::Shape,
+            Heap::ShapeFlat,
+            Heap::Stores,
+            Heap::Held,
+            Heap::ThisHeld,
+            Heap::Realm,
+            Heap::Live,
+            Heap::Object,
+            Heap::Key,
+            Heap::TypeofIndex,
+            Heap::TypeofString,
+            Heap::Instanceof,
+            Heap::GlobalRead,
+            Heap::GlobalStore,
+            Heap::LexicalRead,
+            Heap::LexicalWrite,
+            Heap::Word,
+            Heap::CalleeCapture,
+            Heap::Append,
+            Heap::ForIn,
         ];
-        all.extend((0..library::TYPED_KINDS).flat_map(|kind| [Heap::TypedIndex(kind), Heap::TypedStore(kind)]));
-        all.extend((quench_bjit::numeric::row_names::STAGED_FIRST..=quench_bjit::numeric::row_names::STAGED_LAST).map(Heap::Staged));
+        all.extend(
+            (0..library::TYPED_KINDS)
+                .flat_map(|kind| [Heap::TypedIndex(kind), Heap::TypedStore(kind)]),
+        );
+        all.extend(
+            (quench_bjit::numeric::row_names::STAGED_FIRST
+                ..=quench_bjit::numeric::row_names::STAGED_LAST)
+                .map(Heap::Staged),
+        );
         for flag in [false, true] {
             all.push(Heap::IcSet { int: flag });
-            all.push(Heap::TypeofIs { index: 0, negated: flag });
+            all.push(Heap::TypeofIs {
+                index: 0,
+                negated: flag,
+            });
             for admitted in [false, true] {
-                all.push(Heap::IcKnownSet { int: flag, admitted });
-                all.push(Heap::IcKnownSetFlat { int: flag, admitted });
+                all.push(Heap::IcKnownSet {
+                    int: flag,
+                    admitted,
+                });
+                all.push(Heap::IcKnownSetFlat {
+                    int: flag,
+                    admitted,
+                });
             }
         }
         for form in FORMS {
@@ -376,7 +516,10 @@ mod catalog_tests {
         let catalog = library::heap_row_codes();
         for heap in every_variant() {
             let code = heap.code();
-            assert!(catalog.contains(&code), "{heap:?} has code {code}, which the catalog does not list");
+            assert!(
+                catalog.contains(&code),
+                "{heap:?} has code {code}, which the catalog does not list"
+            );
         }
     }
 }

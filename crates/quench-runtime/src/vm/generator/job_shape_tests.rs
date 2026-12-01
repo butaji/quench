@@ -7,7 +7,12 @@ use super::window_steps::tests::{agree, layouts, run};
 /// Asserts every suspending function of `source` lays out a window, that `source` prints
 /// `expected` with no frame made, and that the execution modes agree.
 fn runs_in_a_window(source: &str, expected: &str) {
-    assert!(layouts(source).iter().all(|(registers, environment)| *registers || *environment), "a function laid out no window");
+    assert!(
+        layouts(source)
+            .iter()
+            .all(|(registers, environment)| *registers || *environment),
+        "a function laid out no window"
+    );
     assert_eq!(agree(source), [expected]);
     let (lines, made) = run(source);
     assert_eq!(lines, [expected]);

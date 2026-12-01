@@ -20,12 +20,17 @@ pub(super) fn trip_count(start: f64, step: f64, relation: NumberRelation, bound:
     if !relation_holds(relation, start, bound) {
         return 0;
     }
-    let toward = matches!(relation, NumberRelation::LessThan | NumberRelation::LessEqual) == (step > 0.0);
+    let toward = matches!(
+        relation,
+        NumberRelation::LessThan | NumberRelation::LessEqual
+    ) == (step > 0.0);
     if !toward {
         return u64::MAX;
     }
     // An estimate from the distance, then exact steps around it.
-    let k = ((bound - start) / step).floor().clamp(0.0, TRIP_ESTIMATE_LIMIT) as u64;
+    let k = ((bound - start) / step)
+        .floor()
+        .clamp(0.0, TRIP_ESTIMATE_LIMIT) as u64;
     // The estimate or the one before it is the last iteration whose test holds, but for
     // rounding: test those two first, and step only past them (the compiler vectorized the
     // steps, which made every entry pay for a long walk).

@@ -24,19 +24,59 @@ enum Iteration {
 
 /// The constructors whose identity strict mode compares in place of prototypes.
 const WELL_KNOWN_CONSTRUCTORS: [&str; 30] = [
-    "Array", "ArrayBuffer", "BigInt", "BigInt64Array", "BigUint64Array", "Boolean", "DataView", "Date", "Error", "Float16Array",
-    "Float32Array", "Float64Array", "Function", "Int16Array", "Int32Array", "Int8Array", "Map", "Number", "Object", "Promise",
-    "RegExp", "Set", "String", "Symbol", "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray", "WeakMap", "WeakSet",
+    "Array",
+    "ArrayBuffer",
+    "BigInt",
+    "BigInt64Array",
+    "BigUint64Array",
+    "Boolean",
+    "DataView",
+    "Date",
+    "Error",
+    "Float16Array",
+    "Float32Array",
+    "Float64Array",
+    "Function",
+    "Int16Array",
+    "Int32Array",
+    "Int8Array",
+    "Map",
+    "Number",
+    "Object",
+    "Promise",
+    "RegExp",
+    "Set",
+    "String",
+    "Symbol",
+    "Uint16Array",
+    "Uint32Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "WeakMap",
+    "WeakSet",
 ];
 const WELL_KNOWN_KEY: &str = "\0builtin:comparisons/wellKnownConstructors";
 
 /// Whether `left` and `right` are deeply equal in `mode`.
-pub(crate) fn deep_equal(c: &mut Context<'_>, left: RootId, right: RootId, mode: Mode) -> Result<bool, RootedError> {
-    Comparison { mode, in_progress: Vec::new() }.equal(c, left, right)
+pub(crate) fn deep_equal(
+    c: &mut Context<'_>,
+    left: RootId,
+    right: RootId,
+    mode: Mode,
+) -> Result<bool, RootedError> {
+    Comparison {
+        mode,
+        in_progress: Vec::new(),
+    }
+    .equal(c, left, right)
 }
 
 /// `util.isDeepStrictEqual(val1, val2)`.
-pub(crate) fn is_deep_strict_equal(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn is_deep_strict_equal(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let left = args.first().copied().unwrap_or(undefined);
     let right = args.get(1).copied().unwrap_or(undefined);
@@ -59,13 +99,14 @@ fn is_object(c: &Context<'_>, value: RootId) -> bool {
 }
 
 fn is_nan(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).and_then(|value| value.as_number()).is_some_and(f64::is_nan)
+    c.rooted_value(value)
+        .and_then(|value| value.as_number())
+        .is_some_and(f64::is_nan)
 }
 
 fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
     type_of(c, value) == ValueType::Undefined
 }
-
 
 fn brand(c: &mut Context<'_>, value: RootId, brand: BuiltinBrand) -> Result<bool, RootedError> {
     c.has_builtin_brand_rooted(value, brand)
@@ -76,12 +117,22 @@ fn object_tag(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError>
     c.to_string(tag)
 }
 
-fn call_primordial(c: &mut Context<'_>, name: &str, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+fn call_primordial(
+    c: &mut Context<'_>,
+    name: &str,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let function = super::util_inspect_shared_vm::primordial(c, name)?;
     c.call_rooted(function, this, args)
 }
 
-fn collection_has(c: &mut Context<'_>, collection: RootId, value: RootId, method: &str) -> Result<bool, RootedError> {
+fn collection_has(
+    c: &mut Context<'_>,
+    collection: RootId,
+    value: RootId,
+    method: &str,
+) -> Result<bool, RootedError> {
     let found = call_primordial(c, method, collection, &[value])?;
     c.truthy_rooted(found)
 }
@@ -91,7 +142,8 @@ fn has_own(c: &mut Context<'_>, object: RootId, key: RootId) -> Result<bool, Roo
 }
 
 fn has_enumerable(c: &mut Context<'_>, object: RootId, key: RootId) -> Result<bool, RootedError> {
-    Ok(c.own_property_fields_rooted(object, key)?.is_some_and(|fields| fields.enumerable == Some(true)))
+    Ok(c.own_property_fields_rooted(object, key)?
+        .is_some_and(|fields| fields.enumerable == Some(true)))
 }
 
 fn index_key(c: &mut Context<'_>, index: usize) -> RootId {
@@ -129,7 +181,10 @@ fn entries(c: &mut Context<'_>, value: RootId) -> Result<Vec<(RootId, RootId)>, 
 
 /// The specific brand of an ArrayBuffer or view (`TypedArrayPrototypeGetSymbolToStringTag`)
 /// and the bytes it covers.
-fn binary(c: &mut Context<'_>, value: RootId) -> Result<(Option<BuiltinBrand>, Vec<u8>), RootedError> {
+fn binary(
+    c: &mut Context<'_>,
+    value: RootId,
+) -> Result<(Option<BuiltinBrand>, Vec<u8>), RootedError> {
     Ok(match c.builtin_data_rooted(value)? {
         Some(BuiltinData::Bytes { brand, bytes }) => (Some(brand), bytes),
         _ => (None, Vec::new()),
@@ -139,11 +194,17 @@ fn binary(c: &mut Context<'_>, value: RootId) -> Result<(Option<BuiltinBrand>, V
 /// `isPartialUint8Array`: `expected`'s bytes occur in `actual` in order.
 fn is_partial_bytes(actual: &[u8], expected: &[u8]) -> bool {
     let mut remaining = actual.iter();
-    expected.iter().all(|byte| remaining.any(|candidate| candidate == byte))
+    expected
+        .iter()
+        .all(|byte| remaining.any(|candidate| candidate == byte))
 }
 
 /// `areSimilarFloatArrays`: loose element equality over the first byte-length indices.
-fn similar_float_arrays(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+fn similar_float_arrays(
+    c: &mut Context<'_>,
+    left: RootId,
+    right: RootId,
+) -> Result<bool, RootedError> {
     let byte_length = length(c, left, "byteLength")?;
     if byte_length != length(c, right, "byteLength")? {
         return Ok(false);
@@ -177,8 +238,16 @@ fn is_url(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
 
 /// `isBoxedPrimitive` values of the same class and equal contents.
 fn equal_boxed(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
-    let (Some(BuiltinData::Primitive { brand: left_brand, value: left_value }), Some(BuiltinData::Primitive { brand: right_brand, value: right_value })) =
-        (c.builtin_data_rooted(left)?, c.builtin_data_rooted(right)?)
+    let (
+        Some(BuiltinData::Primitive {
+            brand: left_brand,
+            value: left_value,
+        }),
+        Some(BuiltinData::Primitive {
+            brand: right_brand,
+            value: right_value,
+        }),
+    ) = (c.builtin_data_rooted(left)?, c.builtin_data_rooted(right)?)
     else {
         return Ok(false);
     };
@@ -187,18 +256,29 @@ fn equal_boxed(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool,
 
 /// The well-known constructors, captured once from the startup realm.
 fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(list) = node_state(c).borrow().builtin_cache.get(WELL_KNOWN_KEY).copied() {
+    if let Some(list) = node_state(c)
+        .borrow()
+        .builtin_cache
+        .get(WELL_KNOWN_KEY)
+        .copied()
+    {
         return Ok(list);
     }
     let mut constructors = c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
-        WELL_KNOWN_CONSTRUCTORS.iter().map(|name| get(c, global, name)).collect::<Result<Vec<_>, _>>()
+        WELL_KNOWN_CONSTRUCTORS
+            .iter()
+            .map(|name| get(c, global, name))
+            .collect::<Result<Vec<_>, _>>()
     })?;
     let buffer = crate::host::shared_vm::commonjs::builtin!(c, "buffer")?;
     constructors.push(get(c, buffer, "Buffer")?);
     let list = c.array_rooted(&constructors)?;
     let list = c.retain(list)?;
-    node_state(c).borrow_mut().builtin_cache.insert(WELL_KNOWN_KEY.into(), list);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(WELL_KNOWN_KEY.into(), list);
     Ok(list)
 }
 
@@ -217,7 +297,12 @@ fn is_well_known_constructor(c: &mut Context<'_>, value: RootId) -> Result<bool,
 
 impl Comparison {
     /// `innerDeepEqual`.
-    fn equal(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    fn equal(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         if c.strict_equal_rooted(left, right)? {
             return Ok(self.mode == Mode::Loose || c.same_value_rooted(left, right)?);
         }
@@ -230,7 +315,8 @@ impl Comparison {
             }
         } else {
             if !is_object(c, left) {
-                return Ok(!is_object(c, right) && (c.equal_rooted(left, right)? || (is_nan(c, left) && is_nan(c, right))));
+                return Ok(!is_object(c, right)
+                    && (c.equal_rooted(left, right)? || (is_nan(c, left) && is_nan(c, right))));
             }
             if !is_object(c, right) {
                 return Ok(false);
@@ -240,14 +326,22 @@ impl Comparison {
     }
 
     /// `isEnumerableOrIdentical`.
-    fn enumerable_or_identical(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, name: &str) -> Result<bool, RootedError> {
+    fn enumerable_or_identical(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        name: &str,
+    ) -> Result<bool, RootedError> {
         let key = c.string_rooted(name);
         if has_enumerable(c, right, key)? {
             return Ok(true);
         }
         let right_value = c.get_property_rooted(right, key)?;
         if self.mode == Mode::Partial {
-            let empty_message = name == "message" && c.string_code_units(right_value)?.is_some_and(|units| units.is_empty());
+            let empty_message = name == "message"
+                && c.string_code_units(right_value)?
+                    .is_some_and(|units| units.is_empty());
             if is_undefined(c, right_value) || empty_message {
                 return Ok(true);
             }
@@ -257,20 +351,26 @@ impl Comparison {
     }
 
     /// `getOwnNonIndexProperties(val2, filter)` and its count check against `left`.
-    fn non_index_keys(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<Option<Vec<RootId>>, RootedError> {
-        let keys = |c: &mut Context<'_>, value: RootId, mode: Mode| -> Result<Vec<RootId>, RootedError> {
-            let mut keys = c.own_non_index_keys_rooted(value, true)?;
-            if mode == Mode::Loose {
-                let mut strings = Vec::with_capacity(keys.len());
-                for key in keys {
-                    if !c.is_symbol_rooted(key)? {
-                        strings.push(key);
+    fn non_index_keys(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<Option<Vec<RootId>>, RootedError> {
+        let keys =
+            |c: &mut Context<'_>, value: RootId, mode: Mode| -> Result<Vec<RootId>, RootedError> {
+                let mut keys = c.own_non_index_keys_rooted(value, true)?;
+                if mode == Mode::Loose {
+                    let mut strings = Vec::with_capacity(keys.len());
+                    for key in keys {
+                        if !c.is_symbol_rooted(key)? {
+                            strings.push(key);
+                        }
                     }
+                    keys = strings;
                 }
-                keys = strings;
-            }
-            Ok(keys)
-        };
+                Ok(keys)
+            };
         let right_keys = keys(c, right, self.mode)?;
         if self.mode != Mode::Partial && right_keys.len() != keys(c, left, self.mode)?.len() {
             return Ok(None);
@@ -279,11 +379,18 @@ impl Comparison {
     }
 
     /// `objectComparisonStart`.
-    fn object_comparison_start(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    fn object_comparison_start(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         if self.mode == Mode::Strict {
             let constructor = get(c, left, "constructor")?;
             let constructor_key = c.string_rooted("constructor");
-            if is_well_known_constructor(c, constructor)? || (!is_undefined(c, constructor) && !has_own(c, left, constructor_key)?) {
+            if is_well_known_constructor(c, constructor)?
+                || (!is_undefined(c, constructor) && !has_own(c, left, constructor_key)?)
+            {
                 let other = get(c, right, "constructor")?;
                 if !c.strict_equal_rooted(constructor, other)? {
                     return Ok(false);
@@ -304,10 +411,14 @@ impl Comparison {
         // A size mismatch fails, except a larger `actual` in partial mode.
         let sizes_fit = |left: f64, right: f64| left == right || (partial && left > right);
         if c.is_array_rooted(left)? {
-            if !c.is_array_rooted(right)? || !sizes_fit(length(c, left, "length")?, length(c, right, "length")?) {
+            if !c.is_array_rooted(right)?
+                || !sizes_fit(length(c, left, "length")?, length(c, right, "length")?)
+            {
                 return Ok(false);
             }
-            let Some(keys) = self.non_index_keys(c, left, right)? else { return Ok(false) };
+            let Some(keys) = self.non_index_keys(c, left, right)? else {
+                return Ok(false);
+            };
             return self.key_check(c, left, right, Iteration::Array, Some(keys));
         }
         if tag == "[object Object]" {
@@ -317,8 +428,14 @@ impl Comparison {
             if !brand(c, right, BuiltinBrand::Date)? {
                 return Ok(false);
             }
-            let (Some(BuiltinData::Primitive { value: left_time, .. }), Some(BuiltinData::Primitive { value: right_time, .. })) =
-                (c.builtin_data_rooted(left)?, c.builtin_data_rooted(right)?)
+            let (
+                Some(BuiltinData::Primitive {
+                    value: left_time, ..
+                }),
+                Some(BuiltinData::Primitive {
+                    value: right_time, ..
+                }),
+            ) = (c.builtin_data_rooted(left)?, c.builtin_data_rooted(right)?)
             else {
                 return Ok(false);
             };
@@ -342,10 +459,16 @@ impl Comparison {
             if left_kind != right_kind {
                 return Ok(false);
             }
-            let float = [BuiltinBrand::Float16Array, BuiltinBrand::Float32Array, BuiltinBrand::Float64Array];
+            let float = [
+                BuiltinBrand::Float16Array,
+                BuiltinBrand::Float32Array,
+                BuiltinBrand::Float64Array,
+            ];
             let similar = if partial && left_bytes.len() != right_bytes.len() {
                 is_partial_bytes(&left_bytes, &right_bytes)
-            } else if self.mode == Mode::Loose && left_kind.is_some_and(|kind| float.contains(&kind)) {
+            } else if self.mode == Mode::Loose
+                && left_kind.is_some_and(|kind| float.contains(&kind))
+            {
                 similar_float_arrays(c, left, right)?
             } else {
                 left_bytes == right_bytes
@@ -353,11 +476,22 @@ impl Comparison {
             if !similar {
                 return Ok(false);
             }
-            let Some(keys) = self.non_index_keys(c, left, right)? else { return Ok(false) };
+            let Some(keys) = self.non_index_keys(c, left, right)? else {
+                return Ok(false);
+            };
             return self.key_check(c, left, right, Iteration::None, Some(keys));
         } else if brand(c, left, BuiltinBrand::Set)? || brand(c, left, BuiltinBrand::Map)? {
-            let (iteration, kind) = if brand(c, left, BuiltinBrand::Set)? { (Iteration::Set, BuiltinBrand::Set) } else { (Iteration::Map, BuiltinBrand::Map) };
-            if !brand(c, right, kind)? || !sizes_fit(entries(c, left)?.len() as f64, entries(c, right)?.len() as f64) {
+            let (iteration, kind) = if brand(c, left, BuiltinBrand::Set)? {
+                (Iteration::Set, BuiltinBrand::Set)
+            } else {
+                (Iteration::Map, BuiltinBrand::Map)
+            };
+            if !brand(c, right, kind)?
+                || !sizes_fit(
+                    entries(c, left)?.len() as f64,
+                    entries(c, right)?.len() as f64,
+                )
+            {
                 return Ok(false);
             }
             return self.key_check(c, left, right, iteration, None);
@@ -367,7 +501,11 @@ impl Comparison {
             }
             let (_, left_bytes) = binary(c, left)?;
             let (_, right_bytes) = binary(c, right)?;
-            let similar = if partial && left_bytes.len() != right_bytes.len() { is_partial_bytes(&left_bytes, &right_bytes) } else { left_bytes == right_bytes };
+            let similar = if partial && left_bytes.len() != right_bytes.len() {
+                is_partial_bytes(&left_bytes, &right_bytes)
+            } else {
+                left_bytes == right_bytes
+            };
             if !similar {
                 return Ok(false);
             }
@@ -427,10 +565,14 @@ impl Comparison {
             }
             // Two CryptoKeys are the built crypto module's.
             #[cfg(quench_openssl_provider)]
-            let key_object = crate::modules::crypto_node::built_class(c, crate::modules::crypto_node::Class::KeyObject);
+            let key_object = crate::modules::crypto_node::built_class(
+                c,
+                crate::modules::crypto_node::Class::KeyObject,
+            );
             #[cfg(not(quench_openssl_provider))]
             let key_object = None;
-            let key_object = key_object.ok_or_else(|| RootedError::host("a CryptoKey without the crypto module"))?;
+            let key_object = key_object
+                .ok_or_else(|| RootedError::host("a CryptoKey without the crypto module"))?;
             let from = get(c, key_object, "from")?;
             let left_key = c.call_rooted(from, key_object, &[left])?;
             let right_key = c.call_rooted(from, key_object, &[right])?;
@@ -465,7 +607,14 @@ impl Comparison {
     }
 
     /// `keyCheck`: the same enumerable own keys and symbols, then `objEquiv`.
-    fn key_check(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, iteration: Iteration, keys: Option<Vec<RootId>>) -> Result<bool, RootedError> {
+    fn key_check(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        iteration: Iteration,
+        keys: Option<Vec<RootId>>,
+    ) -> Result<bool, RootedError> {
         let array_like = keys.is_some();
         let mut keys = match keys {
             Some(keys) => keys,
@@ -487,7 +636,9 @@ impl Comparison {
                     if keys.len() != object_keys(c, left)?.len() {
                         return Ok(false);
                     }
-                    if self.mode == Mode::Strict && !self.symbols_match(c, left, right, &mut keys)? {
+                    if self.mode == Mode::Strict
+                        && !self.symbols_match(c, left, right, &mut keys)?
+                    {
                         return Ok(false);
                     }
                 }
@@ -518,7 +669,13 @@ impl Comparison {
     }
 
     /// Strict mode's enumerable own symbols: the same on both sides, appended to `keys`.
-    fn symbols_match(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, keys: &mut Vec<RootId>) -> Result<bool, RootedError> {
+    fn symbols_match(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        keys: &mut Vec<RootId>,
+    ) -> Result<bool, RootedError> {
         let mut count = 0;
         for key in own_symbols(c, left)? {
             if has_enumerable(c, left, key)? {
@@ -541,9 +698,18 @@ impl Comparison {
     }
 
     /// `objEquiv`.
-    fn object_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, keys: &[RootId], iteration: Iteration) -> Result<bool, RootedError> {
+    fn object_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        keys: &[RootId],
+        iteration: Iteration,
+    ) -> Result<bool, RootedError> {
         for &key in keys {
-            let Some(fields) = c.own_property_fields_rooted(left, key)? else { return Ok(false) };
+            let Some(fields) = c.own_property_fields_rooted(left, key)? else {
+                return Ok(false);
+            };
             if fields.enumerable != Some(true) {
                 return Ok(false);
             }
@@ -557,7 +723,9 @@ impl Comparison {
             }
         }
         match iteration {
-            Iteration::Array if self.mode == Mode::Partial => self.partial_array_equivalent(c, left, right),
+            Iteration::Array if self.mode == Mode::Partial => {
+                self.partial_array_equivalent(c, left, right)
+            }
             Iteration::Array => self.array_equivalent(c, left, right),
             Iteration::Set => self.set_equivalent(c, left, right),
             Iteration::Map => self.map_equivalent(c, left, right),
@@ -566,7 +734,11 @@ impl Comparison {
     }
 
     /// The element `index` of `array`, or `None` for a hole.
-    fn element(c: &mut Context<'_>, array: RootId, index: usize) -> Result<Option<RootId>, RootedError> {
+    fn element(
+        c: &mut Context<'_>,
+        array: RootId,
+        index: usize,
+    ) -> Result<Option<RootId>, RootedError> {
         let key = index_key(c, index);
         if !has_own(c, array, key)? {
             return Ok(None);
@@ -575,9 +747,17 @@ impl Comparison {
     }
 
     /// `objEquiv`'s array walk, holes matching holes.
-    fn array_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    fn array_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         for index in 0..length(c, left, "length")? as usize {
-            match (Self::element(c, left, index)?, Self::element(c, right, index)?) {
+            match (
+                Self::element(c, left, index)?,
+                Self::element(c, right, index)?,
+            ) {
                 (Some(left_value), Some(right_value)) => {
                     if !self.equal(c, left_value, right_value)? {
                         return Ok(false);
@@ -591,7 +771,13 @@ impl Comparison {
     }
 
     /// `sparseArrayEquiv`: the remaining keys pairwise, from position `start`.
-    fn sparse_array_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, start: usize) -> Result<bool, RootedError> {
+    fn sparse_array_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        start: usize,
+    ) -> Result<bool, RootedError> {
         let left_keys = object_keys(c, left)?;
         let right_keys = object_keys(c, right)?;
         if left_keys.len() != right_keys.len() {
@@ -611,7 +797,12 @@ impl Comparison {
     }
 
     /// `partialArrayEquiv`: `expected`'s elements occur in `actual` in order.
-    fn partial_array_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    fn partial_array_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         let left_length = length(c, left, "length")? as usize;
         let right_length = length(c, right, "length")? as usize;
         let mut position = 0;
@@ -637,9 +828,19 @@ impl Comparison {
     }
 
     /// `partialSparseArrayEquiv`: the remaining keys' values occur in order.
-    fn partial_sparse_array_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, left_start: usize, right_start: usize) -> Result<bool, RootedError> {
+    fn partial_sparse_array_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        left_start: usize,
+        right_start: usize,
+    ) -> Result<bool, RootedError> {
         let left_keys: Vec<RootId> = object_keys(c, left)?.into_iter().skip(left_start).collect();
-        let right_keys: Vec<RootId> = object_keys(c, right)?.into_iter().skip(right_start).collect();
+        let right_keys: Vec<RootId> = object_keys(c, right)?
+            .into_iter()
+            .skip(right_start)
+            .collect();
         if left_keys.len() < right_keys.len() {
             return Ok(false);
         }
@@ -665,13 +866,21 @@ impl Comparison {
     }
 
     /// `setEquiv`: `right`'s values missing from `left` must match distinct deep-equal ones.
-    fn set_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    fn set_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         let mut unmatched = Vec::new();
         for (value, _) in entries(c, right)? {
             if collection_has(c, left, value, "setHas")? {
                 continue;
             }
-            if !is_object(c, value) && (self.mode != Mode::Loose || !self.set_might_have_loose_primitive(c, left, right, value)?) {
+            if !is_object(c, value)
+                && (self.mode != Mode::Loose
+                    || !self.set_might_have_loose_primitive(c, left, right, value)?)
+            {
                 return Ok(false);
             }
             unmatched.push(value);
@@ -683,16 +892,25 @@ impl Comparison {
         let mut candidates = Vec::new();
         for (value, _) in left_entries {
             // In strict modes a primitive of `left` either is in `right` or is extra.
-            if collection_has(c, right, value, "setHas")? || (self.mode != Mode::Loose && !is_object(c, value)) {
+            if collection_has(c, right, value, "setHas")?
+                || (self.mode != Mode::Loose && !is_object(c, value))
+            {
                 continue;
             }
             candidates.push(value);
         }
-        self.match_distinct(c, &unmatched, &candidates, |this, c, expected, actual| this.equal(c, actual, expected))
+        self.match_distinct(c, &unmatched, &candidates, |this, c, expected, actual| {
+            this.equal(c, actual, expected)
+        })
     }
 
     /// `mapEquiv`.
-    fn map_equivalent(&mut self, c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
+    fn map_equivalent(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+    ) -> Result<bool, RootedError> {
         let mut unmatched = Vec::new();
         for (key, item) in entries(c, right)? {
             if is_object(c, key) {
@@ -705,7 +923,9 @@ impl Comparison {
                     continue;
                 }
             }
-            if self.mode != Mode::Loose || !self.map_might_have_loose_primitive(c, left, right, key, item)? {
+            if self.mode != Mode::Loose
+                || !self.map_might_have_loose_primitive(c, left, right, key, item)?
+            {
                 return Ok(false);
             }
             unmatched.push((key, item));
@@ -728,9 +948,15 @@ impl Comparison {
             }
             candidates.push((key, item));
         }
-        self.match_distinct(c, &unmatched, &candidates, |this, c, (expected_key, expected_item), (actual_key, actual_item)| {
-            Ok(this.equal(c, actual_key, expected_key)? && this.equal(c, actual_item, expected_item)?)
-        })
+        self.match_distinct(
+            c,
+            &unmatched,
+            &candidates,
+            |this, c, (expected_key, expected_item), (actual_key, actual_item)| {
+                Ok(this.equal(c, actual_key, expected_key)?
+                    && this.equal(c, actual_item, expected_item)?)
+            },
+        )
     }
 
     /// Each of `expected` matches a distinct one of `actual`; outside partial mode every one
@@ -742,7 +968,9 @@ impl Comparison {
         actual: &[T],
         mut matches: impl FnMut(&mut Self, &mut Context<'_>, T, T) -> Result<bool, RootedError>,
     ) -> Result<bool, RootedError> {
-        if expected.len() > actual.len() || (self.mode != Mode::Partial && expected.len() != actual.len()) {
+        if expected.len() > actual.len()
+            || (self.mode != Mode::Partial && expected.len() != actual.len())
+        {
             return Ok(false);
         }
         let mut used = vec![false; actual.len()];
@@ -760,7 +988,10 @@ impl Comparison {
 
     /// `findLooseMatchingPrimitives`: `Some(answer)` when no loose match can exist (or one
     /// certainly might), `None` when `primitive`'s loose partner is `alternative`.
-    fn loose_partner(c: &mut Context<'_>, primitive: RootId) -> Result<Result<RootId, bool>, RootedError> {
+    fn loose_partner(
+        c: &mut Context<'_>,
+        primitive: RootId,
+    ) -> Result<Result<RootId, bool>, RootedError> {
         Ok(match type_of(c, primitive) {
             ValueType::Undefined => Ok(c.null()),
             ValueType::Null => Ok(c.undefined()),
@@ -772,15 +1003,29 @@ impl Comparison {
     }
 
     /// `setMightHaveLoosePrim`.
-    fn set_might_have_loose_primitive(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, primitive: RootId) -> Result<bool, RootedError> {
+    fn set_might_have_loose_primitive(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        primitive: RootId,
+    ) -> Result<bool, RootedError> {
         match Self::loose_partner(c, primitive)? {
             Err(answer) => Ok(answer),
-            Ok(partner) => Ok(!collection_has(c, right, partner, "setHas")? && collection_has(c, left, partner, "setHas")?),
+            Ok(partner) => Ok(!collection_has(c, right, partner, "setHas")?
+                && collection_has(c, left, partner, "setHas")?),
         }
     }
 
     /// `mapMightHaveLoosePrim`.
-    fn map_might_have_loose_primitive(&mut self, c: &mut Context<'_>, left: RootId, right: RootId, primitive: RootId, item: RootId) -> Result<bool, RootedError> {
+    fn map_might_have_loose_primitive(
+        &mut self,
+        c: &mut Context<'_>,
+        left: RootId,
+        right: RootId,
+        primitive: RootId,
+        item: RootId,
+    ) -> Result<bool, RootedError> {
         let partner = match Self::loose_partner(c, primitive)? {
             Err(answer) => return Ok(answer),
             Ok(partner) => partner,
@@ -799,18 +1044,31 @@ const UNCHANGED: f64 = 0.0;
 const DELETED: f64 = -1.0;
 
 /// `validateInput`: a string's code units, or an array of strings, as diff items.
-fn diff_items(c: &mut Context<'_>, value: RootId, name: &str) -> Result<Vec<Vec<u16>>, RootedError> {
+fn diff_items(
+    c: &mut Context<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<Vec<Vec<u16>>, RootedError> {
     if let Some(units) = c.string_code_units(value)? {
         return Ok(units.into_iter().map(|unit| vec![unit]).collect());
     }
     if !c.is_array_rooted(value)? {
-        return Err(super::util_shared_vm::argument_type_error(c, value, name, "string")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, value, name, "string",
+        )?);
     }
     let mut items = Vec::new();
     for (index, item) in c.array_like_values_rooted(value)?.into_iter().enumerate() {
         match c.string_code_units(item)? {
             Some(units) => items.push(units),
-            None => return Err(super::util_shared_vm::argument_type_error(c, item, &format!("{name}[{index}]"), "string")?),
+            None => {
+                return Err(super::util_shared_vm::argument_type_error(
+                    c,
+                    item,
+                    &format!("{name}[{index}]"),
+                    "string",
+                )?);
+            }
         }
     }
     Ok(items)
@@ -827,7 +1085,12 @@ fn myers_diff<'a>(actual: &'a [Vec<u16>], expected: &'a [Vec<u16>]) -> Vec<(f64,
         let mut diagonal = -level;
         while diagonal <= level {
             let index = offset(diagonal);
-            let mut x = if diagonal == -level || (diagonal != level && v[index - 1] < v[index + 1]) { v[index + 1] } else { v[index - 1] + 1 };
+            let mut x = if diagonal == -level || (diagonal != level && v[index - 1] < v[index + 1])
+            {
+                v[index + 1]
+            } else {
+                v[index - 1] + 1
+            };
             let mut y = (x as isize - diagonal) as usize;
             while x < actual.len() && y < expected.len() && actual[x] == expected[y] {
                 x += 1;
@@ -846,7 +1109,11 @@ fn myers_diff<'a>(actual: &'a [Vec<u16>], expected: &'a [Vec<u16>]) -> Vec<(f64,
         let level = level as isize;
         let diagonal = x as isize - y as isize;
         let index = offset(diagonal);
-        let previous = if diagonal == -level || (diagonal != level && v[index - 1] < v[index + 1]) { diagonal + 1 } else { diagonal - 1 };
+        let previous = if diagonal == -level || (diagonal != level && v[index - 1] < v[index + 1]) {
+            diagonal + 1
+        } else {
+            diagonal - 1
+        };
         let previous_x = v[offset(previous)];
         let previous_y = previous_x as isize - previous;
         while x > previous_x && y as isize > previous_y {
@@ -875,7 +1142,9 @@ pub(crate) fn diff(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
     let expected = args.get(1).copied().unwrap_or(undefined);
     let actual_items = diff_items(c, actual, "actual")?;
     let expected_items = diff_items(c, expected, "expected")?;
-    if c.strict_equal_rooted(actual, expected)? || (actual_items.is_empty() && expected_items.is_empty()) {
+    if c.strict_equal_rooted(actual, expected)?
+        || (actual_items.is_empty() && expected_items.is_empty())
+    {
         return c.array_rooted(&[]);
     }
     let mut entries = Vec::new();

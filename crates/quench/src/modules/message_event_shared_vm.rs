@@ -7,7 +7,17 @@ use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, n
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
-members!(Member, "messageEvent", [ConstructMessage, ConstructClose, ConstructError, Field, InitMessageEvent]);
+members!(
+    Member,
+    "messageEvent",
+    [
+        ConstructMessage,
+        ConstructClose,
+        ConstructError,
+        Field,
+        InitMessageEvent
+    ]
+);
 
 /// The `builtin_cache` key of the classes table, and the events' private slot.
 const CLASSES: &str = "\0webEvents:classes";
@@ -52,17 +62,33 @@ const INTERFACES: [Interface; 3] = [
     Interface {
         name: "MessageEvent",
         construct: Member::ConstructMessage,
-        fields: &[("data", Kind::Any), ("origin", Kind::String), ("lastEventId", Kind::String), ("source", Kind::Source), ("ports", Kind::Ports)],
+        fields: &[
+            ("data", Kind::Any),
+            ("origin", Kind::String),
+            ("lastEventId", Kind::String),
+            ("source", Kind::Source),
+            ("ports", Kind::Ports),
+        ],
     },
     Interface {
         name: "CloseEvent",
         construct: Member::ConstructClose,
-        fields: &[("wasClean", Kind::Boolean), ("code", Kind::UnsignedShort), ("reason", Kind::String)],
+        fields: &[
+            ("wasClean", Kind::Boolean),
+            ("code", Kind::UnsignedShort),
+            ("reason", Kind::String),
+        ],
     },
     Interface {
         name: "ErrorEvent",
         construct: Member::ConstructError,
-        fields: &[("message", Kind::String), ("filename", Kind::String), ("lineno", Kind::UnsignedLong), ("colno", Kind::UnsignedLong), ("error", Kind::Undefined)],
+        fields: &[
+            ("message", Kind::String),
+            ("filename", Kind::String),
+            ("lineno", Kind::UnsignedLong),
+            ("colno", Kind::UnsignedLong),
+            ("error", Kind::Undefined),
+        ],
     },
 ];
 const EVENTS: [Event; 3] = [Event::Message, Event::Close, Event::Error];
@@ -87,7 +113,10 @@ fn classes(c: &mut Context<'_>) -> Outcome {
     }
     let table = c.with_startup_intrinsics(build)?;
     let retained = c.retain(table)?;
-    node_state(c).borrow_mut().builtin_cache.insert(CLASSES.to_owned(), retained);
+    node_state(c)
+        .borrow_mut()
+        .builtin_cache
+        .insert(CLASSES.to_owned(), retained);
     Ok(table)
 }
 
@@ -101,22 +130,46 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let table = record(c, &[], &[])?;
     for kind in EVENTS {
         let interface = kind.interface();
-        let constructor = crate::modules::host_members::constructor(c, interface.construct, interface.name)?;
+        let constructor =
+            crate::modules::host_members::constructor(c, interface.construct, interface.name)?;
         web::set_length(c, constructor, 1)?;
         let prototype = get(c, constructor, "prototype")?;
-        c.define_named_data_property_rooted(constructor, "prototype", prototype, false, false, false)?;
+        c.define_named_data_property_rooted(
+            constructor,
+            "prototype",
+            prototype,
+            false,
+            false,
+            false,
+        )?;
         let interface_index = c.number(kind as usize as f64);
         for (field_index, &(name, _)) in interface.fields.iter().enumerate() {
             let field_index = c.number(field_index as f64);
-            let getter = function(c, Member::Field, &format!("get {name}"), &[interface_index, field_index])?;
+            let getter = function(
+                c,
+                Member::Field,
+                &format!("get {name}"),
+                &[interface_index, field_index],
+            )?;
             web::set_length(c, getter, 0)?;
             let undefined = c.undefined();
             let key = c.string_rooted(name);
-            let fields = DescriptorFields { get: Some(getter), set: Some(undefined), enumerable: Some(true), configurable: Some(true), ..Default::default() };
+            let fields = DescriptorFields {
+                get: Some(getter),
+                set: Some(undefined),
+                enumerable: Some(true),
+                configurable: Some(true),
+                ..Default::default()
+            };
             c.define_property_fields_rooted(prototype, key, fields)?;
         }
         if kind == Event::Message {
-            let method = web::method_function(c, Member::InitMessageEvent, "initMessageEvent", INIT_MESSAGE_LENGTH)?;
+            let method = web::method_function(
+                c,
+                Member::InitMessageEvent,
+                "initMessageEvent",
+                INIT_MESSAGE_LENGTH,
+            )?;
             let key = c.string_rooted("initMessageEvent");
             c.define_data_property_rooted(prototype, key, method, true, true, true)?;
         }
@@ -158,13 +211,29 @@ fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
 }
 
 /// An init member converted to its Web IDL type.
-fn convert(c: &mut Context<'_>, interface: &Interface, name: &str, kind: Kind, value: RootId) -> Outcome {
+fn convert(
+    c: &mut Context<'_>,
+    interface: &Interface,
+    name: &str,
+    kind: Kind,
+    value: RootId,
+) -> Outcome {
     let undefined = is_undefined(c, value);
     Ok(match kind {
-        Kind::Any => if undefined { c.null() } else { value },
+        Kind::Any => {
+            if undefined {
+                c.null()
+            } else {
+                value
+            }
+        }
         Kind::Undefined => value,
         Kind::String => {
-            let text = if undefined { String::new() } else { String::from_utf16_lossy(&c.to_string_code_units(value)?) };
+            let text = if undefined {
+                String::new()
+            } else {
+                String::from_utf16_lossy(&c.to_string_code_units(value)?)
+            };
             c.string_rooted(&text)
         }
         Kind::Boolean => {
@@ -173,8 +242,15 @@ fn convert(c: &mut Context<'_>, interface: &Interface, name: &str, kind: Kind, v
         }
         Kind::UnsignedShort | Kind::UnsignedLong => {
             let number = if undefined { 0.0 } else { c.to_number(value)? };
-            let short = number.is_finite().then(|| number.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS)).unwrap_or(0.0);
-            c.number(if kind == Kind::UnsignedShort { short } else { f64::from(quench_runtime::units::to_uint32(number)) })
+            let short = number
+                .is_finite()
+                .then(|| number.trunc().rem_euclid(UNSIGNED_SHORT_MODULUS))
+                .unwrap_or(0.0);
+            c.number(if kind == Kind::UnsignedShort {
+                short
+            } else {
+                f64::from(quench_runtime::units::to_uint32(number))
+            })
         }
         Kind::Source => {
             if is_nullish(c, value) {
@@ -183,7 +259,13 @@ fn convert(c: &mut Context<'_>, interface: &Interface, name: &str, kind: Kind, v
                 value
             } else {
                 let shown = c.to_string(value)?;
-                return Err(type_error(c, &format!("{} constructor: Expected eventInitDict.{name} (\"{shown}\") to be an instance of MessagePort.", interface.name)));
+                return Err(type_error(
+                    c,
+                    &format!(
+                        "{} constructor: Expected eventInitDict.{name} (\"{shown}\") to be an instance of MessagePort.",
+                        interface.name
+                    ),
+                ));
             }
         }
         Kind::Ports => {
@@ -197,8 +279,18 @@ fn convert(c: &mut Context<'_>, interface: &Interface, name: &str, kind: Kind, v
                     c.is_callable_rooted(method)?
                 };
                 if !iterable {
-                    let shown = crate::modules::console_format_shared_vm::inspect(c, value, Default::default())?;
-                    return Err(type_error(c, &format!("{} constructor: eventInitDict.{name} ({shown}) is not iterable.", interface.name)));
+                    let shown = crate::modules::console_format_shared_vm::inspect(
+                        c,
+                        value,
+                        Default::default(),
+                    )?;
+                    return Err(type_error(
+                        c,
+                        &format!(
+                            "{} constructor: eventInitDict.{name} ({shown}) is not iterable.",
+                            interface.name
+                        ),
+                    ));
                 }
                 let iterator = c.iterator_rooted(value)?;
                 while let Some(port) = c.iterator_step_rooted(&iterator)? {
@@ -219,7 +311,11 @@ fn convert(c: &mut Context<'_>, interface: &Interface, name: &str, kind: Kind, v
 fn fields(c: &mut Context<'_>, interface: &Interface, init: RootId) -> Outcome {
     let state = record(c, &[], &[])?;
     for &(name, kind) in interface.fields {
-        let value = if is_nullish(c, init) { c.undefined() } else { get(c, init, name)? };
+        let value = if is_nullish(c, init) {
+            c.undefined()
+        } else {
+            get(c, init, name)?
+        };
         let value = convert(c, interface, name, kind, value)?;
         put(c, state, name, value)?;
     }
@@ -234,7 +330,11 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
         }
     }
     let error = c.type_error_rooted("Illegal invocation")?;
-    crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
+    crate::modules::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::INVALID_THIS,
+    )?;
     Err(c.throw(error))
 }
 
@@ -242,12 +342,24 @@ fn construct(c: &mut Context<'_>, event: Event, args: &[RootId]) -> Outcome {
     let interface = event.interface();
     web::require_new(c, interface.name)?;
     if args.is_empty() {
-        return Err(type_error(c, &format!("{} constructor: 1 argument required, but 0 found.", interface.name)));
+        return Err(type_error(
+            c,
+            &format!(
+                "{} constructor: 1 argument required, but 0 found.",
+                interface.name
+            ),
+        ));
     }
     let (kind, init) = (args[0], arg(c, args, 1));
     if !is_nullish(c, init) && !c.is_object_rooted(init)? && !c.is_callable_rooted(init)? {
         let shown = c.to_string(init)?;
-        return Err(type_error(c, &format!("{} constructor: Expected {shown} to be one of: Null, Undefined, Object.", interface.name)));
+        return Err(type_error(
+            c,
+            &format!(
+                "{} constructor: Expected {shown} to be one of: Null, Undefined, Object.",
+                interface.name
+            ),
+        ));
     }
     let state = fields(c, interface, init)?;
     let brand = c.number(event as usize as f64);

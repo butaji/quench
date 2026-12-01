@@ -1,5 +1,5 @@
-use super::*;
 use super::promise::ThenCapability;
+use super::*;
 use crate::heap::{ArrayFromAsyncAwait, ArrayFromAsyncState};
 
 mod array_from;
@@ -48,7 +48,10 @@ impl Vm {
 
     /// The values of array `this` in index order, read as the caller consumes them, so a list
     /// can be filled without an intermediate `Vec` (`array_values` collects it).
-    pub(super) fn array_value_list(&self, this: Value) -> Result<impl Iterator<Item = Value> + '_, JsError> {
+    pub(super) fn array_value_list(
+        &self,
+        this: Value,
+    ) -> Result<impl Iterator<Item = Value> + '_, JsError> {
         let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("modern array method receiver is not array".into()));
         };
@@ -83,7 +86,10 @@ impl Vm {
         values: Vec<Value>,
         prototype: Value,
     ) -> Value {
-        self.heap.alloc_array(crate::heap::ArrayObject::new(Self::empty_object(prototype), values))
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(prototype),
+            values,
+        ))
     }
 
     fn array_to_string_native(
@@ -156,9 +162,9 @@ impl Vm {
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(prototype),
-                Vec::new(),
-            ));
+            Self::empty_object(prototype),
+            Vec::new(),
+        ));
         self.heap.sparse_set_length(array, length);
         Ok(array)
     }
@@ -261,14 +267,17 @@ impl Vm {
             None => self.read_sort_values(p, object, length, mutate)?,
         };
         let sorted = match comparator {
-            Some(comparator) => self.with_prepared_callback(comparator, Value::UNDEFINED, |vm, prepared| {
-                super::sort::try_stable_sort_by(&mut values, |left, right| {
-                    vm.compare_sort_callback(p, prepared, *left, *right)
+            Some(comparator) => {
+                self.with_prepared_callback(comparator, Value::UNDEFINED, |vm, prepared| {
+                    super::sort::try_stable_sort_by(&mut values, |left, right| {
+                        vm.compare_sort_callback(p, prepared, *left, *right)
+                    })
                 })
-            }),
+            }
             None => self.sort_by_string_order(p, &mut values),
         };
-        let outcome = sorted.and_then(|()| self.store_sorted(p, object, &values, undefined_count, length, mutate));
+        let outcome = sorted
+            .and_then(|()| self.store_sorted(p, object, &values, undefined_count, length, mutate));
         self.active_call_roots.truncate(roots);
         outcome
     }
@@ -302,7 +311,13 @@ impl Vm {
             self.set_index_mode(p, object, Value::number(index as f64), *value, true)?;
         }
         for index in sorted_count..sorted_count + undefined_count {
-            self.set_index_mode(p, object, Value::number(index as f64), Value::UNDEFINED, true)?;
+            self.set_index_mode(
+                p,
+                object,
+                Value::number(index as f64),
+                Value::UNDEFINED,
+                true,
+            )?;
         }
         for index in sorted_count + undefined_count..length {
             let deleted = self.object_delete_property(p, &[object, Value::number(index as f64)])?;

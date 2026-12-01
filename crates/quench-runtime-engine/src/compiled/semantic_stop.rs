@@ -6,9 +6,9 @@
 //! step pushed or resumed) keeps its step in the payload with `NATIVE_JS_STOPPED`, as before.
 //! `unsettle` is the inverse, for a caller that reads a run as a `JsNativeStep`.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_bjit::call_record::TERMINATED_STATUS;
 
 /// The (status, word) the entry returns for `step`, the payload's activation's, recording what the
@@ -36,12 +36,20 @@ pub(crate) fn settle(vm: &mut Vm, dispatch: &mut JsStepDispatch, step: JsNativeS
 
 /// The step a run that ended with `status` and `word` made, where `settle` made the status: a
 /// completion or an exception; `None` for any other status.
-pub(crate) fn unsettle(vm: &mut Vm, dispatch: &JsStepDispatch, (status, word): (u32, u64)) -> Option<JsNativeStep> {
+pub(crate) fn unsettle(
+    vm: &mut Vm,
+    dispatch: &JsStepDispatch,
+    (status, word): (u32, u64),
+) -> Option<JsNativeStep> {
     let pc = dispatch.head.returned_pc;
     let result = match status {
         LANE_BODY_RETURNED => Ok(StepResult::Return(Value::from_bits(word))),
         LANE_BODY_THREW => Err(vm.lane_completion.take_raised()?),
         _ => return None,
     };
-    Some(JsNativeStep { instruction_pc: pc, next_pc: pc + 1, result })
+    Some(JsNativeStep {
+        instruction_pc: pc,
+        next_pc: pc + 1,
+        result,
+    })
 }

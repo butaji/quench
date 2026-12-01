@@ -11,6 +11,8 @@ use super::wasm_concrete::ConcreteWasm;
 #[cfg(not(stencil_build))]
 use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 #[cfg(not(stencil_build))]
+use crate::WasmValue;
+#[cfg(not(stencil_build))]
 use crate::bytecode::{Class, Op, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -18,8 +20,6 @@ use crate::wasm::integer::I64BinaryOperator as Binary;
 #[cfg(not(stencil_build))]
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
 use crate::{WasmTrap, WasmType};
-#[cfg(not(stencil_build))]
-use crate::WasmValue;
 
 /// What one scalar access moves: the type of its register value, the bytes it touches and
 /// whether a narrow load sign-extends them.
@@ -37,7 +37,11 @@ impl Access {
     #[inline(always)]
     pub(crate) fn loaded(self, raw: u64) -> u64 {
         let unused = u64::BITS - self.bytes as u32 * u8::BITS;
-        let value = if self.signed { ((raw << unused) as i64) >> unused } else { raw as i64 };
+        let value = if self.signed {
+            ((raw << unused) as i64) >> unused
+        } else {
+            raw as i64
+        };
         match Width::of(self.ty) {
             Some(width) => ConcreteWasm.constant(width, value),
             None => raw,
@@ -48,7 +52,13 @@ impl Access {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub(crate) fn read(self, bytes: &[u8], address: u64) -> Result<WasmValue, WasmTrap> {
-        let word = load(&mut ConcreteBytes { memory: bytes }, self, address, 0, false)?;
+        let word = load(
+            &mut ConcreteBytes { memory: bytes },
+            self,
+            address,
+            0,
+            false,
+        )?;
         Ok(WasmValue::from_bits(self.ty, word))
     }
 
@@ -56,8 +66,20 @@ impl Access {
     /// any byte changes.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub(crate) fn write(self, bytes: &mut [u8], address: u64, value: WasmValue) -> Result<(), WasmTrap> {
-        store(&mut ConcreteMemory { memory: bytes }, self, address, 0, value.word(), false)
+    pub(crate) fn write(
+        self,
+        bytes: &mut [u8],
+        address: u64,
+        value: WasmValue,
+    ) -> Result<(), WasmTrap> {
+        store(
+            &mut ConcreteMemory { memory: bytes },
+            self,
+            address,
+            0,
+            value.word(),
+            false,
+        )
     }
 
     /// The access a scalar load makes; a vector load has none. Always inlined: a handler's
@@ -296,11 +318,7 @@ pub fn store<S: WasmMemoryWrite>(
 /// The effective address of a vector access: the 32-bit `address` plus its static `offset`, as an
 /// `I64` word that cannot wrap.
 #[inline(always)]
-pub fn effective_address<S: WasmMemory>(
-    stage: &mut S,
-    address: S::Word,
-    offset: u64,
-) -> S::Word {
+pub fn effective_address<S: WasmMemory>(stage: &mut S, address: S::Word, offset: u64) -> S::Word {
     let index = stage.memory_index(address);
     let offset = stage.constant(Width::I64, offset as i64);
     stage.operate(Binary::Add, Width::I64, index, offset)

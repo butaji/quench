@@ -136,7 +136,10 @@ impl ErrorCode {
 
     /// Node's `nameForErrorCode[code]`.
     pub(super) fn name_of(code: u32) -> Option<&'static str> {
-        Self::ALL.into_iter().find(|error| *error as u32 == code).map(Self::name)
+        Self::ALL
+            .into_iter()
+            .find(|error| *error as u32 == code)
+            .map(Self::name)
     }
 }
 
@@ -180,7 +183,9 @@ pub(super) struct Header {
 
 impl Header {
     pub(super) fn read(bytes: &[u8]) -> Self {
-        let length = bytes[..LENGTH_OCTETS].iter().fold(0usize, |length, &byte| (length << 8) | usize::from(byte));
+        let length = bytes[..LENGTH_OCTETS]
+            .iter()
+            .fold(0usize, |length, &byte| (length << 8) | usize::from(byte));
         Self {
             length,
             kind: bytes[LENGTH_OCTETS],

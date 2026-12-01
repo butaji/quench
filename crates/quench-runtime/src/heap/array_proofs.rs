@@ -27,9 +27,9 @@
 //! could carry one past a change: entering a nested run, ending its own, and restoring a
 //! context a native's callback copied.
 
-use super::{ArrayObject, Heap};
 #[cfg(test)]
 use super::ArrayElements;
+use super::{ArrayObject, Heap};
 use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -63,7 +63,13 @@ impl ArrayStorageProofs {
     /// a slot that does not prove `base` writable, an index past the length, a hole, or a
     /// value the write barrier might log.
     #[inline(always)]
-    pub(crate) fn replace(&mut self, register: u16, base: Value, index: usize, value: Value) -> bool {
+    pub(crate) fn replace(
+        &mut self,
+        register: u16,
+        base: Value,
+        index: usize,
+        value: Value,
+    ) -> bool {
         let slot = Self::slot(register);
         let bound = self.writable[slot];
         if value.heap_index().is_some() || index >= bound || !self.proves(slot, bound, base) {
@@ -129,7 +135,8 @@ impl ArrayStorageProofs {
         let slot = Self::slot(register);
         let bound = self.readable[slot];
         // SAFETY: a proved slot's values were written by `prove` with its bound.
-        self.proves(slot, bound, base).then(|| (unsafe { self.values[slot].assume_init() }, bound))
+        self.proves(slot, bound, base)
+            .then(|| (unsafe { self.values[slot].assume_init() }, bound))
     }
 
     /// `read_span` for a store: the elements the proof in `register`'s slot lets a store replace in
@@ -139,7 +146,8 @@ impl ArrayStorageProofs {
         let slot = Self::slot(register);
         let bound = self.writable[slot];
         // SAFETY: as in `read_span`.
-        self.proves(slot, bound, base).then(|| (unsafe { self.values[slot].assume_init() }, bound))
+        self.proves(slot, bound, base)
+            .then(|| (unsafe { self.values[slot].assume_init() }, bound))
     }
 
     /// The dense storage `register`'s slot proves of `base`: its first element and the elements an
@@ -150,11 +158,18 @@ impl ArrayStorageProofs {
     #[inline(always)]
     pub(crate) fn dense(&self, register: u16, base: Value, writable: bool) -> (*mut Value, usize) {
         let slot = Self::slot(register);
-        let bound = if writable { self.writable[slot] } else { self.readable[slot] };
+        let bound = if writable {
+            self.writable[slot]
+        } else {
+            self.readable[slot]
+        };
         // SAFETY: every slot's base and values are initialized (`new`), and a nonzero bound was
         // written by `prove` with them. A slot of another base selects no element, with no branch.
         let proved = unsafe { self.bases[slot].assume_init() } == base;
-        (unsafe { self.values[slot].assume_init() }.as_ptr(), if proved { bound } else { 0 })
+        (
+            unsafe { self.values[slot].assume_init() }.as_ptr(),
+            if proved { bound } else { 0 },
+        )
     }
 
     /// Whether `register`'s slot proves `base`, whether or not an access through it hit.
@@ -167,18 +182,27 @@ impl ArrayStorageProofs {
     /// Proves `array`, the record array `base` names, in `register`'s slot.
     fn prove(&mut self, register: u16, base: Value, array: &mut ArrayObject) {
         let slot = Self::slot(register);
-        let replaces = !array.has_indexed_descriptors() && !array.is_frozen() && array.arguments_map().is_none()
+        let replaces = !array.has_indexed_descriptors()
+            && !array.is_frozen()
+            && array.arguments_map().is_none()
             && !array.was_used_as_prototype();
         // A bound below 2^31 lets an int32 key reach `element` and `replace` as its u32 bits
         // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
         // every bound, so the bounds test is also the sign test. No dense backing is that long.
         // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
-        let length = if array.elements().is_encoded() { 0 } else { array.elements().len().min(i32::MAX as usize) };
+        let length = if array.elements().is_encoded() {
+            0
+        } else {
+            array.elements().len().min(i32::MAX as usize)
+        };
         let (values, writable) = match array.unique_values().filter(|_| replaces) {
             Some(values) => (values, length),
             None => match array.elements().wide_values() {
                 // SAFETY: a slice's pointer is never null.
-                Some(wide) => (unsafe { NonNull::new_unchecked(wide.as_ptr().cast_mut()) }, 0),
+                Some(wide) => (
+                    unsafe { NonNull::new_unchecked(wide.as_ptr().cast_mut()) },
+                    0,
+                ),
                 None => (NonNull::dangling(), 0),
             },
         };
@@ -201,9 +225,9 @@ impl Heap {
     /// replacement (`ElementFrame::array_store_gate`).
     #[inline(always)]
     pub fn array_store_unlogged(&self, base: Value, stored: Value) -> bool {
-        base.direct_array_index().is_some_and(|record_id| !self.array_records.store_logs(record_id, stored))
+        base.direct_array_index()
+            .is_some_and(|record_id| !self.array_records.store_logs(record_id, stored))
     }
-
 
     /// Proves the storage of `base` in `register`'s slot of `proofs` when `base` names a
     /// record array; `false` for any other value.
@@ -222,7 +246,12 @@ impl Heap {
         }
     }
 
-    pub fn prove_array_storage(&mut self, proofs: &mut ArrayStorageProofs, register: u16, base: Value) -> bool {
+    pub fn prove_array_storage(
+        &mut self,
+        proofs: &mut ArrayStorageProofs,
+        register: u16,
+        base: Value,
+    ) -> bool {
         let Some(record_id) = base.direct_array_index() else {
             return false;
         };
@@ -260,8 +289,11 @@ impl Heap {
         let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
         let length = array.elements().len().min(i32::MAX as usize);
         let values = array.elements().double_values()?;
-        let replaces = !array.has_indexed_descriptors() && !array.is_frozen() && array.arguments_map().is_none()
-            && !array.was_used_as_prototype() && array.elements().owns_double_words();
+        let replaces = !array.has_indexed_descriptors()
+            && !array.is_frozen()
+            && array.arguments_map().is_none()
+            && !array.was_used_as_prototype()
+            && array.elements().owns_double_words();
         // SAFETY: a slice's pointer is never null.
         let words = unsafe { NonNull::new_unchecked(values.as_ptr().cast_mut().cast::<u64>()) };
         Some((words, length, if replaces { length } else { 0 }))
@@ -282,13 +314,19 @@ impl Heap {
             return None;
         }
         array.widen_elements();
-        let replaces = !array.has_indexed_descriptors() && !array.is_frozen() && array.arguments_map().is_none()
+        let replaces = !array.has_indexed_descriptors()
+            && !array.is_frozen()
+            && array.arguments_map().is_none()
             && !array.was_used_as_prototype();
         let length = array.elements().len().min(i32::MAX as usize);
         Some(match array.unique_values().filter(|_| replaces) {
             Some(values) => (values, length, length),
             // SAFETY: a slice's pointer is never null.
-            None => (unsafe { NonNull::new_unchecked(array.elements().as_slice().as_ptr().cast_mut()) }, length, 0),
+            None => (
+                unsafe { NonNull::new_unchecked(array.elements().as_slice().as_ptr().cast_mut()) },
+                length,
+                0,
+            ),
         })
     }
 }
@@ -300,7 +338,8 @@ impl Heap {
 /// DeltaBlue, Callgrind: 215K calls, 0.23% of its instructions with the push growth path
 /// it kept out of line).
 #[thread_local]
-static ARMED_PROOFS: std::cell::Cell<*mut ArrayStorageProofs> = std::cell::Cell::new(std::ptr::null_mut());
+static ARMED_PROOFS: std::cell::Cell<*mut ArrayStorageProofs> =
+    std::cell::Cell::new(std::ptr::null_mut());
 
 /// The address of the thread's armed-proofs word (`ARMED_PROOFS`), which a stencil row reads
 /// through `JsStepDispatch::armed_array_proofs`: the word is null while no lane run's proofs
@@ -381,7 +420,10 @@ mod tests {
     use crate::heap::Object;
 
     fn array(heap: &mut Heap) -> Value {
-        heap.alloc_array(ArrayObject::new(Object::new(Value::NULL), [Value::integer(1), Value::integer(2)]))
+        heap.alloc_array(ArrayObject::new(
+            Object::new(Value::NULL),
+            [Value::integer(1), Value::integer(2)],
+        ))
     }
 
     #[test]
@@ -394,13 +436,20 @@ mod tests {
         for value in [Value::number(0.5), Value::NULL, Value::integer(3)] {
             assert!(proofs.replace(0, base, 0, value));
             assert_eq!(proofs.element(0, base, 0), Some(value));
-            assert_eq!(heap.array(base).unwrap().elements().holds_only_int32(), value.as_int().is_some());
+            assert_eq!(
+                heap.array(base).unwrap().elements().holds_only_int32(),
+                value.as_int().is_some()
+            );
         }
         let copy = heap.array(base).unwrap().elements().clone();
         assert!(!proofs.holds(0, base), "sharing retires the writable proof");
         assert!(heap.prove_array_storage(&mut proofs, 0, base));
         assert!(!proofs.replace(0, base, 0, Value::integer(4)));
-        heap.array_mut(base).unwrap().elements_mut().make_mut().set(0, Value::number(1.5));
+        heap.array_mut(base)
+            .unwrap()
+            .elements_mut()
+            .make_mut()
+            .set(0, Value::number(1.5));
         assert_eq!(copy[0], Value::integer(3));
         assert!(copy.holds_only_int32());
         assert!(!proofs.holds(0, base));
@@ -427,7 +476,11 @@ mod tests {
         let copy = heap.array(base).unwrap().elements().clone();
         assert!(!proofs.holds(0, base));
         assert!(heap.prove_array_storage(&mut proofs, 0, base));
-        heap.array_mut(base).unwrap().elements_mut().make_mut().set(0, Value::integer(4));
+        heap.array_mut(base)
+            .unwrap()
+            .elements_mut()
+            .make_mut()
+            .set(0, Value::integer(4));
         assert!(!proofs.holds(0, base));
         assert_eq!(copy[0], Value::integer(9));
         assert_eq!(heap.array(base).unwrap().elements()[0], Value::integer(4));

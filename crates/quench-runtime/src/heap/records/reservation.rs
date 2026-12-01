@@ -30,7 +30,11 @@ pub(super) enum Reservation {
 unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
     // SAFETY: an anonymous private mapping at an address nothing else names.
     let mapped = unsafe {
-        quench_alloc::map_anonymous(layout.size(), libc::PROT_READ | libc::PROT_WRITE, libc::MAP_NORESERVE)
+        quench_alloc::map_anonymous(
+            layout.size(),
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_NORESERVE,
+        )
     };
     if mapped == libc::MAP_FAILED {
         return None;
@@ -122,7 +126,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let floor = CAPACITY.min(MIN_RESERVED_RECORDS.max(HOLE_SPAN_FACTOR * HOLE));
         let mut records = CAPACITY;
         let base = loop {
-            let mapped = Layout::array::<MaybeUninit<T>>(records).ok()
+            let mapped = Layout::array::<MaybeUninit<T>>(records)
+                .ok()
                 // SAFETY: the layout is the nonzero record range; `Drop` releases it with the same layout.
                 .and_then(|layout| unsafe { map_range(layout) });
             match mapped {
@@ -140,7 +145,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // The block metadata never moves either: room for every block the range can hold
         // is taken now, as address space only, and a block's pages are touched when it is
         // made. A pointer into it (`native_mark_blocks`) stays valid for the space's life.
-        self.blocks.reserve_exact(records.div_ceil(RECORDS_PER_BLOCK));
+        self.blocks
+            .reserve_exact(records.div_ceil(RECORDS_PER_BLOCK));
         true
     }
 }

@@ -1,25 +1,25 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
 use super::event_target_shared_vm::{api, flag, put_flag};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
-use crate::modules::keys::ERROR_EVENT;
 use crate::modules::keys::ABORT_EVENT;
+use crate::modules::keys::ERROR_EVENT;
 
 /// The fields of a pending `once` and of an `on` iterator.
 mod field {
     pub(super) const EMITTER: &str = "emitter";
     pub(crate) use crate::modules::keys::NAME;
-    pub(crate) use crate::modules::keys::SIGNAL;
     pub(crate) use crate::modules::keys::PROMISE;
+    pub(crate) use crate::modules::keys::SIGNAL;
     pub(super) const SETTLED: &str = "settled";
     pub(super) const RESOLVER: &str = "resolver";
     pub(super) const ERROR_LISTENER: &str = "errorListener";
     pub(super) const ABORT_LISTENER: &str = "abortListener";
     pub(super) const EVENTS: &str = "events";
-    pub(crate) use crate::modules::keys::WAITERS;
     pub(crate) use crate::modules::keys::ERROR;
+    pub(crate) use crate::modules::keys::WAITERS;
     pub(super) const HAS_ERROR: &str = "hasError";
     pub(super) const FINISHED: &str = "finished";
     pub(super) const PAUSED: &str = "paused";
@@ -33,7 +33,11 @@ mod field {
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
 const MIN_WATER_MARK: f64 = 1.0;
 
-fn callable(c: &mut Context<'_>, object: RootId, name: &str) -> Result<Option<RootId>, RootedError> {
+fn callable(
+    c: &mut Context<'_>,
+    object: RootId,
+    name: &str,
+) -> Result<Option<RootId>, RootedError> {
     let method = get(c, object, name)?;
     Ok(c.is_callable_rooted(method)?.then_some(method))
 }
@@ -46,7 +50,13 @@ fn invalid_emitter(c: &mut Context<'_>, emitter: RootId) -> RootedError {
 
 /// `eventTargetAgnosticAddListener`: `on`/`once` of an EventEmitter, else `addEventListener`
 /// with `{ once, [kResistStopPropagation] }` when `once`.
-fn add_listener(c: &mut Context<'_>, emitter: RootId, name: RootId, listener: RootId, once: bool) -> Result<(), RootedError> {
+fn add_listener(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    name: RootId,
+    listener: RootId,
+    once: bool,
+) -> Result<(), RootedError> {
     if callable(c, emitter, "on")?.is_some() {
         let method = get(c, emitter, if once { "once" } else { "on" })?;
         c.call_rooted(method, emitter, &[name, listener])?;
@@ -65,7 +75,12 @@ fn add_listener(c: &mut Context<'_>, emitter: RootId, name: RootId, listener: Ro
 }
 
 /// `eventTargetAgnosticRemoveListener`.
-fn remove_listener(c: &mut Context<'_>, emitter: RootId, name: RootId, listener: RootId) -> Result<(), RootedError> {
+fn remove_listener(
+    c: &mut Context<'_>,
+    emitter: RootId,
+    name: RootId,
+    listener: RootId,
+) -> Result<(), RootedError> {
     if let Some(remove) = callable(c, emitter, "removeListener")? {
         c.call_rooted(remove, emitter, &[name, listener])?;
     } else if let Some(remove) = callable(c, emitter, "removeEventListener")? {
@@ -81,9 +96,13 @@ fn options_signal(c: &mut Context<'_>, options: RootId) -> Result<RootId, Rooted
     if is_undefined(c, options) {
         return Ok(options);
     }
-    let valid = c.is_object_rooted(options)? && !c.is_callable_rooted(options)? && !c.is_array_rooted(options)?;
+    let valid = c.is_object_rooted(options)?
+        && !c.is_callable_rooted(options)?
+        && !c.is_array_rooted(options)?;
     if !valid || is_nullish(c, options) {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        )?);
     }
     let signal = get(c, options, field::SIGNAL)?;
     super::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
@@ -107,7 +126,9 @@ fn string(c: &mut Context<'_>, text: &str) -> RootId {
 pub(crate) fn once(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let promise = c.pending_promise_rooted()?;
     if let Err(error) = start_once(c, promise, args) {
-        let Some(reason) = error.exception else { return Err(error) };
+        let Some(reason) = error.exception else {
+            return Err(error);
+        };
         c.reject_promise_rooted(promise, reason)?;
     }
     Ok(promise)
@@ -123,13 +144,26 @@ fn start_once(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Result<(
         return Err(c.throw(error));
     }
     let state = c.null_object_rooted()?;
-    for (key, value) in [(field::EMITTER, emitter), (field::NAME, name), (field::SIGNAL, signal), (field::PROMISE, promise)] {
+    for (key, value) in [
+        (field::EMITTER, emitter),
+        (field::NAME, name),
+        (field::SIGNAL, signal),
+        (field::PROMISE, promise),
+    ] {
         put(c, state, key, value)?;
     }
     put_flag(c, state, field::SETTLED, false)?;
-    let resolver = c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnceResolve"), state)?;
-    let error_listener = c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnceError"), state)?;
-    let abort_listener = c.host_function_named_with_data(crate::host::shared_vm::operation!("eventsOnceAbort"), "abortListener", state)?;
+    let resolver = c.host_function_with_data(
+        crate::host::shared_vm::operation!("eventsOnceResolve"),
+        state,
+    )?;
+    let error_listener =
+        c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnceError"), state)?;
+    let abort_listener = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("eventsOnceAbort"),
+        "abortListener",
+        state,
+    )?;
     put(c, state, field::RESOLVER, resolver)?;
     put(c, state, field::ERROR_LISTENER, error_listener)?;
     put(c, state, field::ABORT_LISTENER, abort_listener)?;
@@ -149,7 +183,11 @@ fn start_once(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Result<(
 }
 
 /// Settles a pending `once` exactly once.
-fn settle_once(c: &mut Context<'_>, state: RootId, outcome: Result<RootId, RootId>) -> Result<RootId, RootedError> {
+fn settle_once(
+    c: &mut Context<'_>,
+    state: RootId,
+    outcome: Result<RootId, RootId>,
+) -> Result<RootId, RootedError> {
     if !flag(c, state, field::SETTLED)? {
         put_flag(c, state, field::SETTLED, true)?;
         let promise = get(c, state, field::PROMISE)?;
@@ -172,7 +210,11 @@ fn remove_abort(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
 }
 
 /// The event's listener: resolves with its arguments.
-pub(crate) fn once_resolve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn once_resolve(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let emitter = get(c, state, field::EMITTER)?;
     if let Some(remove) = callable(c, emitter, "removeListener")? {
@@ -186,7 +228,11 @@ pub(crate) fn once_resolve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
 }
 
 /// The EventEmitter's `error` listener: rejects with the error.
-pub(crate) fn once_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn once_error(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let emitter = get(c, state, field::EMITTER)?;
     let name = get(c, state, field::NAME)?;
@@ -199,7 +245,11 @@ pub(crate) fn once_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Res
 }
 
 /// The signal's listener: rejects with an `AbortError`.
-pub(crate) fn once_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn once_abort(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let emitter = get(c, state, field::EMITTER)?;
     let name = get(c, state, field::NAME)?;
@@ -214,7 +264,13 @@ pub(crate) fn once_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result
 }
 
 /// `options[name] ?? options[legacy] ?? fallback`, validated as an integer of at least one.
-fn water_mark(c: &mut Context<'_>, options: RootId, name: &str, legacy: &str, fallback: f64) -> Result<f64, RootedError> {
+fn water_mark(
+    c: &mut Context<'_>,
+    options: RootId,
+    name: &str,
+    legacy: &str,
+    fallback: f64,
+) -> Result<f64, RootedError> {
     let mut value = c.undefined();
     if !is_undefined(c, options) {
         for key in [name, legacy] {
@@ -228,7 +284,13 @@ fn water_mark(c: &mut Context<'_>, options: RootId, name: &str, legacy: &str, fa
         value = c.number(fallback);
     }
     let maximum = c.number(super::util_shared_vm::MAX_SAFE_INTEGER);
-    super::util_shared_vm::validate_integer(c, value, &format!("options.{name}"), MIN_WATER_MARK, maximum)
+    super::util_shared_vm::validate_integer(
+        c,
+        value,
+        &format!("options.{name}"),
+        MIN_WATER_MARK,
+        maximum,
+    )
 }
 
 /// `{ value, done }`.
@@ -257,8 +319,20 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
         let error = abort_error(c, signal)?;
         return Err(c.throw(error));
     }
-    let high = water_mark(c, options, "highWaterMark", "highWatermark", super::util_shared_vm::MAX_SAFE_INTEGER)?;
-    let low = water_mark(c, options, "lowWaterMark", "lowWatermark", DEFAULT_LOW_WATER_MARK)?;
+    let high = water_mark(
+        c,
+        options,
+        "highWaterMark",
+        "highWatermark",
+        super::util_shared_vm::MAX_SAFE_INTEGER,
+    )?;
+    let low = water_mark(
+        c,
+        options,
+        "lowWaterMark",
+        "lowWatermark",
+        DEFAULT_LOW_WATER_MARK,
+    )?;
     let state = c.null_object_rooted()?;
     put(c, state, field::EMITTER, emitter)?;
     for key in [field::EVENTS, field::WAITERS, field::LISTENERS] {
@@ -273,34 +347,53 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
         put(c, state, key, value)?;
     }
     let iterator = c.object_rooted()?;
-    for (method, op) in [("next", crate::host::shared_vm::operation!("eventsOnNext")), ("return", crate::host::shared_vm::operation!("eventsOnReturn")), ("throw", crate::host::shared_vm::operation!("eventsOnThrow"))] {
+    for (method, op) in [
+        ("next", crate::host::shared_vm::operation!("eventsOnNext")),
+        (
+            "return",
+            crate::host::shared_vm::operation!("eventsOnReturn"),
+        ),
+        ("throw", crate::host::shared_vm::operation!("eventsOnThrow")),
+    ] {
         let function = c.host_function_named_with_data(op, method, state)?;
         c.define_named_data_property_rooted(iterator, method, function, true, true, true)?;
     }
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let key = get(c, symbol, "asyncIterator")?;
-    let identity = c.host_function_named(crate::host::shared_vm::operation!("timersIntervalIterator"), "[Symbol.asyncIterator]")?;
+    let identity = c.host_function_named(
+        crate::host::shared_vm::operation!("timersIntervalIterator"),
+        "[Symbol.asyncIterator]",
+    )?;
     c.define_data_property_rooted(iterator, key, identity, true, true, true)?;
-    let handler = c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnEvent"), state)?;
+    let handler =
+        c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnEvent"), state)?;
     track_listener(c, state, emitter, name, handler)?;
     let error_name = c.string_text(name)?.is_some_and(|text| text == ERROR_EVENT);
     if !error_name && callable(c, emitter, "on")?.is_some() {
-        let error_handler = c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnError"), state)?;
+        let error_handler =
+            c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnError"), state)?;
         let event = string(c, ERROR_EVENT);
         track_listener(c, state, emitter, event, error_handler)?;
     }
-    let close_events = if is_undefined(c, options) { options } else { get(c, options, "close")? };
+    let close_events = if is_undefined(c, options) {
+        options
+    } else {
+        get(c, options, "close")?
+    };
     if !is_nullish(c, close_events) && flag(c, close_events, "length")? {
-        let close = c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnClose"), state)?;
+        let close =
+            c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnClose"), state)?;
         for event in c.array_like_values_rooted(close_events)? {
             track_listener(c, state, emitter, event, close)?;
         }
     }
     if !is_nullish(c, signal) {
-        let abort = c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnAbort"), state)?;
+        let abort =
+            c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnAbort"), state)?;
         let undefined = c.undefined();
-        let disposable = super::events_shared_vm::add_abort_listener(c, undefined, &[signal, abort])?;
+        let disposable =
+            super::events_shared_vm::add_abort_listener(c, undefined, &[signal, abort])?;
         put(c, state, field::DISPOSABLE, disposable)?;
         put(c, state, field::SIGNAL, signal)?;
     }
@@ -308,7 +401,13 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
 }
 
 /// `listenersController().addEventListener`: registers and remembers for `removeAll`.
-fn track_listener(c: &mut Context<'_>, state: RootId, emitter: RootId, name: RootId, handler: RootId) -> Result<(), RootedError> {
+fn track_listener(
+    c: &mut Context<'_>,
+    state: RootId,
+    emitter: RootId,
+    name: RootId,
+    handler: RootId,
+) -> Result<(), RootedError> {
     add_listener(c, emitter, name, handler, false)?;
     let entry = c.array_rooted(&[emitter, name, handler])?;
     let listeners = get(c, state, field::LISTENERS)?;
@@ -349,7 +448,9 @@ fn number(c: &mut Context<'_>, state: RootId, name: &str) -> Result<f64, RootedE
 pub(crate) fn on_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     if let Some(value) = shift(c, state, field::EVENTS)? {
-        if flag(c, state, field::PAUSED)? && length(c, state, field::EVENTS)? < number(c, state, field::LOW)? {
+        if flag(c, state, field::PAUSED)?
+            && length(c, state, field::EVENTS)? < number(c, state, field::LOW)?
+        {
             let emitter = get(c, state, field::EMITTER)?;
             let resume = get(c, emitter, "resume")?;
             c.call_rooted(resume, emitter, &[])?;
@@ -373,26 +474,43 @@ pub(crate) fn on_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
     Ok(promise)
 }
 
-pub(crate) fn on_return(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn on_return(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     close(c, state)
 }
 
 /// `throw(error)`: ends the iterator with `error`, which must be an Error.
-pub(crate) fn on_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn on_throw(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let error = arg(c, args, 0);
     let global = c.global_root()?;
     let error_class = get(c, global, "Error")?;
     if !c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)? {
-        return Err(super::util_shared_vm::argument_type_error(c, error, "EventEmitter.AsyncIterator", "Error")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c,
+            error,
+            "EventEmitter.AsyncIterator",
+            "Error",
+        )?);
     }
     fail(c, state, error)?;
     Ok(c.undefined())
 }
 
 /// The event's listener: its arguments go to a waiting `next()` or the queue.
-pub(crate) fn on_event(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn on_event(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let value = c.array_rooted(args)?;
     match shift(c, state, field::WAITERS)? {
@@ -413,14 +531,22 @@ pub(crate) fn on_event(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
     Ok(c.undefined())
 }
 
-pub(crate) fn on_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn on_error(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let error = arg(c, args, 0);
     fail(c, state, error)?;
     Ok(c.undefined())
 }
 
-pub(crate) fn on_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn on_abort(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     let signal = get(c, state, field::SIGNAL)?;
     let error = abort_error(c, signal)?;
@@ -428,7 +554,11 @@ pub(crate) fn on_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<R
     Ok(c.undefined())
 }
 
-pub(crate) fn on_close(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn on_close(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
     close(c, state)
 }

@@ -1,5 +1,5 @@
 //! `node:punycode` in Rust: Punycode.js (RFC 3492 Bootstring), which lib/punycode.js is.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
@@ -24,7 +24,10 @@ const ACE_PREFIX: &str = "xn--";
 const LABEL_SEPARATORS: [u16; 4] = [0x2e, 0x3002, 0xff0e, 0xff61];
 const FULL_STOP: u16 = 0x2e;
 const AT_SIGN: u16 = b'@' as u16;
-const DEPRECATION: (&str, &str) = ("The `punycode` module is deprecated. Please use a userland alternative instead.", "DEP0040");
+const DEPRECATION: (&str, &str) = (
+    "The `punycode` module is deprecated. Please use a userland alternative instead.",
+    "DEP0040",
+);
 /// How many frames `isInsideNodeModules` inspects for the deprecation.
 const DEPRECATION_FRAMES: f64 = 100.0;
 
@@ -79,7 +82,11 @@ fn digit_to_basic(digit: u32) -> u16 {
     const LOWERCASE_A: u32 = b'a' as u32;
     const DIGIT_ZERO: u32 = b'0' as u32;
     const LETTERS: u32 = 26;
-    (if digit < LETTERS { LOWERCASE_A + digit } else { DIGIT_ZERO + digit - LETTERS }) as u16
+    (if digit < LETTERS {
+        LOWERCASE_A + digit
+    } else {
+        DIGIT_ZERO + digit - LETTERS
+    }) as u16
 }
 
 /// `ucs2decode`: code points, keeping lone surrogates.
@@ -102,7 +109,10 @@ fn ucs2_encode(points: &[u32]) -> Vec<u16> {
 
 /// `punycode.decode`: the code points a Punycode string encodes.
 fn decode_points(input: &[u16]) -> Result<Vec<u32>, Failure> {
-    let basic = input.iter().rposition(|unit| *unit == DELIMITER).unwrap_or(0);
+    let basic = input
+        .iter()
+        .rposition(|unit| *unit == DELIMITER)
+        .unwrap_or(0);
     let mut output = Vec::with_capacity(input.len());
     for &unit in &input[..basic] {
         if u32::from(unit) >= BASIC_LIMIT {
@@ -153,7 +163,11 @@ fn decode_points(input: &[u16]) -> Result<Vec<u32>, Failure> {
 /// `punycode.encode`: the Punycode string of a string's code points.
 fn encode_units(input: &[u16]) -> Result<Vec<u16>, Failure> {
     let points = ucs2_decode(input);
-    let mut output: Vec<u16> = points.iter().filter(|point| **point < BASIC_LIMIT).map(|point| *point as u16).collect();
+    let mut output: Vec<u16> = points
+        .iter()
+        .filter(|point| **point < BASIC_LIMIT)
+        .map(|point| *point as u16)
+        .collect();
     let basic_length = output.len() as u32;
     let mut handled = basic_length;
     if basic_length > 0 {
@@ -161,7 +175,12 @@ fn encode_units(input: &[u16]) -> Result<Vec<u16>, Failure> {
     }
     let (mut n, mut delta, mut bias) = (INITIAL_N, 0u32, INITIAL_BIAS);
     while (handled as usize) < points.len() {
-        let m = points.iter().copied().filter(|point| *point >= n).min().unwrap_or(MAX_INT);
+        let m = points
+            .iter()
+            .copied()
+            .filter(|point| *point >= n)
+            .min()
+            .unwrap_or(MAX_INT);
         let next = handled + 1;
         if m - n > (MAX_INT - delta) / next {
             return Err(Failure::Overflow);
@@ -200,7 +219,10 @@ fn encode_units(input: &[u16]) -> Result<Vec<u16>, Failure> {
 }
 
 /// `mapDomain`: maps each label of a domain (after any `local@` part, which stays).
-fn map_domain(input: &[u16], label: impl Fn(&[u16]) -> Result<Vec<u16>, Failure>) -> Result<Vec<u16>, Failure> {
+fn map_domain(
+    input: &[u16],
+    label: impl Fn(&[u16]) -> Result<Vec<u16>, Failure>,
+) -> Result<Vec<u16>, Failure> {
     let mut parts = input.split(|unit| *unit == AT_SIGN);
     let first = parts.next().unwrap_or_default();
     let (mut result, domain) = match parts.next() {
@@ -211,7 +233,16 @@ fn map_domain(input: &[u16], label: impl Fn(&[u16]) -> Result<Vec<u16>, Failure>
         }
         None => (Vec::new(), first),
     };
-    let domain: Vec<u16> = domain.iter().map(|unit| if LABEL_SEPARATORS.contains(unit) { FULL_STOP } else { *unit }).collect();
+    let domain: Vec<u16> = domain
+        .iter()
+        .map(|unit| {
+            if LABEL_SEPARATORS.contains(unit) {
+                FULL_STOP
+            } else {
+                *unit
+            }
+        })
+        .collect();
     for (index, part) in domain.split(|unit| *unit == FULL_STOP).enumerate() {
         if index > 0 {
             result.push(FULL_STOP);
@@ -239,7 +270,13 @@ fn to_unicode_units(input: &[u16]) -> Result<Vec<u16>, Failure> {
         if label.starts_with(&prefix) {
             let lower: Vec<u16> = label[prefix.len()..]
                 .iter()
-                .map(|unit| if (0x41..=0x5a).contains(unit) { unit + 0x20 } else { *unit })
+                .map(|unit| {
+                    if (0x41..=0x5a).contains(unit) {
+                        unit + 0x20
+                    } else {
+                        *unit
+                    }
+                })
                 .collect();
             Ok(ucs2_encode(&decode_points(&lower)?))
         } else {
@@ -253,7 +290,11 @@ const FUNCTIONS: &[(&str, &str, MarkedOperation)] = &[
     ("decode", "decode", marked_operation!("punycodeDecode")),
     ("encode", "encode", marked_operation!("punycodeEncode")),
     ("toASCII", "toASCII", marked_operation!("punycodeToASCII")),
-    ("toUnicode", "toUnicode", marked_operation!("punycodeToUnicode")),
+    (
+        "toUnicode",
+        "toUnicode",
+        marked_operation!("punycodeToUnicode"),
+    ),
 ];
 
 /// `node:punycode`, which warns once that it is deprecated unless required from a package.
@@ -276,7 +317,18 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let version = c.string_rooted(VERSION);
     c.assign_named_property_rooted(module, "version", version)?;
     let ucs2 = c.object_rooted()?;
-    for (name, function_name, operation_name) in [("decode", "ucs2decode", marked_operation!("punycodeUcs2Decode")), ("encode", "ucs2encode", marked_operation!("punycodeUcs2Encode"))] {
+    for (name, function_name, operation_name) in [
+        (
+            "decode",
+            "ucs2decode",
+            marked_operation!("punycodeUcs2Decode"),
+        ),
+        (
+            "encode",
+            "ucs2encode",
+            marked_operation!("punycodeUcs2Encode"),
+        ),
+    ] {
         let function = c.host_function_named(operation_name.id(), function_name)?;
         c.assign_named_property_rooted(ucs2, name, function)?;
     }
@@ -305,7 +357,11 @@ fn finish(c: &mut Context<'_>, result: Result<Vec<u16>, Failure>) -> Result<Root
 }
 
 /// `punycode.decode(input)`; code points past Unicode fail as `String.fromCodePoint` does.
-pub(crate) fn decode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn decode(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = input_units(c, args)?;
     match decode_points(&input) {
         Ok(points) => {
@@ -319,30 +375,53 @@ pub(crate) fn decode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<
     }
 }
 
-pub(crate) fn encode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn encode(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = input_units(c, args)?;
     finish(c, encode_units(&input))
 }
 
-pub(crate) fn to_ascii(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_ascii(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = input_units(c, args)?;
     finish(c, to_ascii_units(&input))
 }
 
-pub(crate) fn to_unicode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_unicode(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = input_units(c, args)?;
     finish(c, to_unicode_units(&input))
 }
 
 /// `punycode.ucs2.decode(string)`.
-pub(crate) fn ucs2_decode_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn ucs2_decode_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = input_units(c, args)?;
-    let points = ucs2_decode(&input).into_iter().map(|point| c.number(f64::from(point))).collect::<Vec<_>>();
+    let points = ucs2_decode(&input)
+        .into_iter()
+        .map(|point| c.number(f64::from(point)))
+        .collect::<Vec<_>>();
     c.array_rooted(&points)
 }
 
 /// `punycode.ucs2.encode(codePoints)`: `String.fromCodePoint(...codePoints)`.
-pub(crate) fn ucs2_encode_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn ucs2_encode_operation(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let points = args.first().copied().unwrap_or(undefined);
     let mut code_points = Vec::new();

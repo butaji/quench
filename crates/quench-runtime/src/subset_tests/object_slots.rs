@@ -99,7 +99,12 @@ Object.defineProperty(B.prototype, "id", { set(v) { seen++; }, configurable: tru
 const late = new B(1, 2, 3);
 print(s + " " + keys + " " + seen + " " + Object.keys(late).join(","));
 "#;
-    assert_eq!(output(source), ["4522500 pos,end,kind,id,parent:A;pos,end,kind,id,parent:B;pos,end,kind,id,parent:C; 1 pos,end,kind,parent"]);
+    assert_eq!(
+        output(source),
+        [
+            "4522500 pos,end,kind,id,parent:A;pos,end,kind,id,parent:B;pos,end,kind,id,parent:C; 1 pos,end,kind,parent"
+        ]
+    );
 }
 
 #[test]
@@ -193,7 +198,9 @@ var o1; for (var i = 0; i < 3000; i++) { o1 = new A(i); } for (var i = 0; i < 30
 print(out.join('\n'));
 })();
 "#;
-    assert_eq!(output(source).join("\n"), r##"{"x":2}
+    assert_eq!(
+        output(source).join("\n"),
+        r##"{"x":2}
 {"y":4}
 {"z":4,"w":1}
 {"x":5}
@@ -225,7 +232,8 @@ print(out.join('\n'));
 {"x":3}
 {"y":4}
 {"z":3,"w":1}
-{"z":3,"w":1}"##);
+{"z":3,"w":1}"##
+    );
 }
 
 #[test]
@@ -284,7 +292,12 @@ out.push(JSON.stringify(Object.getOwnPropertyDescriptor(re, "lastIndex")));
 print(out.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["44850 x object 7 TypeError 7 45750 TypeError 299 3 4  299 {\"value\":7,\"writable\":false,\"enumerable\":false,\"configurable\":false}"]);
+    assert_eq!(
+        output(source),
+        [
+            "44850 x object 7 TypeError 7 45750 TypeError 299 3 4  299 {\"value\":7,\"writable\":false,\"enumerable\":false,\"configurable\":false}"
+        ]
+    );
 }
 
 #[test]

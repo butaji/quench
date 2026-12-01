@@ -5,8 +5,8 @@
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no
 //! miss path. A class whose objects flow into a union carries its class in its first word
 //! (`tagged`); the rest keep their layout.
-use super::heap::{Facts, FIELD_BYTES};
-use super::kinds::{register, Analysis, Context, FunctionKinds, Val};
+use super::heap::{FIELD_BYTES, Facts};
+use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Op, WideInstruction};
 use std::rc::Rc;
 
@@ -25,10 +25,20 @@ pub(super) fn union(a: &[u32], b: &[u32]) -> Val {
 /// the call (`Val::Method`), where every class's prototype holds it and no field shadows it;
 /// else the join of the field's kinds (`field_place` fixes it at one place at the emit).
 pub(super) fn load_field(facts: &Facts, classes: &[u32], atom: u32) -> Result<Val, String> {
-    let methods = classes.iter().filter(|class| facts.method(**class, atom).is_some()).count();
-    let fields = classes.iter().filter(|class| facts.field(**class, atom).is_some()).count();
+    let methods = classes
+        .iter()
+        .filter(|class| facts.method(**class, atom).is_some())
+        .count();
+    let fields = classes
+        .iter()
+        .filter(|class| facts.field(**class, atom).is_some())
+        .count();
     match (methods, fields) {
-        (0, _) => Ok(classes.iter().fold(Val::Unset, |kind, class| facts.field(*class, atom).map_or(kind.clone(), |(_, field)| kind.join(field)))),
+        (0, _) => Ok(classes.iter().fold(Val::Unset, |kind, class| {
+            facts
+                .field(*class, atom)
+                .map_or(kind.clone(), |(_, field)| kind.join(field))
+        })),
         (all, 0) if all == classes.len() => Ok(Val::Method(atom)),
         _ => Err("a field of a union that some classes hold as a method".into()),
     }
@@ -44,7 +54,13 @@ pub(super) fn store_field(facts: &mut Facts, classes: &[u32], atom: u32, value: 
 /// The class and closure each receiver class of a `Method(atom)` call at `pc` calls: the
 /// receiver must be the object the method was read from (a receiver of another class would call
 /// another closure), so the read and the call must share a straight run (`read_by_call`).
-pub(super) fn targets(cx: &Context<'_>, state: &[Val], pc: usize, instruction: WideInstruction, atom: u32) -> Result<Vec<(u32, u32)>, String> {
+pub(super) fn targets(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+    atom: u32,
+) -> Result<Vec<(u32, u32)>, String> {
     let receiver = instruction.register_c();
     if !read_by_call(cx.bodies.code(cx.function), pc, instruction, atom) {
         return Err("a method of a union called on another receiver".into());
@@ -54,10 +70,13 @@ pub(super) fn targets(cx: &Context<'_>, state: &[Val], pc: usize, instruction: W
         Val::Unset => return Ok(Vec::new()),
         other => return Err(format!("a union's method called on {other:?}")),
     };
-    classes.iter().map(|class| match cx.facts.method(*class, atom) {
-        Some(Val::Closure(function)) => Ok((*class, *function)),
-        _ => Err("a union's method that is no one closure".into()),
-    }).collect()
+    classes
+        .iter()
+        .map(|class| match cx.facts.method(*class, atom) {
+            Some(Val::Closure(function)) => Ok((*class, *function)),
+            _ => Err("a union's method that is no one closure".into()),
+        })
+        .collect()
 }
 
 /// Whether the straight run of instructions before the call at `pc` reads method `atom` of the
@@ -70,11 +89,14 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
         at -= 1;
         let read = code[at];
         if read.written_registers().any(|written| written == callee) {
-            return read.op() == Op::GetField && matches!(read.field_lookup(), Some(FieldLookup::Atom { atom: read_atom, base, .. })
+            return read.op() == Op::GetField
+                && matches!(read.field_lookup(), Some(FieldLookup::Atom { atom: read_atom, base, .. })
                 if read_atom == atom && base != FieldBase::THIS && base.register_index() == Some(receiver));
         }
         let mut only_on = true;
-        quench_runtime::bytecode::for_each_instruction_successor(at, read, |next| only_on &= next == at + 1);
+        quench_runtime::bytecode::for_each_instruction_successor(at, read, |next| {
+            only_on &= next == at + 1
+        });
         if !only_on || read.written_registers().any(|written| written == receiver) {
             return false;
         }
@@ -86,20 +108,39 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
 fn jump_targets(code: &[WideInstruction]) -> Vec<bool> {
     let mut entered = vec![false; code.len() + 1];
     for (at, instruction) in code.iter().enumerate() {
-        quench_runtime::bytecode::for_each_instruction_successor(at, *instruction, |next| if next != at + 1 && next < entered.len() { entered[next] = true });
+        quench_runtime::bytecode::for_each_instruction_successor(at, *instruction, |next| {
+            if next != at + 1 && next < entered.len() {
+                entered[next] = true
+            }
+        });
     }
     entered
 }
 
 /// The value a `Method(atom)` call defines: the join of what its closures return; each closure
 /// is called with its class's object as `this`.
-pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: WideInstruction, atom: u32, arguments: Vec<Val>,
-    calls: &mut Vec<super::kinds::Call>) -> Result<Val, String> {
+pub(super) fn call(
+    cx: &Context<'_>,
+    state: &[Val],
+    pc: usize,
+    instruction: WideInstruction,
+    atom: u32,
+    arguments: Vec<Val>,
+    calls: &mut Vec<super::kinds::Call>,
+) -> Result<Val, String> {
     let mut returns = Val::Unset;
     for (class, function) in targets(cx, state, pc, instruction, atom)? {
-        let this = if super::ops::reads_this(cx, function) { Val::Object(class) } else { Val::Undefined };
+        let this = if super::ops::reads_this(cx, function) {
+            Val::Object(class)
+        } else {
+            Val::Undefined
+        };
         calls.push((function, arguments.clone(), this));
-        let known = cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |kinds| kinds.returns.clone());
+        let known = cx
+            .functions
+            .get(function as usize)
+            .and_then(Option::as_ref)
+            .map_or(Val::Unset, |kinds| kinds.returns.clone());
         returns = returns.join(&known);
     }
     Ok(returns)
@@ -109,29 +150,60 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
 /// the join of those elements, which must be held alike (one numeric rank, or pointers); the
 /// literal must hold more than `mask` elements, so the read needs no bounds test.
 pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> Result<Val, String> {
-    let length = cx.bodies.code(site.0).get(site.1 as usize).map_or(0, |make| make.imm());
+    let length = cx
+        .bodies
+        .code(site.0)
+        .get(site.1 as usize)
+        .map_or(0, |make| make.imm());
     if mask >= length {
         return Err("an element at a masked index past its array literal".into());
     }
-    let elements: Vec<Val> = (0..=mask as usize).map(|index| cx.facts.element(site, index).cloned().unwrap_or(Val::Unset)).collect();
-    let kind = elements.iter().fold(Val::Unset, |kind, element| kind.join(element));
-    alike(&elements, &kind).then_some(kind).ok_or_else(|| "array elements held unlike".into())
+    let elements: Vec<Val> = (0..=mask as usize)
+        .map(|index| cx.facts.element(site, index).cloned().unwrap_or(Val::Unset))
+        .collect();
+    let kind = elements
+        .iter()
+        .fold(Val::Unset, |kind, element| kind.join(element));
+    alike(&elements, &kind)
+        .then_some(kind)
+        .ok_or_else(|| "array elements held unlike".into())
 }
 
 /// Whether each of `parts` is held as `whole` is: its numeric rank, or a pointer.
 pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
-    parts.iter().all(|part| *part == Val::Unset || (part.rank().is_some() && part.rank() == whole.rank()) || (part.is_pointer() && whole.is_pointer()))
+    parts.iter().all(|part| {
+        *part == Val::Unset
+            || (part.rank().is_some() && part.rank() == whole.rank())
+            || (part.is_pointer() && whole.is_pointer())
+    })
 }
 
 /// The classes whose objects carry their class in their first word: those of every union the
 /// solved kinds hold, so a method call on the union reads it (sorted).
 pub(super) fn tagged(functions: &[Option<FunctionKinds>], facts: &Facts) -> Vec<u32> {
     let kinds = functions.iter().flatten().flat_map(|kinds| {
-        kinds.params.iter().chain([&kinds.this, &kinds.returns]).chain(kinds.states.iter().flatten().flatten())
+        kinds
+            .params
+            .iter()
+            .chain([&kinds.this, &kinds.returns])
+            .chain(kinds.states.iter().flatten().flatten())
     });
-    let held = facts.classes.iter().chain(&facts.methods).flatten().map(|(_, kind)| kind)
-        .chain(facts.arrays.iter().flat_map(|(_, elements)| elements)).chain(facts.env.iter().flatten());
-    let mut classes: Vec<u32> = kinds.chain(held).filter_map(|kind| match kind { Val::Union(classes) => Some(classes.iter().copied()), _ => None }).flatten().collect();
+    let held = facts
+        .classes
+        .iter()
+        .chain(&facts.methods)
+        .flatten()
+        .map(|(_, kind)| kind)
+        .chain(facts.arrays.iter().flat_map(|(_, elements)| elements))
+        .chain(facts.env.iter().flatten());
+    let mut classes: Vec<u32> = kinds
+        .chain(held)
+        .filter_map(|kind| match kind {
+            Val::Union(classes) => Some(classes.iter().copied()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
     classes.sort_unstable();
     classes.dedup();
     classes
@@ -161,12 +233,24 @@ impl Analysis {
     /// The byte offset and kind of field `atom` of an object of one of `classes`: one place in
     /// every class, its kinds held alike.
     pub(super) fn field_place(&self, classes: &[u32], atom: u32) -> Result<(usize, Val), String> {
-        let places = classes.iter().map(|class| self.facts.field(*class, atom).map(|(index, kind)| (self.field_offset(*class, index), kind.clone())))
-            .collect::<Option<Vec<_>>>().ok_or("a field no store wrote")?;
-        let offset = places.first().map(|(offset, _)| *offset).ok_or("a field of no class")?;
+        let places = classes
+            .iter()
+            .map(|class| {
+                self.facts
+                    .field(*class, atom)
+                    .map(|(index, kind)| (self.field_offset(*class, index), kind.clone()))
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or("a field no store wrote")?;
+        let offset = places
+            .first()
+            .map(|(offset, _)| *offset)
+            .ok_or("a field of no class")?;
         let kinds: Vec<Val> = places.iter().map(|(_, kind)| kind.clone()).collect();
         let kind = kinds.iter().fold(Val::Unset, |kind, part| kind.join(part));
         let one_place = places.iter().all(|(at, _)| *at == offset);
-        (one_place && alike(&kinds, &kind)).then_some((offset, kind)).ok_or_else(|| "a union's field at different places".into())
+        (one_place && alike(&kinds, &kind))
+            .then_some((offset, kind))
+            .ok_or_else(|| "a union's field at different places".into())
     }
 }

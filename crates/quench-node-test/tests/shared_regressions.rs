@@ -47,7 +47,10 @@ console.log(String(read()));
 "#;
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
-    assert_eq!(String::from_utf8_lossy(&node.stdout).trim(), "ReferenceError");
+    assert_eq!(
+        String::from_utf8_lossy(&node.stdout).trim(),
+        "ReferenceError"
+    );
     let quench = observe_source(source);
     assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
@@ -70,7 +73,10 @@ console.log(sum, errors[0], errors[49], new R(marker) === marker, new R(0) insta
 "#;
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
-    assert_eq!(String::from_utf8_lossy(&node.stdout).trim(), "1275 TypeError TypeError true true");
+    assert_eq!(
+        String::from_utf8_lossy(&node.stdout).trim(),
+        "1275 TypeError TypeError true true"
+    );
     let quench = observe_source(source);
     assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
@@ -411,7 +417,12 @@ setTimeout(() => { out.push('timer ' + als.getStore()); console.log(out.join('\n
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "Quench failed: {:?}", quench.worker);
+    assert_eq!(
+        quench.outcome(),
+        RunResult::Pass,
+        "Quench failed: {:?}",
+        quench.worker
+    );
     assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
 }
 

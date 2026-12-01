@@ -27,7 +27,9 @@ impl Vm {
                 }
                 Ok(written)
             }
-            PropertyKey::Symbol(key) => self.set_symbol_property_with_receiver(p, target, key, value, receiver),
+            PropertyKey::Symbol(key) => {
+                self.set_symbol_property_with_receiver(p, target, key, value, receiver)
+            }
             PropertyKey::Private(..) => unreachable!("private keys cannot reach Proxy Set"),
         }
     }
@@ -46,7 +48,11 @@ impl Vm {
         result: Value,
     ) -> Result<(), JsError> {
         if !self.truthy(result) {
-            return if strict { Err(self.proxy_set_refused_error(p, key)) } else { Ok(()) };
+            return if strict {
+                Err(self.proxy_set_refused_error(p, key))
+            } else {
+                Ok(())
+            };
         }
         let Some(descriptor) = self.own_property_descriptor_record(p, target, key)? else {
             return Ok(());
@@ -55,19 +61,36 @@ impl Vm {
             return Ok(());
         }
         let is_data = descriptor.has_data_fields();
-        if is_data && descriptor.writable != Some(true) && descriptor.value.is_some_and(|held| !self.same_value(value, held)) {
-            return Err(self.type_error(p, "proxy set trap changed a frozen target property".into()));
+        if is_data
+            && descriptor.writable != Some(true)
+            && descriptor
+                .value
+                .is_some_and(|held| !self.same_value(value, held))
+        {
+            return Err(
+                self.type_error(p, "proxy set trap changed a frozen target property".into())
+            );
         }
         if !is_data && descriptor.setter.is_none_or(Value::is_undefined) {
-            return Err(self.type_error(p, "proxy set trap accepted a property without a setter".into()));
+            return Err(self.type_error(
+                p,
+                "proxy set trap accepted a property without a setter".into(),
+            ));
         }
         Ok(())
     }
 
     /// The `TypeError` of a strict store of the property `key` whose `set` trap returned a
     /// falsish value.
-    pub(in crate::vm) fn proxy_set_refused_error(&mut self, p: &ResidualProgram, key: Value) -> JsError {
+    pub(in crate::vm) fn proxy_set_refused_error(
+        &mut self,
+        p: &ResidualProgram,
+        key: Value,
+    ) -> JsError {
         let property = self.detail_string(key);
-        self.type_error(p, format!("'set' on proxy: trap returned falsish for property '{property}'"))
+        self.type_error(
+            p,
+            format!("'set' on proxy: trap returned falsish for property '{property}'"),
+        )
     }
 }

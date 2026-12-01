@@ -298,4 +298,3 @@ pub const SIMD_I32X4_RELAXED_TRUNC_F64X2_SZERO: u32 = SimdTag::I32x4RelaxedTrunc
 pub const SIMD_I32X4_RELAXED_TRUNC_F64X2_UZERO: u32 = SimdTag::I32x4RelaxedTruncF64x2UZero as u32;
 
 pub const SIMD_V128_LOAD64_ZERO: u32 = MemoryLoadTag::V128Load64Zero as u32;
-

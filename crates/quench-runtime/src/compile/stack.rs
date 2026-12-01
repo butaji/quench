@@ -4,7 +4,9 @@ use oxc_ast::ast::Program;
 
 use super::checks::{Passes, walk};
 
-pub(crate) fn validate_parsed(parsed: &oxc_parser::ParserReturn<'_>) -> Result<(), crate::stack::StackExhausted> {
+pub(crate) fn validate_parsed(
+    parsed: &oxc_parser::ParserReturn<'_>,
+) -> Result<(), crate::stack::StackExhausted> {
     if parsed.stack_exhausted {
         return Err(crate::stack::StackExhausted);
     }
@@ -12,7 +14,15 @@ pub(crate) fn validate_parsed(parsed: &oxc_parser::ParserReturn<'_>) -> Result<(
 }
 
 pub(super) fn validate(program: &Program<'_>) -> Result<(), crate::stack::StackExhausted> {
-    if walk(program, Passes { depth: true, ..Passes::default() }).stack_exhausted {
+    if walk(
+        program,
+        Passes {
+            depth: true,
+            ..Passes::default()
+        },
+    )
+    .stack_exhausted
+    {
         Err(crate::stack::StackExhausted)
     } else {
         Ok(())
@@ -65,7 +75,11 @@ mod tests {
                     format!("async function f() {{ {}0; }}", "await ".repeat(depth)),
                 ];
                 for (index, source) in cases.iter().enumerate() {
-                    assert!(Engine::static_module_analysis(source, "<deep-parser>").early_error.is_none());
+                    assert!(
+                        Engine::static_module_analysis(source, "<deep-parser>")
+                            .early_error
+                            .is_none()
+                    );
                     for specialize in [Engine::specialize, Engine::specialize_unspecialized] {
                         let errors = specialize(source, "<deep-parser>").err().unwrap();
                         assert_eq!(errors.len(), 1, "case {index}");

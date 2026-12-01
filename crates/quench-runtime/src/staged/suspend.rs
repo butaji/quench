@@ -26,7 +26,11 @@ pub enum Suspension {
     Yield { conversion: YieldConversion },
     /// `yield*`: delegation to the iterator `iterator` holds (undefined before the first step),
     /// whose `next` method `next` caches and whose awaited or in-place step result `state` holds.
-    YieldStar { iterator: Register, state: Register, next: Register },
+    YieldStar {
+        iterator: Register,
+        state: Register,
+        next: Register,
+    },
 }
 
 /// How an async generator's `yield` converts its value before it suspends (`yield_value`). The
@@ -69,14 +73,24 @@ impl<W> Suspending<W> {
     /// The suspension on `value` that resumes after this instruction, into `destination`.
     #[inline(always)]
     pub(crate) fn after(effect: SuspendEffect, value: W, destination: Register) -> Self {
-        Self { effect, value, destination, delegated: None, again: false }
+        Self {
+            effect,
+            value,
+            destination,
+            delegated: None,
+            again: false,
+        }
     }
 }
 
 /// The suspension row an opcode is, before its operands: the one opcode-to-suspension map, which
 /// `decode_suspend` reads its records through and a tier picks a suspension's handler by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SuspendRow { Await, Yield, YieldStar }
+pub enum SuspendRow {
+    Await,
+    Yield,
+    YieldStar,
+}
 
 /// The suspension row of `op` (`SuspendRow`); `None` for an opcode that suspends nothing.
 #[cfg(not(stencil_build))]
@@ -96,13 +110,23 @@ impl<W, P> Operation<W, P> {
     pub(super) fn decode_suspend(instruction: WideInstruction) -> Option<Self> {
         let kind = match suspend_row(instruction.op())? {
             SuspendRow::Await => Suspension::Await,
-            SuspendRow::Yield => Suspension::Yield { conversion: YieldConversion::Resolve },
+            SuspendRow::Yield => Suspension::Yield {
+                conversion: YieldConversion::Resolve,
+            },
             SuspendRow::YieldStar => {
                 let (state, next) = instruction.register_pair();
-                Suspension::YieldStar { iterator: instruction.register_c(), state, next }
+                Suspension::YieldStar {
+                    iterator: instruction.register_c(),
+                    state,
+                    next,
+                }
             }
         };
-        Some(Self::Suspend { kind, destination: instruction.result_register(), value: instruction.register_b() })
+        Some(Self::Suspend {
+            kind,
+            destination: instruction.result_register(),
+            value: instruction.register_b(),
+        })
     }
 }
 
@@ -110,13 +134,30 @@ impl<W, P> Operation<W, P> {
 /// conversion, then the frame's effect. Unresolved where the frame answers no call-out, or a
 /// call-out raised.
 #[inline(always)]
-pub fn suspend<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, kind: Suspension, destination: Register,
-    value: Register) -> Step<S::Word, F::Control> {
+pub fn suspend<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    kind: Suspension,
+    destination: Register,
+    value: Register,
+) -> Step<S::Word, F::Control> {
     let suspended = match kind {
         Suspension::Await => await_value(stage, frame, destination, value),
-        Suspension::Yield { conversion } => yield_value(stage, frame, (destination, value), conversion),
-        Suspension::YieldStar { iterator, state, next } => {
-            let delegation = super::delegation::Delegation { source: value, destination, iterator, state, next };
+        Suspension::Yield { conversion } => {
+            yield_value(stage, frame, (destination, value), conversion)
+        }
+        Suspension::YieldStar {
+            iterator,
+            state,
+            next,
+        } => {
+            let delegation = super::delegation::Delegation {
+                source: value,
+                destination,
+                iterator,
+                state,
+                next,
+            };
             return super::delegation::delegate(stage, frame, delegation);
         }
     };
@@ -126,15 +167,24 @@ pub fn suspend<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, kind: Su
 /// `suspended` handed to the frame as the step's control; unresolved where the conversion left
 /// (`None`) or the frame cannot suspend.
 #[inline(always)]
-pub(super) fn settle<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, suspended: Option<Suspending<S::Word>>)
-    -> Step<S::Word, F::Control> {
-    suspended.and_then(|suspended| frame.suspend(stage, suspended)).map_or(Step::Unresolved, Step::Control)
+pub(super) fn settle<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    suspended: Option<Suspending<S::Word>>,
+) -> Step<S::Word, F::Control> {
+    suspended
+        .and_then(|suspended| frame.suspend(stage, suspended))
+        .map_or(Step::Unresolved, Step::Control)
 }
 
 /// `await` of the value in `value`: its source (`await_source`), resuming into `destination`.
 #[inline(always)]
-fn await_value<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, destination: Register, value: Register)
-    -> Option<Suspending<S::Word>> {
+fn await_value<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    value: Register,
+) -> Option<Suspending<S::Word>> {
     let awaited = frame.tagged(stage, value);
     let source = await_source(stage, frame, awaited)?;
     Some(Suspending::after(SuspendEffect::Await, source, destination))
@@ -143,8 +193,12 @@ fn await_value<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, destinat
 /// `yield` of the value in `value`, resuming into `destination`: an async generator yields its
 /// value converted as `conversion` says (`YieldConversion`), any other generator the value itself.
 #[inline(always)]
-fn yield_value<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, (destination, value): (Register, Register),
-    conversion: YieldConversion) -> Option<Suspending<S::Word>> {
+fn yield_value<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (destination, value): (Register, Register),
+    conversion: YieldConversion,
+) -> Option<Suspending<S::Word>> {
     let yielded = frame.tagged(stage, value);
     let value = match (frame.asynchronous()?, conversion) {
         (false, _) => yielded,
@@ -159,7 +213,16 @@ fn yield_value<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, (destina
 /// and unreachable (the resume reads the value itself, `Vm::enqueue_async_resume`). `None` where
 /// the frame cannot tell an object or resolve it, or the resolution raised.
 #[inline(always)]
-pub fn await_source<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, awaited: S::Word) -> Option<S::Word> {
+pub fn await_source<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    awaited: S::Word,
+) -> Option<S::Word> {
     let object = frame.object_test(stage, awaited)?;
-    stage.choose_leaving(object, #[inline(always)] |stage| frame.promise_resolve(stage, awaited), |_| Some(awaited))
+    stage.choose_leaving(
+        object,
+        #[inline(always)]
+        |stage| frame.promise_resolve(stage, awaited),
+        |_| Some(awaited),
+    )
 }

@@ -23,16 +23,16 @@ mod element;
 pub use element::{WasmElement, WasmElementItems, WasmElementMode};
 pub use table::{WasmTable, WasmTableInitializer};
 pub(crate) mod atomic;
-pub mod memory;
 mod bindings;
+pub mod memory;
 pub use bindings::{WasmBinding, WasmBindingType, WasmLayout};
 mod wait;
 pub const INDEX_GROW_FAILURE: i64 = -1;
 pub use memory::{WasmData, WasmDataMode, WasmMemory};
+mod assembly;
 mod control;
 mod inline;
 mod validate;
-mod assembly;
 #[cfg(test)]
 pub(crate) use inline::COMPILED_CALLS_KEPT_FOR_TEST;
 mod scalar;
@@ -42,9 +42,8 @@ pub mod simd;
 pub(crate) mod table;
 pub use scalar::{CanonicalSignature, ScalarBits, V128_BYTES, WasmSignatures};
 pub use scalar::{
-    WasmHostSignature,
-    WasmCallableType, WasmFunctionBody, WasmFunctionImport, WasmReferenceKind, WasmSignature,
-    WasmType, WasmValue,
+    WasmCallableType, WasmFunctionBody, WasmFunctionImport, WasmHostSignature, WasmReferenceKind,
+    WasmSignature, WasmType, WasmValue,
 };
 pub mod conversion;
 pub mod float;
@@ -53,11 +52,11 @@ pub mod integer;
 pub(crate) mod numeric;
 pub mod reference;
 pub mod trap;
-pub use trap::WasmTrap;
 use control::{Control, Reachability};
 use conversion::ScalarConversionOperator;
 use float::{F32BinaryOperator, F32UnaryOperator, F64BinaryOperator, F64UnaryOperator};
 use integer::{I32BinaryOperator, I32UnaryOperator, I64BinaryOperator, I64UnaryOperator};
+pub use trap::WasmTrap;
 
 impl std::fmt::Display for WasmTrap {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -594,11 +593,30 @@ impl Engine {
     {
         let (function_types, sources): (Vec<_>, Vec<_>) = bodies
             .into_iter()
-            .map(|body| (body.ty, inline::Source { locals: body.locals, operators: body.operators }))
+            .map(|body| {
+                (
+                    body.ty,
+                    inline::Source {
+                        locals: body.locals,
+                        operators: body.operators,
+                    },
+                )
+            })
             .unzip();
         Self::lower_wasm_sources(
-            mode, name, function_types, &sources, None, types, globals, memories, data, tables,
-            elements, imports, tags,
+            mode,
+            name,
+            function_types,
+            &sources,
+            None,
+            types,
+            globals,
+            memories,
+            data,
+            tables,
+            elements,
+            imports,
+            tags,
         )
     }
 
@@ -627,8 +645,19 @@ impl Engine {
             .collect();
         let sources: &WasmLazyCode = &code;
         Self::lower_wasm_sources(
-            crate::ExecutionMode::Interpreted, name, function_types, &sources, Some(code.clone()),
-            types, globals, memories, data, tables, elements, imports, tags,
+            crate::ExecutionMode::Interpreted,
+            name,
+            function_types,
+            &sources,
+            Some(code.clone()),
+            types,
+            globals,
+            memories,
+            data,
+            tables,
+            elements,
+            imports,
+            tags,
         )
     }
 
@@ -653,11 +682,21 @@ impl Engine {
     where
         I: inline::Operators<'a>,
     {
-        check_instance_declarations(name, types, globals, memories, data, tables, elements, imports, tags)?;
-        let mut signature_pool = WasmSignatures::with_imports(name, imports, function_types, types)?;
+        check_instance_declarations(
+            name, types, globals, memories, data, tables, elements, imports, tags,
+        )?;
+        let mut signature_pool =
+            WasmSignatures::with_imports(name, imports, function_types, types)?;
         check_element_segments(name, types, tables, elements)?;
         check_data_segments(name, memories, data)?;
-        check_import_indices(name, signature_pool.imports(), globals, memories, tables, tags)?;
+        check_import_indices(
+            name,
+            signature_pool.imports(),
+            globals,
+            memories,
+            tables,
+            tags,
+        )?;
         let mut constants = ConstantPool::with([Constant::Number(0.0), Constant::Undefined]);
         let lazy_lowering = lazy.is_some();
         let plan = inline::LeafPlan::new(
@@ -670,11 +709,23 @@ impl Engine {
             &signature_pool,
             inline::leaf_budget(mode, || {
                 (0..sources.count())
-                    .map(|index| sources.operators(index).map_or(0, |operators| operators.into_iter().count()))
+                    .map(|index| {
+                        sources
+                            .operators(index)
+                            .map_or(0, |operators| operators.into_iter().count())
+                    })
                     .sum()
             }),
         )?;
-        let bindings = ModuleBindings { name, globals, memories, data, tables, elements, tags };
+        let bindings = ModuleBindings {
+            name,
+            globals,
+            memories,
+            data,
+            tables,
+            elements,
+            tags,
+        };
         let slots = lower_module_slots(
             &bindings,
             sources.count(),
@@ -687,10 +738,6 @@ impl Engine {
         finish_wasm_module(&bindings, lazy, constants, slots, facts, signature_pool)
     }
 }
-
-
-
-
 
 /// Lowers each defined function of a module. When the module is lowered lazily, only its
 /// first function keeps a record, and each other function keeps its header until its first
@@ -726,13 +773,12 @@ fn lower_module_slots<'a, I: inline::Operators<'a>>(
     Ok(slots)
 }
 
-
-
 #[cfg(test)]
 mod tests;
 use assembly::finish_wasm_module;
-use validate::{check_instance_declarations, check_element_segments, check_data_segments, check_import_indices};
-
+use validate::{
+    check_data_segments, check_element_segments, check_import_indices, check_instance_declarations,
+};
 
 /// The code section of a module whose functions lower on their first calls, kept so each
 /// body can be read again: one copy of its bytes and each body's range in them.
@@ -754,15 +800,26 @@ pub struct WasmLazyBody {
 impl WasmLazyCode {
     /// `bytes` are the module's from offset `base` on and hold every body in `bodies`.
     pub fn new(bytes: Box<[u8]>, base: usize, bodies: Vec<WasmLazyBody>) -> Self {
-        Self { bytes, base, bodies: bodies.into() }
+        Self {
+            bytes,
+            base,
+            bodies: bodies.into(),
+        }
     }
 
     fn body(&self, index: usize) -> Result<wasmparser::FunctionBody<'_>, Diagnostic> {
-        let body = self.bodies.get(index).ok_or_else(|| Diagnostic::unsupported("wasm", "unknown Wasm function body"))?;
+        let body = self
+            .bodies
+            .get(index)
+            .ok_or_else(|| Diagnostic::unsupported("wasm", "unknown Wasm function body"))?;
         let start = (body.start as usize).checked_sub(self.base);
         let bytes = start.and_then(|start| self.bytes.get(start..body.end as usize - self.base));
-        let bytes = bytes.ok_or_else(|| Diagnostic::unsupported("wasm", "Wasm function body outside its code"))?;
-        Ok(wasmparser::FunctionBody::new(wasmparser::BinaryReader::new(bytes, body.start as usize)))
+        let bytes = bytes.ok_or_else(|| {
+            Diagnostic::unsupported("wasm", "Wasm function body outside its code")
+        })?;
+        Ok(wasmparser::FunctionBody::new(
+            wasmparser::BinaryReader::new(bytes, body.start as usize),
+        ))
     }
 }
 
@@ -774,9 +831,13 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
     fn locals(&self, index: usize) -> Result<Vec<wasmparser::ValType>, Diagnostic> {
         let error = |message: &str| Diagnostic::unsupported("wasm", message);
         let mut locals = Vec::new();
-        let reader = self.body(index)?.get_locals_reader().map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
+        let reader = self
+            .body(index)?
+            .get_locals_reader()
+            .map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
         for local in reader {
-            let (count, ty) = local.map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
+            let (count, ty) =
+                local.map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))?;
             let length = usize::try_from(count)
                 .ok()
                 .and_then(|count| locals.len().checked_add(count))
@@ -789,7 +850,9 @@ impl<'b> inline::SourceTable<'b, wasmparser::OperatorsReader<'b>> for &'b WasmLa
 
     fn operators(&self, index: usize) -> Result<wasmparser::OperatorsReader<'b>, Diagnostic> {
         let this: &'b WasmLazyCode = self;
-        this.body(index)?.get_operators_reader().map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))
+        this.body(index)?
+            .get_operators_reader()
+            .map_err(|error| Diagnostic::unsupported("wasm", &error.to_string()))
     }
 }
 
@@ -811,7 +874,10 @@ pub(crate) struct WasmLazy {
 
 impl std::fmt::Debug for WasmLazy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WasmLazy").field("name", &self.name).field("functions", &self.code.bodies.len()).finish()
+        f.debug_struct("WasmLazy")
+            .field("name", &self.name)
+            .field("functions", &self.code.bodies.len())
+            .finish()
     }
 }
 
@@ -823,7 +889,10 @@ impl WasmLazy {
         let plan = inline::LeafPlan::resume(
             &self.name,
             &sources,
-            inline::Bindings { memories: &self.memories, globals: self.globals.len() },
+            inline::Bindings {
+                memories: &self.memories,
+                globals: self.globals.len(),
+            },
             &self.facts,
         );
         let bindings = ModuleBindings {
@@ -837,8 +906,19 @@ impl WasmLazy {
         };
         let mut constants = self.constants.borrow_mut();
         let function = bindings
-            .lower_defined(index, &plan, SignaturePool::Finished(&self.signatures), &mut constants, program_constants)
-            .unwrap_or_else(|error| panic!("Wasm function {index} of {} lowered at compile but not again: {error:?}", self.name));
+            .lower_defined(
+                index,
+                &plan,
+                SignaturePool::Finished(&self.signatures),
+                &mut constants,
+                program_constants,
+            )
+            .unwrap_or_else(|error| {
+                panic!(
+                    "Wasm function {index} of {} lowered at compile but not again: {error:?}",
+                    self.name
+                )
+            });
         assert_eq!(
             constants.len(),
             program_constants.len(),
@@ -886,7 +966,15 @@ impl ModuleBindings<'_> {
         settled: &[Constant],
     ) -> Result<Function, Diagnostic> {
         let layout = self.layout();
-        let Self { name, globals, memories, data, tables, elements, tags } = *self;
+        let Self {
+            name,
+            globals,
+            memories,
+            data,
+            tables,
+            elements,
+            tags,
+        } = *self;
         // The body is streamed, inlined, from its source.
         let form = plan.lowered(position)?;
         let index = u32::try_from(position)
@@ -908,13 +996,15 @@ impl ModuleBindings<'_> {
             reserved += Register::from(used);
             register
         };
-        let memory_registers: Vec<_> =
-            form.memories.iter().copied().map(&mut reserve).collect();
+        let memory_registers: Vec<_> = form.memories.iter().copied().map(&mut reserve).collect();
         // The accessed globals, ascending, with their registers, rather than a slot per global
         // of the module: a module of many globals and functions paid globals x functions.
-        let global_registers: Vec<_> = form.globals.iter().map(|&global| (global, reserve(true).expect("a reserved register"))).collect();
-        let local_base = (usize::from(reserved) + usize::from(local_count)
-            <= MAX_REGISTER_LOCALS)
+        let global_registers: Vec<_> = form
+            .globals
+            .iter()
+            .map(|&global| (global, reserve(true).expect("a reserved register")))
+            .collect();
+        let local_base = (usize::from(reserved) + usize::from(local_count) <= MAX_REGISTER_LOCALS)
             .then_some(reserved);
         if local_base.is_some() {
             reserved += local_count;
@@ -961,7 +1051,10 @@ impl ModuleBindings<'_> {
             return Err(error("missing Wasm function end"));
         }
         let (mut function, lowering_constants) = wasm_function(lowering, params);
-        let returns_wide = matches!(signature.results.as_slice(), [WasmType::I64 | WasmType::F64]);
+        let returns_wide = matches!(
+            signature.results.as_slice(),
+            [WasmType::I64 | WasmType::F64]
+        );
         solve_function(&mut function, &lowering_constants, settled, returns_wide);
         *constants = lowering_constants;
         Ok(function)
@@ -990,9 +1083,21 @@ fn initialize_frame(
             }
         }
     }
-    let global_slots = lowering.global_registers.iter().map(|&(global, register)| (global as usize, register));
-    let memory_slots = lowering.memory_registers.iter().enumerate()
-        .filter_map(|(memory, register)| Some((lowering.layout.slot(WasmBinding::Memory(memory)), (*register)?)));
+    let global_slots = lowering
+        .global_registers
+        .iter()
+        .map(|&(global, register)| (global as usize, register));
+    let memory_slots =
+        lowering
+            .memory_registers
+            .iter()
+            .enumerate()
+            .filter_map(|(memory, register)| {
+                Some((
+                    lowering.layout.slot(WasmBinding::Memory(memory)),
+                    (*register)?,
+                ))
+            });
     let bindings: Vec<_> = global_slots.chain(memory_slots).collect();
     for (slot, register) in bindings {
         lowering.emit_emission(wasm_emit::instance_binding(register, slot as u32))?;
@@ -1036,7 +1141,8 @@ fn wasm_function(lowering: Lowering<'_>, params: u16) -> (Function, ConstantPool
         constructible: false,
         class_initializer: false,
         parameter_eval_arguments_error: false,
-        unaliased_arguments: false, rest_alias: false,
+        unaliased_arguments: false,
+        rest_alias: false,
         prototype_unobservable: false,
         arguments_slot: None,
         simple_parameters: true,
@@ -1059,7 +1165,8 @@ fn wasm_function(lowering: Lowering<'_>, params: u16) -> (Function, ConstantPool
         registers,
         dispatch: Default::default(),
         decoded: Default::default(),
-        plain_locals: Default::default(), caches: Default::default(),
+        plain_locals: Default::default(),
+        caches: Default::default(),
         lazy_flags: Default::default(),
         call_plan: Default::default(),
         handlers: handlers.into(),
@@ -1074,17 +1181,30 @@ fn wasm_function(lowering: Lowering<'_>, params: u16) -> (Function, ConstantPool
 
 /// Solves a lowered function's live sets, builds its root masks from them, and records that
 /// every Wasm local is a plain frame slot.
-fn solve_function(function: &mut Function, constants: &ConstantPool, settled: &[Constant], returns_wide: bool) {
+fn solve_function(
+    function: &mut Function,
+    constants: &ConstantPool,
+    settled: &[Constant],
+    returns_wide: bool,
+) {
     // i64 values no boxed use reaches live in their registers as machine words: their ops
     // then run as the C op plus dispatch and decode (`compile::liveness::raw_webs`).
-    let constant_neutral = |index: usize| {
-        matches!(constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some())
-    };
+    let constant_neutral = |index: usize| matches!(constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some());
     // The raw switch solved the function's live sets; its root masks are built from them,
     // so the function is solved once.
-    let solved = crate::compile::liveness::raw_webs::use_raw_forms(&mut *function, &constant_neutral, returns_wide);
+    let solved = crate::compile::liveness::raw_webs::use_raw_forms(
+        &mut *function,
+        &constant_neutral,
+        returns_wide,
+    );
     let no_method_sites: &[crate::compile::liveness::MethodSite] = &[];
-    function.register_roots = crate::compile::liveness::register_roots_from(&*function, no_method_sites, &[], &[], solved);
+    function.register_roots = crate::compile::liveness::register_roots_from(
+        &*function,
+        no_method_sites,
+        &[],
+        &[],
+        solved,
+    );
     // Every Wasm local is a frame slot by construction: no environment, dead zone or name
     // binding can observe it (`ResidualProgram::validate`). The lowering records that set,
     // as `compile::lower_settled` records a script function's proof, so the first query
@@ -1198,16 +1318,28 @@ fn numeric_operator(operator: &Operator<'_>) -> Option<NumericLowering> {
 fn selector_numeric_operator(operator: &Operator<'_>) -> Option<(SelectorFamily, u32)> {
     I32UnaryOperator::from_wasm(operator)
         .map(|op| (SelectorFamily::I32Unary, op as u32))
-        .or_else(|| I64BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::I64Binary, op as u32)))
-        .or_else(|| I64UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::I64Unary, op as u32)))
+        .or_else(|| {
+            I64BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::I64Binary, op as u32))
+        })
+        .or_else(|| {
+            I64UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::I64Unary, op as u32))
+        })
         .or_else(|| {
             ScalarConversionOperator::from_wasm(operator)
                 .map(|op| (SelectorFamily::ScalarConvert, op as u32))
         })
-        .or_else(|| F32BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F32Binary, op as u32)))
-        .or_else(|| F32UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F32Unary, op as u32)))
-        .or_else(|| F64BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F64Binary, op as u32)))
-        .or_else(|| F64UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F64Unary, op as u32)))
+        .or_else(|| {
+            F32BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F32Binary, op as u32))
+        })
+        .or_else(|| {
+            F32UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F32Unary, op as u32))
+        })
+        .or_else(|| {
+            F64BinaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F64Binary, op as u32))
+        })
+        .or_else(|| {
+            F64UnaryOperator::from_wasm(operator).map(|op| (SelectorFamily::F64Unary, op as u32))
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -1219,7 +1351,10 @@ enum WasmCallTarget {
 impl Lowering<'_> {
     /// The register the prologue loads `global`'s binding into, if the body accesses it.
     fn global_register(&self, global: u32) -> Option<Register> {
-        let at = self.global_registers.binary_search_by_key(&global, |&(used, _)| used).ok()?;
+        let at = self
+            .global_registers
+            .binary_search_by_key(&global, |&(used, _)| used)
+            .ok()?;
         Some(self.global_registers[at].1)
     }
 
@@ -1346,7 +1481,9 @@ impl Lowering<'_> {
                     self.emit_emission(wasm_emit::move_register(position as Register, local))?
                 }
                 Some(Alias::I32(value)) => self.load_i32(position as Register, value)?,
-                Some(Alias::I64(value)) => self.load_scalar(position as Register, WasmValue::I64(i64::from(value)))?,
+                Some(Alias::I64(value)) => {
+                    self.load_scalar(position as Register, WasmValue::I64(i64::from(value)))?
+                }
                 None => {}
             }
         }
@@ -1377,7 +1514,8 @@ impl Lowering<'_> {
             Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index }
                 if self.global_register(*global_index).is_some()
         ) || (numeric_operator(operator).is_some() && !integer::wide_integer(operator))
-            || simd::reads_aliases(operator) || reference::reads_aliases(operator)
+            || simd::reads_aliases(operator)
+            || reference::reads_aliases(operator)
             || memory::direct_access(operator).is_some_and(|(_, memarg)| {
                 matches!(
                     self.memory_registers.get(memarg.memory as usize),
@@ -1595,7 +1733,9 @@ impl Lowering<'_> {
     }
 
     fn append_constant(&mut self, value: Constant) -> Result<u32, Diagnostic> {
-        self.constants.intern(self.settled_constants, value).ok_or_else(|| Diagnostic::unsupported(self.name, "too many Wasm constants"))
+        self.constants
+            .intern(self.settled_constants, value)
+            .ok_or_else(|| Diagnostic::unsupported(self.name, "too many Wasm constants"))
     }
 
     fn scalar_constant(&mut self, value: WasmValue) -> Result<u32, Diagnostic> {
@@ -1614,7 +1754,12 @@ impl Lowering<'_> {
 
     /// Unpacks the results of a call whose results exceed the scalar arity from the bundle its
     /// `result` register holds into the `results` registers from `base`.
-    fn unpack_bundled_results(&mut self, base: Register, results: u16, result: Register) -> Result<(), Diagnostic> {
+    fn unpack_bundled_results(
+        &mut self,
+        base: Register,
+        results: u16,
+        result: Register,
+    ) -> Result<(), Diagnostic> {
         if usize::from(results) > SCALAR_RETURN_ARITY {
             let bundle = self.push()?;
             self.emit_emission(wasm_emit::move_register(bundle, result))?;
@@ -1688,9 +1833,10 @@ impl Lowering<'_> {
 
     /// A read or a write of a Wasm global, through its register or its instance.
     fn global_get_or_set(&mut self, global_index: u32, write: bool) -> Result<(), Diagnostic> {
-        let global = self.globals.get(global_index as usize).ok_or_else(|| {
-            Diagnostic::unsupported(self.name, "Wasm global out of bounds")
-        })?;
+        let global = self
+            .globals
+            .get(global_index as usize)
+            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm global out of bounds"))?;
         if write && !global.mutable {
             return Err(Diagnostic::unsupported(
                 self.name,
@@ -1774,7 +1920,9 @@ impl Lowering<'_> {
                 self.take_alias(position);
                 let left = self.pop()?;
                 let result = self.push()?;
-                self.emit_emission(wasm_emit::i64_binary_immediate(result, left, value, selector))?;
+                self.emit_emission(wasm_emit::i64_binary_immediate(
+                    result, left, value, selector,
+                ))?;
                 self.produced(result);
                 return Ok(());
             }

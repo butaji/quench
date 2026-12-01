@@ -3,8 +3,8 @@
 //! spellings of the same host. Each object keeps its native state as a byte record under a
 //! private slot: a SocketAddress one record, a BlockList its rules newest first.
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define_method, get, is_undefined, methods, Context, Outcome};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, Outcome, arg, define_method, get, is_undefined, methods};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -47,7 +47,11 @@ impl Family {
         }
     }
     fn from_tag(tag: u8) -> Self {
-        if tag == super::net_config::IPV4_FAMILY { Self::V4 } else { Self::V6 }
+        if tag == super::net_config::IPV4_FAMILY {
+            Self::V4
+        } else {
+            Self::V6
+        }
     }
     /// The option spelling (`'ipv4'`), as `family` options and SocketAddress report it.
     fn option(self) -> &'static str {
@@ -77,7 +81,10 @@ impl Family {
     }
     fn parse(self, text: &str) -> Option<u128> {
         match self {
-            Self::V4 => text.parse::<Ipv4Addr>().ok().map(|ip| IPV4_MAPPED_PREFIX | u128::from(u32::from(ip))),
+            Self::V4 => text
+                .parse::<Ipv4Addr>()
+                .ok()
+                .map(|ip| IPV4_MAPPED_PREFIX | u128::from(u32::from(ip))),
             Self::V6 => {
                 let address = text.split_once('%').map_or(text, |(address, _)| address);
                 address.parse::<Ipv6Addr>().ok().map(u128::from)
@@ -135,9 +142,21 @@ impl SocketAddress {
     fn decode(record: &[u8]) -> Self {
         Self {
             family: Family::from_tag(record[SOCKET_FAMILY]),
-            address: u128::from_be_bytes(record[SOCKET_ADDRESS..SOCKET_PORT].try_into().expect("address field")),
-            port: u16::from_be_bytes(record[SOCKET_PORT..SOCKET_FLOWLABEL].try_into().expect("port field")),
-            flowlabel: u32::from_be_bytes(record[SOCKET_FLOWLABEL..SOCKET_RECORD].try_into().expect("flowlabel field")),
+            address: u128::from_be_bytes(
+                record[SOCKET_ADDRESS..SOCKET_PORT]
+                    .try_into()
+                    .expect("address field"),
+            ),
+            port: u16::from_be_bytes(
+                record[SOCKET_PORT..SOCKET_FLOWLABEL]
+                    .try_into()
+                    .expect("port field"),
+            ),
+            flowlabel: u32::from_be_bytes(
+                record[SOCKET_FLOWLABEL..SOCKET_RECORD]
+                    .try_into()
+                    .expect("flowlabel field"),
+            ),
         }
     }
 }
@@ -153,7 +172,12 @@ struct Rule {
 
 impl Rule {
     fn encode(self, into: &mut Vec<u8>) {
-        into.push(RuleKind::ALL.iter().position(|kind| *kind == self.kind).expect("listed kind") as u8);
+        into.push(
+            RuleKind::ALL
+                .iter()
+                .position(|kind| *kind == self.kind)
+                .expect("listed kind") as u8,
+        );
         into.push(self.family.tag());
         into.push(self.prefix);
         into.extend_from_slice(&self.start.to_be_bytes());
@@ -164,7 +188,11 @@ impl Rule {
             kind: RuleKind::ALL[usize::from(record[RULE_KIND])],
             family: Family::from_tag(record[RULE_FAMILY]),
             prefix: record[RULE_PREFIX],
-            start: u128::from_be_bytes(record[RULE_START..RULE_END].try_into().expect("start field")),
+            start: u128::from_be_bytes(
+                record[RULE_START..RULE_END]
+                    .try_into()
+                    .expect("start field"),
+            ),
             end: u128::from_be_bytes(record[RULE_END..RULE_RECORD].try_into().expect("end field")),
         }
     }
@@ -199,7 +227,8 @@ struct Intrinsics {
 }
 
 fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
-    let holder = crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
+    let holder =
+        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
     Ok(Intrinsics {
         socket_slot: get(c, holder, "socketSlot")?,
         rules_slot: get(c, holder, "rulesSlot")?,
@@ -215,7 +244,11 @@ fn registered_symbol(c: &mut Context<'_>, key: &str) -> Outcome {
     c.call_rooted(registry, symbol, &[key])
 }
 
-fn getters(c: &mut Context<'_>, target: RootId, members: &[(&str, MarkedOperation)]) -> Result<(), RootedError> {
+fn getters(
+    c: &mut Context<'_>,
+    target: RootId,
+    members: &[(&str, MarkedOperation)],
+) -> Result<(), RootedError> {
     for &(name, operation) in members {
         let getter = c.host_function_named(operation.id(), &format!("get {name}"))?;
         let key = c.string_rooted(name);
@@ -239,61 +272,106 @@ fn build(c: &mut Context<'_>) -> Outcome {
     define_method(c, holder, "rulesSlot", rules_slot)?;
     let inspect = registered_symbol(c, "nodejs.util.inspect.custom")?;
 
-    let socket_address = c.host_constructor_named(crate::host::shared_vm::operation!("netSocketAddressConstruct"), "SocketAddress")?;
+    let socket_address = c.host_constructor_named(
+        crate::host::shared_vm::operation!("netSocketAddressConstruct"),
+        "SocketAddress",
+    )?;
     let prototype = get(c, socket_address, "prototype")?;
-    getters(c, prototype, &[
-        ("address", marked_operation!("netSocketAddressAddress")),
-        ("port", marked_operation!("netSocketAddressPort")),
-        ("family", marked_operation!("netSocketAddressFamily")),
-        ("flowlabel", marked_operation!("netSocketAddressFlowlabel")),
-    ])?;
-    methods(c, prototype, &[("toJSON", marked_operation!("netSocketAddressToJson"))])?;
-    let custom = c.host_function_named(crate::host::shared_vm::operation!("netSocketAddressInspect"), "[nodejs.util.inspect.custom]")?;
+    getters(
+        c,
+        prototype,
+        &[
+            ("address", marked_operation!("netSocketAddressAddress")),
+            ("port", marked_operation!("netSocketAddressPort")),
+            ("family", marked_operation!("netSocketAddressFamily")),
+            ("flowlabel", marked_operation!("netSocketAddressFlowlabel")),
+        ],
+    )?;
+    methods(
+        c,
+        prototype,
+        &[("toJSON", marked_operation!("netSocketAddressToJson"))],
+    )?;
+    let custom = c.host_function_named(
+        crate::host::shared_vm::operation!("netSocketAddressInspect"),
+        "[nodejs.util.inspect.custom]",
+    )?;
     c.define_data_property_rooted(prototype, inspect, custom, true, false, true)?;
-    methods(c, socket_address, &[
-        ("isSocketAddress", marked_operation!("netIsSocketAddress")),
-        ("parse", marked_operation!("netSocketAddressParse")),
-    ])?;
+    methods(
+        c,
+        socket_address,
+        &[
+            ("isSocketAddress", marked_operation!("netIsSocketAddress")),
+            ("parse", marked_operation!("netSocketAddressParse")),
+        ],
+    )?;
     define_method(c, holder, "SocketAddress", socket_address)?;
 
-    let block_list = c.host_constructor_named(crate::host::shared_vm::operation!("netBlockListConstruct"), "BlockList")?;
+    let block_list = c.host_constructor_named(
+        crate::host::shared_vm::operation!("netBlockListConstruct"),
+        "BlockList",
+    )?;
     let prototype = get(c, block_list, "prototype")?;
-    methods(c, prototype, &[
-        ("addAddress", marked_operation!("netBlockListAddAddress")),
-        ("addRange", marked_operation!("netBlockListAddRange")),
-        ("addSubnet", marked_operation!("netBlockListAddSubnet")),
-        ("check", marked_operation!("netBlockListCheck")),
-        ("toJSON", marked_operation!("netBlockListToJson")),
-        ("fromJSON", marked_operation!("netBlockListFromJson")),
-    ])?;
-    getters(c, prototype, &[("rules", marked_operation!("netBlockListRules"))])?;
-    let custom = c.host_function_named(crate::host::shared_vm::operation!("netBlockListInspect"), "[nodejs.util.inspect.custom]")?;
+    methods(
+        c,
+        prototype,
+        &[
+            ("addAddress", marked_operation!("netBlockListAddAddress")),
+            ("addRange", marked_operation!("netBlockListAddRange")),
+            ("addSubnet", marked_operation!("netBlockListAddSubnet")),
+            ("check", marked_operation!("netBlockListCheck")),
+            ("toJSON", marked_operation!("netBlockListToJson")),
+            ("fromJSON", marked_operation!("netBlockListFromJson")),
+        ],
+    )?;
+    getters(
+        c,
+        prototype,
+        &[("rules", marked_operation!("netBlockListRules"))],
+    )?;
+    let custom = c.host_function_named(
+        crate::host::shared_vm::operation!("netBlockListInspect"),
+        "[nodejs.util.inspect.custom]",
+    )?;
     c.define_data_property_rooted(prototype, inspect, custom, true, false, true)?;
-    methods(c, block_list, &[("isBlockList", marked_operation!("netIsBlockList"))])?;
+    methods(
+        c,
+        block_list,
+        &[("isBlockList", marked_operation!("netIsBlockList"))],
+    )?;
     define_method(c, holder, "BlockList", block_list)?;
     Ok(holder)
 }
 
 /// `net.BlockList` and `net.SocketAddress`.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let holder = crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
-    Ok((get(c, holder, "BlockList")?, get(c, holder, "SocketAddress")?))
+    let holder =
+        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
+    Ok((
+        get(c, holder, "BlockList")?,
+        get(c, holder, "SocketAddress")?,
+    ))
 }
 
 fn require_new(c: &mut Context<'_>, name: &str) -> Result<(), RootedError> {
     if c.new_target_rooted().is_some() {
         return Ok(());
     }
-    let error = c.type_error_rooted(&format!("Class constructor {name} cannot be invoked without 'new'"))?;
+    let error = c.type_error_rooted(&format!(
+        "Class constructor {name} cannot be invoked without 'new'"
+    ))?;
     Err(c.throw(error))
 }
 
 /// Node's `validatePort(port, name)`: a number or numeric string within 0..=65535.
 fn validate_port(c: &mut Context<'_>, value: RootId, name: &str) -> Result<u16, RootedError> {
-    let candidate = if let Some(number) = c.rooted_value(value).and_then(|value| value.as_number()) {
+    let candidate = if let Some(number) = c.rooted_value(value).and_then(|value| value.as_number())
+    {
         Some(number)
     } else if let Some(text) = c.string_text(value)? {
-        (!text.trim().is_empty()).then(|| c.to_number(value)).transpose()?
+        (!text.trim().is_empty())
+            .then(|| c.to_number(value))
+            .transpose()?
     } else {
         None
     };
@@ -302,8 +380,14 @@ fn validate_port(c: &mut Context<'_>, value: RootId, name: &str) -> Result<u16, 
         _ => {
             let received = super::util_shared_vm::argument_type_description(c, value)?;
             let limit = u32::from(u16::MAX) + 1;
-            let error = c.range_error_rooted(&format!("{name} should be >= 0 and < {limit}. Received {received}."))?;
-            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::SOCKET_BAD_PORT)?;
+            let error = c.range_error_rooted(&format!(
+                "{name} should be >= 0 and < {limit}. Received {received}."
+            ))?;
+            super::node_errors_shared_vm::decorate_range_error(
+                c,
+                error,
+                crate::modules::codes::SOCKET_BAD_PORT,
+            )?;
             Err(c.throw(error))
         }
     }
@@ -313,33 +397,71 @@ fn option(c: &mut Context<'_>, options: RootId, name: &str) -> Outcome {
     get(c, options, name)
 }
 
-fn socket_address_from_options(c: &mut Context<'_>, options: RootId) -> Result<SocketAddress, RootedError> {
-    if !c.is_object_rooted(options)? || c.is_callable_rooted(options)? || c.is_array_rooted(options)? {
-        return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
+fn socket_address_from_options(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<SocketAddress, RootedError> {
+    if !c.is_object_rooted(options)?
+        || c.is_callable_rooted(options)?
+        || c.is_array_rooted(options)?
+    {
+        return Err(super::util_shared_vm::argument_type_error(
+            c, options, "options", "Object",
+        )?);
     }
     let family_value = option(c, options, "family")?;
-    let family_value = if is_undefined(c, family_value) { c.string_rooted(Family::V4.option()) } else { family_value };
+    let family_value = if is_undefined(c, family_value) {
+        c.string_rooted(Family::V4.option())
+    } else {
+        family_value
+    };
     let family_text = c.string_text(family_value)?.map(|text| text.to_lowercase());
-    let Some(family) = Family::ALL.into_iter().find(|family| family_text.as_deref() == Some(family.option())) else {
-        return Err(super::util_shared_vm::argument_value_error(c, family_value, "options.family", "is invalid")?);
+    let Some(family) = Family::ALL
+        .into_iter()
+        .find(|family| family_text.as_deref() == Some(family.option()))
+    else {
+        return Err(super::util_shared_vm::argument_value_error(
+            c,
+            family_value,
+            "options.family",
+            "is invalid",
+        )?);
     };
     let address = option(c, options, "address")?;
-    let address = if is_undefined(c, address) { c.string_rooted(family.default_address()) } else { address };
+    let address = if is_undefined(c, address) {
+        c.string_rooted(family.default_address())
+    } else {
+        address
+    };
     let address = super::util_shared_vm::validate_string(c, address, "options.address")?;
     let port = option(c, options, "port")?;
-    let port = if is_undefined(c, port) { c.number(0.0) } else { port };
+    let port = if is_undefined(c, port) {
+        c.number(0.0)
+    } else {
+        port
+    };
     let flowlabel = option(c, options, "flowlabel")?;
     let flowlabel = if is_undefined(c, flowlabel) {
         0
     } else {
         let maximum = c.number(f64::from(u32::MAX));
-        super::util_shared_vm::validate_integer(c, flowlabel, "options.flowlabel", 0.0, maximum)? as u32
+        super::util_shared_vm::validate_integer(c, flowlabel, "options.flowlabel", 0.0, maximum)?
+            as u32
     };
     let port = validate_port(c, port, "options.port")?;
     let Some(address) = family.parse(&address) else {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::INVALID_ADDRESS, "Invalid socket address"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(
+            c,
+            crate::modules::codes::INVALID_ADDRESS,
+            "Invalid socket address",
+        ));
     };
-    Ok(SocketAddress { family, address, port, flowlabel })
+    Ok(SocketAddress {
+        family,
+        address,
+        port,
+        flowlabel,
+    })
 }
 
 fn instantiate(c: &mut Context<'_>, address: SocketAddress) -> Outcome {
@@ -372,9 +494,16 @@ fn this_socket(c: &mut Context<'_>, this: RootId) -> Result<SocketAddress, Roote
     }
 }
 
-pub(crate) fn socket_address_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn socket_address_construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     require_new(c, "SocketAddress")?;
-    let options = args.first().copied().filter(|options| !is_undefined(c, *options));
+    let options = args
+        .first()
+        .copied()
+        .filter(|options| !is_undefined(c, *options));
     let options = match options {
         Some(options) => options,
         None => c.object_rooted()?,
@@ -422,9 +551,18 @@ pub(crate) fn socket_address_to_json(c: &mut Context<'_>, this: RootId, _: &[Roo
 
 /// `${name} ${inspect(value, { ...options, depth: options.depth - 1 })}`, or the object itself
 /// below the inspection depth.
-fn inspect_as(c: &mut Context<'_>, this: RootId, name: &str, value: RootId, args: &[RootId]) -> Outcome {
+fn inspect_as(
+    c: &mut Context<'_>,
+    this: RootId,
+    name: &str,
+    value: RootId,
+    args: &[RootId],
+) -> Outcome {
     let depth = arg(c, args, 0);
-    if c.rooted_value(depth).and_then(|depth| depth.as_number()).is_some_and(|depth| depth < 0.0) {
+    if c.rooted_value(depth)
+        .and_then(|depth| depth.as_number())
+        .is_some_and(|depth| depth < 0.0)
+    {
         return Ok(this);
     }
     let options = arg(c, args, 1);
@@ -448,7 +586,11 @@ fn inspect_as(c: &mut Context<'_>, this: RootId, name: &str, value: RootId, args
     Ok(c.string_rooted(&format!("{name} {text}")))
 }
 
-pub(crate) fn socket_address_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+pub(crate) fn socket_address_inspect(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     let json = socket_address_to_json(c, this, &[])?;
     inspect_as(c, this, "SocketAddress", json, args)
 }
@@ -473,7 +615,11 @@ pub(crate) fn socket_address_parse(c: &mut Context<'_>, _: RootId, args: &[RootI
             _ => (input.as_str(), None),
         },
     };
-    let family = if host.contains(':') { Family::V6 } else { Family::V4 };
+    let family = if host.contains(':') {
+        Family::V6
+    } else {
+        Family::V4
+    };
     let port = match port {
         None | Some("") => 0,
         Some(port) => match port.parse::<u16>() {
@@ -482,18 +628,34 @@ pub(crate) fn socket_address_parse(c: &mut Context<'_>, _: RootId, args: &[RootI
         },
     };
     match family.parse(host) {
-        Some(address) => instantiate(c, SocketAddress { family, address, port, flowlabel: 0 }),
+        Some(address) => instantiate(
+            c,
+            SocketAddress {
+                family,
+                address,
+                port,
+                flowlabel: 0,
+            },
+        ),
         None => Ok(c.undefined()),
     }
 }
 
 /// `address` (a SocketAddress, or text of `family`) as a SocketAddress record.
-fn convert(c: &mut Context<'_>, address: RootId, family: RootId) -> Result<SocketAddress, RootedError> {
+fn convert(
+    c: &mut Context<'_>,
+    address: RootId,
+    family: RootId,
+) -> Result<SocketAddress, RootedError> {
     if let Some(record) = socket_record(c, address)? {
         return Ok(record);
     }
     super::util_shared_vm::validate_string(c, address, "address")?;
-    let family = if is_undefined(c, family) { c.string_rooted(Family::V4.option()) } else { family };
+    let family = if is_undefined(c, family) {
+        c.string_rooted(Family::V4.option())
+    } else {
+        family
+    };
     super::util_shared_vm::validate_string(c, family, "family")?;
     let options = c.object_rooted()?;
     c.assign_named_property_rooted(options, "address", address)?;
@@ -521,8 +683,15 @@ fn rules_root(c: &mut Context<'_>, this: RootId) -> Outcome {
 
 fn rules(c: &mut Context<'_>, this: RootId) -> Result<Vec<Rule>, RootedError> {
     let root = rules_root(c, this)?;
-    Ok(c.with_view_bytes_rooted(root, |bytes| bytes.as_chunks::<RULE_RECORD>().0.iter().map(|record| Rule::decode(record)).collect())
-        .unwrap_or_default())
+    Ok(c.with_view_bytes_rooted(root, |bytes| {
+        bytes
+            .as_chunks::<RULE_RECORD>()
+            .0
+            .iter()
+            .map(|record| Rule::decode(record))
+            .collect()
+    })
+    .unwrap_or_default())
 }
 
 /// Record `rule` as the list's newest.
@@ -549,13 +718,17 @@ pub(crate) fn add_address(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     rules_root(c, this)?;
     let (address, family) = (arg(c, args, 0), arg(c, args, 1));
     let address = convert(c, address, family)?;
-    insert(c, this, Rule {
-        kind: RuleKind::Address,
-        family: address.family,
-        prefix: address.family.bits(),
-        start: address.address,
-        end: address.address,
-    })?;
+    insert(
+        c,
+        this,
+        Rule {
+            kind: RuleKind::Address,
+            family: address.family,
+            prefix: address.family.bits(),
+            start: address.address,
+            end: address.address,
+        },
+    )?;
     Ok(c.undefined())
 }
 
@@ -566,15 +739,24 @@ pub(crate) fn add_range(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let end = convert(c, end_value, family)?;
     if start.address > end.address {
         let shown = instantiate(c, start)?;
-        return Err(super::util_shared_vm::argument_value_error(c, shown, "start", "must come before end")?);
+        return Err(super::util_shared_vm::argument_value_error(
+            c,
+            shown,
+            "start",
+            "must come before end",
+        )?);
     }
-    insert(c, this, Rule {
-        kind: RuleKind::Range,
-        family: start.family,
-        prefix: start.family.bits(),
-        start: start.address,
-        end: end.address,
-    })?;
+    insert(
+        c,
+        this,
+        Rule {
+            kind: RuleKind::Range,
+            family: start.family,
+            prefix: start.family.bits(),
+            start: start.address,
+            end: end.address,
+        },
+    )?;
     Ok(c.undefined())
 }
 
@@ -584,13 +766,17 @@ pub(crate) fn add_subnet(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     let network = convert(c, network, family)?;
     let maximum = c.number(f64::from(network.family.bits()));
     let prefix = super::util_shared_vm::validate_integer(c, prefix, "prefix", 0.0, maximum)? as u8;
-    insert(c, this, Rule {
-        kind: RuleKind::Subnet,
-        family: network.family,
-        prefix,
-        start: network.address,
-        end: network.address,
-    })?;
+    insert(
+        c,
+        this,
+        Rule {
+            kind: RuleKind::Subnet,
+            family: network.family,
+            prefix,
+            start: network.address,
+            end: network.address,
+        },
+    )?;
     Ok(c.undefined())
 }
 
@@ -601,7 +787,11 @@ pub(crate) fn check(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
         Some(record) => record,
         None => {
             super::util_shared_vm::validate_string(c, address, "address")?;
-            let family = if is_undefined(c, family) { c.string_rooted(Family::V4.option()) } else { family };
+            let family = if is_undefined(c, family) {
+                c.string_rooted(Family::V4.option())
+            } else {
+                family
+            };
             super::util_shared_vm::validate_string(c, family, "family")?;
             let options = c.object_rooted()?;
             c.assign_named_property_rooted(options, "address", address)?;
@@ -614,7 +804,11 @@ pub(crate) fn check(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     };
     let blocked = c
         .with_view_bytes_rooted(root, |bytes| {
-            bytes.as_chunks::<RULE_RECORD>().0.iter().any(|record| Rule::decode(record).applies(address.address))
+            bytes
+                .as_chunks::<RULE_RECORD>()
+                .0
+                .iter()
+                .any(|record| Rule::decode(record).applies(address.address))
         })
         .unwrap_or(false);
     Ok(c.boolean(blocked))
@@ -622,7 +816,10 @@ pub(crate) fn check(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
 
 pub(crate) fn rules_getter(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let rules = rules(c, this)?;
-    let texts = rules.into_iter().map(|rule| c.string_rooted(&rule.text())).collect::<Vec<_>>();
+    let texts = rules
+        .into_iter()
+        .map(|rule| c.string_rooted(&rule.text()))
+        .collect::<Vec<_>>();
     c.array_rooted(&texts)
 }
 
@@ -649,9 +846,13 @@ pub(crate) fn is_block_list(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 /// A rule's text (`'Subnet: IPv4 10.0.0.0/8'`) as the rule it names.
 fn parse_rule(text: &str) -> Option<Rule> {
     let (kind, rest) = text.split_once(": ")?;
-    let kind = RuleKind::ALL.into_iter().find(|candidate| candidate.label() == kind)?;
+    let kind = RuleKind::ALL
+        .into_iter()
+        .find(|candidate| candidate.label() == kind)?;
     let (family, data) = rest.split_once(' ')?;
-    let family = Family::ALL.into_iter().find(|candidate| candidate.label() == family)?;
+    let family = Family::ALL
+        .into_iter()
+        .find(|candidate| candidate.label() == family)?;
     let (start, end, prefix) = match kind {
         RuleKind::Address => (data, data, family.bits()),
         RuleKind::Range => {
@@ -660,12 +861,21 @@ fn parse_rule(text: &str) -> Option<Rule> {
         }
         RuleKind::Subnet => {
             let (network, prefix) = data.rsplit_once('/')?;
-            let prefix = prefix.parse::<u8>().ok().filter(|prefix| *prefix <= family.bits())?;
+            let prefix = prefix
+                .parse::<u8>()
+                .ok()
+                .filter(|prefix| *prefix <= family.bits())?;
             (network, network, prefix)
         }
     };
     let (start, end) = (family.parse(start)?, family.parse(end)?);
-    (start <= end).then_some(Rule { kind, family, prefix, start, end })
+    (start <= end).then_some(Rule {
+        kind,
+        family,
+        prefix,
+        start,
+        end,
+    })
 }
 
 pub(crate) fn to_json(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
@@ -684,7 +894,9 @@ pub(crate) fn from_json(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
         data = c.call_rooted(parse, json, &[data])?;
     }
     if !c.is_array_rooted(data)? {
-        return Err(super::util_shared_vm::argument_type_error(c, data, "data", "Array")?);
+        return Err(super::util_shared_vm::argument_type_error(
+            c, data, "data", "Array",
+        )?);
     }
     let entries = c.array_like_values_rooted(data)?;
     let mut parsed = Vec::with_capacity(entries.len());

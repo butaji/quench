@@ -18,7 +18,10 @@ fn closure_free_parameter_lists_binding_apart_drop_unobservable_environment_copi
     let program = Engine::specialize(source, "parameters-apart.js").unwrap();
     program.compile_released();
     let f = &program.functions[1];
-    assert!(f.instructions().all(|instruction| instruction.op() != crate::bytecode::Op::CloneEnv));
+    assert!(
+        f.instructions()
+            .all(|instruction| instruction.op() != crate::bytecode::Op::CloneEnv)
+    );
     program.validate().unwrap();
     assert_eq!(output(source), ["2,1,4", "7,5", "7undefined,7number"]);
 }
@@ -95,7 +98,9 @@ print(out.join(","));
     program.validate().unwrap();
     assert_eq!(
         output(source),
-        ["1,2,3,fin0,fin1,after0,try1,a0,b0,a1,b1,a2,b2,none,outer,inner,c0,c1,ok,e1,tf,t,gf,1,{\"value\":9,\"done\":true},54"]
+        [
+            "1,2,3,fin0,fin1,after0,try1,a0,b0,a1,b1,a2,b2,none,outer,inner,c0,c1,ok,e1,tf,t,gf,1,{\"value\":9,\"done\":true},54"
+        ]
     );
 }
 
@@ -154,12 +159,18 @@ print(out.join("|"));
     let program = Engine::specialize(source, "iteration-copies.js").unwrap();
     program.compile_released();
     let collect = &program.functions[1];
-    assert!(collect.instructions().any(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv));
+    assert!(
+        collect
+            .instructions()
+            .any(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv)
+    );
     assert!(collect.call_plan(&program).environment_activation);
     program.validate().unwrap();
     assert_eq!(
         output(source),
-        ["105,107,109|105,107,109|105,107,109|2:4|2:4|2:4|10|10|10|21,22,13|big 41|21,22,13|big 41|21,22,13|big 41"]
+        [
+            "105,107,109|105,107,109|105,107,109|2:4|2:4|2:4|10|10|10|21,22,13|big 41|21,22,13|big 41|21,22,13|big 41"
+        ]
     );
 }
 
@@ -194,11 +205,17 @@ print(out.join("|"));
     let program = Engine::specialize(source, "parameters-in-registers.js").unwrap();
     program.compile_released();
     let scan = &program.functions[1];
-    assert!(scan.instructions().any(|instruction| instruction.op() == crate::bytecode::Op::MakeClosure));
+    assert!(
+        scan.instructions()
+            .any(|instruction| instruction.op() == crate::bytecode::Op::MakeClosure)
+    );
     assert_eq!(scan.parameters_promoted_in_place(), 2);
     assert!(scan.call_plan(&program).environment_activation);
     program.validate().unwrap();
-    assert_eq!(output(source), ["1:6|3/1/-1|NaN|1|over|1:6|3/1/-1|NaN|1|over|1:6|3/1/-1|NaN|1|over"]);
+    assert_eq!(
+        output(source),
+        ["1:6|3/1/-1|NaN|1|over|1:6|3/1/-1|NaN|1|over|1:6|3/1/-1|NaN|1|over"]
+    );
     let sloppy = "function sl(a, b) { let s = 0; for (let i = 0; i < 2; i++) s += a; const g = () => s; return g() + sl.arguments.length; } \
         function drive(n) { let s = 0; for (let i = 0; i < 50; i++) s += n === 2 ? sl(i, 1) : sl(i, 1, 2); return s; } print(drive(2) + \",\" + drive(3));";
     assert_eq!(output(sloppy), ["2550,2600"]);
@@ -231,16 +248,26 @@ print(out.join("|"));
         program
             .functions
             .iter()
-            .find(|function| function.name.is_some_and(|atom| program.atoms[atom as usize].to_string() == name))
+            .find(|function| {
+                function
+                    .name
+                    .is_some_and(|atom| program.atoms[atom as usize].to_string() == name)
+            })
             .unwrap_or_else(|| panic!("function {name}"))
     };
     let (wrap, late, early) = (named("wrap"), named("late"), named("early"));
     assert!(!wrap.handlers.is_empty() && !early.handlers.is_empty());
-    assert_eq!(wrap.kept_arguments(), Some(crate::bytecode::KeptArguments::Passes));
+    assert_eq!(
+        wrap.kept_arguments(),
+        Some(crate::bytecode::KeptArguments::Passes)
+    );
     assert!(wrap.call_plan(&program).keeps_arguments);
     assert_eq!(late.kept_arguments(), None);
     assert!(!late.call_plan(&program).keeps_arguments);
-    assert_eq!(early.kept_arguments(), Some(crate::bytecode::KeptArguments::Passes));
+    assert_eq!(
+        early.kept_arguments(),
+        Some(crate::bytecode::KeptArguments::Passes)
+    );
     program.validate().unwrap();
     assert_eq!(output(source), ["90900|0|ok|3|late:2|boom|0"]);
 }
@@ -294,7 +321,10 @@ const tdz = (x) => { let y = x; const r = () => y; y += 1; return r(); };
 let t = 0; for (let i = 0; i < 5000; i++) t += tdz(i); out.push(t);
 print(out.join(" "));
 "#;
-    assert_eq!(output(source), ["3,4,5,6 14 12 e7 610 1500500 2 object 3 12502500"]);
+    assert_eq!(
+        output(source),
+        ["3,4,5,6 14 12 e7 610 1500500 2 object 3 12502500"]
+    );
 }
 
 #[test]
@@ -324,9 +354,15 @@ print(out.join(" "));
 "#;
     let program = Engine::specialize(source, "parameters-apart-split.js").unwrap();
     program.compile_released();
-    assert_eq!(program.functions[1].selective_capture_slots.as_deref(), Some(&[4][..]));
+    assert_eq!(
+        program.functions[1].selective_capture_slots.as_deref(),
+        Some(&[4][..])
+    );
     program.validate().unwrap();
-    assert_eq!(output(source), ["4 11 5 7 0,1,2 10,15,20 103,1 104,1 12 543210 399980000 ReferenceError1"]);
+    assert_eq!(
+        output(source),
+        ["4 11 5 7 0,1,2 10,15,20 103,1 104,1 12 543210 399980000 ReferenceError1"]
+    );
 }
 
 #[test]

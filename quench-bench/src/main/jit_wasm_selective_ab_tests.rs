@@ -58,11 +58,15 @@ fn quench_arms_share_binary_and_differ_only_by_selective_handoff_switch() {
     let mut off_environment = selective_off.env.clone();
     let mut on_environment = selective_on.env.clone();
     assert_eq!(
-        off_environment.remove(SELECTIVE_HANDOFF_CONFIG.switch_env).as_deref(),
+        off_environment
+            .remove(SELECTIVE_HANDOFF_CONFIG.switch_env)
+            .as_deref(),
         Some(SELECTIVE_HANDOFF_CONFIG.off_value)
     );
     assert_eq!(
-        on_environment.remove(SELECTIVE_HANDOFF_CONFIG.switch_env).as_deref(),
+        on_environment
+            .remove(SELECTIVE_HANDOFF_CONFIG.switch_env)
+            .as_deref(),
         Some(SELECTIVE_HANDOFF_CONFIG.on_value)
     );
     assert_eq!(off_environment, on_environment);

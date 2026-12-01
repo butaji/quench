@@ -255,11 +255,13 @@ process.on('exit',()=>console.log(JSON.stringify(out)));
 fn write_sync_reports_partial_nonblocking_pipe_progress_and_kernel_errors() {
     let directory = tempfile::tempdir().unwrap();
     let fifo = directory.path().join("pipe");
-    assert!(std::process::Command::new("mkfifo")
-        .arg(&fifo)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
     let source = format!(
         r#"
 const fs=require('node:fs'),assert=require('node:assert'),fd=fs.openSync({},fs.constants.O_RDWR|fs.constants.O_NONBLOCK);
@@ -284,11 +286,13 @@ fn filesystem_errors_use_platform_errno_names_for_loops_long_names_and_empty_pip
     let loop_path = directory.path().join("loop");
     std::os::unix::fs::symlink("loop", &loop_path).unwrap();
     let fifo = directory.path().join("pipe");
-    assert!(std::process::Command::new("mkfifo")
-        .arg(&fifo)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
     let source = format!(
         r#"
 const fs=require('node:fs'),path=require('node:path'),out=[];

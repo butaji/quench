@@ -1,20 +1,19 @@
 use super::*;
 use std::rc::Rc;
 mod direct_array_records;
-mod symbols_and_strings;
-mod write_barrier;
-mod weak_map_activation;
-mod memory_census;
 mod environment_slots;
-mod slab_and_identity;
 mod finalization_registry;
+mod memory_census;
+mod minor_collection;
+mod reference_counts;
+mod shape_readers;
+mod slab_and_identity;
+mod symbols_and_strings;
+mod wasm_and_gc_refs;
+mod weak_map_activation;
 mod weak_map_values;
 mod weak_references;
-mod wasm_and_gc_refs;
-mod minor_collection;
-mod shape_readers;
-mod reference_counts;
-
+mod write_barrier;
 
 mod parallel;
 
@@ -118,9 +117,14 @@ fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age:
 
     // Young records reachable only through stores into old records.
     let child = heap.alloc_object(plain_object());
-    heap.object_mut(owner).unwrap().set_inline_property(0, child);
+    heap.object_mut(owner)
+        .unwrap()
+        .set_inline_property(0, child);
     let element = heap.alloc_object(plain_object());
-    heap.array_elements_mut(array).unwrap().make_mut().set(0, element);
+    heap.array_elements_mut(array)
+        .unwrap()
+        .make_mut()
+        .set(0, element);
     let garbage = heap.alloc_object(plain_object());
     // The barrier logged both owners, so they are young until the minor traces them.
     assert!(!heap.is_old(owner) && !heap.is_old(array));
@@ -139,7 +143,9 @@ fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age:
     }
 
     // An old record that loses its last reference survives minors and dies at a full one.
-    heap.object_mut(owner).unwrap().set_inline_property(0, Value::UNDEFINED);
+    heap.object_mut(owner)
+        .unwrap()
+        .set_inline_property(0, Value::UNDEFINED);
     collect_minor(heap, [owner, array]);
     assert!(heap.is_live(child));
     heap.collect([owner, array]);
@@ -174,12 +180,22 @@ fn i8_anyref_struct(described: bool) -> wasmparser::SubType {
         composite_type: wasmparser::CompositeType {
             inner: wasmparser::CompositeInnerType::Struct(wasmparser::StructType {
                 fields: Box::new([
-                    wasmparser::FieldType { element_type: wasmparser::StorageType::I8, mutable: true },
-                    wasmparser::FieldType { element_type: anyref_storage(), mutable: false },
+                    wasmparser::FieldType {
+                        element_type: wasmparser::StorageType::I8,
+                        mutable: true,
+                    },
+                    wasmparser::FieldType {
+                        element_type: anyref_storage(),
+                        mutable: false,
+                    },
                 ]),
             }),
             shared: false,
-            descriptor_idx: if described { wasmparser::PackedIndex::from_module_index(0) } else { None },
+            descriptor_idx: if described {
+                wasmparser::PackedIndex::from_module_index(0)
+            } else {
+                None
+            },
             describes_idx: None,
         },
     }
@@ -209,10 +225,18 @@ fn promoted_owner_remembers_its_young_child(
     assert!(heap.is_live(owner) && !heap.is_old(owner));
     let child = child(&mut heap);
     store(&mut heap, owner, child);
-    assert_eq!(remembered_owners(&heap), 0, "the barrier logs no young owner");
+    assert_eq!(
+        remembered_owners(&heap),
+        0,
+        "the barrier logs no young owner"
+    );
     collect_minor(&mut heap, [owner]);
     assert!(heap.is_live(child) && !heap.is_old(child));
-    assert_eq!(remembered_owners(&heap), 1, "the promoted owner may hold a young child");
+    assert_eq!(
+        remembered_owners(&heap),
+        1,
+        "the promoted owner may hold a young child"
+    );
     collect_minor(&mut heap, []);
     assert!(heap.is_live(owner) && heap.is_old(owner));
     assert!(heap.is_live(child) && heap.is_old(child));
@@ -221,7 +245,11 @@ fn promoted_owner_remembers_its_young_child(
     assert!(!heap.carried_owners.contains(&owner));
     assert_eq!(remembered_owners(&heap), 1);
     collect_minor(&mut heap, []);
-    assert_eq!(remembered_owners(&heap), 0, "nothing was written or promoted");
+    assert_eq!(
+        remembered_owners(&heap),
+        0,
+        "nothing was written or promoted"
+    );
     collect_minor(&mut heap, []);
     assert!(heap.is_live(child) && remembered_owners(&heap) == 0);
     heap.collect([]);

@@ -3,7 +3,11 @@
 //! show it engaged), held to the known-failure ratchet (`ratchet`). A test that is not run
 //! proves nothing, so the step selects no subset.
 
-use crate::{config::{Config, PROFILE}, ratchet, runtime_tests, step::Verdict};
+use crate::{
+    config::{Config, PROFILE},
+    ratchet, runtime_tests,
+    step::Verdict,
+};
 
 /// The library tests expected to fail until their cause is fixed, one name per line.
 const KNOWN_FAILURES: &str = "crates/quench-gate/known_failures.txt";

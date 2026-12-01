@@ -64,6 +64,10 @@ pub(crate) fn named_callee_is_construction(instruction: WideInstruction) -> Opti
     if construction(instruction) {
         return (!instruction.is_super_construct()).then_some(true);
     }
-    (plain_call(instruction) || array_call(instruction) || spread_call(instruction)
-        || forwarding_call(instruction) || method_call(instruction)).then_some(false)
+    (plain_call(instruction)
+        || array_call(instruction)
+        || spread_call(instruction)
+        || forwarding_call(instruction)
+        || method_call(instruction))
+    .then_some(false)
 }

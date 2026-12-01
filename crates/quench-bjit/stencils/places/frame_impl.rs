@@ -46,7 +46,13 @@ impl Frame<Concrete> for Places {
     }
 
     #[inline(always)]
-    fn write(&mut self, _stage: &mut Concrete, _register: Register, value: u64, fact: Representation) {
+    fn write(
+        &mut self,
+        _stage: &mut Concrete,
+        _register: Register,
+        value: u64,
+        fact: Representation,
+    ) {
         self.refused |= !at_place!(self.d, |P| put::<P>(&mut self.s, value, fact));
     }
 
@@ -56,7 +62,11 @@ impl Frame<Concrete> for Places {
     }
     #[inline(always)]
     fn define_this(&mut self, _stage: &mut Concrete, _destination: Register, this: u64) {
-        self.refused |= !at_place!(self.d, |P| put::<P>(&mut self.s, this, Representation::Tagged));
+        self.refused |= !at_place!(self.d, |P| put::<P>(
+            &mut self.s,
+            this,
+            Representation::Tagged
+        ));
     }
     /// A program constant as its tagged word (`Constant::value`, the runtime's `Value` bits): the staged rows read
     /// `void`'s `undefined` this way, where a Number row's constants are its places.
@@ -72,46 +82,91 @@ impl Frame<Concrete> for Places {
     fn branch(&mut self, _stage: &mut Concrete, condition: bool) {
         self.taken = condition;
     }
-    fn jump(&mut self, _stage: &mut Concrete) { self.taken = true; }
+    fn jump(&mut self, _stage: &mut Concrete) {
+        self.taken = true;
+    }
 
     // The array operations' answers (`places_heap`).
     #[inline(always)]
-    fn direct_array(&mut self, stage: &mut Concrete, source: Register) -> Option<()> { self.heap_direct_array(stage, source) }
+    fn direct_array(&mut self, stage: &mut Concrete, source: Register) -> Option<()> {
+        self.heap_direct_array(stage, source)
+    }
 
     #[inline(always)]
-    fn array_length(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Representation)> { self.heap_array_length(stage, source) }
+    fn array_length(
+        &mut self,
+        stage: &mut Concrete,
+        source: Register,
+    ) -> Option<(u64, Representation)> {
+        self.heap_array_length(stage, source)
+    }
 
     #[inline(always)]
-    fn typed_length(&mut self, stage: &mut Concrete, source: Register) -> Option<(u64, Representation)> { self.heap_typed_length(stage, source) }
+    fn typed_length(
+        &mut self,
+        stage: &mut Concrete,
+        source: Register,
+    ) -> Option<(u64, Representation)> {
+        self.heap_typed_length(stage, source)
+    }
 
     #[inline(always)]
-    fn array_append(&mut self, stage: &mut Concrete, array: Register, value: u64) -> Option<()> { self.heap_array_append(stage, array, value) }
+    fn array_append(&mut self, stage: &mut Concrete, array: Register, value: u64) -> Option<()> {
+        self.heap_array_append(stage, array, value)
+    }
 
     /// ForInNext's fast arm (`places_names`).
     #[inline(always)]
-    fn vm_step(&mut self, stage: &mut Concrete, operation: crate::staged::CallOut, _result: Option<Register>) -> Option<(u64, Representation)> {
+    fn vm_step(
+        &mut self,
+        stage: &mut Concrete,
+        operation: crate::staged::CallOut,
+        _result: Option<Register>,
+    ) -> Option<(u64, Representation)> {
         self.call_out_fast(stage, operation)
     }
 
     /// The typeof string table at hole 2 (`places_names`).
     #[inline(always)]
-    fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Representation)> { self.typeof_entry(stage, name) }
+    fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Representation)> {
+        self.typeof_entry(stage, name)
+    }
 
     #[inline(always)]
-    fn capture_slot(&mut self, stage: &mut Concrete, depth: u16, slot: u16, root: bool) -> Option<(u64, Representation)> {
+    fn capture_slot(
+        &mut self,
+        stage: &mut Concrete,
+        depth: u16,
+        slot: u16,
+        root: bool,
+    ) -> Option<(u64, Representation)> {
         self.capture_read(stage, depth, slot, root)
     }
 
     #[inline(always)]
-    fn store_capture(&mut self, stage: &mut Concrete, depth: u16, slot: u16, value: u64) -> Option<()> {
+    fn store_capture(
+        &mut self,
+        stage: &mut Concrete,
+        depth: u16,
+        slot: u16,
+        value: u64,
+    ) -> Option<()> {
         self.capture_store(stage, depth, slot, value)
     }
 
     #[inline(always)]
-    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Representation)> { self.environment_storage() }
+    fn environment(&mut self, _stage: &mut Concrete) -> Option<(u64, Representation)> {
+        self.environment_storage()
+    }
 
     #[inline(always)]
-    fn environment_write(&mut self, stage: &mut Concrete, slot: u16, value: u64, initialize: bool) -> Option<()> {
+    fn environment_write(
+        &mut self,
+        stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        initialize: bool,
+    ) -> Option<()> {
         self.environment_store(stage, slot, value, initialize)
     }
 
@@ -134,12 +189,25 @@ impl Frame<Concrete> for Places {
     }
     #[inline(always)]
     fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Representation) {
-        (if condition { crate::Value::TRUE } else { crate::Value::FALSE }.to_bits(), Representation::Tagged)
+        (
+            if condition {
+                crate::Value::TRUE
+            } else {
+                crate::Value::FALSE
+            }
+            .to_bits(),
+            Representation::Tagged,
+        )
     }
 
     /// The activation's local slot `slot`, where it has locals and the slot is inside them.
     #[inline(always)]
-    fn load_local(&mut self, _stage: &mut Concrete, slot: u16, _miss: Option<()>) -> Option<(u64, Representation)> {
+    fn load_local(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        _miss: Option<()>,
+    ) -> Option<(u64, Representation)> {
         let locals = local_slot(&self.s, slot)?;
         Some((word_at(locals, 0), Representation::Tagged))
     }
@@ -149,13 +217,24 @@ impl Frame<Concrete> for Places {
     #[inline(always)]
     fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         let payload = payload(&self.s);
-        let (arrays, objects) = (word_at(payload, JS_STEP_ARRAY_RECORD_BASE), word_at(payload, JS_STEP_OBJECT_RECORD_BASE));
+        let (arrays, objects) = (
+            word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
+            word_at(payload, JS_STEP_OBJECT_RECORD_BASE),
+        );
         (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_EPOCH)))
     }
 
     #[inline(always)]
-    fn store_local(&mut self, _stage: &mut Concrete, slot: u16, value: u64, _miss: Option<()>) -> bool {
-        let Some(locals) = local_slot(&self.s, slot) else { return false };
+    fn store_local(
+        &mut self,
+        _stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        _miss: Option<()>,
+    ) -> bool {
+        let Some(locals) = local_slot(&self.s, slot) else {
+            return false;
+        };
         // SAFETY: the slot is inside the activation's live local slots (`local_slot`).
         unsafe { (locals as *mut u64).write(value) };
         true

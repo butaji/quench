@@ -5,18 +5,20 @@
 
 #![cfg_attr(all(test, feature = "bench-primitives"), feature(test))]
 
+mod allocator_policy;
 #[cfg(feature = "native-execution")]
 pub mod aot;
 pub mod esm_imports;
 pub mod host;
 mod io_transient;
 pub mod modules;
-mod allocator_policy;
 pub mod qimg;
 pub mod shared_run;
 
 pub use host::{NodeHost, NodeOutputSink};
-pub use quench_layers::engine::{install_all_lane_rows, install_lane_rows, lane_rows, LaneRow, LANE_ROW_GROUP};
+pub use quench_layers::engine::{
+    LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows,
+};
 
 /// The environment variable naming the file a `quench-node-test` case process writes its result to.
 pub const CASE_RESULT_ENV: &str = "QUENCH_NODE_TEST_CASE_RESULT";

@@ -15,7 +15,11 @@ impl Compiler<'_> {
     /// `arrow`, whose body was released (`is_released_arrow`), compiled from its source parsed
     /// again. A body that fails an early check alone fails the compilation, which then
     /// compiles the program eagerly; until then its stand-in compiles in its place.
-    pub(in crate::compile) fn compile_released_arrow(&mut self, arrow: &ArrowFunctionExpression<'_>, context: &replay::ArrowContext) -> u32 {
+    pub(in crate::compile) fn compile_released_arrow(
+        &mut self,
+        arrow: &ArrowFunctionExpression<'_>,
+        context: &replay::ArrowContext,
+    ) -> u32 {
         if let Some(id) = self.skip_replayed_child() {
             return id;
         }
@@ -29,11 +33,31 @@ impl Compiler<'_> {
         }
         let snippet = &self.text[arrow.span.start as usize..arrow.span.end as usize];
         let wrapper = replay::arrow_wrapper(context.inherited_strict || self.module_goal);
-        let (text, offset) = text_alone((self.leading_doc(arrow.span.start), snippet), wrapper, false, self.source_type);
-        let mut allocator = self.lazy_arenas.pop().unwrap_or_else(|| super::arena(&text));
+        let (text, offset) = text_alone(
+            (self.leading_doc(arrow.span.start), snippet),
+            wrapper,
+            false,
+            self.source_type,
+        );
+        let mut allocator = self
+            .lazy_arenas
+            .pop()
+            .unwrap_or_else(|| super::arena(&text));
         let saved_names = self.body_type_names();
-        let nesting = if self.replay_target.is_some() { Nesting::Recorded(&self.lazy_bodies) } else { Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct) };
-        let mut reparsed = reparse(&allocator, &text, offset, arrow.span.start.wrapping_sub(offset), self.source_type, nesting, saved_names);
+        let nesting = if self.replay_target.is_some() {
+            Nesting::Recorded(&self.lazy_bodies)
+        } else {
+            Nesting::Parse(&mut self.first_call.free_names, self.first_call.direct)
+        };
+        let mut reparsed = reparse(
+            &allocator,
+            &text,
+            offset,
+            arrow.span.start.wrapping_sub(offset),
+            self.source_type,
+            nesting,
+            saved_names,
+        );
         // The arrow's declarations join the program's, and it resolves its annotations against the names they were admitted with.
         let names = match reparsed.as_mut() {
             Ok(reparsed) => {
@@ -44,8 +68,15 @@ impl Compiler<'_> {
             }
             Err(_) => None,
         };
-        let id = match reparsed.as_ref().ok().and_then(|reparsed| reparsed.arrow()).filter(|again| again.span == arrow.span) {
-            Some(again) => self.with_type_names(names, |this| this.compile_arrow_function(again, context)),
+        let id = match reparsed
+            .as_ref()
+            .ok()
+            .and_then(|reparsed| reparsed.arrow())
+            .filter(|again| again.span == arrow.span)
+        {
+            Some(again) => {
+                self.with_type_names(names, |this| this.compile_arrow_function(again, context))
+            }
             None => {
                 self.reject(arrow.span, LAZY_FUNCTION_BODY_NOT_ALONE);
                 self.compile_arrow_function(arrow, context)

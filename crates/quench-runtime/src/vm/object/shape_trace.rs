@@ -24,7 +24,10 @@ extern "C" fn report() {
     let Ok(created) = created.lock() else { return };
     let mut rows: Vec<_> = created.iter().collect();
     rows.sort_unstable_by(|left, right| right.1.cmp(left.1));
-    eprintln!("QUENCH_SHAPE_TRACE created={}", rows.iter().map(|(_, count)| **count).sum::<u64>());
+    eprintln!(
+        "QUENCH_SHAPE_TRACE created={}",
+        rows.iter().map(|(_, count)| **count).sum::<u64>()
+    );
     for (label, count) in rows.iter().take(REPORTED_LABEL_COUNT) {
         eprintln!("  shape {count:>9} {label}");
     }

@@ -3,7 +3,7 @@
 //! wrongly shows as a different answer, so any mismatch is a bug in the projection that emitted
 //! that guard.
 
-use crate::vm::test_oracle::{assert_tier_agrees, Expect, Tier};
+use crate::vm::test_oracle::{Expect, Tier, assert_tier_agrees};
 
 /// Runs `source` with each of its first `limit` guards forced, each run held to the interpreter's
 /// outcome by the oracle; the guards the unforced run emitted.
@@ -41,7 +41,9 @@ fn every_forced_guard_leaves_exactly_as_the_interpreter_runs() {
 /// Programs by the projections they stress: construction and prototype reads, captured
 /// variables and closures, array literals with string keys, polymorphic calls.
 const PROGRAMS: &[(&str, &str)] = &[
-    ("forced-deopt-construct.js", r#"
+    (
+        "forced-deopt-construct.js",
+        r#"
      (function () {
       function Vec(x, y) { this.x = x; this.y = y; this.len = 0; }
       Vec.prototype.add = function (o) { return new Vec(this.x + o.x, this.y + o.y); };
@@ -54,8 +56,11 @@ const PROGRAMS: &[(&str, &str)] = &[
       }
       globalThis.answer = t;
      })();
-    "#),
-    ("forced-deopt-closures.js", r#"
+    "#,
+    ),
+    (
+        "forced-deopt-closures.js",
+        r#"
      (function () {
       function counter(step) { let n = 0; return { inc() { n += step; return n; }, get() { return n; } }; }
       const cs = [counter(1), counter(2), counter(3)];
@@ -67,8 +72,11 @@ const PROGRAMS: &[(&str, &str)] = &[
       }
       globalThis.answer = t + cs[0].get();
      })();
-    "#),
-    ("forced-deopt-polymorphic.js", r#"
+    "#,
+    ),
+    (
+        "forced-deopt-polymorphic.js",
+        r#"
      (function () {
       const shapes = [{ k: 1, v: 2 }, { v: 3, k: 4 }, { k: 5, w: 1, v: 6 }, [7, 8], 'str', 9];
       function read(o) { return (o.k || 0) + (o.v || 0) + (o.length || 0); }
@@ -79,7 +87,8 @@ const PROGRAMS: &[(&str, &str)] = &[
       }
       globalThis.answer = t;
      })();
-    "#),
+    "#,
+    ),
 ];
 
 #[test]
@@ -87,7 +96,10 @@ fn forced_guards_hold_across_the_corpus() {
     let mut total = 0;
     for (name, source) in PROGRAMS {
         let guards = forced_everywhere(source, 250);
-        eprintln!("forced deopt {name}: {guards} guards, {} forced", guards.min(250));
+        eprintln!(
+            "forced deopt {name}: {guards} guards, {} forced",
+            guards.min(250)
+        );
         total += guards;
     }
     eprintln!("forced deopt corpus: {total} guards");
@@ -96,18 +108,54 @@ fn forced_guards_hold_across_the_corpus() {
 /// Generated programs (`research/tools/gen-tiers.py`, thread 16): mixed argument types and a
 /// shape change midway, each setting `answer`.
 const GENERATED: &[(&str, &str)] = &[
-    ("g7_0000.js", include_str!("forced_deopt_programs/g7_0000.js")),
-    ("g7_0001.js", include_str!("forced_deopt_programs/g7_0001.js")),
-    ("g7_0002.js", include_str!("forced_deopt_programs/g7_0002.js")),
-    ("g7_0003.js", include_str!("forced_deopt_programs/g7_0003.js")),
-    ("g7_0004.js", include_str!("forced_deopt_programs/g7_0004.js")),
-    ("g7_0005.js", include_str!("forced_deopt_programs/g7_0005.js")),
-    ("g7_0006.js", include_str!("forced_deopt_programs/g7_0006.js")),
-    ("g7_0007.js", include_str!("forced_deopt_programs/g7_0007.js")),
-    ("g7_0008.js", include_str!("forced_deopt_programs/g7_0008.js")),
-    ("g7_0009.js", include_str!("forced_deopt_programs/g7_0009.js")),
-    ("g7_0010.js", include_str!("forced_deopt_programs/g7_0010.js")),
-    ("g7_0011.js", include_str!("forced_deopt_programs/g7_0011.js")),
+    (
+        "g7_0000.js",
+        include_str!("forced_deopt_programs/g7_0000.js"),
+    ),
+    (
+        "g7_0001.js",
+        include_str!("forced_deopt_programs/g7_0001.js"),
+    ),
+    (
+        "g7_0002.js",
+        include_str!("forced_deopt_programs/g7_0002.js"),
+    ),
+    (
+        "g7_0003.js",
+        include_str!("forced_deopt_programs/g7_0003.js"),
+    ),
+    (
+        "g7_0004.js",
+        include_str!("forced_deopt_programs/g7_0004.js"),
+    ),
+    (
+        "g7_0005.js",
+        include_str!("forced_deopt_programs/g7_0005.js"),
+    ),
+    (
+        "g7_0006.js",
+        include_str!("forced_deopt_programs/g7_0006.js"),
+    ),
+    (
+        "g7_0007.js",
+        include_str!("forced_deopt_programs/g7_0007.js"),
+    ),
+    (
+        "g7_0008.js",
+        include_str!("forced_deopt_programs/g7_0008.js"),
+    ),
+    (
+        "g7_0009.js",
+        include_str!("forced_deopt_programs/g7_0009.js"),
+    ),
+    (
+        "g7_0010.js",
+        include_str!("forced_deopt_programs/g7_0010.js"),
+    ),
+    (
+        "g7_0011.js",
+        include_str!("forced_deopt_programs/g7_0011.js"),
+    ),
 ];
 
 /// 68 s: run with `--ignored`.
@@ -117,8 +165,14 @@ fn forced_guards_hold_across_generated_programs() {
     let mut total = (0, 0);
     for (name, source) in GENERATED {
         let guards = forced_everywhere(source, 250);
-        eprintln!("forced deopt {name}: {guards} guards, {} forced", guards.min(250));
+        eprintln!(
+            "forced deopt {name}: {guards} guards, {} forced",
+            guards.min(250)
+        );
         total = (total.0 + guards, total.1 + guards.min(250));
     }
-    eprintln!("forced deopt generated: {} guards, {} forced", total.0, total.1);
+    eprintln!(
+        "forced deopt generated: {} guards, {} forced",
+        total.0, total.1
+    );
 }

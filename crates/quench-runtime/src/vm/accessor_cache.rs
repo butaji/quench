@@ -26,26 +26,39 @@ impl Vm {
     /// same entries again. Any other receiver has no entry walk yet, so `cached_field_getter`
     /// makes it.
     #[inline(always)]
-    pub fn cached_getter_after_miss(&self, object: Value, atom: Atom, site: usize) -> Option<Value> {
+    pub fn cached_getter_after_miss(
+        &self,
+        object: Value,
+        atom: Atom,
+        site: usize,
+    ) -> Option<Value> {
         let Some(receiver) = self.heap.object_record(object) else {
             return self.cached_field_getter(object, atom, site);
         };
         if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
         }
-        self.fact_accessor(receiver, PropertyKey::string(atom), false).flatten()
+        self.fact_accessor(receiver, PropertyKey::string(atom), false)
+            .flatten()
     }
 
     /// Whether the accessor the site's recorded entry answers for `object` lives on its
     /// immediate prototype, whose values a hint's watch covers (`hold_getter_hint`).
     pub fn cached_accessor_on_prototype(&self, object: Value, atom: Atom, site: usize) -> bool {
         self.receiver_entry(object, atom, site)
-            .is_some_and(|(receiver, cache)| cache.holder != OWN_ACCESSOR && cache.holder == receiver.proto())
+            .is_some_and(|(receiver, cache)| {
+                cache.holder != OWN_ACCESSOR && cache.holder == receiver.proto()
+            })
     }
 
     /// The accessor functions the site's recorded entry answers for `object` (a store's
     /// setter, a read's getter): its getter, and its setter where it has one.
-    pub fn cached_field_accessor(&self, object: Value, atom: Atom, site: usize) -> Option<ShapeAccessors> {
+    pub fn cached_field_accessor(
+        &self,
+        object: Value,
+        atom: Atom,
+        site: usize,
+    ) -> Option<ShapeAccessors> {
         // A site that never met an accessor has no entry to match, whatever the receiver.
         if self.accessor_field_indices.get(site) == NO_ACCESSOR_FIELD {
             return None;
@@ -56,7 +69,11 @@ impl Vm {
 
     /// The accessor functions `cache` names, which proves `receiver`'s shape and chain.
     #[inline(always)]
-    fn entry_accessors(&self, cache: &AccessorFieldCache, receiver: &Object) -> Option<ShapeAccessors> {
+    fn entry_accessors(
+        &self,
+        cache: &AccessorFieldCache,
+        receiver: &Object,
+    ) -> Option<ShapeAccessors> {
         let holder = if cache.holder == OWN_ACCESSOR {
             (!receiver.has_side_descriptors()).then_some(receiver)?
         } else {
@@ -79,18 +96,35 @@ impl Vm {
     /// over still holds. An ordinary receiver matches its entry by layout, which holds its
     /// shape and prototype: a recorded layout is of a shaped receiver outside dictionary mode,
     /// so a match proves what `shape_property_lookup` would.
-    fn receiver_entry(&self, object: Value, atom: Atom, site: usize) -> Option<(&Object, &AccessorFieldCache)> {
+    fn receiver_entry(
+        &self,
+        object: Value,
+        atom: Atom,
+        site: usize,
+    ) -> Option<(&Object, &AccessorFieldCache)> {
         if let Some(receiver) = self.heap.object_record(object) {
             let layout = receiver.layout_id();
-            return Some((receiver, self.site_entry(site, |cache| layout == cache.layout && cache.cell.holds())?));
+            return Some((
+                receiver,
+                self.site_entry(site, |cache| layout == cache.layout && cache.cell.holds())?,
+            ));
         }
         let receiver = self.shape_property_lookup(object, atom)?;
         let (shape, proto) = (receiver.shape(), receiver.proto());
-        Some((receiver, self.site_entry(site, |cache| shape == cache.receiver && proto == cache.prototype && cache.cell.holds())?))
+        Some((
+            receiver,
+            self.site_entry(site, |cache| {
+                shape == cache.receiver && proto == cache.prototype && cache.cell.holds()
+            })?,
+        ))
     }
 
     /// The newest of the site's entries that `matches`.
-    fn site_entry(&self, site: usize, matches: impl Fn(&AccessorFieldCache) -> bool) -> Option<&AccessorFieldCache> {
+    fn site_entry(
+        &self,
+        site: usize,
+        matches: impl Fn(&AccessorFieldCache) -> bool,
+    ) -> Option<&AccessorFieldCache> {
         let mut index = self.accessor_field_indices.get(site);
         while index != NO_ACCESSOR_FIELD {
             let cache = self.accessor_fields.get(index as usize)?;
@@ -123,7 +157,10 @@ impl Vm {
                 return GetterEntryRead::Miss;
             };
             if entry.layout == layout && entry.cell.holds() {
-                let Some(getter) = self.entry_accessors(entry, receiver).and_then(|(getter, _)| getter) else {
+                let Some(getter) = self
+                    .entry_accessors(entry, receiver)
+                    .and_then(|(getter, _)| getter)
+                else {
                     return GetterEntryRead::Miss;
                 };
                 if entry.getter == getter
@@ -155,7 +192,13 @@ impl Vm {
     /// the newest: a getter on a prototype is read from receivers of many shapes, as Air's
     /// `Arg` kinds are) that its accessor `getter` (a store site's setter) does what `answer`
     /// says for a receiver of that layout (`getter_entry_read`, `setter_entry_forward`).
-    pub fn memoize_getter_answer(&mut self, object: Value, site: usize, getter: Value, answer: AccessorForward) {
+    pub fn memoize_getter_answer(
+        &mut self,
+        object: Value,
+        site: usize,
+        getter: Value,
+        answer: AccessorForward,
+    ) {
         let Some(receiver) = self.heap.object_record(object) else {
             return;
         };

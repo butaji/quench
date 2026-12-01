@@ -5,7 +5,8 @@
 
 use std::collections::BTreeMap;
 
-const HEADER: &str = "# AOT ratio ratchet of `quench-gate aot`: per JetStream row, the ceiling of the AOT binary's
+const HEADER: &str =
+    "# AOT ratio ratchet of `quench-gate aot`: per JetStream row, the ceiling of the AOT binary's
 # wall-clock time over its C analogue's. Growth past the ceiling fails; an improvement lowers it.
 # A row with no value is written only by `--record`.
 ";
@@ -31,16 +32,28 @@ pub struct Table(BTreeMap<String, f64>);
 impl Table {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut rows = BTreeMap::new();
-        for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(COMMENT)) {
-            let (row, ratio) = line.split_once(' ').ok_or_else(|| format!("`{line}`: expected `row ratio`"))?;
-            let ratio: f64 = ratio.trim().parse().map_err(|_| format!("`{ratio}` is not a number"))?;
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with(COMMENT))
+        {
+            let (row, ratio) = line
+                .split_once(' ')
+                .ok_or_else(|| format!("`{line}`: expected `row ratio`"))?;
+            let ratio: f64 = ratio
+                .trim()
+                .parse()
+                .map_err(|_| format!("`{ratio}` is not a number"))?;
             rows.insert(row.to_owned(), ratio);
         }
         Ok(Self(rows))
     }
 
     pub fn render(&self) -> String {
-        self.0.iter().map(|(row, ratio)| format!("{row} {ratio:.PRECISION$}\n")).fold(HEADER.to_owned(), |text, line| text + &line)
+        self.0
+            .iter()
+            .map(|(row, ratio)| format!("{row} {ratio:.PRECISION$}\n"))
+            .fold(HEADER.to_owned(), |text, line| text + &line)
     }
 
     /// Settles `ratio` for `row`: held, lowered to it, recorded when `record` asks, or grown past.

@@ -1,8 +1,8 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
@@ -55,16 +55,28 @@ pub(crate) fn operation(
                     value,
                     quench_runtime::BuiltinBrand::ArrayBufferView,
                 )? {
-                    return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
-                        "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
-                    )));
+                    return Err(throw_plain_coded(
+                        c,
+                        Plain::TypeError,
+                        crate::modules::codes::INVALID_ARG_TYPE,
+                        &format!(
+                            "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
+                        ),
+                    ));
                 }
-                bytes.push(c.view_bytes_rooted(value).ok_or_else(|| {
-                    RootedError::host("ArrayBufferView lost its byte storage")
-                })?);
+                bytes.push(
+                    c.view_bytes_rooted(value).ok_or_else(|| {
+                        RootedError::host("ArrayBufferView lost its byte storage")
+                    })?,
+                );
             }
             if bytes[0].len() != bytes[1].len() {
-                return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH, "Input buffers must have the same byte length"));
+                return Err(throw_plain_coded(
+                    c,
+                    Plain::RangeError,
+                    crate::modules::codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
+                    "Input buffers must have the same byte length",
+                ));
             }
             let mut difference = 0u8;
             for (left, right) in bytes[0].iter().zip(&bytes[1]) {

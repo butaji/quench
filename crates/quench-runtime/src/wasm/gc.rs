@@ -5,9 +5,9 @@ use wasmparser::{FieldType, StorageType};
 mod field;
 mod layout;
 mod storage;
-pub(crate) use storage::storage_subtype;
 pub use field::{GcField, GcFieldValue, NO_STATIC_OFFSET, static_offset};
 pub(crate) use layout::ObjectLayout;
+pub(crate) use storage::storage_subtype;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GcFieldAccess {
@@ -28,7 +28,6 @@ impl GcFieldAccess {
         }
     }
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ArraySegmentKind {
@@ -118,12 +117,12 @@ impl Lowering<'_> {
                 .callable_value_type(ty)
                 .is_none()
                 || construction == ArrayConstruction::Default && !ty.is_defaultable())
-            {
-                return Err(Diagnostic::unsupported(
-                    self.name,
-                    "unsupported Wasm array element",
-                ));
-            }
+        {
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "unsupported Wasm array element",
+            ));
+        }
         if self.path == Reachability::Live {
             let (base, extra) = match fixed {
                 Some(count) => {
@@ -153,7 +152,13 @@ impl Lowering<'_> {
                 }
             };
             let result = self.push()?;
-            self.emit(GcStep::ArrayNew { construction }.op(), result, base, extra, index)?;
+            self.emit(
+                GcStep::ArrayNew { construction }.op(),
+                result,
+                base,
+                extra,
+                index,
+            )?;
         }
         Ok(())
     }
@@ -189,12 +194,12 @@ impl Lowering<'_> {
                     .declarations
                     .callable_value_type(ty)
                     .is_none()
-                {
-                    return Err(Diagnostic::unsupported(
-                        self.name,
-                        "unsupported Wasm array element",
-                    ));
-                }
+            {
+                return Err(Diagnostic::unsupported(
+                    self.name,
+                    "unsupported Wasm array element",
+                ));
+            }
             if self.path == Reachability::Live {
                 let value = if access == GcFieldAccess::Write {
                     Some(self.pop()?)
@@ -207,7 +212,15 @@ impl Lowering<'_> {
                     Some(value) => (reference, element, value),
                     None => (self.push()?, reference, element),
                 };
-                self.emit(GcStep::field_step(Aggregate::Array, access).op(), a, b, c, GcField::new(0, field.element_type).expect("index 0 fits").tag())?;
+                self.emit(
+                    GcStep::field_step(Aggregate::Array, access).op(),
+                    a,
+                    b,
+                    c,
+                    GcField::new(0, field.element_type)
+                        .expect("index 0 fits")
+                        .tag(),
+                )?;
             }
             return Ok(true);
         }
@@ -371,12 +384,12 @@ impl Lowering<'_> {
                     .callable_value_type(ty)
                     .is_none()
                     || default && !ty.is_defaultable())
-                {
-                    return Err(Diagnostic::unsupported(
-                        self.name,
-                        "unsupported Wasm struct field",
-                    ));
-                }
+            {
+                return Err(Diagnostic::unsupported(
+                    self.name,
+                    "unsupported Wasm struct field",
+                ));
+            }
         }
         if self.path == Reachability::Live {
             let inputs = if default {
@@ -405,7 +418,11 @@ impl Lowering<'_> {
             self.depth = base;
             let result = self.push()?;
             self.emit(
-                GcStep::StructNew { default: mode.defaulted(), descriptor: mode.described() }.op(),
+                GcStep::StructNew {
+                    default: mode.defaulted(),
+                    descriptor: mode.described(),
+                }
+                .op(),
                 result,
                 if mode == StructConstruction::Default {
                     0
@@ -507,12 +524,13 @@ impl Lowering<'_> {
                 ));
             }
         } else if let StorageType::Val(ty) = destination.element_type
-            && owner.callable_value_type(ty).is_none() {
-                return Err(Diagnostic::unsupported(
-                    self.name,
-                    "unsupported Wasm array fill storage",
-                ));
-            }
+            && owner.callable_value_type(ty).is_none()
+        {
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "unsupported Wasm array fill storage",
+            ));
+        }
         if self.path == Reachability::Live {
             let count = self.pop()?;
             let (input, source_value) = if source.is_some() {
@@ -575,12 +593,12 @@ impl Lowering<'_> {
                 .declarations
                 .callable_value_type(ty)
                 .is_none()
-            {
-                return Err(Diagnostic::unsupported(
-                    self.name,
-                    "unsupported Wasm struct field",
-                ));
-            }
+        {
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "unsupported Wasm struct field",
+            ));
+        }
         if self.path == Reachability::Live {
             self.emit_struct_field(access, index, field, declaration.element_type)?;
         }
@@ -588,7 +606,13 @@ impl Lowering<'_> {
     }
 
     /// Emits a live struct field access of `element_type` (`struct_field`'s rows).
-    fn emit_struct_field(&mut self, access: GcFieldAccess, index: u32, field: u32, element_type: StorageType) -> Result<(), Diagnostic> {
+    fn emit_struct_field(
+        &mut self,
+        access: GcFieldAccess,
+        index: u32,
+        field: u32,
+        element_type: StorageType,
+    ) -> Result<(), Diagnostic> {
         let value = if access == GcFieldAccess::Write {
             Some(self.pop()?)
         } else {
@@ -601,9 +625,20 @@ impl Lowering<'_> {
         };
         // Subtype prefixes keep packed types, so the storage holds for every live object.
         // A read carries the field's static offset in `c` (a write's `c` is unused, so 0).
-        let offset = if access == GcFieldAccess::Write { 0 } else { self.static_field_offset(index, field) };
-        let field = GcField::new(field, element_type).ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
-        self.emit(GcStep::field_step(Aggregate::Struct, access).op(), a, b, offset, field.tag())?;
+        let offset = if access == GcFieldAccess::Write {
+            0
+        } else {
+            self.static_field_offset(index, field)
+        };
+        let field = GcField::new(field, element_type)
+            .ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
+        self.emit(
+            GcStep::field_step(Aggregate::Struct, access).op(),
+            a,
+            b,
+            offset,
+            field.tag(),
+        )?;
         Ok(())
     }
 }

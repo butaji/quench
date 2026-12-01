@@ -64,8 +64,8 @@ const generator=suspended(kept);print(generator.next().value);print(generator.ne
         Engine::specialize_unspecialized,
     ] {
         let program = compile(source, "destructuring-live-parameters.js").unwrap();
-        let path = std::env::temp_dir()
-            .join(format!("quench-destructure-live-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("quench-destructure-live-{}", std::process::id()));
         program.write_binary(&path).unwrap();
         let decoded = ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -254,8 +254,8 @@ fn regression_from_entries_preserves_iterator_abrupt_completion() {
             }
             "#,
         &[
-            "true", "0", "true", "0", "true", "0", "true", "0", "true", "1", "true", "1",
-            "true", "1", "true", "1",
+            "true", "0", "true", "0", "true", "0", "true", "0", "true", "1", "true", "1", "true",
+            "1", "true", "1",
         ],
     );
 }

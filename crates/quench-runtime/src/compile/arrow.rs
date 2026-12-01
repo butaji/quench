@@ -51,9 +51,15 @@ impl Compiler<'_> {
         let (function_scope, annex_b_collisions) = match &value.body {
             oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => {
                 let collisions = self.annex_b_collisions(&body.statements);
-                (self.collect_locals(&body.statements, &mut locals, strict, false, &collisions), collisions)
+                (
+                    self.collect_locals(&body.statements, &mut locals, strict, false, &collisions),
+                    collisions,
+                )
             }
-            _ => (locals.iter().copied().collect(), early::AnnexBCollisions::default()),
+            _ => (
+                locals.iter().copied().collect(),
+                early::AnnexBCollisions::default(),
+            ),
         };
         let environment_atoms = locals
             .iter()
@@ -65,7 +71,8 @@ impl Compiler<'_> {
             oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => (&body.statements[..], None),
             body => (&[][..], body.as_expression()),
         };
-        let direct_eval = early::direct_eval_facts(Some(&*value.params), body_statements, expression_body);
+        let direct_eval =
+            early::direct_eval_facts(Some(&*value.params), body_statements, expression_body);
         let dynamic_eval = direct_eval.eval;
         // An arrow inside a field initializer or static block (`class_initializer`) still
         // owns its parameters and locals: the initializer's restrictions (no `arguments`) are
@@ -75,8 +82,13 @@ impl Compiler<'_> {
         // A list binding its names apart promotes just its hidden argument slots, as a
         // function's does (`Compiler::compile_function`).
         let direct_parameters = FunctionCompiler::binds_parameters_directly(&value.params);
-        let hidden_parameters = !direct_parameters && FunctionCompiler::arguments_promotable_apart(&value.params);
-        let super::PromotedLocalPlan { promoted_local_slots, clobbered_local_slots, .. } = self.promoted_local_plan(
+        let hidden_parameters =
+            !direct_parameters && FunctionCompiler::arguments_promotable_apart(&value.params);
+        let super::PromotedLocalPlan {
+            promoted_local_slots,
+            clobbered_local_slots,
+            ..
+        } = self.promoted_local_plan(
             parent.is_some()
                 && (direct_parameters || hidden_parameters)
                 && with_depth == 0
@@ -94,7 +106,11 @@ impl Compiler<'_> {
         let binds_dynamically = direct_eval.binds_dynamically();
         self.dynamic_binding_scopes += u32::from(binds_dynamically);
         let names = self.formal_type_names();
-        let declared_parameters = super::typescript::declared_parameters(&value.params, self.checked_parameters.as_deref(), names.as_ref());
+        let declared_parameters = super::typescript::declared_parameters(
+            &value.params,
+            self.checked_parameters.as_deref(),
+            names.as_ref(),
+        );
         let mut function = FunctionCompiler::new(
             self,
             locals,
@@ -111,7 +127,9 @@ impl Compiler<'_> {
             &promoted_local_slots,
             &clobbered_local_slots,
         );
-        function.code.reserve(super::code_capacity_hint(source_span));
+        function
+            .code
+            .reserve(super::code_capacity_hint(source_span));
         function.strict = strict;
         function.declared_key = source_span.map(|span| span.start);
         function.super_static = super_static;
@@ -162,7 +180,11 @@ impl Compiler<'_> {
                 .count() as u16,
             parameter_end_pc: 0,
             parameter_atoms,
-            rare: crate::bytecode::FunctionRare { declared_parameters: declared_parameters.into(), ..Default::default() }.boxed(),
+            rare: crate::bytecode::FunctionRare {
+                declared_parameters: declared_parameters.into(),
+                ..Default::default()
+            }
+            .boxed(),
             rest: value.params.rest.is_some(),
             is_async: value.r#async,
             is_generator: false,
@@ -173,7 +195,8 @@ impl Compiler<'_> {
             constructible: false,
             class_initializer,
             parameter_eval_arguments_error: false,
-            unaliased_arguments: false, rest_alias: false,
+            unaliased_arguments: false,
+            rest_alias: false,
             // A call-only arrow (`call_only`) closes as a `Value::known_closure`, with no function object.
             prototype_unobservable: call_only,
             arguments_slot: None,
@@ -197,7 +220,8 @@ impl Compiler<'_> {
             registers: function.max_reg,
             dispatch: DispatchClass::General,
             decoded: Default::default(),
-            plain_locals: Default::default(), caches: Default::default(),
+            plain_locals: Default::default(),
+            caches: Default::default(),
             lazy_flags: Default::default(),
             call_plan: Default::default(),
             handlers: function.handlers.into(),

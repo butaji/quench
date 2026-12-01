@@ -19,7 +19,15 @@ const UNARY_TYPEOF_TESTS: u32 = 2 * TYPEOF_NAMES.len() as u32;
 /// inequality; `None` when no value's `typeof` is `name`.
 pub(crate) fn typeof_test_operator(name: &str, negated: bool) -> Option<u32> {
     let index = typeof_name_index(name)? as u32;
-    Some(UNARY_TYPEOF_IS + index + if negated { TYPEOF_NAMES.len() as u32 } else { 0 })
+    Some(
+        UNARY_TYPEOF_IS
+            + index
+            + if negated {
+                TYPEOF_NAMES.len() as u32
+            } else {
+                0
+            },
+    )
 }
 
 /// The `Unary` operator giving the index in `TYPEOF_NAMES` of the name `typeof` yields for
@@ -47,14 +55,18 @@ pub const UNARY_FRESH_ARRAY_PATTERN: u32 = UNARY_ARRAY_PATTERN + ARRAY_PATTERN_M
 /// The element count a `UNARY_ARRAY_PATTERN` operator tests.
 #[inline(always)]
 pub fn array_pattern_test(operator: u32) -> Option<usize> {
-    let offset = operator.checked_sub(UNARY_ARRAY_PATTERN).filter(|offset| *offset < ARRAY_PATTERN_MAX_ELEMENTS)?;
+    let offset = operator
+        .checked_sub(UNARY_ARRAY_PATTERN)
+        .filter(|offset| *offset < ARRAY_PATTERN_MAX_ELEMENTS)?;
     Some(offset as usize + 1)
 }
 
 /// The name index and negation a `UNARY_TYPEOF_IS` operator tests.
 #[inline(always)]
 pub fn typeof_test(operator: u32) -> Option<(usize, bool)> {
-    let offset = operator.checked_sub(UNARY_TYPEOF_IS).filter(|offset| *offset < UNARY_TYPEOF_TESTS)?;
+    let offset = operator
+        .checked_sub(UNARY_TYPEOF_IS)
+        .filter(|offset| *offset < UNARY_TYPEOF_TESTS)?;
     let names = TYPEOF_NAMES.len() as u32;
     Some(((offset % names) as usize, offset >= names))
 }

@@ -9,18 +9,27 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::Symbol, global, global);
         self.set_builtin_function_name(constructor, "Symbol")?;
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.realm.intrinsics.builtin_prototypes.insert((global, Native::Symbol), prototype);
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.realm
+            .intrinsics
+            .builtin_prototypes
+            .insert((global, Native::Symbol), prototype);
         self.set_named_constant(program, constructor, "prototype", prototype)?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(global, "Symbol", constructor)?;
-        self.install_realm_native_rows(constructor, super::native_rows::Holder::SymbolConstructor, global)?;
+        self.install_realm_native_rows(
+            constructor,
+            super::native_rows::Holder::SymbolConstructor,
+            global,
+        )?;
         for (name, symbol) in self.well_known_symbols.clone().entries() {
             self.set_named_constant(program, constructor, name, symbol)?;
         }
-        self.install_realm_native_rows(prototype, super::native_rows::Holder::SymbolPrototype, global)?;
+        self.install_realm_native_rows(
+            prototype,
+            super::native_rows::Holder::SymbolPrototype,
+            global,
+        )?;
         if let Some(to_primitive) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
             let method = self.native_with_realm(Native::SymbolToPrimitive, global, global);
             self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
@@ -92,7 +101,9 @@ impl Vm {
             None | Some(Value::UNDEFINED) => None,
             Some(value) => Some(self.to_string(p, value)?),
         };
-        Ok(self.heap.alloc_symbol(crate::heap::SymbolData::public(description)))
+        Ok(self
+            .heap
+            .alloc_symbol(crate::heap::SymbolData::public(description)))
     }
 
     pub(super) fn call_symbol_value_native(
@@ -122,12 +133,14 @@ impl Vm {
                 if self.heap.is_symbol(this) {
                     Ok(this)
                 } else {
-                    self.boxed_primitive_value(this).filter(|value| self.heap.is_symbol(*value)).ok_or_else(|| {
-                        self.type_error(
-                            p,
-                            "Symbol.prototype.valueOf called on incompatible receiver".into(),
-                        )
-                    })
+                    self.boxed_primitive_value(this)
+                        .filter(|value| self.heap.is_symbol(*value))
+                        .ok_or_else(|| {
+                            self.type_error(
+                                p,
+                                "Symbol.prototype.valueOf called on incompatible receiver".into(),
+                            )
+                        })
                 }
             }
             Native::SymbolDescriptionGetter => {
@@ -145,10 +158,13 @@ impl Vm {
                         })?
                 };
                 match self.heap.symbol_data(symbol) {
-                    Some(crate::heap::SymbolData { description: Some(description), .. }) => Ok(self
-                        .heap
-                        .alloc_string(JsString::from_str(description))),
-                    Some(crate::heap::SymbolData { description: None, .. }) => Ok(Value::UNDEFINED),
+                    Some(crate::heap::SymbolData {
+                        description: Some(description),
+                        ..
+                    }) => Ok(self.heap.alloc_string(JsString::from_str(description))),
+                    Some(crate::heap::SymbolData {
+                        description: None, ..
+                    }) => Ok(Value::UNDEFINED),
                     _ => unreachable!("symbol receiver was validated"),
                 }
             }
@@ -168,7 +184,9 @@ impl Vm {
                 if let Some(value) = self.symbol_registry.get(&key).copied() {
                     return Ok(value);
                 }
-                let value = self.heap.alloc_symbol(crate::heap::SymbolData::public(Some(key.clone())));
+                let value = self
+                    .heap
+                    .alloc_symbol(crate::heap::SymbolData::public(Some(key.clone())));
                 self.symbol_registry.insert(key, value);
                 Ok(value)
             }
@@ -181,8 +199,7 @@ impl Vm {
                     .symbol_registry
                     .iter()
                     .find_map(|(key, candidate)| {
-                        (*candidate == value)
-                            .then(|| self.heap.alloc_string(key.clone().into()))
+                        (*candidate == value).then(|| self.heap.alloc_string(key.clone().into()))
                     })
                     .unwrap_or(Value::UNDEFINED))
             }

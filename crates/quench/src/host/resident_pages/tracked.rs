@@ -44,7 +44,10 @@ const PENDING_RELEASE_BYTES: usize = 256 << 10;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl TrackedMappings {
     fn contains(&self, start: usize, end: usize) -> bool {
-        self.inside.iter().chain(&self.outside).any(|&(mapping, length)| mapping <= start && end <= mapping + length)
+        self.inside
+            .iter()
+            .chain(&self.outside)
+            .any(|&(mapping, length)| mapping <= start && end <= mapping + length)
     }
 
     /// Releases the deferred ranges (`release_tracked_bytes`).
@@ -89,7 +92,11 @@ impl Arena {
                 0,
             )
         };
-        (start != libc::MAP_FAILED).then(|| Self { start: start as usize, end: start as usize + ARENA_BYTES, next: start as usize })
+        (start != libc::MAP_FAILED).then(|| Self {
+            start: start as usize,
+            end: start as usize + ARENA_BYTES,
+            next: start as usize,
+        })
     }
 
     /// The span its mappings have taken, as start and length.
@@ -107,12 +114,18 @@ impl Arena {
 /// fails.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
-    let mut mappings = TRACKED_MAPPINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut mappings = TRACKED_MAPPINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if mappings.arena.is_none() {
         mappings.arena = Arena::reserve();
     }
     let span = length.next_multiple_of(page_size());
-    let slot = mappings.arena.as_ref().filter(|arena| arena.end - arena.next >= span).map(|arena| arena.next);
+    let slot = mappings
+        .arena
+        .as_ref()
+        .filter(|arena| arena.end - arena.next >= span)
+        .map(|arena| arena.next);
     // SAFETY: a read-only private mapping of an open file, either over reserved arena pages
     // nothing else uses or at an address the kernel picks.
     let address = unsafe {
@@ -142,7 +155,13 @@ pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
 
 /// Records a new tracked mapping of `length` bytes at `address`: inside the arena, whose used span
 /// grows by `span`, when `in_arena`, else outside it.
-fn track_mapping(mappings: &mut TrackedMappings, address: usize, length: usize, span: usize, in_arena: bool) {
+fn track_mapping(
+    mappings: &mut TrackedMappings,
+    address: usize,
+    length: usize,
+    span: usize,
+    in_arena: bool,
+) {
     match mappings.arena.as_mut().filter(|_| in_arena) {
         Some(arena) => {
             arena.next += span;
@@ -157,7 +176,10 @@ fn track_mapping(mappings: &mut TrackedMappings, address: usize, length: usize, 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_tracked_bytes(bytes: &[u8]) {
     let page = page_size();
-    release_tracked_range((bytes.as_ptr() as usize).next_multiple_of(page), (bytes.as_ptr() as usize + bytes.len()) / page * page);
+    release_tracked_range(
+        (bytes.as_ptr() as usize).next_multiple_of(page),
+        (bytes.as_ptr() as usize + bytes.len()) / page * page,
+    );
 }
 
 /// A decoded deferred record's pages (`quench_runtime::set_record_read`), including the pages
@@ -168,7 +190,10 @@ pub fn release_tracked_bytes(bytes: &[u8]) {
 pub fn release_read_record(bytes: &[u8]) {
     let page = page_size();
     let start = bytes.as_ptr() as usize / page * page;
-    release_tracked_range(start, (bytes.as_ptr() as usize + bytes.len()).next_multiple_of(page));
+    release_tracked_range(
+        start,
+        (bytes.as_ptr() as usize + bytes.len()).next_multiple_of(page),
+    );
 }
 
 /// Defers releasing the tracked file pages `start..end` (page-aligned) with the others.
@@ -187,11 +212,15 @@ fn release_tracked_range(start: usize, end: usize) {
     // A read that continues the last deferred range, as a restore's sequential reads do,
     // extends it.
     match mappings.pending.last_mut() {
-        Some(last) if last.0 <= end && start <= last.1 => *last = (last.0.min(start), last.1.max(end)),
+        Some(last) if last.0 <= end && start <= last.1 => {
+            *last = (last.0.min(start), last.1.max(end))
+        }
         _ => mappings.pending.push((start, end)),
     }
     mappings.pending_bytes += end - start;
-    if mappings.pending.len() >= PENDING_RELEASE_RANGES || mappings.pending_bytes >= PENDING_RELEASE_BYTES {
+    if mappings.pending.len() >= PENDING_RELEASE_RANGES
+        || mappings.pending_bytes >= PENDING_RELEASE_BYTES
+    {
         mappings.release_pending();
     }
 }
@@ -199,12 +228,23 @@ fn release_tracked_range(start: usize, end: usize) {
 /// Unmaps a mapping `map_read_only_file` made, once no release can reach it.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn unmap_tracked_mapping(start: usize, length: usize) {
-    let mut mappings = TRACKED_MAPPINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    mappings.inside.retain(|&mapping| mapping != (start, length));
-    mappings.outside.retain(|&mapping| mapping != (start, length));
+    let mut mappings = TRACKED_MAPPINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    mappings
+        .inside
+        .retain(|&mapping| mapping != (start, length));
+    mappings
+        .outside
+        .retain(|&mapping| mapping != (start, length));
     // A deferred range of the mapping must not be released once its addresses are reused.
-    mappings.pending.retain(|&(pending, _)| !(start..start + length).contains(&pending));
-    let in_arena = mappings.arena.as_ref().is_some_and(|arena| arena.holds(start));
+    mappings
+        .pending
+        .retain(|&(pending, _)| !(start..start + length).contains(&pending));
+    let in_arena = mappings
+        .arena
+        .as_ref()
+        .is_some_and(|arena| arena.holds(start));
     // SAFETY: the caller owns the mapping, and the held lock keeps releases off it. An arena
     // mapping's pages are reserved again, so the arena's used span stays wholly mapped.
     unsafe {

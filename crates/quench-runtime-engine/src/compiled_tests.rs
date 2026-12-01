@@ -2,18 +2,18 @@
 
 use super::*;
 
-#[path = "compiled_tests/isa_lowering.rs"]
-mod isa_lowering;
-#[path = "compiled_tests/loop_induction.rs"]
-mod loop_induction;
-#[path = "compiled_tests/loop_carried.rs"]
-mod loop_carried;
-#[path = "compiled_tests/slots.rs"]
-mod slots;
 #[path = "compiled_tests/entries.rs"]
 mod entries;
+#[path = "compiled_tests/isa_lowering.rs"]
+mod isa_lowering;
+#[path = "compiled_tests/loop_carried.rs"]
+mod loop_carried;
+#[path = "compiled_tests/loop_induction.rs"]
+mod loop_induction;
 #[path = "compiled_tests/native_arithmetic.rs"]
 mod native_arithmetic;
+#[path = "compiled_tests/slots.rs"]
+mod slots;
 
 /// The parameter `value` at the width `ty`: a 64-bit parameter passes through, a narrower one is reduced.
 fn at_width(builder: &mut FunctionBuilder<'_>, ty: ir::Type, value: ir::Value) -> ir::Value {
@@ -85,15 +85,34 @@ fn assert_aarch64_cfg_edges(code: &cranelift_codegen::CompiledCode) {
     let bytes = code.buffer.data();
     let mut actual = Vec::new();
     for (index, &start) in code.bb_starts.iter().enumerate() {
-        let end = code.bb_starts.get(index + 1).copied().unwrap_or(bytes.len() as u32);
+        let end = code
+            .bb_starts
+            .get(index + 1)
+            .copied()
+            .unwrap_or(bytes.len() as u32);
         let terminal = scan_block_branches(bytes, start, end, &mut actual);
-        if !terminal && end < bytes.len() as u32 { actual.push((start, end)); }
+        if !terminal && end < bytes.len() as u32 {
+            actual.push((start, end));
+        }
     }
-    actual.sort_unstable(); actual.dedup();
+    actual.sort_unstable();
+    actual.dedup();
     let mut recorded = code.bb_edges.clone();
-    recorded.sort_unstable(); recorded.dedup();
-    assert_eq!(recorded, actual, "machine CFG must follow physical blocks: starts{:?}, bytes{:x?}, {:?}",
-        code.bb_starts, bytes.as_chunks::<{ std::mem::size_of::<u32>() }>().0.iter().map(|word| u32::from_le_bytes(*word)).collect::<Vec<_>>(), code.vcode);
+    recorded.sort_unstable();
+    recorded.dedup();
+    assert_eq!(
+        recorded,
+        actual,
+        "machine CFG must follow physical blocks: starts{:?}, bytes{:x?}, {:?}",
+        code.bb_starts,
+        bytes
+            .as_chunks::<{ std::mem::size_of::<u32>() }>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
+            .collect::<Vec<_>>(),
+        code.vcode
+    );
 }
 
 pub(crate) fn semantic_vm(source: &str) -> Vm {
@@ -107,8 +126,12 @@ fn semantic_program(program: ResidualProgram) -> Vm {
     let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
     let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
-    frame.registers.resize(usize::from(body.registers), Value::UNDEFINED);
-    frame.locals.resize(usize::from(body.locals), Value::UNDEFINED);
+    frame
+        .registers
+        .resize(usize::from(body.registers), Value::UNDEFINED);
+    frame
+        .locals
+        .resize(usize::from(body.locals), Value::UNDEFINED);
     frame.initialized_registers = frame.registers.len();
     vm.frames.push(frame);
     vm.active_registers = vm.frames[0].registers.as_mut_ptr();
@@ -118,21 +141,30 @@ fn semantic_program(program: ResidualProgram) -> Vm {
 fn semantic_instruction(vm: &Vm, opcode: Op) -> (usize, WideInstruction) {
     let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
-    body.code.iter().copied().enumerate().find_map(|(pc, packed)| {
-        let instruction = body.widened(packed);
-        (instruction.op() == opcode).then_some((pc, instruction))
-    }).expect("test operation exists")
+    body.code
+        .iter()
+        .copied()
+        .enumerate()
+        .find_map(|(pc, packed)| {
+            let instruction = body.widened(packed);
+            (instruction.op() == opcode).then_some((pc, instruction))
+        })
+        .expect("test operation exists")
 }
 
 fn invoke_semantic(
-    vm: &mut Vm, pc: usize,
+    vm: &mut Vm,
+    pc: usize,
     entry: unsafe extern "C" fn(*mut std::ffi::c_void, u64, *const u64, *mut u64) -> i64,
 ) -> (i64, u64, Option<JsNativeStep>) {
     let program = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = program.function(0);
     let instruction = body.widened(body.code[pc]);
     let operands = quench_runtime::NativeJsOperands::new(
-        instruction.a(), instruction.b(), instruction.c(), instruction.imm(),
+        instruction.a(),
+        instruction.b(),
+        instruction.c(),
+        instruction.imm(),
     );
     with_semantic_context(vm, pc, |context, result| {
         // SAFETY: the context owner roots the frame; operands and result live through this call.
@@ -141,14 +173,16 @@ fn invoke_semantic(
 }
 
 fn with_semantic_context(
-    vm: &mut Vm, pc: usize,
+    vm: &mut Vm,
+    pc: usize,
     run: impl FnOnce(*mut CallContext, *mut u64) -> i64,
 ) -> (i64, u64, Option<JsNativeStep>) {
     JsStepDispatch::with(vm, ProgramId::MAIN, 0, pc, false, true, |activation, vm| {
         let dispatch = &mut *activation;
         let mut context = CallContext::native_adapter(
             (dispatch as *mut JsStepDispatch).cast(),
-            vm.execution_interrupt.attention_flag(), None,
+            vm.execution_interrupt.attention_flag(),
+            None,
         );
         let vm = vm as *mut Vm;
         context.vm = vm.cast();
@@ -157,5 +191,6 @@ fn with_semantic_context(
         let mut result = 0;
         let status = run(&mut context, &mut result);
         (status, result, dispatch.outcome.take())
-    }).unwrap()
+    })
+    .unwrap()
 }

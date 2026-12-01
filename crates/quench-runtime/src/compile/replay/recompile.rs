@@ -28,12 +28,10 @@ pub(in crate::compile) fn wrapped_arrow<'s, 'a>(
             _ => return None,
         },
         oxc_ast::ast::Expression::ObjectExpression(object) => match object.properties.as_slice() {
-            [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] => {
-                match &property.value {
-                    oxc_ast::ast::Expression::FunctionExpression(function) => function,
-                    _ => return None,
-                }
-            }
+            [oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property)] => match &property.value {
+                oxc_ast::ast::Expression::FunctionExpression(function) => function,
+                _ => return None,
+            },
             _ => return None,
         },
         _ => return None,
@@ -47,14 +45,27 @@ pub(crate) fn recompile_source(
     program: &crate::bytecode::ResidualProgram,
     id: u32,
 ) -> Result<Recompiled, String> {
-    let replay = program.replay.as_deref().ok_or("the program keeps no replay")?;
-    let function_replay = replay.functions.get(&id).ok_or("the function is not replayable")?;
-    let source = program.source.as_ref().ok_or("the program keeps no source")?;
+    let replay = program
+        .replay
+        .as_deref()
+        .ok_or("the program keeps no replay")?;
+    let function_replay = replay
+        .functions
+        .get(&id)
+        .ok_or("the function is not replayable")?;
+    let source = program
+        .source
+        .as_ref()
+        .ok_or("the program keeps no source")?;
     if source.base != 0 {
         return Err("the program keeps part of its compiled source".into());
     }
     let text: &str = &source.text;
-    let header = program.functions.get(id as usize).ok_or("no such function")?.header();
+    let header = program
+        .functions
+        .get(id as usize)
+        .ok_or("no such function")?
+        .header();
     let (start, end) = function_replay
         .call
         .source_span(header.source_span)
@@ -67,9 +78,19 @@ pub(crate) fn recompile_source(
     oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(snippet.delta), &mut parsed.program);
     let lazy_bodies = lazy_bodies_within(&replay.lazy_bodies, start, end);
     super::super::lazy_bodies::stand_in(&allocator, &mut parsed.program, &lazy_bodies);
-    let atoms = ReplayAtoms { table: &program.atoms, index: &replay.atoms, specialized: replay.specialized };
+    let atoms = ReplayAtoms {
+        table: &program.atoms,
+        index: &replay.atoms,
+        specialized: replay.specialized,
+    };
     let mut compiler = replay_compiler(program, replay, text, &atoms);
-    configure_replay(&mut compiler, program, replay, &parsed.program, snippet.delta);
+    configure_replay(
+        &mut compiler,
+        program,
+        replay,
+        &parsed.program,
+        snippet.delta,
+    );
     configure_sites(&mut compiler, program, id, replay);
     compiler.lazy_bodies = lazy_bodies;
     compiler.seek(function_replay.entry);
@@ -101,7 +122,10 @@ pub(super) fn replay_snippet(
     let (prefix, suffix) = replay_wrapper(call, strict);
     let prefix = documented_prefix(program, text, start, prefix);
     let delta = start.wrapping_sub(prefix.len() as u32);
-    Ok(ReplaySnippet { wrapped: format!("{prefix}{snippet}{suffix}"), delta })
+    Ok(ReplaySnippet {
+        wrapped: format!("{prefix}{snippet}{suffix}"),
+        delta,
+    })
 }
 /// Compiles the wrapped source's function as `call` says the load compiled it: it must be
 /// function `id`, and compile without errors.
@@ -113,7 +137,8 @@ pub(super) fn compile_replayed_call(
 ) -> Result<(), String> {
     let made = match call {
         ReplayCall::Plain(context) => {
-            let function = wrapped_function(program).ok_or("the wrapped source holds no function")?;
+            let function =
+                wrapped_function(program).ok_or("the wrapped source holds no function")?;
             compiler.compile_plain_function(function, context.clone())
         }
         ReplayCall::Arrow(context) => {
@@ -121,11 +146,13 @@ pub(super) fn compile_replayed_call(
             compiler.compile_replayable_arrow(arrow, context.clone())
         }
         ReplayCall::ObjectMethod(context) => {
-            let function = wrapped_object_method(program).ok_or("the wrapped source holds no method")?;
+            let function =
+                wrapped_object_method(program).ok_or("the wrapped source holds no method")?;
             compiler.compile_replayable_object_method(function, context.clone())
         }
         ReplayCall::ClassMethod(context) => {
-            let method = wrapped_class_method(program).ok_or("the wrapped source holds no method")?;
+            let method =
+                wrapped_class_method(program).ok_or("the wrapped source holds no method")?;
             compiler.compile_replayable_class_method(method, context.clone())
         }
     };

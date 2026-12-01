@@ -13,9 +13,13 @@
 //! `OUT_DIR/node_modules/spectest` provides. Actions are the invocations of the latest unnamed
 //! module with numeric arguments; each records whether the script expects it to return.
 
-use std::{env, fs, path::{Path, PathBuf}, process::ExitCode};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The driver and the spec host package, written beside the modules.
 const DRIVER: &str = include_str!("../../esm-corpus/run.mjs");
@@ -34,8 +38,12 @@ const RETURNING_COMMANDS: &[&str] = &["assert_return", "action"];
 
 /// Whether every import of `binary` comes from `HOST_MODULE`.
 fn imports_only_host(binary: &[u8]) -> bool {
-    quench_wasm::interface(binary)
-        .is_some_and(|interface| interface.imports.iter().all(|import| import.module == HOST_MODULE))
+    quench_wasm::interface(binary).is_some_and(|interface| {
+        interface
+            .imports
+            .iter()
+            .all(|import| import.module == HOST_MODULE)
+    })
 }
 
 /// Decodes a lowercase hexadecimal module binary.
@@ -57,11 +65,15 @@ fn action(command: &Value) -> Option<Value> {
         .as_array()?
         .iter()
         .map(|arg| {
-            let ty = arg["type"].as_str().filter(|ty| NUMERIC_TYPES.contains(ty))?;
+            let ty = arg["type"]
+                .as_str()
+                .filter(|ty| NUMERIC_TYPES.contains(ty))?;
             Some(json!([ty, arg["bits"]]))
         })
         .collect::<Option<Vec<_>>>()?;
-    let returns = command["cmd"].as_str().is_some_and(|cmd| RETURNING_COMMANDS.contains(&cmd));
+    let returns = command["cmd"]
+        .as_str()
+        .is_some_and(|cmd| RETURNING_COMMANDS.contains(&cmd));
     Some(json!([action["field"], args, returns]))
 }
 
@@ -73,7 +85,8 @@ fn run(out: &Path, files: &[PathBuf]) -> Result<(), String> {
     };
     let mut modules: Vec<Value> = Vec::new();
     for file in files {
-        let source = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let source =
+            fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
         let script = quench_wasm_test::wast_to_json(&file.to_string_lossy(), &source)
             .map_err(|error| format!("{}: {error}", file.display()))?;
         // The module later actions invoke, or None after one the corpus skips.
@@ -81,7 +94,9 @@ fn run(out: &Path, files: &[PathBuf]) -> Result<(), String> {
         for command in script["commands"].as_array().into_iter().flatten() {
             if command["cmd"] == "module" {
                 current = None;
-                let Some(binary) = command["binary"].as_str().and_then(decode_hex) else { continue };
+                let Some(binary) = command["binary"].as_str().and_then(decode_hex) else {
+                    continue;
+                };
                 if !imports_only_host(&binary) {
                     continue;
                 }
@@ -90,11 +105,17 @@ fn run(out: &Path, files: &[PathBuf]) -> Result<(), String> {
                 current = Some(modules.len());
                 modules.push(json!({ "file": name, "actions": [] }));
             } else if let (Some(index), Some(action)) = (current, action(command)) {
-                modules[index]["actions"].as_array_mut().expect("actions is an array").push(action);
+                modules[index]["actions"]
+                    .as_array_mut()
+                    .expect("actions is an array")
+                    .push(action);
             }
         }
     }
-    write(out.join("corpus.json"), Value::Array(modules).to_string().as_bytes())?;
+    write(
+        out.join("corpus.json"),
+        Value::Array(modules).to_string().as_bytes(),
+    )?;
     write(out.join("run.mjs"), DRIVER.as_bytes())?;
     let package = out.join("node_modules").join(HOST_MODULE);
     write(package.join("package.json"), SPECTEST_PACKAGE.as_bytes())?;

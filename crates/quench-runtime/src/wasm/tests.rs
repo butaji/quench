@@ -110,19 +110,12 @@ fn lowering_boundary_rejects_invalid_operand_and_local_domains() {
         ],
     ] {
         assert!(
-            Engine::lower_wasm_i32_function(
-                "invalid",
-                1,
-                0,
-                true,
-                operators.into_iter().map(Ok)
-            )
-            .is_err()
+            Engine::lower_wasm_i32_function("invalid", 1, 0, true, operators.into_iter().map(Ok))
+                .is_err()
         );
     }
     assert!(
-        Engine::lower_wasm_i32_function("locals", u16::MAX, 1, false, [Ok(Operator::End)])
-            .is_err()
+        Engine::lower_wasm_i32_function("locals", u16::MAX, 1, false, [Ok(Operator::End)]).is_err()
     );
 }
 
@@ -303,8 +296,7 @@ fn serialized_float_function() -> WasmFunction {
         }],
     )
     .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("quench-shared-float-{}.qbc", std::process::id()));
+    let path = std::env::temp_dir().join(format!("quench-shared-float-{}.qbc", std::process::id()));
     function.module.program.write_binary(&path).unwrap();
     let decoded = ResidualProgram::read_binary(&path);
     std::fs::remove_file(path).unwrap();
@@ -367,8 +359,7 @@ fn serialized_i64_function() -> WasmFunction {
         }],
     )
     .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("quench-shared-i64-{}.qbc", std::process::id()));
+    let path = std::env::temp_dir().join(format!("quench-shared-i64-{}.qbc", std::process::id()));
     function.module.program.write_binary(&path).unwrap();
     let decoded = ResidualProgram::read_binary(&path);
     std::fs::remove_file(path).unwrap();
@@ -435,16 +426,10 @@ fn serialized_wasm_numeric_rows_execute_after_decoding() {
         Operator::I32Clz,
         Operator::End,
     ];
-    let mut function = Engine::lower_wasm_i32_function(
-        "round-trip",
-        2,
-        0,
-        true,
-        operators.into_iter().map(Ok),
-    )
-    .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("quench-shared-i32-{}.qbc", std::process::id()));
+    let mut function =
+        Engine::lower_wasm_i32_function("round-trip", 2, 0, true, operators.into_iter().map(Ok))
+            .unwrap();
+    let path = std::env::temp_dir().join(format!("quench-shared-i32-{}.qbc", std::process::id()));
     function.module.program.write_binary(&path).unwrap();
     let decoded = ResidualProgram::read_binary(&path);
     std::fs::remove_file(path).unwrap();

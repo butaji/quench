@@ -19,7 +19,8 @@ impl ValueArena {
         self.forget_reservations();
     }
 
-    #[inline(always)] pub(crate) fn get(&self, vector: ValueVec, index: usize) -> Option<Value> {
+    #[inline(always)]
+    pub(crate) fn get(&self, vector: ValueVec, index: usize) -> Option<Value> {
         debug_assert!(!vector.has_inline_property_storage());
         if index >= self.len(vector) {
             return None;
@@ -35,7 +36,10 @@ impl ValueArena {
             // SAFETY: a narrow vector's run holds its length's values.
             return Some(unsafe { self.narrow_get(vector, index) });
         }
-        Some(decode_slot(read_type(), self.values[vector.start() + index]))
+        Some(decode_slot(
+            read_type(),
+            self.values[vector.start() + index],
+        ))
     }
 
     /// # Safety
@@ -63,7 +67,9 @@ impl ValueArena {
     #[inline(always)]
     pub(crate) unsafe fn get_flat_at(&self, start: usize, index: usize) -> Value {
         // SAFETY: the caller's vector range was allocated from `values` and remains reserved.
-        decode_slot(read_type(), unsafe { *self.values.get_unchecked(start + index) })
+        decode_slot(read_type(), unsafe {
+            *self.values.get_unchecked(start + index)
+        })
     }
 
     /// The value at `index` of the narrow vector `vector` (`NARROW_FORM`).
@@ -90,13 +96,22 @@ impl ValueArena {
             NARROW_VALUES_PER_WORD - 1 - index % NARROW_VALUES_PER_WORD
         };
         // SAFETY: the caller's run was allocated from `values` and remains reserved.
-        unsafe { self.values.as_mut_ptr().add(vector.start() + index / NARROW_VALUES_PER_WORD).cast::<u32>().add(half).write(narrow) };
+        unsafe {
+            self.values
+                .as_mut_ptr()
+                .add(vector.start() + index / NARROW_VALUES_PER_WORD)
+                .cast::<u32>()
+                .add(half)
+                .write(narrow)
+        };
     }
 
     /// The values of the narrow vector `vector`, decoded: what a store that widens it copies.
     pub(crate) fn narrow_values(&self, vector: ValueVec) -> Vec<Value> {
         // SAFETY: each index is one of the live vector's values.
-        (0..self.len(vector)).map(|index| unsafe { self.narrow_get(vector, index) }).collect()
+        (0..self.len(vector))
+            .map(|index| unsafe { self.narrow_get(vector, index) })
+            .collect()
     }
 
     #[cold]
@@ -141,7 +156,14 @@ impl ValueArena {
             return;
         }
         // SAFETY: caller provides the same initialized-range invariant as get.
-        unsafe { self.set_flat_unchecked(vector, index, value, self.word_type(vector.auxiliary(), index)) };
+        unsafe {
+            self.set_flat_unchecked(
+                vector,
+                index,
+                value,
+                self.word_type(vector.auxiliary(), index),
+            )
+        };
     }
 
     /// `set_unchecked` of a vector known not to be a dictionary, whose slot's words have the
@@ -167,7 +189,13 @@ impl ValueArena {
     /// # Safety
     /// As for `get_flat_at`.
     #[inline(always)]
-    pub(crate) unsafe fn set_flat_at(&mut self, start: usize, index: usize, value: Value, ty: SlotType) {
+    pub(crate) unsafe fn set_flat_at(
+        &mut self,
+        start: usize,
+        index: usize,
+        value: Value,
+        ty: SlotType,
+    ) {
         // SAFETY: the caller's vector range was allocated from `values` and remains reserved.
         unsafe { *self.values.get_unchecked_mut(start + index) = encode_slot(ty, value) }
     }
@@ -180,24 +208,44 @@ impl ValueArena {
     /// must prevent any arena reallocation, collection, or competing access until the pointer
     /// is no longer used.
     #[inline(always)]
-    pub(crate) unsafe fn flat_mut_ptr_unchecked(&mut self, vector: ValueVec, index: usize) -> *mut Value {
-        debug_assert!(!vector.has_inline_property_storage() && !vector.is_dictionary() && !vector.is_narrow());
+    pub(crate) unsafe fn flat_mut_ptr_unchecked(
+        &mut self,
+        vector: ValueVec,
+        index: usize,
+    ) -> *mut Value {
+        debug_assert!(
+            !vector.has_inline_property_storage() && !vector.is_dictionary() && !vector.is_narrow()
+        );
         debug_assert!(index < self.len(vector));
         // SAFETY: caller provides the same initialized-range invariant as get.
         unsafe { self.values.as_mut_ptr().add(vector.start() + index) }
     }
 
     /// The narrow words of the `length` values at `source`, each of which has a narrow form.
-    pub(super) fn narrow_words_of(&self, source: usize, length: usize) -> smallvec::SmallVec<[Value; NARROW_WORDS_INLINE]> {
-        (0..narrow_words(length)).map(|word| {
-            let low = self.values[source + NARROW_VALUES_PER_WORD * word].to_narrow().expect("checked narrow");
-            let high = if NARROW_VALUES_PER_WORD * word + 1 < length {
-                self.values[source + NARROW_VALUES_PER_WORD * word + 1].to_narrow().expect("checked narrow")
-            } else {
-                0
-            };
-            let (first, second) = if cfg!(target_endian = "little") { (low, high) } else { (high, low) };
-            Value::from_bits(u64::from(first) | u64::from(second) << HALF_WORD_BITS)
-        }).collect()
+    pub(super) fn narrow_words_of(
+        &self,
+        source: usize,
+        length: usize,
+    ) -> smallvec::SmallVec<[Value; NARROW_WORDS_INLINE]> {
+        (0..narrow_words(length))
+            .map(|word| {
+                let low = self.values[source + NARROW_VALUES_PER_WORD * word]
+                    .to_narrow()
+                    .expect("checked narrow");
+                let high = if NARROW_VALUES_PER_WORD * word + 1 < length {
+                    self.values[source + NARROW_VALUES_PER_WORD * word + 1]
+                        .to_narrow()
+                        .expect("checked narrow")
+                } else {
+                    0
+                };
+                let (first, second) = if cfg!(target_endian = "little") {
+                    (low, high)
+                } else {
+                    (high, low)
+                };
+                Value::from_bits(u64::from(first) | u64::from(second) << HALF_WORD_BITS)
+            })
+            .collect()
     }
 }

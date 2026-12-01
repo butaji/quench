@@ -22,7 +22,13 @@ fn concatenation_parts_survive_collection_and_read_as_flat_text() {
       for (var j = 0; j < 4; j++) { chain = make(j) + chain; churn(); }
       print(chain.length);
     "#;
-    let expected = ["String for key 0.5 in leaf node", "32", "found", "true", "145"];
+    let expected = [
+        "String for key 0.5 in leaf node",
+        "32",
+        "found",
+        "true",
+        "145",
+    ];
     assert_eq!(output(source), expected);
 }
 
@@ -105,6 +111,11 @@ fn many_small_strings_read_once_answer_their_own_text() {
         total += text.len() + usize::from(text.as_bytes()[15]);
         joined += text.len() + 1;
     }
-    let expected = ["0".to_string(), total.to_string(), (joined - 1).to_string(), "STRING FOR KEY 99999 IN LEAF NODE".into()];
+    let expected = [
+        "0".to_string(),
+        total.to_string(),
+        (joined - 1).to_string(),
+        "STRING FOR KEY 99999 IN LEAF NODE".into(),
+    ];
     assert_eq!(output(source), expected);
 }

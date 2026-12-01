@@ -36,11 +36,18 @@ impl Vm {
         key: Value,
     ) -> Result<Value, JsError> {
         let _stack = self.enter_stack()?;
-        self.with_call_roots([target, key], |vm| vm.delete_property_key_rooted(p, target, key))
+        self.with_call_roots([target, key], |vm| {
+            vm.delete_property_key_rooted(p, target, key)
+        })
     }
 
     /// `delete_property_key` with the target and key rooted.
-    fn delete_property_key_rooted(&mut self, p: &ResidualProgram, target: Value, key: Value) -> Result<Value, JsError> {
+    fn delete_property_key_rooted(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: Value,
+    ) -> Result<Value, JsError> {
         if self.is_host_private_symbol(key)
             && matches!(self.heap.get(target), Some(Cell::Proxy { .. }))
         {
@@ -50,7 +57,9 @@ impl Vm {
             if handler.is_null() {
                 return Err(self.type_error(p, "cannot access a revoked proxy".into()));
             }
-            return self.with_call_roots([proxy_target, handler], |vm| vm.delete_proxy_rooted(p, proxy_target, handler, key));
+            return self.with_call_roots([proxy_target, handler], |vm| {
+                vm.delete_proxy_rooted(p, proxy_target, handler, key)
+            });
         }
         if self.is_wasm_gc_object(target) {
             return Err(self.wasm_gc_opaque_error(p));
@@ -67,7 +76,9 @@ impl Vm {
                         .is_some()
                 })
         else {
-            return Ok(Value::boolean(self.string_wrapper_index(target, property_key).is_none()));
+            return Ok(Value::boolean(
+                self.string_wrapper_index(target, property_key).is_none(),
+            ));
         };
         if !self
             .property_attributes(target, property_key)
@@ -82,16 +93,20 @@ impl Vm {
 
     /// The `deleteProperty` of the proxy `target` with its handler and `key`, rooted: the trap is
     /// called (or the target asked), and a `true` answer must agree with the target.
-    fn delete_proxy_rooted(&mut self, p: &ResidualProgram, target: Value, handler: Value, key: Value) -> Result<Value, JsError> {
+    fn delete_proxy_rooted(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        handler: Value,
+        key: Value,
+    ) -> Result<Value, JsError> {
         let trap_atom = self.trap_atom(ProxyTrap::DeleteProperty);
         let trap = self.get_property(p, handler, trap_atom)?;
         if trap.is_null() || trap.is_undefined() {
             return self.delete_property_key(p, target, key);
         }
         if !self.is_function(trap) {
-            return Err(
-                self.type_error(p, "proxy deleteProperty trap is not callable".into())
-            );
+            return Err(self.type_error(p, "proxy deleteProperty trap is not callable".into()));
         }
         let result = self.call_value(p, trap, handler, &[target, key])?;
         if !self.truthy(result) {
@@ -136,8 +151,11 @@ impl Vm {
         let atom = self.intern_js_atom(&key);
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
         self.materialize_watched_lazy_member(p, target, PropertyKey::string(atom))?;
-        if key.host_string() == "length" && self.heap.array(target).is_some()
-            && !self.object_data(target).is_some_and(Object::is_arguments_object)
+        if key.host_string() == "length"
+            && self.heap.array(target).is_some()
+            && !self
+                .object_data(target)
+                .is_some_and(Object::is_arguments_object)
         {
             return Ok(ControlFlow::Break(Value::FALSE));
         }
@@ -197,7 +215,11 @@ impl Vm {
     }
 
     pub(in crate::vm) fn delete_reference_property_mode(
-        &mut self, p: &ResidualProgram, base: Value, key: Value, strict: bool,
+        &mut self,
+        p: &ResidualProgram,
+        base: Value,
+        key: Value,
+        strict: bool,
     ) -> Result<Value, JsError> {
         let result = self.delete_reference_property(p, base, key)?;
         if strict && !self.truthy(result) {

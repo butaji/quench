@@ -7,7 +7,8 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
     let program = Engine::specialize(
         "function make(n) { return function read() { return n; }; } globalThis.kept = make(7);",
         "callee-proof-lifetime.js",
-    ).unwrap();
+    )
+    .unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
     let atom = vm.lookup_atom("kept").unwrap();
@@ -15,16 +16,32 @@ fn in_loop_callee_bindings_retire_at_collection_and_heap_reset() {
         let callee = vm.own_property(vm.realm.globals, atom).unwrap();
         let target = vm.in_loop_call_target(&program, callee).unwrap();
         assert!(vm.call_targets.iter().any(|entry| entry.callee == callee));
-        assert_eq!(vm.call_value(&program, callee, Value::UNDEFINED, &[]).unwrap(), Value::number(7.0));
+        assert_eq!(
+            vm.call_value(&program, callee, Value::UNDEFINED, &[])
+                .unwrap(),
+            Value::number(7.0)
+        );
         vm.collect_slow(&program, full);
-        assert!(vm.call_targets.iter().all(|entry| entry.callee.is_undefined()));
+        assert!(
+            vm.call_targets
+                .iter()
+                .all(|entry| entry.callee.is_undefined())
+        );
         let callee = vm.own_property(vm.realm.globals, atom).unwrap();
         let rebound = vm.in_loop_call_target(&program, callee).unwrap();
         assert_eq!((rebound.0, rebound.1), (target.0, target.1));
-        assert_eq!(vm.call_value(&program, callee, Value::UNDEFINED, &[]).unwrap(), Value::number(7.0));
+        assert_eq!(
+            vm.call_value(&program, callee, Value::UNDEFINED, &[])
+                .unwrap(),
+            Value::number(7.0)
+        );
     }
     vm.initialize(&program).unwrap();
-    assert!(vm.call_targets.iter().all(|entry| entry.callee.is_undefined()));
+    assert!(
+        vm.call_targets
+            .iter()
+            .all(|entry| entry.callee.is_undefined())
+    );
 }
 
 #[test]
@@ -40,15 +57,26 @@ fn retired_callee_bindings_do_not_survive_function_record_reuse() {
     let second = vm.lookup_atom("second").unwrap();
     let first = vm.own_property(vm.realm.globals, first).unwrap();
     let second = vm.own_property(vm.realm.globals, second).unwrap();
-    let orphan = vm.heap.alloc_function(vm.heap.function(first).unwrap().clone());
+    let orphan = vm
+        .heap
+        .alloc_function(vm.heap.function(first).unwrap().clone());
     let old = vm.in_loop_call_target(&program, orphan).unwrap();
     vm.collect_now(&program);
     assert!(!vm.heap.is_live(orphan), "the binding must remain weak");
-    let replacement = vm.heap.alloc_function(vm.heap.function(second).unwrap().clone());
+    let replacement = vm
+        .heap
+        .alloc_function(vm.heap.function(second).unwrap().clone());
     assert_eq!(replacement, orphan, "the swept function locator is reused");
     let new = vm.in_loop_call_target(&program, replacement).unwrap();
-    assert_ne!(new.1, old.1, "the reused locator must resolve its new function");
-    assert_eq!(vm.call_value(&program, replacement, Value::UNDEFINED, &[]).unwrap(), Value::number(9.0));
+    assert_ne!(
+        new.1, old.1,
+        "the reused locator must resolve its new function"
+    );
+    assert_eq!(
+        vm.call_value(&program, replacement, Value::UNDEFINED, &[])
+            .unwrap(),
+        Value::number(9.0)
+    );
 }
 
 #[test]
@@ -82,10 +110,18 @@ fn strict_assignment_retains_unresolvable_references_through_rhs_effects() {
       for (let index = 0; index < 40; index++) exercise();
     "#;
     for program in [
-        Engine::compile(crate::ExecutionRequest { source, name: "captured-unresolvable.js", kind: crate::SourceKind::Script }).unwrap(),
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "captured-unresolvable.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
         Engine::specialize(source, "captured-unresolvable.js").unwrap(),
     ] {
-        for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+        for mode in [
+            crate::ExecutionMode::Interpreted,
+            crate::ExecutionMode::Compiled,
+        ] {
             let mut vm = Vm::new(TestHost::default());
             vm.set_execution_mode(mode);
             vm.execute(&program).unwrap();
@@ -108,10 +144,18 @@ fn shorthand_assignment_captures_with_binding_without_reading_its_value() {
       for (let index = 0; index < 40; index++) exercise();
     "#;
     for program in [
-        Engine::compile(crate::ExecutionRequest { source, name: "captured-shorthand.js", kind: crate::SourceKind::Script }).unwrap(),
+        Engine::compile(crate::ExecutionRequest {
+            source,
+            name: "captured-shorthand.js",
+            kind: crate::SourceKind::Script,
+        })
+        .unwrap(),
         Engine::specialize(source, "captured-shorthand.js").unwrap(),
     ] {
-        for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+        for mode in [
+            crate::ExecutionMode::Interpreted,
+            crate::ExecutionMode::Compiled,
+        ] {
             let mut vm = Vm::new(TestHost::default());
             vm.set_execution_mode(mode);
             vm.execute(&program).unwrap();
@@ -170,7 +214,10 @@ fn environment_window_calls_start_locals_undefined_and_keep_captures() {
            for (var i = 0; i < 4; i++) out.push(make(i, 10));\n\
            return out.join(',');\n\
          })();";
-    assert_eq!(global_text(source, "result"), "true/10/kept,true/11/kept,true/12/kept,true/13/kept");
+    assert_eq!(
+        global_text(source, "result"),
+        "true/10/kept,true/11/kept,true/12/kept,true/13/kept"
+    );
 }
 
 #[test]
@@ -222,7 +269,11 @@ new Negative().read()();
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
         let program = compile(source, "private-lexical-bindings.js").unwrap();
         Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!("quench-private-lexical-{}-{}", std::process::id(), program.specialized));
+        let path = std::env::temp_dir().join(format!(
+            "quench-private-lexical-{}-{}",
+            std::process::id(),
+            program.specialized
+        ));
         program.write_binary(&path).unwrap();
         let decoded = crate::ResidualProgram::read_binary(&path).unwrap();
         Vm::new(TestHost::default()).execute(&decoded).unwrap();

@@ -7,11 +7,18 @@ use crate::typed_ir::{Representation, Type};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Key {
     Global(u32),
-    Slot { owner: u32, slot: u16 },
+    Slot {
+        owner: u32,
+        slot: u16,
+    },
     /// The named property `atom` of any object: every store of that name, wherever it lands.
     Member(u32),
     /// A method `atom` stored on class `class`'s static object (`instance: false`) or its prototype.
-    MemberOn { class: u32, instance: bool, atom: u32 },
+    MemberOn {
+        class: u32,
+        instance: bool,
+        atom: u32,
+    },
     /// The value function `0` returns: every return it makes (`types`).
     Return(u32),
     /// The elements of the arrays field `0` holds: every indexed store through a read of that field (`types`).
@@ -34,7 +41,12 @@ pub(super) enum Origin {
     Instance(u32),
     /// A method `atom` read on class `function`'s static object (`instance: false`) or prototype;
     /// `guess` where the class is the type solve's (`Class::One { proven: false }`), not a `new`'s.
-    MemberOn { class: u32, instance: bool, atom: u32, guess: bool },
+    MemberOn {
+        class: u32,
+        instance: bool,
+        atom: u32,
+        guess: bool,
+    },
 }
 
 /// The class an object value was constructed by (`new`): a flat lattice joined with the value's type.
@@ -53,7 +65,16 @@ impl Class {
     pub(super) fn join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Never, other) | (other, Self::Never) => other,
-            (Self::One { class, proven }, Self::One { class: other, proven: also }) if class == other => Self::One { class, proven: proven && also },
+            (
+                Self::One { class, proven },
+                Self::One {
+                    class: other,
+                    proven: also,
+                },
+            ) if class == other => Self::One {
+                class,
+                proven: proven && also,
+            },
             _ => Self::Many,
         }
     }
@@ -61,13 +82,20 @@ impl Class {
     /// The class of a value of type `ty` the analysis knows no construction of: none for a nullish value
     /// (or none yet), any otherwise.
     pub(super) fn of_type(ty: Type) -> Self {
-        if ty.is_subtype(Type::NULLISH) { Self::Never } else { Self::Many }
+        if ty.is_subtype(Type::NULLISH) {
+            Self::Never
+        } else {
+            Self::Many
+        }
     }
 
     /// The class as read back from where the solve stored it: a guess.
     pub(super) fn guessed(self) -> Self {
         match self {
-            Self::One { class, .. } => Self::One { class, proven: false },
+            Self::One { class, .. } => Self::One {
+                class,
+                proven: false,
+            },
             other => other,
         }
     }
@@ -93,21 +121,36 @@ pub(super) struct Fact {
 
 impl Fact {
     /// Any value, from nowhere the census follows.
-    pub(super) const UNKNOWN: Self = Self { ty: Type::ANY, origin: None, class: Class::Many };
+    pub(super) const UNKNOWN: Self = Self {
+        ty: Type::ANY,
+        origin: None,
+        class: Class::Many,
+    };
 
     /// A value of type `ty`.
     pub(super) fn of(ty: Type) -> Self {
-        Self { ty, origin: None, class: Class::of_type(ty) }
+        Self {
+            ty,
+            origin: None,
+            class: Class::of_type(ty),
+        }
     }
 
     /// A value of type `ty` holding objects of class `class` (`Class`).
     pub(super) fn of_class(ty: Type, class: Class) -> Self {
-        Self { class, ..Self::of(ty) }
+        Self {
+            class,
+            ..Self::of(ty)
+        }
     }
 
     /// Any value, read from `origin`.
     pub(super) const fn from(origin: Origin) -> Self {
-        Self { ty: Type::ANY, origin: Some(origin), class: Class::Many }
+        Self {
+            ty: Type::ANY,
+            origin: Some(origin),
+            class: Class::Many,
+        }
     }
 
     /// The closure of function `function`.
@@ -122,19 +165,35 @@ impl Fact {
 
     /// An instance of class `class` (`new`): a direct object.
     pub(super) const fn instance(class: u32) -> Self {
-        Self { ty: Type::DIRECT_OBJECT_FAMILY, origin: Some(Origin::Instance(class)), class: Class::One { class, proven: true } }
+        Self {
+            ty: Type::DIRECT_OBJECT_FAMILY,
+            origin: Some(Origin::Instance(class)),
+            class: Class::One {
+                class,
+                proven: true,
+            },
+        }
     }
 
     /// The value of field `atom` read off some object, of type `ty` holding objects of `class`
     /// (`types::Types::field`, `types::Types::class`).
     pub(super) fn member(atom: u32, ty: Type, class: Class) -> Self {
-        Self { ty, origin: Some(Origin::Member(atom)), class }
+        Self {
+            ty,
+            origin: Some(Origin::Member(atom)),
+            class,
+        }
     }
 
     /// The method `atom` read on class `class`'s static object (`instance: false`) or prototype,
     /// a guess where the class is the solve's (`Origin::MemberOn::guess`).
     pub(super) const fn member_on(class: u32, instance: bool, atom: u32, guess: bool) -> Self {
-        Self::from(Origin::MemberOn { class, instance, atom, guess })
+        Self::from(Origin::MemberOn {
+            class,
+            instance,
+            atom,
+            guess,
+        })
     }
 
     /// The class object `self` is: a closure's constructor (`instance: false`), or a prototype or
@@ -144,7 +203,9 @@ impl Fact {
             return Some((class, false, false));
         }
         match self.origin {
-            Some(Origin::Prototype(PrototypeBase::Closure(class)) | Origin::Instance(class)) => Some((class, true, false)),
+            Some(Origin::Prototype(PrototypeBase::Closure(class)) | Origin::Instance(class)) => {
+                Some((class, true, false))
+            }
             _ => match self.class {
                 Class::One { class, proven } => Some((class, true, !proven)),
                 _ => None,
@@ -166,16 +227,30 @@ impl Fact {
 
     /// The fact both describe: the join of their types, from the origin both share.
     pub(super) fn join(self, other: Self) -> Self {
-        Self { ty: self.ty.join(other.ty), origin: if self.origin == other.origin { self.origin } else { None }, class: self.class.join(other.class) }
+        Self {
+            ty: self.ty.join(other.ty),
+            origin: if self.origin == other.origin {
+                self.origin
+            } else {
+                None
+            },
+            class: self.class.join(other.class),
+        }
     }
 
     /// The fact of the Number `value`: an int32 unless it is not one, or is `-0`.
     pub(super) fn number(value: f64) -> Self {
-        Self::of(if crate::value::exact_int32(value).is_some() { Type::INT32 } else { Type::NUMBER })
+        Self::of(if crate::value::exact_int32(value).is_some() {
+            Type::INT32
+        } else {
+            Type::NUMBER
+        })
     }
 
     /// The representation a register holding this fact at every point has.
     pub(super) fn representation(self) -> Option<Representation> {
-        [Representation::Int32, Representation::Float64].into_iter().find(|representation| representation.accepts(self.ty))
+        [Representation::Int32, Representation::Float64]
+            .into_iter()
+            .find(|representation| representation.accepts(self.ty))
     }
 }

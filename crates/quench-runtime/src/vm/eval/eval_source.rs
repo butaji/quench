@@ -25,10 +25,20 @@ impl SharedText {
 /// `value`), may keep of that string's storage instead of its own copy.
 pub(super) fn shared_text(value: Value, source: &JsString, text: &str) -> Option<SharedText> {
     if let Some(rope) = crate::bytecode::RopeText::of(source) {
-        return (source.len() == text.len()).then_some(SharedText { value, rope: Some(rope), ascii: None });
+        return (source.len() == text.len()).then_some(SharedText {
+            value,
+            rope: Some(rope),
+            ascii: None,
+        });
     }
-    let ascii = source.existing_flat().and_then(crate::vm::wtf16::FlatUnits::shared_ascii)?;
-    (ascii.1.len() == text.len()).then(|| SharedText { value, rope: None, ascii: Some((ascii.0.clone(), ascii.1)) })
+    let ascii = source
+        .existing_flat()
+        .and_then(crate::vm::wtf16::FlatUnits::shared_ascii)?;
+    (ascii.1.len() == text.len()).then(|| SharedText {
+        value,
+        rope: None,
+        ascii: Some((ascii.0.clone(), ascii.1)),
+    })
 }
 
 /// Longest compiler wrapper around an eval's text (a method eval's strict directive and
@@ -37,9 +47,15 @@ const WRAPPER_BYTES: usize = 64;
 
 /// Where `body` sits in `text`, a compiler wrapper of at most `WRAPPER_BYTES` around it.
 fn wrapped_offset(text: &str, body: &str) -> Option<usize> {
-    let extra = text.len().checked_sub(body.len()).filter(|extra| *extra <= WRAPPER_BYTES)?;
+    let extra = text
+        .len()
+        .checked_sub(body.len())
+        .filter(|extra| *extra <= WRAPPER_BYTES)?;
     let head = &body.as_bytes()[..body.len().min(WRAPPER_BYTES)];
-    (0..=extra).find(|&start| text.as_bytes()[start..].starts_with(head) && text.get(start..start + body.len()) == Some(body))
+    (0..=extra).find(|&start| {
+        text.as_bytes()[start..].starts_with(head)
+            && text.get(start..start + body.len()) == Some(body)
+    })
 }
 
 impl Vm {
@@ -50,8 +66,16 @@ impl Vm {
     /// text (a rope by length: comparing would make it flat); a program that compiled the text
     /// inside a wrapper (an eval in a method) keeps its own text, and the string, with the
     /// eval caches' copies of it in `key` and `cached`, views the text inside it instead.
-    pub(super) fn keep_eval_text(&mut self, residual: &mut ResidualProgram, shared: Option<SharedText>, key: Option<&mut DirectEvalKey>, cached: Option<&mut EvalSource>) {
-        let (Some(shared), Some(source)) = (shared, residual.source.as_mut()) else { return };
+    pub(super) fn keep_eval_text(
+        &mut self,
+        residual: &mut ResidualProgram,
+        shared: Option<SharedText>,
+        key: Option<&mut DirectEvalKey>,
+        cached: Option<&mut EvalSource>,
+    ) {
+        let (Some(shared), Some(source)) = (shared, residual.source.as_mut()) else {
+            return;
+        };
         if source.base != 0 {
             return;
         }
@@ -61,16 +85,28 @@ impl Vm {
             }
             return;
         }
-        let Some((storage, range)) = shared.ascii else { return };
+        let Some((storage, range)) = shared.ascii else {
+            return;
+        };
         if *source.text == *storage {
             source.text = crate::bytecode::SourceText::Local(storage);
             return;
         }
-        let crate::bytecode::SourceText::Local(own) = &source.text else { return };
-        let Some(start) = (range == (0..storage.len())).then(|| wrapped_offset(own, &storage)).flatten() else { return };
+        let crate::bytecode::SourceText::Local(own) = &source.text else {
+            return;
+        };
+        let Some(start) = (range == (0..storage.len()))
+            .then(|| wrapped_offset(own, &storage))
+            .flatten()
+        else {
+            return;
+        };
         let view = JsString::from_shared_text(own).substring(start..start + storage.len());
         if self.heap.share_string_storage(shared.value, view.clone()) {
-            key.into_iter().map(|key| &mut key.source).chain(cached).for_each(|source| source.text = view.clone());
+            key.into_iter()
+                .map(|key| &mut key.source)
+                .chain(cached)
+                .for_each(|source| source.text = view.clone());
         }
     }
 }
@@ -79,7 +115,10 @@ impl Vm {
 /// tagged templates, whose site identities are per evaluation.
 pub(super) fn is_cacheable(residual: &ResidualProgram, source: &str) -> bool {
     residual.functions.first().is_some_and(|root| !root.strict)
-        && residual.replay.as_ref().map_or_else(|| !crate::Engine::eval_has_tagged_template(source), |replay| replay.template_sites == 0)
+        && residual.replay.as_ref().map_or_else(
+            || !crate::Engine::eval_has_tagged_template(source),
+            |replay| replay.template_sites == 0,
+        )
 }
 
 /// Whether the compiled strict eval's code may serve a later strict eval of the same text, as
@@ -108,10 +147,17 @@ pub(in crate::vm) struct EvalCaller {
 impl Vm {
     /// The caller facts of the eval of `source`; a direct eval of a cached text also gets its
     /// cache key.
-    pub(super) fn eval_caller_facts(&mut self, p: &ResidualProgram, source: &str, strict: bool, text: Option<&EvalSource>) -> Result<CallerFacts, JsError> {
+    pub(super) fn eval_caller_facts(
+        &mut self,
+        p: &ResidualProgram,
+        source: &str,
+        strict: bool,
+        text: Option<&EvalSource>,
+    ) -> Result<CallerFacts, JsError> {
         let context = self.direct_eval_context(p).unwrap_or_default();
         let private_names = if self.direct_eval {
-            self.direct_eval_private_names(p).map_or_else(Vec::new, |(_, names)| names)
+            self.direct_eval_private_names(p)
+                .map_or_else(Vec::new, |(_, names)| names)
         } else {
             Vec::new()
         };
@@ -119,7 +165,8 @@ impl Vm {
         // direct eval cache), whatever class evaluation made the caller: its sites may meet
         // more than one home, so the names it sees are shared (`PrivateClasses::share`).
         self.share_eval_private_names(&private_names);
-        let caller_has_global_variables = self.eval_caller().is_none() || self.running_global_code();
+        let caller_has_global_variables =
+            self.eval_caller().is_none() || self.running_global_code();
         // Annex B only concerns function declarations, which the text then names.
         let annex_b_forbidden_names = if source.contains("function") {
             self.annex_b_forbidden_names(caller_has_global_variables)
@@ -137,12 +184,23 @@ impl Vm {
             }),
             None => None,
         };
-        Ok(CallerFacts { context, private_names, annex_b_forbidden_names, key })
+        Ok(CallerFacts {
+            context,
+            private_names,
+            annex_b_forbidden_names,
+            key,
+        })
     }
 
     /// The caller identity the eval's program is installed with.
-    pub(super) fn eval_caller_identity(&mut self, p: &ResidualProgram) -> Result<EvalCaller, JsError> {
-        Ok(EvalCaller { origin: self.capture_eval_origin(p)?, script_or_module: self.active_script_or_module(p) })
+    pub(super) fn eval_caller_identity(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Result<EvalCaller, JsError> {
+        Ok(EvalCaller {
+            origin: self.capture_eval_origin(p)?,
+            script_or_module: self.active_script_or_module(p),
+        })
     }
 
     /// The names a direct eval's Annex B function declarations may not bind: the caller's
@@ -154,8 +212,11 @@ impl Vm {
         }
         (0..crate::compile::AtomPrefix::len(self) as Atom)
             .filter(|atom| {
-                (caller_has_global_variables && self.realm.global_lexical_declarations.contains(atom))
-                    || self.direct_eval_binding(*atom).is_some_and(|binding| binding.conflicts_with_var())
+                (caller_has_global_variables
+                    && self.realm.global_lexical_declarations.contains(atom))
+                    || self
+                        .direct_eval_binding(*atom)
+                        .is_some_and(|binding| binding.conflicts_with_var())
             })
             .map(|atom| self.atom_name(atom).to_owned())
             .collect()
@@ -174,7 +235,10 @@ pub(crate) struct EvalSource {
 impl EvalSource {
     /// The source of an eval of the heap string `value`, whose text is `text`.
     pub(super) fn of(heap: &crate::heap::Heap, value: Value, text: &JsString) -> Self {
-        Self { hash: heap.string_hash(value).expect("eval source is a string"), text: text.clone() }
+        Self {
+            hash: heap.string_hash(value).expect("eval source is a string"),
+            text: text.clone(),
+        }
     }
 }
 

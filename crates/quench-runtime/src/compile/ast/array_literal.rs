@@ -15,17 +15,20 @@ impl FunctionCompiler<'_, '_> {
         let constants = value
             .elements
             .iter()
-            .map(|item| {
-                item.as_expression()
-                    .and_then(binding_time::expression)
-            })
+            .map(|item| item.as_expression().and_then(binding_time::expression))
             .collect::<Option<Vec<_>>>();
         if let Some(constants) = constants
             && !constants.is_empty()
             && constants.len() <= u16::MAX as usize
         {
             let start = self.owner.constant_run(constants);
-            self.emit(Op::MakeConstArray, dst, value.elements.len() as u16, 0, start);
+            self.emit(
+                Op::MakeConstArray,
+                dst,
+                value.elements.len() as u16,
+                0,
+                start,
+            );
             return dst;
         }
         if self.short_array_literal(dst, value) {
@@ -65,11 +68,18 @@ impl FunctionCompiler<'_, '_> {
     /// A value read from a register that a later element could assign is copied first; the
     /// last element's is read as it stands.
     /// `None` for a literal with holes or past the window, which define as they go.
-    fn literal_element_values(&mut self, value: &ArrayExpression<'_>) -> Option<SmallVec<[Register; ARRAY_LITERAL_WINDOW]>> {
+    fn literal_element_values(
+        &mut self,
+        value: &ArrayExpression<'_>,
+    ) -> Option<SmallVec<[Register; ARRAY_LITERAL_WINDOW]>> {
         if value.elements.len() > ARRAY_LITERAL_WINDOW {
             return None;
         }
-        let expressions = value.elements.iter().map(ArrayExpressionElement::as_expression).collect::<Option<SmallVec<[_; ARRAY_LITERAL_WINDOW]>>>()?;
+        let expressions = value
+            .elements
+            .iter()
+            .map(ArrayExpressionElement::as_expression)
+            .collect::<Option<SmallVec<[_; ARRAY_LITERAL_WINDOW]>>>()?;
         let mut values = SmallVec::new();
         let last = expressions.len().saturating_sub(1);
         for (index, expression) in expressions.into_iter().enumerate() {

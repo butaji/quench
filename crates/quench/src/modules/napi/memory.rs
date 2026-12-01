@@ -5,11 +5,11 @@
 //! External buffers are copied into guest-owned storage, and their finalizer runs once the
 //! JavaScript object holding the copy is collected.
 
-use super::abi::{node_api, Finalize};
+use super::abi::{Finalize, node_api};
 use super::errors::throw_range_error;
-use super::lifecycle::{watch, Finalizer};
+use super::lifecycle::{Finalizer, watch};
 use super::objects::intrinsic;
-use super::{api, js_api, out, Context, Env, NapiValue, Status, Thrown};
+use super::{Context, Env, NapiValue, Status, Thrown, api, js_api, out};
 use quench_runtime::{BufferStorage, BuiltinBrand, RootId};
 use std::ffi::c_void;
 

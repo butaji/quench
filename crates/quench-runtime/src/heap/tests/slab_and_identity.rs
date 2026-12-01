@@ -90,5 +90,8 @@ fn unfilled_object_records_only_the_values_that_fill_it() {
     heap.fill_new_object_slot(object, 0, Value::NULL);
     assert_eq!(heap.slot_type(1, 0), Type::immediate(Value::NULL));
     assert_eq!(heap.unrepresented_slots(), 0);
-    assert_eq!(heap.property_get(heap.object(object).unwrap(), 0), Some(Value::NULL));
+    assert_eq!(
+        heap.property_get(heap.object(object).unwrap(), 0),
+        Some(Value::NULL)
+    );
 }

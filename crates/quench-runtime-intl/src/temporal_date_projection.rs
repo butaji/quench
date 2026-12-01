@@ -1,21 +1,21 @@
+use crate::intl_prelude::*;
 use crate::temporal_date::{
     ISO_MONTH_CODE_DIGITS, checked_iso_date, iso_days_in_month, iso_days_in_year, iso_is_leap_year,
 };
-use crate::intl_prelude::*;
 
 use crate::temporal_date_parse::DEFAULT_REFERENCE_ISO_YEAR;
 
 mod conversions;
 mod parse;
-mod to_string;
 mod plain_month_day;
 mod plain_year_month;
+mod to_string;
+pub(super) use conversions::{to_plain_month_day, to_plain_year_month, to_zoned_date_time};
+use parse::*;
 use plain_month_day::TemporalPlainMonthDayVm;
 use plain_year_month::TemporalPlainYearMonthVm;
 use plain_year_month::from::TemporalPlainYearMonthFromVm;
-pub(super) use conversions::{to_plain_month_day, to_plain_year_month, to_zoned_date_time};
 pub(super) use to_string::native;
-use parse::*;
 const DEFAULT_REFERENCE_ISO_DAY: u32 = 1;
 const MIN_SUPPORTED_ISO_MONTH: i32 = 4;
 const MAX_SUPPORTED_ISO_MONTH: i32 = 9;
@@ -278,14 +278,12 @@ impl Vm {
                 calendar,
                 reference_iso_year,
                 ..
-            }) if is_plain_month_day_native(native) => {
-                Some(self.temporal_plain_month_day_native(
-                    p,
-                    native,
-                    args,
-                    (*month, *day, calendar.to_string(), *reference_iso_year),
-                ))
-            }
+            }) if is_plain_month_day_native(native) => Some(self.temporal_plain_month_day_native(
+                p,
+                native,
+                args,
+                (*month, *day, calendar.to_string(), *reference_iso_year),
+            )),
             Some(Cell::TemporalPlainYearMonth {
                 year,
                 month,
@@ -334,7 +332,11 @@ impl Vm {
         right: Value,
         native: Native,
     ) -> Result<Value, JsError> {
-        let ordering = match (native, self.heap_reads().get(left), self.heap_reads().get(right)) {
+        let ordering = match (
+            native,
+            self.heap_reads().get(left),
+            self.heap_reads().get(right),
+        ) {
             (
                 Native::TemporalPlainMonthDayCompare,
                 Some(Cell::TemporalPlainMonthDay {
@@ -423,7 +425,7 @@ impl Vm {
     ) -> Result<String, JsError> {
         match self.heap_reads().get(value) {
             None if value.is_undefined() => Ok("iso8601".into()),
-            _ if self.heap_reads().is_string(value)  => {
+            _ if self.heap_reads().is_string(value) => {
                 let text = self.to_string(p, value)?;
                 temporal_date_parse::calendar_identifier_from_string(&text)
                     .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))

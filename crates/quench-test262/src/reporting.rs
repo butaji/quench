@@ -1,16 +1,31 @@
 //! Durable outcome views and comparisons; case outcomes are the report authority.
 use crate::ratchet::RATCHET_ENGINE;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub fn variant_report_path(root: &std::path::Path, path: &std::path::Path) -> Option<std::path::PathBuf> {
+pub fn variant_report_path(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Option<std::path::PathBuf> {
     let directory = std::env::var_os("TEST262_CASE_REPORT_DIR")?;
-    Some(std::path::PathBuf::from(directory).join(crate::ratchet::relative_test_path(path, &root.join("test"))).with_extension("json"))
+    Some(
+        std::path::PathBuf::from(directory)
+            .join(crate::ratchet::relative_test_path(path, &root.join("test")))
+            .with_extension("json"),
+    )
 }
 
-pub fn write_variant_report(root: &std::path::Path, path: &std::path::Path, outcomes: &[crate::VariantOutcome]) -> Result<(), String> {
-    let Some(report) = variant_report_path(root, path) else { return Ok(()); };
-    if let Some(parent) = report.parent() { std::fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
+pub fn write_variant_report(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    outcomes: &[crate::VariantOutcome],
+) -> Result<(), String> {
+    let Some(report) = variant_report_path(root, path) else {
+        return Ok(());
+    };
+    if let Some(parent) = report.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
     let variants: Vec<_> = outcomes.iter().map(|record| {
         let (outcome, reason) = match &record.outcome {
             crate::TestOutcome::Pass => ("pass", None),
@@ -23,7 +38,11 @@ pub fn write_variant_report(root: &std::path::Path, path: &std::path::Path, outc
             "dynamic_source":record.compilation.as_ref().map(|compilation| compilation.dynamic_source),
             "native_rejections":record.compilation.as_ref().map(|compilation| compilation.rejections)})
     }).collect();
-    std::fs::write(report, serde_json::to_vec(&variants).map_err(|error| error.to_string())?).map_err(|error| error.to_string())
+    std::fs::write(
+        report,
+        serde_json::to_vec(&variants).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub fn normalize_failure(reason: &str) -> String {
@@ -232,7 +251,9 @@ mod tests {
     #[test]
     fn clusters_message_without_debug_heap_identity() {
         for value in [17, 92] {
-            let reason = format!("JsError {{ text: \"Expected SameValue(«{value}», «false») at 'fixture-{value}.js'\", thrown: Some(heap({value})) }}");
+            let reason = format!(
+                "JsError {{ text: \"Expected SameValue(«{value}», «false») at 'fixture-{value}.js'\", thrown: Some(heap({value})) }}"
+            );
             assert_eq!(
                 normalize_failure(&reason),
                 "Expected SameValue(«…», «…») at '…'"
@@ -274,9 +295,11 @@ mod tests {
         // A lost failure used to disappear from the pass-set-only comparison.
         assert!(compare_reports(&with_failure, &before).is_err());
         assert!(compare_reports(&before, &with_failure).is_err());
-        assert!(compare_reports(&with_failure, &with_failure)
-            .unwrap()
-            .is_empty());
+        assert!(
+            compare_reports(&with_failure, &with_failure)
+                .unwrap()
+                .is_empty()
+        );
         let mut wrong_count = before.clone();
         wrong_count["passed"] = json!(1);
         assert!(compare_reports(&before, &wrong_count).is_err());

@@ -2,7 +2,7 @@
 //! response into the values Node's `cares_wrap` hands to JavaScript (src/cares_wrap.cc
 //! over c-ares 1.34's legacy reply parsers).
 
-use super::wire::{RecordData, RecordType, Response, Soa, CLASS_IN};
+use super::wire::{CLASS_IN, RecordData, RecordType, Response, Soa};
 use crate::modules::buffer_codec::latin1_text;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -40,29 +40,97 @@ pub(crate) enum Status {
 
 /// Per status, in code order: Node's error code (`ToErrorCodeString`) and `ares_strerror`.
 const STATUSES: [(Status, Option<&str>, &str); 26] = [
-    (Status::NoData, Some("ENODATA"), "DNS server returned answer with no data"),
-    (Status::FormErr, Some("EFORMERR"), "DNS server claims query was misformatted"),
-    (Status::ServFail, Some("ESERVFAIL"), "DNS server returned general failure"),
+    (
+        Status::NoData,
+        Some("ENODATA"),
+        "DNS server returned answer with no data",
+    ),
+    (
+        Status::FormErr,
+        Some("EFORMERR"),
+        "DNS server claims query was misformatted",
+    ),
+    (
+        Status::ServFail,
+        Some("ESERVFAIL"),
+        "DNS server returned general failure",
+    ),
     (Status::NotFound, Some("ENOTFOUND"), "Domain name not found"),
-    (Status::NotImp, Some("ENOTIMP"), "DNS server does not implement requested operation"),
-    (Status::Refused, Some("EREFUSED"), "DNS server refused query"),
-    (Status::BadQuery, Some("EBADQUERY"), "Misformatted DNS query"),
-    (Status::BadName, Some("EBADNAME"), "Misformatted domain name"),
-    (Status::BadFamily, Some("EBADFAMILY"), "Unsupported address family"),
+    (
+        Status::NotImp,
+        Some("ENOTIMP"),
+        "DNS server does not implement requested operation",
+    ),
+    (
+        Status::Refused,
+        Some("EREFUSED"),
+        "DNS server refused query",
+    ),
+    (
+        Status::BadQuery,
+        Some("EBADQUERY"),
+        "Misformatted DNS query",
+    ),
+    (
+        Status::BadName,
+        Some("EBADNAME"),
+        "Misformatted domain name",
+    ),
+    (
+        Status::BadFamily,
+        Some("EBADFAMILY"),
+        "Unsupported address family",
+    ),
     (Status::BadResp, Some("EBADRESP"), "Misformatted DNS reply"),
-    (Status::ConnRefused, Some("ECONNREFUSED"), "Could not contact DNS servers"),
-    (Status::Timeout, Some("ETIMEOUT"), "Timeout while contacting DNS servers"),
+    (
+        Status::ConnRefused,
+        Some("ECONNREFUSED"),
+        "Could not contact DNS servers",
+    ),
+    (
+        Status::Timeout,
+        Some("ETIMEOUT"),
+        "Timeout while contacting DNS servers",
+    ),
     (Status::Eof, Some("EOF"), "End of file"),
     (Status::File, Some("EFILE"), "Error reading file"),
     (Status::NoMem, Some("ENOMEM"), "Out of memory"),
-    (Status::Destruction, Some("EDESTRUCTION"), "Channel is being destroyed"),
+    (
+        Status::Destruction,
+        Some("EDESTRUCTION"),
+        "Channel is being destroyed",
+    ),
     (Status::BadStr, Some("EBADSTR"), "Misformatted string"),
-    (Status::BadFlags, Some("EBADFLAGS"), "Illegal flags specified"),
-    (Status::NoName, Some("ENONAME"), "Given hostname is not numeric"),
-    (Status::BadHints, Some("EBADHINTS"), "Illegal hints flags specified"),
-    (Status::NotInitialized, Some("ENOTINITIALIZED"), "c-ares library initialization not yet performed"),
-    (Status::LoadIphlpapi, Some("ELOADIPHLPAPI"), "Error loading iphlpapi.dll"),
-    (Status::AddrGetNetworkParams, Some("EADDRGETNETWORKPARAMS"), "Could not find GetNetworkParams function"),
+    (
+        Status::BadFlags,
+        Some("EBADFLAGS"),
+        "Illegal flags specified",
+    ),
+    (
+        Status::NoName,
+        Some("ENONAME"),
+        "Given hostname is not numeric",
+    ),
+    (
+        Status::BadHints,
+        Some("EBADHINTS"),
+        "Illegal hints flags specified",
+    ),
+    (
+        Status::NotInitialized,
+        Some("ENOTINITIALIZED"),
+        "c-ares library initialization not yet performed",
+    ),
+    (
+        Status::LoadIphlpapi,
+        Some("ELOADIPHLPAPI"),
+        "Error loading iphlpapi.dll",
+    ),
+    (
+        Status::AddrGetNetworkParams,
+        Some("EADDRGETNETWORKPARAMS"),
+        "Could not find GetNetworkParams function",
+    ),
     (Status::Cancelled, Some("ECANCELLED"), "DNS query cancelled"),
     (Status::Service, None, "Invalid service name or number"),
     (Status::NoServer, None, "No DNS servers were configured"),
@@ -218,7 +286,11 @@ fn property(name: &str, value: Field) -> (String, Field) {
 /// TXT and CAA projections also accept CHAOS-class records.
 const CLASS_CHAOS: u16 = 3;
 
-fn records_in(response: &Response, kind: RecordType, chaos: bool) -> impl Iterator<Item = &RecordData> {
+fn records_in(
+    response: &Response,
+    kind: RecordType,
+    chaos: bool,
+) -> impl Iterator<Item = &RecordData> {
     response.answers.iter().filter_map(move |record| {
         let class_ok = record.class == CLASS_IN || (chaos && record.class == CLASS_CHAOS);
         (class_ok && record.kind == Some(kind)).then_some(&record.data)
@@ -246,7 +318,11 @@ fn host(response: &Response, family: Family) -> Result<Host, Status> {
     let mut cname_ttl = u32::MAX;
     let mut nodes = Vec::new();
     let mut any = false;
-    for record in response.answers.iter().filter(|record| record.class == CLASS_IN) {
+    for record in response
+        .answers
+        .iter()
+        .filter(|record| record.class == CLASS_IN)
+    {
         match &record.data {
             RecordData::Name(target) if record.kind == Some(RecordType::Cname) => {
                 name.clone_from(target);
@@ -263,7 +339,10 @@ fn host(response: &Response, family: Family) -> Result<Host, Status> {
             RecordData::Aaaa(octets) => {
                 any = true;
                 if family == Family::V6 {
-                    nodes.push((super::system::ipv6_text(Ipv6Addr::from(*octets)), record.ttl));
+                    nodes.push((
+                        super::system::ipv6_text(Ipv6Addr::from(*octets)),
+                        record.ttl,
+                    ));
                 }
             }
             _ => {}
@@ -273,8 +352,15 @@ fn host(response: &Response, family: Family) -> Result<Host, Status> {
     if !any || (nodes.is_empty() && !aliased) {
         return Err(Status::NoData);
     }
-    let addresses = nodes.into_iter().map(|(address, ttl)| (address, ttl.min(cname_ttl))).collect();
-    Ok(Host { name: first_target.unwrap_or(name), aliased, addresses })
+    let addresses = nodes
+        .into_iter()
+        .map(|(address, ttl)| (address, ttl.min(cname_ttl)))
+        .collect();
+    Ok(Host {
+        name: first_target.unwrap_or(name),
+        aliased,
+        addresses,
+    })
 }
 
 fn names(response: &Response, kind: RecordType) -> Result<Vec<String>, Status> {
@@ -305,13 +391,18 @@ fn mx(response: &Response, items: &mut Vec<Option<Item>>) {
 
 fn txt(response: &Response, typed: bool, items: &mut Vec<Option<Item>>) {
     for data in records_in(response, RecordType::Txt, true) {
-        let RecordData::Txt(strings) = data else { continue };
+        let RecordData::Txt(strings) = data else {
+            continue;
+        };
         if strings.is_empty() {
             continue;
         }
         let entries = strings.iter().map(|string| latin1_text(string)).collect();
         items.push(Some(if typed {
-            Item::Object(vec![property("entries", Field::Strings(entries)), property("type", text("TXT"))])
+            Item::Object(vec![
+                property("entries", Field::Strings(entries)),
+                property("type", text("TXT")),
+            ])
         } else {
             Item::Strings(entries)
         }));
@@ -320,7 +411,13 @@ fn txt(response: &Response, typed: bool, items: &mut Vec<Option<Item>>) {
 
 fn srv(response: &Response, items: &mut Vec<Option<Item>>) {
     for data in records_in(response, RecordType::Srv, false) {
-        if let RecordData::Srv { priority, weight, port, target } = data {
+        if let RecordData::Srv {
+            priority,
+            weight,
+            port,
+            target,
+        } = data
+        {
             items.push(Some(Item::Object(vec![
                 property("name", text(target.clone())),
                 property("port", number(*port)),
@@ -334,7 +431,15 @@ fn srv(response: &Response, items: &mut Vec<Option<Item>>) {
 
 fn naptr(response: &Response, typed: bool, items: &mut Vec<Option<Item>>) {
     for data in records_in(response, RecordType::Naptr, false) {
-        if let RecordData::Naptr { order, preference, flags, service, regexp, replacement } = data {
+        if let RecordData::Naptr {
+            order,
+            preference,
+            flags,
+            service,
+            regexp,
+            replacement,
+        } = data
+        {
             items.push(Some(Item::Object(vec![
                 property("flags", text(latin1_text(flags))),
                 property("service", text(latin1_text(service))),
@@ -342,7 +447,14 @@ fn naptr(response: &Response, typed: bool, items: &mut Vec<Option<Item>>) {
                 property("replacement", text(replacement.clone())),
                 property("order", number(*order)),
                 property("preference", number(*preference)),
-                property("type", if typed { text("NAPTR") } else { Field::Undefined }),
+                property(
+                    "type",
+                    if typed {
+                        text("NAPTR")
+                    } else {
+                        Field::Undefined
+                    },
+                ),
             ])));
         }
     }
@@ -365,7 +477,15 @@ fn soa_object(soa: &Soa, typed: bool) -> Object {
 fn tlsa(response: &Response, items: &mut Vec<Option<Item>>) {
     let offset = items.len();
     for (index, record) in response.answers.iter().enumerate() {
-        let RecordData::Tlsa { usage, selector, matching, data } = &record.data else { continue };
+        let RecordData::Tlsa {
+            usage,
+            selector,
+            matching,
+            data,
+        } = &record.data
+        else {
+            continue;
+        };
         if data.is_empty() {
             continue;
         }
@@ -394,17 +514,26 @@ fn caa(response: &Response, items: &mut Vec<Option<Item>>) {
 }
 
 fn list(items: Vec<Option<Item>>) -> Reply {
-    Reply { answer: Answer::List(items), ttls: None }
+    Reply {
+        answer: Answer::List(items),
+        ttls: None,
+    }
 }
 
 fn texts(values: impl IntoIterator<Item = String>) -> Vec<Option<Item>> {
-    values.into_iter().map(|value| Some(Item::Text(value))).collect()
+    values
+        .into_iter()
+        .map(|value| Some(Item::Text(value)))
+        .collect()
 }
 
 fn addresses(response: &Response, family: Family) -> Result<Reply, Status> {
     let host = host(response, family)?;
     let (addresses, ttls): (Vec<_>, Vec<_>) = host.addresses.into_iter().unzip();
-    Ok(Reply { answer: Answer::List(texts(addresses)), ttls: Some(ttls) })
+    Ok(Reply {
+        answer: Answer::List(texts(addresses)),
+        ttls: Some(ttls),
+    })
 }
 
 /// Project an answered query; `Err` is the status the query fails with.
@@ -434,7 +563,10 @@ pub(crate) fn project(kind: QueryKind, response: &Response) -> Result<Reply, Sta
         }
         QueryKind::Soa => records_in(response, RecordType::Soa, false)
             .find_map(|data| match data {
-                RecordData::Soa(soa) => Some(Reply { answer: Answer::Object(soa_object(soa, false)), ttls: None }),
+                RecordData::Soa(soa) => Some(Reply {
+                    answer: Answer::Object(soa_object(soa, false)),
+                    ttls: None,
+                }),
                 _ => None,
             })
             .ok_or(Status::BadResp),
@@ -458,10 +590,17 @@ fn any(response: &Response) -> Result<Reply, Status> {
     };
     let mut items: Vec<Option<Item>> = Vec::new();
     let typed = |value: String, kind: &str| {
-        Some(Item::Object(vec![property("value", text(value)), property("type", text(kind))]))
+        Some(Item::Object(vec![
+            property("value", text(value)),
+            property("type", text(kind)),
+        ]))
     };
     let address = |(address, ttl): (String, u32), kind: &str| {
-        Some(Item::Object(vec![property("address", text(address)), property("ttl", number(ttl)), property("type", text(kind))]))
+        Some(Item::Object(vec![
+            property("address", text(address)),
+            property("ttl", number(ttl)),
+            property("type", text(kind)),
+        ]))
     };
     tolerate(host(response, Family::V4).map(|host| {
         if host.aliased {
@@ -471,15 +610,30 @@ fn any(response: &Response) -> Result<Reply, Status> {
         }
     }))?;
     tolerate(host(response, Family::V6).map(|host| {
-        items.extend(host.addresses.into_iter().map(|entry| address(entry, "AAAA")));
+        items.extend(
+            host.addresses
+                .into_iter()
+                .map(|entry| address(entry, "AAAA")),
+        );
     }))?;
     mx(response, &mut items);
-    tolerate(names(response, RecordType::Ns).map(|names| items.extend(names.into_iter().map(|name| typed(name, "NS")))))?;
+    tolerate(
+        names(response, RecordType::Ns)
+            .map(|names| items.extend(names.into_iter().map(|name| typed(name, "NS")))),
+    )?;
     txt(response, true, &mut items);
     srv(response, &mut items);
-    tolerate(names(response, RecordType::Ptr).map(|names| items.extend(names.into_iter().map(|name| typed(name, "PTR")))))?;
+    tolerate(
+        names(response, RecordType::Ptr)
+            .map(|names| items.extend(names.into_iter().map(|name| typed(name, "PTR")))),
+    )?;
     naptr(response, true, &mut items);
-    if let Some(RecordData::Soa(soa)) = response.answers.iter().find(|record| record.kind == Some(RecordType::Soa)).map(|record| &record.data) {
+    if let Some(RecordData::Soa(soa)) = response
+        .answers
+        .iter()
+        .find(|record| record.kind == Some(RecordType::Soa))
+        .map(|record| &record.data)
+    {
         items.push(Some(Item::Object(soa_object(soa, true))));
     }
     tlsa(response, &mut items);

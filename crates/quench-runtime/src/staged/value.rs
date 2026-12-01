@@ -1,8 +1,8 @@
 //! Value-word reads every tier shares: which heap family a value names.
 
+use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::region::Region;
-use super::Stage;
 use crate::value::ValueLayout;
 
 /// The family field is the word's top bits, so a family test is one shift and a compare with
@@ -83,7 +83,8 @@ impl<M: MachineScalar> TagOps for MachineTags<'_, M> {
     }
     #[inline(always)]
     fn shr_imm(&mut self, a: M::Word, shift: u64) -> M::Word {
-        self.0.raw_binary_imm(Binary::ShiftRightUnsigned, a, shift as i64)
+        self.0
+            .raw_binary_imm(Binary::ShiftRightUnsigned, a, shift as i64)
     }
     #[inline(always)]
     fn add_imm(&mut self, a: M::Word, imm: u64) -> M::Word {
@@ -95,7 +96,8 @@ impl<M: MachineScalar> TagOps for MachineTags<'_, M> {
     }
     #[inline(always)]
     fn ugt_imm(&mut self, a: M::Word, imm: u64) -> M::Word {
-        self.0.raw_compare_imm(Relation::UnsignedGreater, a, imm as i64)
+        self.0
+            .raw_compare_imm(Relation::UnsignedGreater, a, imm as i64)
     }
 }
 
@@ -142,20 +144,34 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     let string = is_direct_string(stage, bits);
     let mut object = stage.any(plain, array);
     object = stage.any(object, function);
-    for tag in [ValueLayout::DIRECT_PROMISE_TAG, ValueLayout::DIRECT_ITERATOR_TAG] {
+    for tag in [
+        ValueLayout::DIRECT_PROMISE_TAG,
+        ValueLayout::DIRECT_ITERATOR_TAG,
+    ] {
         let family = family_is(stage, bits, tag);
         object = stage.any(object, family);
     }
     let int = is_int(stage, bits);
     let double = is_double(stage, bits);
     let number = stage.any(int, double);
-    let unflagged = stage.and_imm(bits, !(crate::Value::TRUE.to_bits() ^ crate::Value::FALSE.to_bits()));
+    let unflagged = stage.and_imm(
+        bits,
+        !(crate::Value::TRUE.to_bits() ^ crate::Value::FALSE.to_bits()),
+    );
     let boolean = stage.eq_imm(unflagged, crate::Value::FALSE.to_bits());
     let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
     let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
-    let classes = [(number, language::NUMBER), (boolean, language::BOOLEAN), (null, language::NULL), (undefined, language::UNDEFINED),
-        (object, language::OBJECT), (plain, language::OBJECT_PLAIN), (array, language::ARRAY), (function, language::FUNCTION),
-        (string, language::STRING)];
+    let classes = [
+        (number, language::NUMBER),
+        (boolean, language::BOOLEAN),
+        (null, language::NULL),
+        (undefined, language::UNDEFINED),
+        (object, language::OBJECT),
+        (plain, language::OBJECT_PLAIN),
+        (array, language::ARRAY),
+        (function, language::FUNCTION),
+        (string, language::STRING),
+    ];
     let mut languages = stage.constant(0);
     for (hit, bit) in classes {
         let flag = stage.constant(u64::from(bit));
@@ -169,7 +185,10 @@ pub(crate) fn tag_languages<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 /// Whether `bits` is `true` or `false` (`Value::as_bool`).
 #[inline(always)]
 pub fn is_boolean<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    let (truthy, falsy) = (stage.eq_imm(bits, crate::Value::TRUE.to_bits()), stage.eq_imm(bits, crate::Value::FALSE.to_bits()));
+    let (truthy, falsy) = (
+        stage.eq_imm(bits, crate::Value::TRUE.to_bits()),
+        stage.eq_imm(bits, crate::Value::FALSE.to_bits()),
+    );
     stage.any(truthy, falsy)
 }
 
@@ -271,37 +290,49 @@ pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S:
     // The word's truth state: a heap word is decided by its record's test alone (its record is truthy,
     // else undecided), so the record tests and the immediate and Number ladder below run only in their own
     // arm. The arms compute the same truth as before.
-    let state = stage.choose(heap, #[inline(always)] |stage| {
-        let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
-        let record = stage.any(object, array);
-        let (truthy, undecided) = (stage.constant(TRUTHY), stage.constant(UNDECIDED));
-        stage.select(record, truthy, undecided)
-    }, #[inline(always)] |stage| {
-        // An int32 is decided by its payload alone, so its arm runs no immediate or Number test.
-        let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
-        stage.choose(integer, #[inline(always)] |stage| {
-            let payload = stage.and_imm(bits, u64::from(u32::MAX));
-            let integer_truthy = stage.ne_imm(payload, 0u32);
-            let (yes, no) = (stage.constant(TRUTHY), stage.constant(FALSY));
-            stage.select(integer_truthy, yes, no)
-        }, #[inline(always)] |stage| {
-            let past = is_double(stage, bits);
-            let tagged = stage.not(past);
-            // Written out, not an iterator fold: a stencil inlines every step (no call to `reduce` or `expect`).
-            let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
-            let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
-            let deleted = stage.eq_imm(bits, crate::Value::DELETED.to_bits());
-            let false_word = stage.eq_imm(bits, crate::Value::FALSE.to_bits());
-            let nullish = stage.any(null, undefined);
-            let absent = stage.any(deleted, false_word);
-            let falsy = stage.any(nullish, absent);
-            let immediate_truthy = stage.not(falsy);
-            let double_truthy = stage.number_truthy(bits);
-            let unheaped_truthy = stage.pick(tagged, immediate_truthy, double_truthy);
-            let (yes, no) = (stage.constant(TRUTHY), stage.constant(FALSY));
-            stage.select(unheaped_truthy, yes, no)
-        })
-    });
+    let state = stage.choose(
+        heap,
+        #[inline(always)]
+        |stage| {
+            let (object, array) = (is_direct_object(stage, bits), is_direct_array(stage, bits));
+            let record = stage.any(object, array);
+            let (truthy, undecided) = (stage.constant(TRUTHY), stage.constant(UNDECIDED));
+            stage.select(record, truthy, undecided)
+        },
+        #[inline(always)]
+        |stage| {
+            // An int32 is decided by its payload alone, so its arm runs no immediate or Number test.
+            let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
+            stage.choose(
+                integer,
+                #[inline(always)]
+                |stage| {
+                    let payload = stage.and_imm(bits, u64::from(u32::MAX));
+                    let integer_truthy = stage.ne_imm(payload, 0u32);
+                    let (yes, no) = (stage.constant(TRUTHY), stage.constant(FALSY));
+                    stage.select(integer_truthy, yes, no)
+                },
+                #[inline(always)]
+                |stage| {
+                    let past = is_double(stage, bits);
+                    let tagged = stage.not(past);
+                    // Written out, not an iterator fold: a stencil inlines every step (no call to `reduce` or `expect`).
+                    let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
+                    let undefined = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
+                    let deleted = stage.eq_imm(bits, crate::Value::DELETED.to_bits());
+                    let false_word = stage.eq_imm(bits, crate::Value::FALSE.to_bits());
+                    let nullish = stage.any(null, undefined);
+                    let absent = stage.any(deleted, false_word);
+                    let falsy = stage.any(nullish, absent);
+                    let immediate_truthy = stage.not(falsy);
+                    let double_truthy = stage.number_truthy(bits);
+                    let unheaped_truthy = stage.pick(tagged, immediate_truthy, double_truthy);
+                    let (yes, no) = (stage.constant(TRUTHY), stage.constant(FALSY));
+                    stage.select(unheaped_truthy, yes, no)
+                },
+            )
+        },
+    );
     (stage.eq_imm(state, UNDECIDED), stage.eq_imm(state, TRUTHY))
 }
 
@@ -360,7 +391,10 @@ pub const fn language_typeof_index(languages: u16) -> Option<u64> {
 /// The tag classes `typeof` reads from a value's own word: a Number (int32 or double), a boolean,
 /// and `null`. Every `typeof` row selects its name from these.
 #[inline(always)]
-pub(crate) fn typeof_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond, S::Cond) {
+pub(crate) fn typeof_classes<S: Stage>(
+    stage: &mut S,
+    bits: S::Word,
+) -> (S::Cond, S::Cond, S::Cond) {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
     let double = is_double(stage, bits);
@@ -392,36 +426,51 @@ impl TypeofKind {
 /// whose cell decides (a string, BigInt, symbol, object or function), or an internal marker leaves
 /// at `miss`.
 #[inline(always)]
-pub(crate) fn immediate_typeof_index<S: Stage>(stage: &mut S, bits: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn immediate_typeof_index<S: Stage>(
+    stage: &mut S,
+    bits: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     // A Number is the first test: its arm runs no boolean, `null`, `undefined` or deleted compare. The
     // other arm is the same ladder as before, its guard left at `miss` where no class decides the word.
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     let integer = stage.eq_imm(tag, ValueLayout::INT_TAG);
     let double = is_double(stage, bits);
     let number = stage.any(integer, double);
-    stage.choose_leaving(number, #[inline(always)] |stage| Some(stage.constant(TYPEOF_NUMBER)), #[inline(always)] |stage| {
-        let boolean = stage.eq_imm(tag, crate::Value::TRUE.to_bits() & ValueLayout::TAG_MASK);
-        let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
-        // Spelled out, not as array `map`s: the interpreter's row ran each closure as a call.
-        let undefined_value = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
-        let deleted = stage.eq_imm(bits, crate::Value::DELETED.to_bits());
-        let decided = stage.any(boolean, null);
-        let decided = stage.any(decided, undefined_value);
-        let decided = stage.any(decided, deleted);
-        stage.guard(decided, miss)?;
-        let undefined = stage.constant(TYPEOF_UNDEFINED);
-        let object = stage.constant(TYPEOF_OBJECT);
-        let boolean_name = stage.constant(TYPEOF_BOOLEAN);
-        let word = stage.select(boolean, boolean_name, undefined);
-        Some(stage.select(null, object, word))
-    })
+    stage.choose_leaving(
+        number,
+        #[inline(always)]
+        |stage| Some(stage.constant(TYPEOF_NUMBER)),
+        #[inline(always)]
+        |stage| {
+            let boolean = stage.eq_imm(tag, crate::Value::TRUE.to_bits() & ValueLayout::TAG_MASK);
+            let null = stage.eq_imm(bits, crate::Value::NULL.to_bits());
+            // Spelled out, not as array `map`s: the interpreter's row ran each closure as a call.
+            let undefined_value = stage.eq_imm(bits, crate::Value::UNDEFINED.to_bits());
+            let deleted = stage.eq_imm(bits, crate::Value::DELETED.to_bits());
+            let decided = stage.any(boolean, null);
+            let decided = stage.any(decided, undefined_value);
+            let decided = stage.any(decided, deleted);
+            stage.guard(decided, miss)?;
+            let undefined = stage.constant(TYPEOF_UNDEFINED);
+            let object = stage.constant(TYPEOF_OBJECT);
+            let boolean_name = stage.constant(TYPEOF_BOOLEAN);
+            let word = stage.select(boolean, boolean_name, undefined);
+            Some(stage.select(null, object, word))
+        },
+    )
 }
 
 /// The `typeof` result string of the value `bits` where its tag alone decides it: the entry of `names`,
 /// the address of the table of the eight result strings (`Vm::typeof_names`, interned when the heap is
 /// made and indexed as `bytecode::TYPEOF_NAMES`), at the value's index; a heap value leaves at `miss`.
 #[inline(always)]
-pub(crate) fn immediate_typeof_string<S: Stage>(stage: &mut S, bits: S::Word, names: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn immediate_typeof_string<S: Stage>(
+    stage: &mut S,
+    bits: S::Word,
+    names: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let index = immediate_typeof_index(stage, bits, miss)?;
     let offset = stage.mul_imm(index, core::mem::size_of::<crate::Value>() as u64);
     let entry = stage.add(names, offset);
@@ -478,7 +527,10 @@ pub fn known_number_f64<M: MachineScalar>(machine: &mut M, bits: M::Word) -> M::
 /// double; a NaN-space word is an int32 (its tag) or a double NaN, and any other tag is not a Number
 /// (`decided` is false). `value` is meaningful where `decided` holds.
 #[inline(always)]
-pub(crate) fn tagged_number_f64<M: MachineScalar>(machine: &mut M, bits: M::Word) -> (M::Word, M::Word) {
+pub(crate) fn tagged_number_f64<M: MachineScalar>(
+    machine: &mut M,
+    bits: M::Word,
+) -> (M::Word, M::Word) {
     let number = machine.raw_unary(Unary::Bitcast(Lane::F64), bits);
     let ordered = machine.raw_compare(Relation::FloatEqual, number, number);
     let nan = machine.raw_compare_imm(Relation::Equal, ordered, 0);
@@ -495,7 +547,10 @@ pub(crate) fn tagged_number_f64<M: MachineScalar>(machine: &mut M, bits: M::Word
 /// The double bits of `number` and whether they are its cold encoding: a whole, signed-zero or NaN
 /// result takes `number_word` (`truncated == number`, or unordered). Returns `(cold, bits)`.
 #[inline(always)]
-pub fn number_bits_unless_whole<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Word, M::Word) {
+pub fn number_bits_unless_whole<M: MachineScalar>(
+    machine: &mut M,
+    number: M::Word,
+) -> (M::Word, M::Word) {
     let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
     let truncated = machine.raw_unary(Unary::Truncate, number);
     let cold = machine.raw_compare(Relation::FloatUnorderedEqual, truncated, number);
@@ -509,7 +564,10 @@ pub fn number_bits_unless_whole<M: MachineScalar>(machine: &mut M, number: M::Wo
 #[inline(always)]
 pub fn truncate_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Word, M::Word) {
     let magnitude = machine.raw_unary(Unary::FloatAbsolute, number);
-    let bound = machine.raw_const(Lane::F64, crate::value::EXACT_I64_TRUNCATION_LIMIT.to_bits() as i64);
+    let bound = machine.raw_const(
+        Lane::F64,
+        crate::value::EXACT_I64_TRUNCATION_LIMIT.to_bits() as i64,
+    );
     let exact = machine.raw_compare(Relation::FloatLess, magnitude, bound);
     let wide = machine.raw_unary(Unary::ToSignedSaturating(Lane::I64), number);
     (machine.raw_unary(Unary::Narrow(Lane::I32), wide), exact)
@@ -532,12 +590,23 @@ mod typeof_tests {
     /// The tag classes answer the index of their `typeof` name; a heap value or an internal marker has none.
     #[test]
     fn the_tag_classes_name_their_typeof_index() {
-        let named = |value: Value| concrete_immediate_typeof_index(value).map(|index| TYPEOF_NAMES[index]);
+        let named =
+            |value: Value| concrete_immediate_typeof_index(value).map(|index| TYPEOF_NAMES[index]);
         assert_eq!(named(Value::UNDEFINED), Some("undefined"));
         assert_eq!(named(Value::DELETED), Some("undefined"));
         assert_eq!(named(Value::NULL), Some("object"));
-        assert_eq!([named(Value::TRUE), named(Value::FALSE)], [Some("boolean"); 2]);
-        assert_eq!([named(Value::integer(-3)), named(Value::number(2.5)), named(Value::number(f64::NAN))], [Some("number"); 3]);
+        assert_eq!(
+            [named(Value::TRUE), named(Value::FALSE)],
+            [Some("boolean"); 2]
+        );
+        assert_eq!(
+            [
+                named(Value::integer(-3)),
+                named(Value::number(2.5)),
+                named(Value::number(f64::NAN))
+            ],
+            [Some("number"); 3]
+        );
         assert_eq!(TYPEOF_NAMES[TYPEOF_UNDEFINED as usize], "undefined");
         assert_eq!(TYPEOF_NAMES[TYPEOF_OBJECT as usize], "object");
         assert_eq!(TYPEOF_NAMES[TYPEOF_BOOLEAN as usize], "boolean");

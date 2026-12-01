@@ -15,16 +15,16 @@ mod rows;
 pub use rows::{Binary, Extend, Lane, MachineOperator, Order, Relation, Unary};
 
 use super::wasm::Width;
+use super::wasm_float::{Float, Truncation};
 #[cfg(not(stencil_build))]
 use super::wasm_memory::Access;
 #[cfg(not(stencil_build))]
 use super::wasm_simd::{Lanes, Native};
-use super::wasm_float::{Float, Truncation};
-#[cfg(not(stencil_build))]
-use crate::wasm::V128_BYTES;
 use crate::WasmTrap;
 #[cfg(not(stencil_build))]
 use crate::WasmType;
+#[cfg(not(stencil_build))]
+use crate::wasm::V128_BYTES;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 use crate::wasm::integer::{I64BinaryOperator as IntegerBinary, I64UnaryOperator as IntegerUnary};
@@ -52,7 +52,12 @@ pub trait MachineStage: Machine + crate::projection::Sealed {
         left: Self::Word,
         right: Self::Word,
     ) -> Self::Word;
-    fn operate_unary(&mut self, operator: IntegerUnary, width: Width, value: Self::Word) -> Self::Word;
+    fn operate_unary(
+        &mut self,
+        operator: IntegerUnary,
+        width: Width,
+        value: Self::Word,
+    ) -> Self::Word;
     /// A `float` operator on `float` operands; a comparison yields a flag. The extrema are the
     /// machine's (signed zeros ordered; a NaN operand's result is `float_binary`'s to replace).
     fn operate_float(
@@ -92,7 +97,12 @@ pub trait MachineScalar: Machine {
     fn raw_const(&mut self, lane: Lane, bits: i64) -> Self::Word;
     fn raw_binary(&mut self, operation: Binary, a: Self::Word, b: Self::Word) -> Self::Word;
     /// A signed `Add`, `Sub` or `Mul` of two integers: its wrapped result and the flag that it overflowed.
-    fn raw_binary_overflow(&mut self, operation: Binary, a: Self::Word, b: Self::Word) -> (Self::Word, Self::Word);
+    fn raw_binary_overflow(
+        &mut self,
+        operation: Binary,
+        a: Self::Word,
+        b: Self::Word,
+    ) -> (Self::Word, Self::Word);
     fn raw_compare(&mut self, relation: Relation, a: Self::Word, b: Self::Word) -> Self::Word;
     /// `raw_compare` against the immediate `bits` at `a`'s own width.
     fn raw_compare_imm(&mut self, relation: Relation, a: Self::Word, bits: i64) -> Self::Word;
@@ -102,7 +112,12 @@ pub trait MachineScalar: Machine {
         let b = self.raw_const(lane, bits);
         self.raw_binary(operation, a, b)
     }
-    fn raw_select(&mut self, cond: Self::Word, then: Self::Word, otherwise: Self::Word) -> Self::Word;
+    fn raw_select(
+        &mut self,
+        cond: Self::Word,
+        then: Self::Word,
+        otherwise: Self::Word,
+    ) -> Self::Word;
     fn raw_unary(&mut self, operation: Unary, a: Self::Word) -> Self::Word;
 }
 
@@ -115,22 +130,60 @@ pub trait MachineAccess: MachineScalar {
     /// What an access carries beside its address: its alias region and whether it may trap.
     type Flags: Copy;
     /// The `lane` `offset` bytes from `base`.
-    fn raw_load(&mut self, lane: Lane, flags: Self::Flags, base: Self::Word, offset: i32) -> Self::Word;
+    fn raw_load(
+        &mut self,
+        lane: Lane,
+        flags: Self::Flags,
+        base: Self::Word,
+        offset: i32,
+    ) -> Self::Word;
     /// The `from` cell `offset` bytes from `base` extended into the lane `to`.
-    fn raw_load_extended(&mut self, from: Lane, extend: Extend, to: Lane, flags: Self::Flags, base: Self::Word, offset: i32) -> Self::Word;
+    fn raw_load_extended(
+        &mut self,
+        from: Lane,
+        extend: Extend,
+        to: Lane,
+        flags: Self::Flags,
+        base: Self::Word,
+        offset: i32,
+    ) -> Self::Word;
     /// A store of the low `lane` bits of `stored.0`; `stored.1` marks one no other thread observes, which
     /// the backend may defer to an exit.
-    fn raw_store(&mut self, lane: Lane, flags: Self::Flags, stored: (Self::Word, bool), base: Self::Word, offset: i32);
+    fn raw_store(
+        &mut self,
+        lane: Lane,
+        flags: Self::Flags,
+        stored: (Self::Word, bool),
+        base: Self::Word,
+        offset: i32,
+    );
     /// The `access` at `address`, narrow bytes extended as the access asks, in its type.
-    fn load_access(&mut self, access: Access, flags: Self::Flags, address: Self::Word) -> Self::Word;
+    fn load_access(
+        &mut self,
+        access: Access,
+        flags: Self::Flags,
+        address: Self::Word,
+    ) -> Self::Word;
     /// The low bytes of `value` as `access` at `address`.
-    fn store_access(&mut self, access: Access, flags: Self::Flags, address: Self::Word, value: Self::Word);
+    fn store_access(
+        &mut self,
+        access: Access,
+        flags: Self::Flags,
+        address: Self::Word,
+        value: Self::Word,
+    );
     /// An atomic load of the `lane` that `base` addresses: neither merged nor dropped.
     fn raw_atomic_load(&mut self, lane: Lane, flags: Self::Flags, base: Self::Word) -> Self::Word;
     /// The stack pointer.
     fn stack_pointer(&mut self) -> Self::Word;
     /// The `width` word `offset` bytes from `base`.
-    fn load_word(&mut self, width: Width, flags: Self::Flags, base: Self::Word, offset: i32) -> Self::Word {
+    fn load_word(
+        &mut self,
+        width: Width,
+        flags: Self::Flags,
+        base: Self::Word,
+        offset: i32,
+    ) -> Self::Word {
         self.raw_load(width.into(), flags, base, offset)
     }
     /// Stores `value`, a word of its own lane, `offset` bytes from `base`.
@@ -139,9 +192,18 @@ pub trait MachineAccess: MachineScalar {
         self.raw_store(lane, flags, (value, false), base, offset);
     }
     /// A call of the code at `target` on word `arguments`: its word.
-    fn call_words(&mut self, target: CallTarget<Self::Word>, arguments: &[Self::Word]) -> Self::Word;
+    fn call_words(
+        &mut self,
+        target: CallTarget<Self::Word>,
+        arguments: &[Self::Word],
+    ) -> Self::Word;
     /// A call of the code at `target` whose `signature` is its parameter lanes and its result lane.
-    fn call_lanes(&mut self, target: CallTarget<Self::Word>, signature: (&[Lane], Lane), arguments: &[Self::Word]) -> Self::Word;
+    fn call_lanes(
+        &mut self,
+        target: CallTarget<Self::Word>,
+        signature: (&[Lane], Lane),
+        arguments: &[Self::Word],
+    ) -> Self::Word;
     /// The entry of the slow path `leaf` as a call target.
     fn slow_path_target(&mut self, leaf: impl SlowPath) -> CallTarget<Self::Word> {
         match self.slow_path_symbol(leaf.address()) {
@@ -150,18 +212,35 @@ pub trait MachineAccess: MachineScalar {
         }
     }
     /// The linked symbol code that holds no process address calls the slow path at `address` by.
-    fn slow_path_symbol(&mut self, _address: usize) -> Option<Self::Symbol> { None }
+    fn slow_path_symbol(&mut self, _address: usize) -> Option<Self::Symbol> {
+        None
+    }
     /// The call target `source` declares, the word `offset` bytes from `base`. With `slow_path_target`
     /// and `symbol_target`, the only ways to a target: the machine makes the read, so no other word is one.
-    fn entry_target(&mut self, _source: impl EntrySource, flags: Self::Flags, base: Self::Word, offset: i32) -> CallTarget<Self::Word> {
+    fn entry_target(
+        &mut self,
+        _source: impl EntrySource,
+        flags: Self::Flags,
+        base: Self::Word,
+        offset: i32,
+    ) -> CallTarget<Self::Word> {
         CallTarget(self.load_word(Width::I64, flags, base, offset))
     }
     /// The call target `source` declares at the linked `symbol` (a helper a loader resolves).
-    fn symbol_target(&mut self, _source: impl EntrySource, symbol: Self::Symbol) -> CallTarget<Self::Word> {
+    fn symbol_target(
+        &mut self,
+        _source: impl EntrySource,
+        symbol: Self::Symbol,
+    ) -> CallTarget<Self::Word> {
         CallTarget(self.symbol_address(symbol))
     }
     /// `then` where `cond` holds, else `otherwise`: a target either way.
-    fn select_target(&mut self, cond: Self::Word, then: CallTarget<Self::Word>, otherwise: CallTarget<Self::Word>) -> CallTarget<Self::Word> {
+    fn select_target(
+        &mut self,
+        cond: Self::Word,
+        then: CallTarget<Self::Word>,
+        otherwise: CallTarget<Self::Word>,
+    ) -> CallTarget<Self::Word> {
         CallTarget(self.raw_select(cond, then.0, otherwise.0))
     }
     /// A call of the slow path `leaf` on word `arguments`: its word. A leaf is one its crate's
@@ -171,14 +250,23 @@ pub trait MachineAccess: MachineScalar {
         self.call_words(target, arguments)
     }
     /// A call of the slow path `leaf` under `signature` (parameter lanes and result lane).
-    fn call_leaf_lanes(&mut self, leaf: impl SlowPath, signature: (&[Lane], Lane), arguments: &[Self::Word]) -> Self::Word {
+    fn call_leaf_lanes(
+        &mut self,
+        leaf: impl SlowPath,
+        signature: (&[Lane], Lane),
+        arguments: &[Self::Word],
+    ) -> Self::Word {
         let target = self.slow_path_target(leaf);
         self.call_lanes(target, signature, arguments)
     }
     /// A function the machine calls directly, linked where the code is placed.
     type Function: Copy;
     /// A call of `target` on `arguments`: all of its results.
-    fn call_function(&mut self, target: Self::Function, arguments: &[Self::Word]) -> Vec<Self::Word>;
+    fn call_function(
+        &mut self,
+        target: Self::Function,
+        arguments: &[Self::Word],
+    ) -> Vec<Self::Word>;
     /// What a call's signature is: its parameter and result machine types.
     type Signature: Copy;
     /// A linked symbol whose address a caller reads.
@@ -192,7 +280,12 @@ pub trait MachineAccess: MachineScalar {
     /// The low `lane` bits of `value` into `slot`, `offset` bytes in.
     fn slot_store(&mut self, slot: Self::Slot, lane: Lane, value: Self::Word, offset: i32);
     /// A call of the code at `target` under `signature`: all of its results.
-    fn call_signature(&mut self, signature: Self::Signature, target: CallTarget<Self::Word>, arguments: &[Self::Word]) -> Vec<Self::Word>;
+    fn call_signature(
+        &mut self,
+        signature: Self::Signature,
+        target: CallTarget<Self::Word>,
+        arguments: &[Self::Word],
+    ) -> Vec<Self::Word>;
 }
 
 /// A machine with blocks: the transfers between them, each carrying words as the target's
@@ -220,7 +313,11 @@ pub trait MachineFlow: MachineScalar {
     /// A parameter of `lane` added to `block`: the word it holds once `block` is entered.
     fn block_parameter(&mut self, block: Self::Block, lane: Lane) -> Self::Word;
     /// The jump table of `cases`, which a selector indexes, past which it takes `default` with its arguments.
-    fn jump_table(&mut self, cases: &[Self::Block], default: (Self::Block, &[Self::Word])) -> Self::Table;
+    fn jump_table(
+        &mut self,
+        cases: &[Self::Block],
+        default: (Self::Block, &[Self::Word]),
+    ) -> Self::Table;
     /// Continues at `then` where `flag` is nonzero, else at `otherwise`, each with its arguments.
     fn branch_if(
         &mut self,
@@ -238,7 +335,9 @@ pub trait MachineVariables: Machine {
     fn define_variable(&mut self, variable: Self::Variable, value: Self::Word);
     fn read_variable(&mut self, variable: Self::Variable) -> Self::Word;
     /// The opposite comparison where `flag` is an integer comparison this machine emitted; `None` otherwise.
-    fn compare_complement(&mut self, _flag: Self::Word) -> Option<Self::Word> { None }
+    fn compare_complement(&mut self, _flag: Self::Word) -> Option<Self::Word> {
+        None
+    }
 }
 
 /// A machine that continues in the code it calls, so the call is the end of the function: a tail
@@ -247,7 +346,12 @@ pub trait MachineVariables: Machine {
 #[cfg(not(stencil_build))]
 pub trait MachineTail: MachineAccess + MachineFlow {
     fn tail_call(&mut self, target: Self::Function, arguments: &[Self::Word]);
-    fn tail_call_indirect(&mut self, signature: Self::Signature, target: CallTarget<Self::Word>, arguments: &[Self::Word]);
+    fn tail_call_indirect(
+        &mut self,
+        signature: Self::Signature,
+        target: CallTarget<Self::Word>,
+        arguments: &[Self::Word],
+    );
 }
 
 /// A machine with vector registers: lane-wise operations by a (lane shape, operator) row, views
@@ -257,13 +361,23 @@ pub trait MachineTail: MachineAccess + MachineFlow {
 /// vector is a `Word` of the machine, loaded and stored as the `Lane::V128`.
 pub trait MachineVector: MachineAccess {
     /// The row's operation on `left` (and `right`, a vector or a scalar shift count).
-    fn operation_in_lane(&mut self, native: Native, left: Self::Word, right: Option<Self::Word>) -> Self::Word;
+    fn operation_in_lane(
+        &mut self,
+        native: Native,
+        left: Self::Word,
+        right: Option<Self::Word>,
+    ) -> Self::Word;
     /// `value`, a vector, with the lane shape `shape`: the same bits.
     fn vector_view(&mut self, shape: Lanes, value: Self::Word) -> Self::Word;
     /// The vector whose bits are `bits`.
     fn vector_immediate(&mut self, bits: u128) -> Self::Word;
     /// The vector of the byte `lanes` selected from the concatenation of `left` and `right`.
-    fn vector_shuffle_lanes(&mut self, lanes: [u8; V128_BYTES], left: Self::Word, right: Self::Word) -> Self::Word;
+    fn vector_shuffle_lanes(
+        &mut self,
+        lanes: [u8; V128_BYTES],
+        left: Self::Word,
+        right: Self::Word,
+    ) -> Self::Word;
     /// An operand into the two words of `slot` at word position `at`: a vector whole, a scalar
     /// in the low word.
     fn spill_operand(&mut self, slot: Self::Slot, at: usize, value: Self::Word);
@@ -293,7 +407,9 @@ pub struct CallTarget<W>(W);
 impl<W: Copy> CallTarget<W> {
     /// The target's word, for the backend that emits the call.
     #[inline]
-    pub fn word(self) -> W { self.0 }
+    pub fn word(self) -> W {
+        self.0
+    }
 }
 
 /// The seal of `SlowPath` and `EntrySource`: implemented by the inventories alone.

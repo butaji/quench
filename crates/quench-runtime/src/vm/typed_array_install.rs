@@ -15,7 +15,10 @@ impl Vm {
         self.set_builtin_value_named(typed_array_proto, "constructor", typed_array)?;
         self.install_typed_array_species(typed_array, typed_array_proto, global)?;
 
-        for &crate::heap::TypedArrayRow { kind, native, name, .. } in &crate::heap::TYPED_ARRAYS {
+        for &crate::heap::TypedArrayRow {
+            kind, native, name, ..
+        } in &crate::heap::TYPED_ARRAYS
+        {
             self.install_typed_array_row(
                 program,
                 global,
@@ -84,8 +87,16 @@ impl Vm {
     ) -> Result<(), JsError> {
         let (constructor, prototype) = pair;
         if kind == TypedArrayKind::Uint8 {
-            self.install_realm_native_rows(prototype, super::native_rows::Holder::Uint8ArrayPrototype, global)?;
-            self.install_realm_native_rows(constructor, super::native_rows::Holder::Uint8ArrayConstructor, global)?;
+            self.install_realm_native_rows(
+                prototype,
+                super::native_rows::Holder::Uint8ArrayPrototype,
+                global,
+            )?;
+            self.install_realm_native_rows(
+                constructor,
+                super::native_rows::Holder::Uint8ArrayConstructor,
+                global,
+            )?;
         }
         let width = Value::number(kind.width() as f64);
         self.set_named_constant(program, constructor, "BYTES_PER_ELEMENT", width)?;
@@ -107,7 +118,10 @@ impl Vm {
         let proto = self
             .heap
             .alloc_object(Self::empty_object(self.typed_array_proto));
-        debug_assert!(kind != TypedArrayKind::Uint8, "Uint8Array's prototype is installed first (`install_uint8_array`)");
+        debug_assert!(
+            kind != TypedArrayKind::Uint8,
+            "Uint8Array's prototype is installed first (`install_uint8_array`)"
+        );
         self.typed_array_protos[kind as usize] = proto;
         self.realm
             .intrinsics

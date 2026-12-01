@@ -13,10 +13,10 @@
 //! which only loses facts. The state is keyed by frame slot (the web's original register), which is what the
 //! guards check and what a write changes.
 
+use super::repr::{Variant, variant_of};
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::repr::{variant_of, Variant};
-use super::*;
 use quench_runtime::dataflow::BitSet;
 
 /// The frame slots (original registers) that hold a Number on every path into a row.
@@ -25,9 +25,35 @@ type Held = BitSet;
 /// The numeric kinds whose stencil leaves on any operand that is no Number. `Concat`, the one other variant
 /// of `Kind::Add`, is excluded where it is selected (`variant_of`).
 fn leaves_on_other(kind: Kind) -> bool {
-    matches!(kind, Kind::Add | Kind::Sub | Kind::Mul | Kind::Div | Kind::And | Kind::Or | Kind::Xor | Kind::Shl | Kind::Shr
-        | Kind::UShr | Kind::Neg | Kind::Rem | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Abs | Kind::Round
-        | Kind::Min | Kind::Max | Kind::Imul | Kind::Clz32 | Kind::Fround | Kind::Sign | Kind::AddNoOverflow | Kind::SubNoOverflow)
+    matches!(
+        kind,
+        Kind::Add
+            | Kind::Sub
+            | Kind::Mul
+            | Kind::Div
+            | Kind::And
+            | Kind::Or
+            | Kind::Xor
+            | Kind::Shl
+            | Kind::Shr
+            | Kind::UShr
+            | Kind::Neg
+            | Kind::Rem
+            | Kind::Sqrt
+            | Kind::Floor
+            | Kind::Ceil
+            | Kind::Trunc
+            | Kind::Abs
+            | Kind::Round
+            | Kind::Min
+            | Kind::Max
+            | Kind::Imul
+            | Kind::Clz32
+            | Kind::Fround
+            | Kind::Sign
+            | Kind::AddNoOverflow
+            | Kind::SubNoOverflow
+    )
 }
 
 /// Whether the entry at `row` checks the web `web` as a Number: the rule `entry_rows` applies to a live web.
@@ -55,14 +81,45 @@ fn entry_state(span: &Span, homes: &Homes, webs: &Webs, reads: &EntryReads, row:
 /// `reached` marks the rows control reaches, `kinds` is each row's site feedback (`variant_of`), `reads`
 /// the entry guards the rows keep (`entry_reads`), and `entries` the first row of each caller PC a resume
 /// stub enters at (none for a body, which only its entry enters).
-pub(crate) fn proven_operands(span: &Span, decoded: &[Decoded], reached: &Bits, homes: &Homes, webs: &Webs,
-    reads: &EntryReads, kinds: &[Option<OperandKinds>], ending: Ending, entries: &[(u32, u32)]) -> Vec<bool> {
-    let state = solve(span, decoded, ending, entries, |row| entry_state(span, homes, webs, reads, row),
-        |k, held| transfer(homes, &decoded[k], kinds.get(k).and_then(Option::as_ref), held));
-    decoded.iter().enumerate().map(|(k, row)| {
-        let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a) else { return false };
-        state[k].as_ref().is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
-    }).collect()
+pub(crate) fn proven_operands(
+    span: &Span,
+    decoded: &[Decoded],
+    reached: &Bits,
+    homes: &Homes,
+    webs: &Webs,
+    reads: &EntryReads,
+    kinds: &[Option<OperandKinds>],
+    ending: Ending,
+    entries: &[(u32, u32)],
+) -> Vec<bool> {
+    let state = solve(
+        span,
+        decoded,
+        ending,
+        entries,
+        |row| entry_state(span, homes, webs, reads, row),
+        |k, held| {
+            transfer(
+                homes,
+                &decoded[k],
+                kinds.get(k).and_then(Option::as_ref),
+                held,
+            )
+        },
+    );
+    decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| {
+            let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
+            else {
+                return false;
+            };
+            state[k]
+                .as_ref()
+                .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+        })
+        .collect()
 }
 
 /// Per row, whether each operand (`a`, `b`) is an int32 on every path into it: the int32 counterpart of
@@ -73,15 +130,37 @@ pub(crate) fn proven_operands(span: &Span, decoded: &[Decoded], reached: &Bits, 
 /// web, which the entry holds as an int32 word), or where the last write to it stored an int32 word: a copy or
 /// constant of an int32, or a row whose result is always an int32 and which continues in its stencil
 /// (`yields_int32`). Every other write kills the fact, and a meet keeps only the slots all paths hold.
-pub(crate) fn proven_int_operands(span: &Span, decoded: &[Decoded], reached: &Bits, homes: &Homes, webs: &Webs,
-    ending: Ending, entries: &[(u32, u32)]) -> Vec<(bool, bool)> {
-    let state = solve(span, decoded, ending, entries, |row| int_entry_state(span, homes, webs, row),
-        |k, held| int_transfer(homes, &decoded[k], held));
+pub(crate) fn proven_int_operands(
+    span: &Span,
+    decoded: &[Decoded],
+    reached: &Bits,
+    homes: &Homes,
+    webs: &Webs,
+    ending: Ending,
+    entries: &[(u32, u32)],
+) -> Vec<(bool, bool)> {
+    let state = solve(
+        span,
+        decoded,
+        ending,
+        entries,
+        |row| int_entry_state(span, homes, webs, row),
+        |k, held| int_transfer(homes, &decoded[k], held),
+    );
     let is_int = |k: usize, source: Option<Source>| match source {
-        Some(Source::Register(web)) => reached.contains(k) && state[k].as_ref().is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)]))),
+        Some(Source::Register(web)) => {
+            reached.contains(k)
+                && state[k]
+                    .as_ref()
+                    .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+        }
         _ => false,
     };
-    decoded.iter().enumerate().map(|(k, row)| (is_int(k, row.a), is_int(k, row.b))).collect()
+    decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| (is_int(k, row.a), is_int(k, row.b)))
+        .collect()
 }
 
 /// The entry rows of a region: its header, and under `Ending::Region` the rows its resume stubs enter at.
@@ -131,19 +210,31 @@ impl<F: Fn(usize, &Held) -> Held> quench_runtime::dataflow::Dataflow for RowFlow
 /// The state on entry to each row of a forward analysis over the rows: `seed` gives an entry row's state and `step`
 /// the state after a row from the state before it. Where paths meet, `meet` keeps the slots all of them hold. `None`
 /// marks a row control does not reach.
-fn solve(span: &Span, decoded: &[Decoded], ending: Ending, entries: &[(u32, u32)], seed: impl Fn(usize) -> Held,
-    step: impl Fn(usize, &Held) -> Held) -> Vec<Option<Held>> {
+fn solve(
+    span: &Span,
+    decoded: &[Decoded],
+    ending: Ending,
+    entries: &[(u32, u32)],
+    seed: impl Fn(usize) -> Held,
+    step: impl Fn(usize, &Held) -> Held,
+) -> Vec<Option<Held>> {
     let count = decoded.len();
     let mut seeds: Vec<Option<Held>> = vec![None; count];
     for row in entry_rows(span, count, ending, entries) {
         seeds[row] = Some(seed(row));
     }
-    let edges: Vec<Vec<usize>> = decoded.iter().enumerate().map(|(k, row)| {
-        row.successors(k, count, span).filter_map(|next| match next {
-            Next::Row(n) => Some(n),
-            Next::Leave(_) => None,
-        }).collect()
-    }).collect();
+    let edges: Vec<Vec<usize>> = decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| {
+            row.successors(k, count, span)
+                .filter_map(|next| match next {
+                    Next::Row(n) => Some(n),
+                    Next::Leave(_) => None,
+                })
+                .collect()
+        })
+        .collect();
     quench_runtime::dataflow::solve(&mut RowFlow { edges, seeds, step })
 }
 
@@ -163,7 +254,10 @@ fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held 
 /// `Math.imul`/`Math.clz32` kinds, whose results are ToInt32 values. Unsigned shift, addition, subtraction and the
 /// no-overflow kinds may yield a number no int32 holds.
 fn yields_int32(kind: Kind) -> bool {
-    matches!(kind, Kind::And | Kind::Or | Kind::Xor | Kind::Shl | Kind::Shr | Kind::Imul | Kind::Clz32)
+    matches!(
+        kind,
+        Kind::And | Kind::Or | Kind::Xor | Kind::Shl | Kind::Shr | Kind::Imul | Kind::Clz32
+    )
 }
 
 /// The int32 state after `row` from `held`. A copy or constant keeps its source's int32-ness; a row `yields_int32`
@@ -172,7 +266,9 @@ fn int_transfer(homes: &Homes, row: &Decoded, held: &Held) -> Held {
     let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
     let source = |source: Option<Source>| match source {
         Some(Source::Register(web)) => held.contains(slot(web)),
-        Some(Source::Constant(word) | Source::Value(word)) => Value::from_bits(word).as_int().is_some(),
+        Some(Source::Constant(word) | Source::Value(word)) => {
+            Value::from_bits(word).as_int().is_some()
+        }
         None => false,
     };
     let value = if row.heap.is_some() || row.step.is_some() {
@@ -198,7 +294,9 @@ fn transfer(homes: &Homes, row: &Decoded, kinds: Option<&OperandKinds>, held: &H
     let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
     let source = |source: Option<Source>| match source {
         Some(Source::Register(web)) => held.contains(slot(web)),
-        Some(Source::Constant(word) | Source::Value(word)) => Value::from_bits(word).as_number().is_some(),
+        Some(Source::Constant(word) | Source::Value(word)) => {
+            Value::from_bits(word).as_number().is_some()
+        }
         None => false,
     };
     let value = if row.heap.is_some() || row.step.is_some() {
@@ -243,7 +341,9 @@ pub(crate) struct EntryReads {
 impl EntryReads {
     /// Whether the entry at row `row` emits the Number guard of frame slot `slot`. A row past the analysis keeps it.
     pub(crate) fn guards(&self, row: usize, slot: usize) -> bool {
-        self.numbers.contains(slot) && (self.kept.contains(slot) || self.live.get(row).is_none_or(|live| live.contains(slot)))
+        self.numbers.contains(slot)
+            && (self.kept.contains(slot)
+                || self.live.get(row).is_none_or(|live| live.contains(slot)))
     }
 }
 
@@ -253,10 +353,26 @@ impl EntryReads {
 pub(crate) fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
     // The facts a row binds, each of which a row that a Number's own operation is `self_checking` leaves unset.
     let bound = [
-        row.heap.is_some(), row.step.is_some(), row.global.is_some(), row.base.is_some(), row.also.is_some(),
-        row.atom.is_some(), row.folded.is_some(), row.instanceof.is_some(), row.lexical.is_some(), row.add.is_some(),
-        row.name.is_some(), row.ic.is_some(), row.declined.is_some(), row.holder.is_some(), row.cell.is_some(),
-        row.class_read, row.proven, row.checked, row.admitted, row.recheck,
+        row.heap.is_some(),
+        row.step.is_some(),
+        row.global.is_some(),
+        row.base.is_some(),
+        row.also.is_some(),
+        row.atom.is_some(),
+        row.folded.is_some(),
+        row.instanceof.is_some(),
+        row.lexical.is_some(),
+        row.add.is_some(),
+        row.name.is_some(),
+        row.ic.is_some(),
+        row.declined.is_some(),
+        row.holder.is_some(),
+        row.cell.is_some(),
+        row.class_read,
+        row.proven,
+        row.checked,
+        row.admitted,
+        row.recheck,
     ];
     let bare = !bound.contains(&true);
     bare && leaves_on_other(row.kind) && variant_of(row.kind, kinds) != Variant::Concat
@@ -272,7 +388,13 @@ fn union(into: &mut Held, from: &Held) {
 /// The entry reads of a region's rows: a backward analysis of the slots a native read reaches before a write.
 /// A self-checking row reads nothing an entry must prove; any other row reads all its registers, and a row writes
 /// its destinations, which end the entry value there.
-pub(crate) fn entry_reads(span: &Span, decoded: &[Decoded], homes: &Homes, kinds: &[Option<OperandKinds>], kept: &[Register]) -> EntryReads {
+pub(crate) fn entry_reads(
+    span: &Span,
+    decoded: &[Decoded],
+    homes: &Homes,
+    kinds: &[Option<OperandKinds>],
+    kept: &[Register],
+) -> EntryReads {
     let count = decoded.len();
     let capacity = homes.orig.len().max(1);
     let slot = |web: Register| usize::from(homes.orig[usize::from(web)]);
@@ -302,7 +424,11 @@ pub(crate) fn entry_reads(span: &Span, decoded: &[Decoded], homes: &Homes, kinds
             }
         }
     }
-    EntryReads { numbers: slots(capacity, span.number_registers().iter().copied()), kept: slots(capacity, kept.iter().copied()), live }
+    EntryReads {
+        numbers: slots(capacity, span.number_registers().iter().copied()),
+        kept: slots(capacity, kept.iter().copied()),
+        live,
+    }
 }
 
 /// The set of the frame slots `registers` name.

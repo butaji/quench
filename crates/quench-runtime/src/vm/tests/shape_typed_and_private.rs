@@ -138,10 +138,13 @@ fn lane_private_sites_read_by_shape_while_homes_are_unique() {
     let source = PRIVATE_SHAPE_SITES_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-private-unique-homes.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "lane-private-unique-homes.js").unwrap())
+        .unwrap();
     assert_eq!(
         output.borrow().as_slice(),
-        ["9006000|TypeError|TypeError|oi|TypeError|14000|a|{\"a\":1}|1|6000|TypeError|false|true|1|2000"]
+        [
+            "9006000|TypeError|TypeError|oi|TypeError|14000|a|{\"a\":1}|1|6000|TypeError|false|true|1|2000"
+        ]
     );
     // `make`'s class was evaluated twice; `V` once, so its sites still read by shape.
     assert!(private_name_unique(&vm, "x"));
@@ -166,10 +169,14 @@ fn typed_shape_edges_preserve_joins_reassignment_and_layout_fallback() {
         reload(root,false); reload(root,true);
         update(packed,false,6); update(packed,true,6);
     "#;
-    let typescript = source.replace("function read(o, flag)",
-        "function read(o: {left:number,right:number}, flag:boolean): number");
-    for program in [Engine::specialize(source, "typed-shape-edges.js"),
-        Engine::specialize_typescript(&typescript, "typed-shape-edges.ts")] {
+    let typescript = source.replace(
+        "function read(o, flag)",
+        "function read(o: {left:number,right:number}, flag:boolean): number",
+    );
+    for program in [
+        Engine::specialize(source, "typed-shape-edges.js"),
+        Engine::specialize_typescript(&typescript, "typed-shape-edges.ts"),
+    ] {
         let program = program.unwrap();
         let mut vm = Vm::new(TestHost::default());
         vm.execute(&program).unwrap();
@@ -182,23 +189,51 @@ fn typed_shape_edges_preserve_joins_reassignment_and_layout_fallback() {
         let other = global(&mut vm, "other");
         let root = global(&mut vm, "root");
         for name in ["read", "joined", "reload", "update"] {
-            let id = program.functions.iter().position(|body|
-                body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
+            let id = program
+                .functions
+                .iter()
+                .position(|body| {
+                    body.header()
+                        .name
+                        .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                })
+                .unwrap();
             let body = program.function(id);
             let instructions: Vec<_> = body.instructions().collect();
-            let method = vm.compile_lane_method(&program, id as u32, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[])
+            let method = vm
+                .compile_lane_method(
+                    &program,
+                    id as u32,
+                    &|_, _| Vec::new(),
+                    &|_| (0, 0),
+                    Vec::new(),
+                    &[],
+                )
                 .expect("typed shape artifact");
             let function = global(&mut vm, name);
             let run = |vm: &mut Vm, arguments: &[Value]| {
                 let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
                 for (index, value) in arguments.iter().copied().enumerate() {
-                    let register = body.parameter_registers.map(|base| base + index as u16)
-                        .or_else(|| body.promoted_register(index as u16)).unwrap();
+                    let register = body
+                        .parameter_registers
+                        .map(|base| base + index as u16)
+                        .or_else(|| body.promoted_register(index as u16))
+                        .unwrap();
                     registers[usize::from(register)] = value;
                 }
-                let pc = vm.run_lane_method(&method, false, super::super::program_store::ProgramId::MAIN,
-                    &program, registers.as_mut_ptr(), Value::UNDEFINED, std::ptr::null(), std::ptr::null_mut())
-                    .settled(&mut registers, &instructions).expect("caller exit");
+                let pc = vm
+                    .run_lane_method(
+                        &method,
+                        false,
+                        super::super::program_store::ProgramId::MAIN,
+                        &program,
+                        registers.as_mut_ptr(),
+                        Value::UNDEFINED,
+                        std::ptr::null(),
+                        std::ptr::null_mut(),
+                    )
+                    .settled(&mut registers, &instructions)
+                    .expect("caller exit");
                 (pc, registers)
             };
             if name == "update" {
@@ -208,42 +243,77 @@ fn typed_shape_edges_preserve_joins_reassignment_and_layout_fallback() {
                     let (pc, registers) = run(&mut vm, &[packed, Value::TRUE, value]);
                     if value.as_int().is_some() {
                         assert_eq!(instructions[pc].op(), Op::Return);
-                        assert_eq!(registers[usize::from(instructions[pc].register_a())], Value::integer(10));
+                        assert_eq!(
+                            registers[usize::from(instructions[pc].register_a())],
+                            Value::integer(10)
+                        );
                         assert_eq!(vm.own_property(packed, right), Some(value));
                     } else {
                         assert_eq!(instructions[pc].op(), Op::SetField);
-                        assert_eq!(vm.own_property(packed, right), Some(before), "exit before storage migration");
+                        assert_eq!(
+                            vm.own_property(packed, right),
+                            Some(before),
+                            "exit before storage migration"
+                        );
                     }
                 }
                 continue;
             }
             let cases = match name {
-                "read" => vec![(vec![packed, Value::FALSE], true), (vec![arena, Value::TRUE], true),
-                    (vec![Value::integer(5), Value::FALSE], false)],
-                "joined" => vec![(vec![packed, packed, Value::TRUE], true),
-                    (vec![packed, other, Value::FALSE], true), (vec![packed, other, Value::TRUE], false)],
+                "read" => vec![
+                    (vec![packed, Value::FALSE], true),
+                    (vec![arena, Value::TRUE], true),
+                    (vec![Value::integer(5), Value::FALSE], false),
+                ],
+                "joined" => vec![
+                    (vec![packed, packed, Value::TRUE], true),
+                    (vec![packed, other, Value::FALSE], true),
+                    (vec![packed, other, Value::TRUE], false),
+                ],
                 "reload" => {
                     let (pc, registers) = run(&mut vm, &[root, Value::TRUE]);
                     assert_eq!(instructions[pc].op(), Op::Return);
-                    assert_eq!(registers[usize::from(instructions[pc].register_a())], Value::integer(8));
+                    assert_eq!(
+                        registers[usize::from(instructions[pc].register_a())],
+                        Value::integer(8)
+                    );
                     let setter = global(&mut vm, "setNext");
-                    vm.call_value(&program, setter, Value::UNDEFINED, &[other]).unwrap();
-                    vec![(vec![root, Value::FALSE], true), (vec![root, Value::TRUE], false)]
+                    vm.call_value(&program, setter, Value::UNDEFINED, &[other])
+                        .unwrap();
+                    vec![
+                        (vec![root, Value::FALSE], true),
+                        (vec![root, Value::TRUE], false),
+                    ]
                 }
                 _ => unreachable!(),
             };
             for (arguments, completes) in cases {
-                let expected = vm.call_value(&program, function, Value::UNDEFINED, &arguments).unwrap();
+                let expected = vm
+                    .call_value(&program, function, Value::UNDEFINED, &arguments)
+                    .unwrap();
                 let (pc, registers) = run(&mut vm, &arguments);
                 if completes {
                     assert_eq!(instructions[pc].op(), Op::Return, "{name} at {pc}");
-                    assert_eq!(registers[usize::from(instructions[pc].register_a())], expected);
+                    assert_eq!(
+                        registers[usize::from(instructions[pc].register_a())],
+                        expected
+                    );
                 } else {
                     assert_eq!(instructions[pc].op(), Op::GetField, "{name} at {pc}");
-                    let Some(crate::bytecode::FieldLookup::Atom { base, .. }) = instructions[pc].field_lookup()
-                        else { panic!("own-field recovery") };
+                    let Some(crate::bytecode::FieldLookup::Atom { base, .. }) =
+                        instructions[pc].field_lookup()
+                    else {
+                        panic!("own-field recovery")
+                    };
                     let receiver = registers[usize::from(base.register_index().unwrap())];
-                    assert_eq!(receiver, if name == "read" { Value::integer(5) } else { other });
+                    assert_eq!(
+                        receiver,
+                        if name == "read" {
+                            Value::integer(5)
+                        } else {
+                            other
+                        }
+                    );
                 }
             }
         }

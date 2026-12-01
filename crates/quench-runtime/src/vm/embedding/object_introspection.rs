@@ -80,9 +80,12 @@ impl Vm {
             B::External | B::Date | B::RegExp | B::NativeError | B::Promise | B::Map | B::Set => {
                 self.heap_brand_matches(value, cell, brand)
             }
-            B::WeakMap | B::WeakSet | B::Proxy | B::ArrayBuffer | B::SharedArrayBuffer | B::AnyArrayBuffer => {
-                weak_or_buffer_brand_matches(cell, brand)
-            }
+            B::WeakMap
+            | B::WeakSet
+            | B::Proxy
+            | B::ArrayBuffer
+            | B::SharedArrayBuffer
+            | B::AnyArrayBuffer => weak_or_buffer_brand_matches(cell, brand),
             B::DataView | B::TypedArray | B::ArrayBufferView => view_brand_matches(cell, brand),
             B::ArgumentsObject
             | B::ModuleNamespaceObject
@@ -93,13 +96,20 @@ impl Vm {
             | B::BigIntObject
             | B::BoxedPrimitive => self.value_brand_matches(value, brand),
             B::AsyncFunction | B::GeneratorFunction => self.function_brand_matches(value, brand),
-            B::GeneratorObject | B::MapIterator | B::SetIterator => self.iterator_brand_matches(value, brand),
+            B::GeneratorObject | B::MapIterator | B::SetIterator => {
+                self.iterator_brand_matches(value, brand)
+            }
             typed => typed_brand_matches(cell, typed),
         })
     }
 
     /// Whether `value` carries one of the object-level brands `embedding_has_builtin_brand` routes here.
-    fn heap_brand_matches(&self, value: Value, cell: Option<&Cell>, brand: crate::BuiltinBrand) -> bool {
+    fn heap_brand_matches(
+        &self,
+        value: Value,
+        cell: Option<&Cell>,
+        brand: crate::BuiltinBrand,
+    ) -> bool {
         use crate::BuiltinBrand as B;
         match brand {
             B::External => self
@@ -142,8 +152,7 @@ impl Vm {
         use crate::BuiltinBrand as B;
         match self.heap.function(value) {
             Some(FunctionRecord {
-                kind:
-                    FunctionKind::User(program, function),
+                kind: FunctionKind::User(program, function),
                 ..
             }) => self
                 .programs
@@ -223,16 +232,30 @@ impl Vm {
         if let Some(record) = self.heap.collection(value) {
             return Ok(Some(match &record.entries {
                 CollectionStorage::Map(entries) => CollectionPreview {
-                    entries: entries.iter().flat_map(|(key, value)| [key, value]).collect(), is_key_value: true,
+                    entries: entries
+                        .iter()
+                        .flat_map(|(key, value)| [key, value])
+                        .collect(),
+                    is_key_value: true,
                 },
-                CollectionStorage::Set(entries) => CollectionPreview { entries: entries.to_vec(), is_key_value: false },
+                CollectionStorage::Set(entries) => CollectionPreview {
+                    entries: entries.to_vec(),
+                    is_key_value: false,
+                },
             }));
         }
         let preview = match (self.heap.iterator(value), self.heap.get(value)) {
             (_, Some(Cell::WeakMap { entries, .. })) => CollectionPreview {
-                entries: entries.iter().flat_map(|&(key, value)| [key, value]).collect(), is_key_value: true,
+                entries: entries
+                    .iter()
+                    .flat_map(|&(key, value)| [key, value])
+                    .collect(),
+                is_key_value: true,
             },
-            (_, Some(Cell::WeakSet { entries, .. })) => CollectionPreview { entries: entries.to_vec(), is_key_value: false },
+            (_, Some(Cell::WeakSet { entries, .. })) => CollectionPreview {
+                entries: entries.to_vec(),
+                is_key_value: false,
+            },
             (Some(record), _) => match self.live_iterator_preview(record) {
                 Some(preview) => preview,
                 None => return Ok(None),
@@ -244,19 +267,33 @@ impl Vm {
 
     /// The live remaining entries of a Map or Set iterator, for `embedding_collection_preview`.
     /// `None` for an iterator kind that yields no entries of a collection.
-    fn live_iterator_preview(&self, record: &IteratorRecord) -> Option<crate::CollectionPreview<Value>> {
-        let IteratorRecord { source, kind, index, done, ext, .. } = record;
+    fn live_iterator_preview(
+        &self,
+        record: &IteratorRecord,
+    ) -> Option<crate::CollectionPreview<Value>> {
+        let IteratorRecord {
+            source,
+            kind,
+            index,
+            done,
+            ext,
+            ..
+        } = record;
         let is_key_value = match kind {
-            IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::SetValues => {
-                false
-            }
+            IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::SetValues => false,
             IteratorKind::MapEntries | IteratorKind::SetEntries => true,
             _ => return None,
         };
         let mut output = Vec::new();
         let mut position = ext.position(*index);
         if !*done {
-            self.push_live_iterator_entries(*source, kind, is_key_value, &mut position, &mut output);
+            self.push_live_iterator_entries(
+                *source,
+                kind,
+                is_key_value,
+                &mut position,
+                &mut output,
+            );
         }
         Some(crate::CollectionPreview {
             entries: output,

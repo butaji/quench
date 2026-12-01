@@ -17,7 +17,10 @@ impl Vm {
         };
         reference(ProgramId::MAIN);
         reference(self.active_program);
-        self.job_queue_programs.iter().copied().for_each(&mut reference);
+        self.job_queue_programs
+            .iter()
+            .copied()
+            .for_each(&mut reference);
         self.direct_eval_var_program
             .into_iter()
             .for_each(&mut reference);
@@ -51,7 +54,11 @@ impl Vm {
             return;
         }
         let key = |code: &crate::bytecode::ResidualProgram| std::ptr::from_ref(code) as usize;
-        let live = self.programs.decoded_residuals().map(|code| (key(code), code)).collect::<rustc_hash::FxHashMap<_, _>>();
+        let live = self
+            .programs
+            .decoded_residuals()
+            .map(|code| (key(code), code))
+            .collect::<rustc_hash::FxHashMap<_, _>>();
         let active = self
             .frames
             .iter()
@@ -59,7 +66,9 @@ impl Vm {
             .collect::<FxHashSet<_>>();
         lowered.retain(|&(address, function)| {
             // A residual no program holds any more was dropped with its copies.
-            let Some(code) = live.get(&address) else { return false };
+            let Some(code) = live.get(&address) else {
+                return false;
+            };
             if active.contains(&(address, function)) {
                 return true;
             }
@@ -75,16 +84,24 @@ impl Vm {
     /// before their slots can name new cells.
     pub(super) fn prune_dead_private_homes(&mut self) {
         let heap = &self.heap;
-        self.private_homes.retain(|key, _| heap.is_live(key.environment));
-        self.private_site_homes.prune_dead(|value| heap.is_live(value));
+        self.private_homes
+            .retain(|key, _| heap.is_live(key.environment));
+        self.private_site_homes
+            .prune_dead(|value| heap.is_live(value));
     }
 
     /// Forgets the callees a sweep freed in the parked and spare lane stacks, and retires the
     /// watches of prototype hints whose holder died.
     pub(super) fn forget_dead_parked_lanes_and_hints(&mut self) {
         let heap = &self.heap;
-        self.lane_roots.iter_mut().for_each(|parked| parked.stack.forget_dead_callees(|value| heap.is_live(value)));
-        self.spare_lane_stacks.iter_mut().for_each(|spare| spare.forget_dead_callees(|value| heap.is_live(value)));
+        self.lane_roots.iter_mut().for_each(|parked| {
+            parked
+                .stack
+                .forget_dead_callees(|value| heap.is_live(value))
+        });
+        self.spare_lane_stacks
+            .iter_mut()
+            .for_each(|spare| spare.forget_dead_callees(|value| heap.is_live(value)));
         self.holder_hints.retire_dead(|holder| heap.is_live(holder));
     }
 

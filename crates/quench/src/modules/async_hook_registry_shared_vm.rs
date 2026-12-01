@@ -1,8 +1,8 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::{get, node_state};
 use crate::host::NodeHost;
+use crate::modules::js::{get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
 #[derive(Clone, Copy)]
@@ -79,12 +79,7 @@ impl Registry {
 }
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = node_state(context)
-        .borrow()
-        .async_hooks
-        .registry
-        .api
-    {
+    if let Some(api) = node_state(context).borrow().async_hooks.registry.api {
         return Ok(api);
     }
     let api = context.null_object_rooted()?;
@@ -121,11 +116,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let resource = context.object_rooted()?;
     context.assign_named_property_rooted(api, "defaultResource", resource)?;
     let retained = context.retain(api)?;
-    node_state(context)
-        .borrow_mut()
-        .async_hooks
-        .registry
-        .api = Some(retained);
+    node_state(context).borrow_mut().async_hooks.registry.api = Some(retained);
     Ok(api)
 }
 
@@ -153,7 +144,12 @@ pub(crate) fn initialize_hook(
             .is_some_and(|v| v.is_undefined())
             && !context.is_callable_rooted(value)?
         {
-            return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::ASYNC_CALLBACK, &format!("hook.{} must be a function", kind.name())));
+            return Err(throw_plain_coded(
+                context,
+                Plain::TypeError,
+                crate::modules::codes::ASYNC_CALLBACK,
+                &format!("hook.{} must be a function", kind.name()),
+            ));
         }
     }
     let track = args
@@ -181,7 +177,12 @@ pub(crate) fn initialize_hook(
         context.assign_property_rooted(hook, key, value)?;
     }
     if no_promise && context.is_callable_rooted(promise)? {
-        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false"));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            crate::modules::codes::INVALID_ARG_VALUE,
+            "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false",
+        ));
     }
     let key = get(context, api, "noPromiseKey")?;
     let value = context.boolean(no_promise);
@@ -269,7 +270,8 @@ pub(super) fn emit_runtime(
     if !runtime_has_hooks(runtime, kind) {
         return Ok(());
     }
-    let function = runtime.host_function(crate::host::shared_vm::operation!("asyncHookDispatch"))?;
+    let function =
+        runtime.host_function(crate::host::shared_vm::operation!("asyncHookDispatch"))?;
     let kind = runtime.root(quench_runtime::Value::number(kind.index() as f64));
     let id = runtime.root(quench_runtime::Value::number(id as f64));
     let result = runtime.call_rooted(function, function, &[kind, id]);
@@ -426,16 +428,31 @@ pub(super) fn emit(
 
 impl Registry {
     /// The hooks API a bootstrap built, with no hook installed.
-    pub(super) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { api, counts, depth, snapshot, promise_hook } = self;
+    pub(super) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        let Self {
+            api,
+            counts,
+            depth,
+            snapshot,
+            promise_hook,
+        } = self;
         require_quiescent(
-            counts.iter().all(|count| *count == 0) && *depth == 0 && snapshot.is_none() && !promise_hook,
+            counts.iter().all(|count| *count == 0)
+                && *depth == 0
+                && snapshot.is_none()
+                && !promise_hook,
             "an async hook",
         )?;
         api.write(writer)
     }
-    pub(super) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(super) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         self.api = crate::host::startup_snapshot::HostSnap::read(reader)?;
         Ok(())
     }

@@ -296,7 +296,9 @@ console.log('worker MessagePort transfer: ok');
 
 #[test]
 fn canonical_assertions_validate_rejections_and_share_success_results() {
-    compare_node_stream_source(include_str!("../../node-tests/test-canonical-assertions.js"));
+    compare_node_stream_source(include_str!(
+        "../../node-tests/test-canonical-assertions.js"
+    ));
 }
 
 #[cfg(unix)]

@@ -54,7 +54,8 @@ impl Layout {
             return None;
         }
         let single_unit_resolution = 2 * DECIMAL.pow(figures as u32);
-        let sub_bucket_count_magnitude = ((single_unit_resolution as f64).ln() / 2f64.ln()).ceil() as u32;
+        let sub_bucket_count_magnitude =
+            ((single_unit_resolution as f64).ln() / 2f64.ln()).ceil() as u32;
         let sub_bucket_half_count_magnitude = sub_bucket_count_magnitude.max(1) - 1;
         let unit_magnitude = ((lowest as f64).ln() / 2f64.ln()) as u32;
         if unit_magnitude + sub_bucket_half_count_magnitude > MAX_MAGNITUDE {
@@ -74,7 +75,14 @@ impl Layout {
             bucket_count += 1;
         }
         let counts_len = (bucket_count + 1) * sub_bucket_half_count as usize;
-        Some(Self { unit_magnitude, sub_bucket_half_count_magnitude, sub_bucket_count, sub_bucket_half_count, sub_bucket_mask, counts_len })
+        Some(Self {
+            unit_magnitude,
+            sub_bucket_half_count_magnitude,
+            sub_bucket_count,
+            sub_bucket_half_count,
+            sub_bucket_mask,
+            counts_len,
+        })
     }
 
     fn bucket_index(&self, value: i64) -> u32 {
@@ -89,13 +97,15 @@ impl Layout {
     fn counts_index(&self, value: i64) -> i64 {
         let bucket = self.bucket_index(value);
         let sub_bucket = self.sub_bucket_index(value, bucket);
-        ((i64::from(bucket) + 1) << self.sub_bucket_half_count_magnitude) + sub_bucket - self.sub_bucket_half_count
+        ((i64::from(bucket) + 1) << self.sub_bucket_half_count_magnitude) + sub_bucket
+            - self.sub_bucket_half_count
     }
 
     fn value_at_index(&self, index: usize) -> i64 {
         let index = index as i64;
         let mut bucket = (index >> self.sub_bucket_half_count_magnitude) - 1;
-        let mut sub_bucket = (index & (self.sub_bucket_half_count - 1)) + self.sub_bucket_half_count;
+        let mut sub_bucket =
+            (index & (self.sub_bucket_half_count - 1)) + self.sub_bucket_half_count;
         if bucket < 0 {
             sub_bucket -= self.sub_bucket_half_count;
             bucket = 0;
@@ -105,7 +115,11 @@ impl Layout {
 
     fn equivalent_range(&self, value: i64) -> i64 {
         let bucket = self.bucket_index(value);
-        let adjusted = if self.sub_bucket_index(value, bucket) >= self.sub_bucket_count { bucket + 1 } else { bucket };
+        let adjusted = if self.sub_bucket_index(value, bucket) >= self.sub_bucket_count {
+            bucket + 1
+        } else {
+            bucket
+        };
         1i64 << (self.unit_magnitude + adjusted)
     }
 
@@ -137,7 +151,11 @@ pub(crate) struct Histogram<'a> {
 impl<'a> Histogram<'a> {
     /// A zeroed buffer of `buffer_len` bytes, initialized with its bounds.
     pub(crate) fn initialize(words: &'a mut [u8], lowest: i64, highest: i64, figures: i64) -> Self {
-        for (field, value) in [(Header::Lowest, lowest), (Header::Highest, highest), (Header::Figures, figures)] {
+        for (field, value) in [
+            (Header::Lowest, lowest),
+            (Header::Highest, highest),
+            (Header::Figures, figures),
+        ] {
             write_word(words, field as usize, value);
         }
         let mut histogram = Self::open(words);
@@ -146,8 +164,10 @@ impl<'a> Histogram<'a> {
     }
 
     pub(crate) fn open(words: &'a mut [u8]) -> Self {
-        let [lowest, highest, figures] = [Header::Lowest, Header::Highest, Header::Figures].map(|field| read_word(words, field as usize));
-        let layout = Layout::new(lowest, highest, figures).expect("an initialized histogram's bounds");
+        let [lowest, highest, figures] = [Header::Lowest, Header::Highest, Header::Figures]
+            .map(|field| read_word(words, field as usize));
+        let layout =
+            Layout::new(lowest, highest, figures).expect("an initialized histogram's bounds");
         Self { words, layout }
     }
 
@@ -193,7 +213,11 @@ impl<'a> Histogram<'a> {
 
     /// `Histogram::Record`: `value` counted, or an exceeding value counted as such.
     pub(crate) fn record(&mut self, value: i64) {
-        let field = if self.record_values(value, 1) { Header::Count } else { Header::Exceeds };
+        let field = if self.record_values(value, 1) {
+            Header::Count
+        } else {
+            Header::Exceeds
+        };
         self.set(field, self.get(field) + 1);
     }
 
@@ -211,7 +235,10 @@ impl<'a> Histogram<'a> {
         for field in [Header::Count, Header::Exceeds] {
             self.set(field, self.get(field) + other.get(field));
         }
-        self.set(Header::Previous, self.get(Header::Previous).max(other.get(Header::Previous)));
+        self.set(
+            Header::Previous,
+            self.get(Header::Previous).max(other.get(Header::Previous)),
+        );
         for (value, count) in other.recorded() {
             self.record_values(value, count);
         }
@@ -219,7 +246,14 @@ impl<'a> Histogram<'a> {
 
     pub(crate) fn reset(&mut self) {
         self.words[HEADER_WORDS * WORD..].fill(0);
-        for (field, value) in [(Header::MinValue, i64::MAX), (Header::MaxValue, 0), (Header::TotalCount, 0), (Header::Count, 0), (Header::Exceeds, 0), (Header::Previous, 0)] {
+        for (field, value) in [
+            (Header::MinValue, i64::MAX),
+            (Header::MaxValue, 0),
+            (Header::TotalCount, 0),
+            (Header::Count, 0),
+            (Header::Exceeds, 0),
+            (Header::Previous, 0),
+        ] {
             self.set(field, value);
         }
     }
@@ -253,9 +287,9 @@ impl<'a> Histogram<'a> {
 
     /// `hdr_mean`: NaN when nothing was recorded.
     pub(crate) fn mean(&self) -> f64 {
-        let total = self
-            .recorded()
-            .fold(0i64, |total, (value, count)| total.wrapping_add(count.wrapping_mul(self.layout.median_equivalent(value))));
+        let total = self.recorded().fold(0i64, |total, (value, count)| {
+            total.wrapping_add(count.wrapping_mul(self.layout.median_equivalent(value)))
+        });
         total as f64 / self.get(Header::TotalCount) as f64
     }
 
@@ -272,13 +306,16 @@ impl<'a> Histogram<'a> {
     /// `hdr_value_at_percentile`, for `percentile` in (0, 100].
     pub(crate) fn percentile(&self, percentile: f64) -> i64 {
         let requested = percentile.min(FULL_PERCENTILE);
-        let target = (requested / FULL_PERCENTILE * self.get(Header::TotalCount) as f64).round() as i64;
+        let target =
+            (requested / FULL_PERCENTILE * self.get(Header::TotalCount) as f64).round() as i64;
         let target = target.max(1);
         let mut seen = 0;
         for index in 0..self.layout.counts_len {
             seen += self.count_at(index);
             if seen >= target {
-                return self.layout.highest_equivalent(self.layout.value_at_index(index));
+                return self
+                    .layout
+                    .highest_equivalent(self.layout.value_at_index(index));
             }
         }
         0
@@ -302,7 +339,9 @@ impl<'a> Histogram<'a> {
             // The bucket completing the count reports once; the final 100 follows it.
             while count != 0 && target <= FULL_PERCENTILE * cumulative as f64 / total as f64 {
                 reported.push((target, value));
-                let half_distance = 2f64.powi(((FULL_PERCENTILE / (FULL_PERCENTILE - target)).ln() / 2f64.ln()) as i32 + 1);
+                let half_distance = 2f64.powi(
+                    ((FULL_PERCENTILE / (FULL_PERCENTILE - target)).ln() / 2f64.ln()) as i32 + 1,
+                );
                 target += FULL_PERCENTILE / half_distance;
                 if cumulative >= total {
                     break;
@@ -326,14 +365,31 @@ fn write_word(words: &mut [u8], index: usize, value: i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{buffer_len, Histogram};
+    use super::{Histogram, buffer_len};
 
     #[test]
     fn statistics_follow_hdr_histogram() {
         let (lowest, highest, figures) = (1, quench_runtime::units::MAX_SAFE_INTEGER_U64 as i64, 3);
         let mut bytes = vec![0; buffer_len(lowest, highest, figures).expect("valid bounds")];
         let mut histogram = Histogram::initialize(&mut bytes, lowest, highest, figures);
-        for value in [1, 2, 3, 100, 1000, 2047, 2048, 2049, 4095, 4096, 12345, 123456, 1234567, 98765432, (1 << 40) + 12345, 5] {
+        for value in [
+            1,
+            2,
+            3,
+            100,
+            1000,
+            2047,
+            2048,
+            2049,
+            4095,
+            4096,
+            12345,
+            123456,
+            1234567,
+            98765432,
+            (1 << 40) + 12345,
+            5,
+        ] {
             histogram.record(value);
         }
         assert_eq!(histogram.max(), 1100585369599);

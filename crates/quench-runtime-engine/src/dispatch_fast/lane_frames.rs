@@ -8,9 +8,9 @@
 //! Writers edit a frame where it is (one-frame-one-call.md F4 (3)): a header's side record
 //! (`LaneStack::recomplete_top`, `name_top_record`, `frame_walk`'s `recomplete_at` and
 //! `attach_payload`) or a record (`records_mut`). An `ActivationView` is a copy.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 pub(crate) use quench_runtime::vm::engine_types::ActivationView;
 
@@ -20,25 +20,46 @@ impl ActivationView {
     #[inline(always)]
     pub(crate) fn record(&self) -> Activation {
         Activation {
-            callee: self.callee, this: self.this, body: self.body, window: self.window,
-            function: self.function, call: self.call, caller_base: self.caller_base, caller_registers: self.caller_registers,
-            caller_program: self.caller_program, kind: self.kind,
+            callee: self.callee,
+            this: self.this,
+            body: self.body,
+            window: self.window,
+            function: self.function,
+            call: self.call,
+            caller_base: self.caller_base,
+            caller_registers: self.caller_registers,
+            caller_program: self.caller_program,
+            kind: self.kind,
         }
     }
     /// The caller's call record, which its return completes.
-    #[inline(always)] pub(crate) fn call(&self) -> Ip { self.call }
+    #[inline(always)]
+    pub(crate) fn call(&self) -> Ip {
+        self.call
+    }
     /// The caller's records base.
-    #[inline(always)] pub(crate) fn caller_base(&self) -> Ip { self.caller_base }
+    #[inline(always)]
+    pub(crate) fn caller_base(&self) -> Ip {
+        self.caller_base
+    }
     /// What its completion carries (`SidePayload`).
-    #[inline(always)] pub(crate) fn payload(&self) -> SidePayload { self.payload }
+    #[inline(always)]
+    pub(crate) fn payload(&self) -> SidePayload {
+        self.payload
+    }
 
     /// What its return yields to its call; `None` for Wasm and an unlinked native frame.
     #[inline(always)]
-    pub(crate) fn completion(&self) -> Option<Completion> { self.script().map(|script| script.completion) }
+    pub(crate) fn completion(&self) -> Option<Completion> {
+        self.script().map(|script| script.completion)
+    }
 
     /// A script frame's callee (a generator's, `lane_generator_returned`); `undefined` for any other.
     #[inline(always)]
-    pub(crate) fn callee(&self) -> Value { self.script().map_or(Value::UNDEFINED, |script| script.callee) }
+    pub(crate) fn callee(&self) -> Value {
+        self.script()
+            .map_or(Value::UNDEFINED, |script| script.callee)
+    }
 
     /// The memory view its caller runs with: a Wasm callee's caller's memory, else the script
     /// view (`ActivationKind::Wasm`).
@@ -46,7 +67,9 @@ impl ActivationView {
     pub(crate) fn caller_memory(&self, cx: *mut LaneContext) -> MemoryView {
         match self.kind {
             ActivationKind::Wasm { memory, .. } => memory,
-            ActivationKind::Native | ActivationKind::Script(_) | ActivationKind::WasmEntry { .. } => MemoryView::script(cx),
+            ActivationKind::Native
+            | ActivationKind::Script(_)
+            | ActivationKind::WasmEntry { .. } => MemoryView::script(cx),
         }
     }
 
@@ -56,7 +79,9 @@ impl ActivationView {
     pub(crate) fn export_result(&self) -> Option<Option<quench_runtime::WasmType>> {
         match self.kind {
             ActivationKind::WasmEntry { result, .. } => Some(result),
-            ActivationKind::Native | ActivationKind::Script(_) | ActivationKind::Wasm { .. } => None,
+            ActivationKind::Native | ActivationKind::Script(_) | ActivationKind::Wasm { .. } => {
+                None
+            }
         }
     }
 }
@@ -71,19 +96,25 @@ pub(crate) use quench_runtime::vm::engine_types::SidePayload;
 impl SidePayload {
     /// A settling frame's promise.
     pub(crate) fn settles(self) -> Option<quench_runtime::tier_surface::RootId> {
-        let Self::Settles(rooted) = self else { unreachable!("each settling activation has its entry") };
+        let Self::Settles(rooted) = self else {
+            unreachable!("each settling activation has its entry")
+        };
         rooted
     }
 
     /// An import's callee's Wasm caller.
     pub(crate) fn to_wasm(self) -> ToWasmCall {
-        let Self::ToWasm(call) = self else { unreachable!("each import activation has its entry") };
+        let Self::ToWasm(call) = self else {
+            unreachable!("each import activation has its entry")
+        };
         call
     }
 
     /// A trap's check.
     pub(crate) fn trap(self) -> quench_runtime::vm::activation::TrapCheck {
-        let Self::Trapped(check) = self else { unreachable!("each trapped activation has its entry") };
+        let Self::Trapped(check) = self else {
+            unreachable!("each trapped activation has its entry")
+        };
         check
     }
 }
@@ -93,7 +124,11 @@ impl Side {
     /// The side record of a script activation pushed as a header with `flags`, `None` where the
     /// header is all of it. Its payload comes after the push (`LaneStack::attach_payload`).
     #[inline(always)]
-    pub(crate) fn of(script: &ScriptActivation, caller_program: ProgramId, flags: u64) -> Option<Self> {
+    pub(crate) fn of(
+        script: &ScriptActivation,
+        caller_program: ProgramId,
+        flags: u64,
+    ) -> Option<Self> {
         (flags != 0).then_some(Self {
             native: NO_NATIVE,
             completion: script.completion,
@@ -110,25 +145,49 @@ impl Side {
     /// carries and owns nothing.
     #[inline(always)]
     pub(crate) fn plain(completion: Completion, caller_program: ProgramId) -> Self {
-        Self { native: NO_NATIVE, completion, forwards: false, kept: 0, environment: false, caller_program, record: std::ptr::null_mut(), payload: SidePayload::None }
+        Self {
+            native: NO_NATIVE,
+            completion,
+            forwards: false,
+            kept: 0,
+            environment: false,
+            caller_program,
+            record: std::ptr::null_mut(),
+            payload: SidePayload::None,
+        }
     }
 
     /// The side-record flags its header carries (`flags_of` of the activation it describes).
     #[inline(always)]
     pub(crate) fn flags(&self) -> u64 {
-        Self::flags_for(self.forwards || self.kept != 0, self.environment, self.completion, self.record)
+        Self::flags_for(
+            self.forwards || self.kept != 0,
+            self.environment,
+            self.completion,
+            self.record,
+        )
     }
 
     /// The side-record flags a script activation's header carries (`frame::SIDE_FLAGS`): 0 for
     /// one that completes plainly and keeps, forwards and owns nothing.
     #[inline(always)]
     pub(crate) fn flags_of(script: &ScriptActivation) -> u64 {
-        Self::flags_for(script.forwards || script.kept != 0, script.environment, script.completion, script.record)
+        Self::flags_for(
+            script.forwards || script.kept != 0,
+            script.environment,
+            script.completion,
+            script.record,
+        )
     }
 
     /// The side flags row (`staged::call_complete::side_flags`) of a frame's words.
     #[inline(always)]
-    fn flags_for(keeps: bool, environment: bool, completion: Completion, record: *mut quench_runtime::vm::activation::FrameRecord) -> u64 {
+    fn flags_for(
+        keeps: bool,
+        environment: bool,
+        completion: Completion,
+        record: *mut quench_runtime::vm::activation::FrameRecord,
+    ) -> u64 {
         quench_runtime::staged::call_complete::concrete_side_flags(
             keeps,
             environment,
@@ -147,19 +206,33 @@ impl LaneStack {
     #[inline(always)]
     pub(crate) fn top_frame(&self) -> Option<ActivationView> {
         if self.plain.depth.get() != 0 {
-            return Some(self.plain_frame(Registers(self.plain.registers.get()), self.innermost_side(), self.plain.program.get()));
+            return Some(self.plain_frame(
+                Registers(self.plain.registers.get()),
+                self.innermost_side(),
+                self.plain.program.get(),
+            ));
         }
         // SAFETY: the reference ends here.
         let record = unsafe { self.records_unspilled() }.last()?;
-        Some(ActivationView::of_record(record, self.innermost_record_payload(record)))
+        Some(ActivationView::of_record(
+            record,
+            self.innermost_record_payload(record),
+        ))
     }
 
     /// What the side record of `record`, the innermost record and frame, carries, where it has one.
     #[inline(always)]
     fn innermost_record_payload(&self, record: &Activation) -> SidePayload {
-        if !Self::record_sided(record) { return SidePayload::None; }
+        if !Self::record_sided(record) {
+            return SidePayload::None;
+        }
         // SAFETY: as `walk_innermost`; the copy ends the read.
-        unsafe { (*self.sides.get()).last().expect("a sided record has its side record").payload }
+        unsafe {
+            (*self.sides.get())
+                .last()
+                .expect("a sided record has its side record")
+                .payload
+        }
     }
 
     /// The side record of the innermost activation, where it is a plain one whose header
@@ -178,7 +251,9 @@ impl LaneStack {
     /// innermost carries a side record (whose own caller program `PlainFrames::program` names
     /// once it crosses, until a plain push over it names the running one).
     pub(crate) fn plain_program_holds(&self, program: ProgramId) -> bool {
-        self.plain.depth.get() == 0 || self.plain.program.get() == program || self.innermost_side().is_some()
+        self.plain.depth.get() == 0
+            || self.plain.program.get() == program
+            || self.innermost_side().is_some()
     }
 
     /// Pop the innermost plain activation, header and side record, yielding the words its return
@@ -195,13 +270,22 @@ impl LaneStack {
         debug_assert!(self.plain.depth.get() != 0, "a plain activation runs");
         let window = Registers(self.plain.registers.get());
         let packed = quench_runtime::staged::call_complete::frame_packed(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()), window.0.expose_provenance() as u64,
+            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            window.0.expose_provenance() as u64,
         );
         let side = quench_runtime::staged::call_complete::concrete_side_completion(packed);
-        let side = side.sided.then(|| *self.sides.get_mut().last().expect("a sided header has its side record"));
+        let side = side.sided.then(|| {
+            *self
+                .sides
+                .get_mut()
+                .last()
+                .expect("a sided header has its side record")
+        });
         let returned = self.plain_frame(window, side, self.plain.program.get());
         quench_runtime::staged::protocol::pop_plain(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()), self.plain_frames_word() as u64, window.0.expose_provenance() as u64,
+            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            self.plain_frames_word() as u64,
+            window.0.expose_provenance() as u64,
         );
         // The row named the header's caller window; a trampoline's header names its scratch
         // window, its record the real one, which the next plain activation's walk starts from.
@@ -220,8 +304,14 @@ impl LaneStack {
     /// (one-frame-one-call.md F4): a plain header's side record and its flags
     /// (`edit_top_side`), else the innermost record. No spill.
     pub(crate) fn recomplete_top(&mut self, completion: Completion) {
-        if self.edit_top_side(|side| side.completion = completion) { return; }
-        if let Some(ActivationKind::Script(script)) = self.records_mut().last_mut().map(|activation| activation.kind_mut()) {
+        if self.edit_top_side(|side| side.completion = completion) {
+            return;
+        }
+        if let Some(ActivationKind::Script(script)) = self
+            .records_mut()
+            .last_mut()
+            .map(|activation| activation.kind_mut())
+        {
             script.completion = completion;
         }
     }
@@ -229,9 +319,18 @@ impl LaneStack {
     /// Name `record`, an eval record the innermost activation now owns (`lane_eval`), from the
     /// activation where it is: a plain header's side record, which `frame::OWNS_FLAG` tags
     /// (`edit_top_side`), else the innermost record's `ScriptActivation::record`. No spill.
-    pub(crate) fn name_top_record(&mut self, record: *mut quench_runtime::vm::activation::FrameRecord) {
-        if self.edit_top_side(|side| side.record = record) { return; }
-        if let Some(ActivationKind::Script(script)) = self.records_mut().last_mut().map(|activation| activation.kind_mut()) {
+    pub(crate) fn name_top_record(
+        &mut self,
+        record: *mut quench_runtime::vm::activation::FrameRecord,
+    ) {
+        if self.edit_top_side(|side| side.record = record) {
+            return;
+        }
+        if let Some(ActivationKind::Script(script)) = self
+            .records_mut()
+            .last_mut()
+            .map(|activation| activation.kind_mut())
+        {
             script.record = record;
         }
     }
@@ -243,15 +342,24 @@ impl LaneStack {
     /// as its own first, and its trampoline's completion into its side record, as its spill
     /// into a record took them. `false`, editing nothing, where the innermost is a record.
     fn edit_top_side(&mut self, edit: impl FnOnce(&mut Side)) -> bool {
-        if self.plain.depth.get() == 0 { return false; }
+        if self.plain.depth.get() == 0 {
+            return false;
+        }
         let window = Registers(self.plain.registers.get());
         let sided = header_sided(window);
         let mut side = if sided {
-            *self.sides.get_mut().last().expect("a sided header has its side record")
+            *self
+                .sides
+                .get_mut()
+                .last()
+                .expect("a sided header has its side record")
         } else {
             let frame = self.plain_frame(window, None, self.plain.program.get());
             window.set_plain_caller(frame.call(), frame.caller_registers(), frame.caller_base());
-            Side::plain(frame.completion().expect("a plain frame is a script frame"), frame.caller_program())
+            Side::plain(
+                frame.completion().expect("a plain frame is a script frame"),
+                frame.caller_program(),
+            )
         };
         edit(&mut side);
         // The innermost's side record is the top one.
@@ -312,7 +420,9 @@ impl LaneStack {
     #[inline(always)]
     pub(crate) fn top_is_native(&self) -> bool {
         if self.plain.depth.get() != 0 {
-            return super::native_frames::header_packed(Registers(self.plain.registers.get())) & quench_runtime::staged::frame::NATIVE_FLAG != 0;
+            return super::native_frames::header_packed(Registers(self.plain.registers.get()))
+                & quench_runtime::staged::frame::NATIVE_FLAG
+                != 0;
         }
         // SAFETY: the reference ends here.
         unsafe { self.records_unspilled() }.top_is_native()
@@ -329,7 +439,9 @@ impl LaneStack {
     /// The native record frames in the run that continues into the records: only when every plain header
     /// is native (`headers`), since the records under a header that is not native are not in the run.
     pub(crate) fn record_native_depth_in_run(&self, headers: usize) -> usize {
-        if headers != self.plain.depth.get() { return 0; }
+        if headers != self.plain.depth.get() {
+            return 0;
+        }
         // SAFETY: the reference ends here.
         unsafe { self.records_unspilled() }.native_depth()
     }
@@ -338,7 +450,8 @@ impl LaneStack {
     /// header or a record whose callee still runs its body; none for a plain header.
     #[inline(always)]
     pub(crate) fn top_native(&self) -> Option<ActivationView> {
-        self.top_frame().filter(|frame| !frame.callee.is_null() && frame.body != 0)
+        self.top_frame()
+            .filter(|frame| !frame.callee.is_null() && frame.body != 0)
     }
 }
 
@@ -346,9 +459,18 @@ impl LaneStack {
 mod tests {
     use super::*;
 
-    fn script(function: u32, caller_registers: *mut Value, completion: Completion, kept: u16) -> Activation {
+    fn script(
+        function: u32,
+        caller_registers: *mut Value,
+        completion: Completion,
+        kept: u16,
+    ) -> Activation {
         Activation::of_parts(
-            function, std::ptr::null(), std::ptr::null(), Registers(caller_registers), ProgramId::MAIN,
+            function,
+            std::ptr::null(),
+            std::ptr::null(),
+            Registers(caller_registers),
+            ProgramId::MAIN,
             ActivationKind::Script(ScriptActivation {
                 callee: Value::UNDEFINED,
                 argc: 1,
@@ -366,11 +488,22 @@ mod tests {
     fn push_script_activations(stack: &mut LaneStack) -> [*mut Value; 4] {
         let base = stack.values.as_mut_ptr();
         let windows = [16, 48, 80, 112].map(|at| base.wrapping_add(at));
-        let shapes = [(Completion::Plain, 0), (Completion::Plain, 5), (Completion::Cross, 0), (Completion::Constructs, 0)];
+        let shapes = [
+            (Completion::Plain, 0),
+            (Completion::Plain, 5),
+            (Completion::Cross, 0),
+            (Completion::Constructs, 0),
+        ];
         for (index, (&window, &(completion, kept))) in windows.iter().zip(&shapes).enumerate() {
-            let caller = if index == 0 { std::ptr::null_mut() } else { windows[index - 1] };
+            let caller = if index == 0 {
+                std::ptr::null_mut()
+            } else {
+                windows[index - 1]
+            };
             // SAFETY: the windows lie in the values' reservation, each past the context words.
-            unsafe { stack.push_activation(script(index as u32, caller, completion, kept), window) };
+            unsafe {
+                stack.push_activation(script(index as u32, caller, completion, kept), window)
+            };
         }
         windows
     }
@@ -384,15 +517,42 @@ mod tests {
         let windows = push_script_activations(&mut stack);
         assert_eq!(stack.activation_count(), 4);
         // SAFETY: no walk runs.
-        assert_eq!(unsafe { (*stack.sides.get()).len() }, 3, "the plain one carries no side record");
-        let viewed: Vec<(u32, Completion, u16)> = stack.frames()
-            .map(|frame| { let script = frame.script().unwrap(); (frame.function(), script.completion, script.kept) })
+        assert_eq!(
+            unsafe { (*stack.sides.get()).len() },
+            3,
+            "the plain one carries no side record"
+        );
+        let viewed: Vec<(u32, Completion, u16)> = stack
+            .frames()
+            .map(|frame| {
+                let script = frame.script().unwrap();
+                (frame.function(), script.completion, script.kept)
+            })
             .collect();
-        assert!(viewed == vec![(0, Completion::Plain, 0), (1, Completion::Plain, 5), (2, Completion::Cross, 0), (3, Completion::Constructs, 0)]);
+        assert!(
+            viewed
+                == vec![
+                    (0, Completion::Plain, 0),
+                    (1, Completion::Plain, 5),
+                    (2, Completion::Cross, 0),
+                    (3, Completion::Constructs, 0)
+                ]
+        );
         assert!(stack.top_frame().unwrap().script().unwrap().completion == Completion::Constructs);
         assert!(stack.top_frame().unwrap().completion() == Some(Completion::Constructs));
-        let returns: Vec<Option<Completion>> = stack.frames_innermost().map(|frame| frame.completion()).collect();
-        assert!(returns == vec![Some(Completion::Constructs), Some(Completion::Cross), Some(Completion::Plain), Some(Completion::Plain)]);
+        let returns: Vec<Option<Completion>> = stack
+            .frames_innermost()
+            .map(|frame| frame.completion())
+            .collect();
+        assert!(
+            returns
+                == vec![
+                    Some(Completion::Constructs),
+                    Some(Completion::Cross),
+                    Some(Completion::Plain),
+                    Some(Completion::Plain)
+                ]
+        );
         let popped = stack.pop_activation().unwrap();
         assert!(popped.completion() == Some(Completion::Constructs));
         assert_eq!(popped.window_ptr(), windows[3]);
@@ -407,6 +567,9 @@ mod tests {
         assert_eq!(records[2].window_ptr(), windows[2]);
         assert_eq!(stack.plain.depth.get(), 0);
         // SAFETY: no walk runs.
-        assert!(unsafe { (*stack.sides.get()).is_empty() }, "a spill takes every side record into its record");
+        assert!(
+            unsafe { (*stack.sides.get()).is_empty() },
+            "a spill takes every side record into its record"
+        );
     }
 }

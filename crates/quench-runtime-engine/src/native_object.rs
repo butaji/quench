@@ -4,8 +4,10 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 pub(crate) mod module;
-pub use module::{NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for};
 use module::define_code;
+pub use module::{
+    NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
+};
 
 use cranelift_codegen::ir;
 use cranelift_module::{DataDescription, Linkage, Module, ModuleReloc};
@@ -79,7 +81,12 @@ pub fn emit_native_module(
     functions: Vec<NativeFunction>,
     data: Vec<NativeData>,
 ) -> Result<Vec<u8>, String> {
-    emit_native_module_for(module_name, functions, data, &quench_runtime::vm::jit_backend::NativeTarget::default())
+    emit_native_module_for(
+        module_name,
+        functions,
+        data,
+        &quench_runtime::vm::jit_backend::NativeTarget::default(),
+    )
 }
 
 /// Publish a module as an object for `target`. The triple picks the object format (ELF,
@@ -192,9 +199,16 @@ fn check_native_references(
     }
     // Inlining leaves unused FuncRef/name declarations behind. Validate
     // actual instructions, not those non-emitted compilation records.
-    for instruction in function.layout.blocks().flat_map(|block| function.layout.block_insts(block)) {
+    for instruction in function
+        .layout
+        .blocks()
+        .flat_map(|block| function.layout.block_insts(block))
+    {
         match function.dfg.insts[instruction] {
-            ir::InstructionData::UnaryGlobalValue { opcode: ir::Opcode::SymbolValue, global_value } => {
+            ir::InstructionData::UnaryGlobalValue {
+                opcode: ir::Opcode::SymbolValue,
+                global_value,
+            } => {
                 check_symbol_value(name, function, global_value, function_count, data_count)?;
             }
             ir::InstructionData::Call { func_ref, .. }
@@ -216,7 +230,12 @@ fn check_symbol_value(
     function_count: usize,
     data_count: usize,
 ) -> Result<(), String> {
-    let ir::GlobalValueData::Symbol { name: target, tls, .. } = &function.global_values[global_value] else { return Ok(()) };
+    let ir::GlobalValueData::Symbol {
+        name: target, tls, ..
+    } = &function.global_values[global_value]
+    else {
+        return Ok(());
+    };
     if matches!(target, ir::ExternalName::TestCase(_)) {
         return Err(format!("{name}: test-only external names cannot be linked"));
     }
@@ -228,7 +247,9 @@ fn check_symbol_value(
             _ => false,
         };
         if !declared {
-            return Err(format!("{name}: undeclared native function or data {target}"));
+            return Err(format!(
+                "{name}: undeclared native function or data {target}"
+            ));
         }
     }
     if *tls {
@@ -249,7 +270,9 @@ fn check_call_target(
     if let ir::ExternalName::User(reference) = function.dfg.ext_funcs[func_ref].name {
         let target = &function.params.user_named_funcs()[reference];
         if target.namespace != NATIVE_FUNCTION_NAMESPACE {
-            return Err(format!("{name}: data or private symbol {target} cannot be called as a function"));
+            return Err(format!(
+                "{name}: data or private symbol {target} cannot be called as a function"
+            ));
         }
         if target.index as usize >= function_count {
             return Err(format!("{name}: undeclared native function {target}"));
@@ -340,7 +363,10 @@ fn check_native_data(
         if address.data as usize >= data_count {
             return Err(format!("{}: undeclared native data address", item.name));
         }
-        if (address.offset as usize).checked_add(pointer_bytes).is_none_or(|end| end > item.bytes.len()) {
+        if (address.offset as usize)
+            .checked_add(pointer_bytes)
+            .is_none_or(|end| end > item.bytes.len())
+        {
             return Err(format!("{}: native data address exceeds data", item.name));
         }
     }
@@ -348,7 +374,11 @@ fn check_native_data(
 }
 
 /// Checks each function address of a data record: it names a declared symbol and lies within the record.
-fn check_function_addresses(item: &NativeData, symbol_count: usize, pointer_bytes: usize) -> Result<(), String> {
+fn check_function_addresses(
+    item: &NativeData,
+    symbol_count: usize,
+    pointer_bytes: usize,
+) -> Result<(), String> {
     for address in &item.function_addresses {
         if address.function as usize >= symbol_count {
             return Err(format!("{}: undeclared native function address", item.name));

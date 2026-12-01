@@ -100,21 +100,37 @@ impl Heap {
         // SAFETY: the caller names live records; each arm reads a live record of its family.
         unsafe {
             if let Some(id) = value.direct_object_index() {
-                self.object_records.get_live(id).extend_children(properties, out);
+                self.object_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_array_index() {
-                self.array_records.get_live(id).extend_children(properties, out);
+                self.array_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_function_index() {
-                self.function_records.get_live(id).extend_children(properties, out);
+                self.function_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_promise_index() {
-                self.promise_records.get_live(id).extend_children(properties, out);
+                self.promise_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_await_index() {
-                self.await_records.get_live(id).extend_children(properties, out);
+                self.await_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_iterator_index() {
-                self.iterator_records.get_live(id).extend_children(properties, out);
+                self.iterator_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_collection_index() {
-                self.collection_records.get_live(id).extend_children(properties, out);
+                self.collection_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else if let Some(id) = value.direct_wasm_gc_index() {
-                self.wasm_gc_records.get_live(id).extend_children(properties, out);
+                self.wasm_gc_records
+                    .get_live(id)
+                    .extend_children(properties, out);
             } else {
                 return false;
             }

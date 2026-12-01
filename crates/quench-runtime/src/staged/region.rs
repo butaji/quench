@@ -64,21 +64,39 @@ pub struct Access {
 impl Region {
     /// Every region, in declaration order: an index into it is the region's number.
     pub const ALL: &'static [Region] = &[
-        Self::Frame, Self::ObjectSlots, Self::ShapeWord, Self::Elements, Self::HeapMeta, Self::MissCounters,
-        Self::Records, Self::Payload, Self::Cells, Self::EntryCell, Self::LoopEntry, Self::Dispatch,
-        Self::Constants, Self::Invalidation, Self::RecordBases,
+        Self::Frame,
+        Self::ObjectSlots,
+        Self::ShapeWord,
+        Self::Elements,
+        Self::HeapMeta,
+        Self::MissCounters,
+        Self::Records,
+        Self::Payload,
+        Self::Cells,
+        Self::EntryCell,
+        Self::LoopEntry,
+        Self::Dispatch,
+        Self::Constants,
+        Self::Invalidation,
+        Self::RecordBases,
     ];
 
     // Inlined into every `Concrete` read: an access tag the interpreter ignores must cost nothing,
     // and a plain call would cross codegen units.
     #[inline(always)]
     pub const fn mutable(self) -> Access {
-        Access { region: self, mutability: Mutability::Mutable }
+        Access {
+            region: self,
+            mutability: Mutability::Mutable,
+        }
     }
 
     #[inline(always)]
     pub const fn readonly(self) -> Access {
-        Access { region: self, mutability: Mutability::Readonly }
+        Access {
+            region: self,
+            mutability: Mutability::Readonly,
+        }
     }
 }
 

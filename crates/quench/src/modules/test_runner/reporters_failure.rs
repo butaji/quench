@@ -3,7 +3,7 @@
 use super::super::report::{Failure, Yaml};
 use super::text_of;
 use crate::host::shared_vm::commonjs::util_module;
-use crate::modules::js::{get, put, Context};
+use crate::modules::js::{Context, get, put};
 use quench_runtime::{RootId, RootedError};
 
 /// A failing test's error, as Node's reporters show it: the error wrapper's `failureType`,
@@ -12,7 +12,9 @@ pub(super) fn failure(c: &mut Context<'_>, error: RootId) -> Result<Failure, Roo
     let cause = get(c, error, "cause")?;
     let has_cause = c.is_object_rooted(cause)?;
     let source = if has_cause { cause } else { error };
-    let failure_type = text_of(c, error, "failureType")?.or(text_of(c, error, "code")?).unwrap_or_default();
+    let failure_type = text_of(c, error, "failureType")?
+        .or(text_of(c, error, "code")?)
+        .unwrap_or_default();
     let message = text_of(c, source, "message")?.unwrap_or_default();
     let wrapper_message = text_of(c, error, "message")?.unwrap_or_default();
     let mut fields = Vec::new();
@@ -29,7 +31,13 @@ pub(super) fn failure(c: &mut Context<'_>, error: RootId) -> Result<Failure, Roo
         fields.push(("stack".to_owned(), Yaml::Lines(frame_lines(&stack))));
     }
     let inspected = inspect(c, error)?;
-    Ok(Failure { failure_type, message: wrapper_message, fields, inspected, inspected_colored: None })
+    Ok(Failure {
+        failure_type,
+        message: wrapper_message,
+        fields,
+        inspected,
+        inspected_colored: None,
+    })
 }
 
 /// The frames of a stack as Node's TAP shows them: no message header, and no `at ` prefix.

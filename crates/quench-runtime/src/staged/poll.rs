@@ -20,12 +20,23 @@ pub fn back_edge_poll<S: Stage>(stage: &mut S, attention: S::Word, miss: S::Miss
 /// set, the run's own flag (the pointer at `flag_slot`, the call context's word) decides through
 /// `back_edge_poll`. The gate is a branch, so the common clear path makes one load.
 #[inline(always)]
-pub fn gated_poll<S: Stage>(stage: &mut S, process: S::Word, flag_slot: S::Word, miss: S::Miss) -> Option<()> {
+pub fn gated_poll<S: Stage>(
+    stage: &mut S,
+    process: S::Word,
+    flag_slot: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let any = stage.load_u8(Region::Dispatch.mutable(), process, 0);
     let quiet = stage.eq_imm(any, 0u64);
     let zero = stage.constant(0);
-    stage.choose_leaving(quiet, |_| Some(zero), |stage| {
-        let flag = stage.load_u64(Region::Dispatch.mutable(), flag_slot, 0);
-        back_edge_poll(stage, flag, miss).map(|()| zero)
-    }).map(drop)
+    stage
+        .choose_leaving(
+            quiet,
+            |_| Some(zero),
+            |stage| {
+                let flag = stage.load_u64(Region::Dispatch.mutable(), flag_slot, 0);
+                back_edge_poll(stage, flag, miss).map(|()| zero)
+            },
+        )
+        .map(drop)
 }

@@ -25,14 +25,16 @@
 //! The rules are the ones the interpreter runs (`staged::wasm_gc`, on `HeapStage`), so both tiers
 //! share the checks, their order and their traps.
 
+use super::{CallContext, JsError, ProgramId, Vm, finish_callout};
+use crate::compiled::wasm_stitch::REQUEST_IMM_SHIFT;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{CallContext, JsError, ProgramId, Vm, finish_callout};
-use quench_runtime::staged::wasm_gc::{Aggregate, WasmGc, array_length, field_read, field_write, non_null};
+use quench_runtime::staged::wasm_gc::{
+    Aggregate, WasmGc, array_length, field_read, field_write, non_null,
+};
+use quench_runtime::vm::wasm_gc::stage::HeapStage;
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
 use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
-use quench_runtime::vm::wasm_gc::stage::HeapStage;
-use crate::compiled::wasm_stitch::REQUEST_IMM_SHIFT;
 /// Every GC operation, indexed by its tag (its discriminant).
 const CALLS: [GcCall; 12] = [
     GcCall::ArrayLength,
@@ -96,12 +98,24 @@ fn field_of(imm: u32) -> Result<GcField, JsError> {
 /// zero-extended (a packed one's sign-extended integer is truncated to its 32 bits), else the
 /// word itself, the field's bits as stored.
 fn read_bits(field: GcField, word: u64) -> u64 {
-    if field.value() == GcFieldValue::Narrow { word as u32 as u64 } else { word }
+    if field.value() == GcFieldValue::Narrow {
+        word as u32 as u64
+    } else {
+        word
+    }
 }
 
 /// The result word of `call` over its operands, which the rules check (a trap or validation error
 /// raised by a rule propagates). The casts read `program`'s declarations.
-fn run(vm: &mut Vm, program: ProgramId, call: GcCall, imm: u32, a: u64, b: u64, c: u64) -> Result<u64, JsError> {
+fn run(
+    vm: &mut Vm,
+    program: ProgramId,
+    call: GcCall,
+    imm: u32,
+    a: u64,
+    b: u64,
+    c: u64,
+) -> Result<u64, JsError> {
     match call {
         GcCall::ArrayLength => array_length(&mut HeapStage { vm }, a),
         GcCall::IsNull => Ok(WasmGc::is_null(&mut HeapStage { vm }, a)),
@@ -111,9 +125,12 @@ fn run(vm: &mut Vm, program: ProgramId, call: GcCall, imm: u32, a: u64, b: u64, 
             non_null(&mut HeapStage { vm }, a, check.trap())
         }
         GcCall::RefEq => Ok(u64::from(a == b)),
-        GcCall::RefTest | GcCall::RefCast => {
-            vm.wasm_ref_test_or_cast(program, ReferenceTarget::validated(imm), a, call == GcCall::RefCast)
-        }
+        GcCall::RefTest | GcCall::RefCast => vm.wasm_ref_test_or_cast(
+            program,
+            ReferenceTarget::validated(imm),
+            a,
+            call == GcCall::RefCast,
+        ),
         GcCall::StructGet | GcCall::StructGetSigned | GcCall::ArrayGet | GcCall::ArrayGetSigned => {
             let field = field_of(imm)?;
             let structure = matches!(call, GcCall::StructGet | GcCall::StructGetSigned);
@@ -123,8 +140,20 @@ fn run(vm: &mut Vm, program: ProgramId, call: GcCall, imm: u32, a: u64, b: u64, 
             } else {
                 (Aggregate::Array, b)
             };
-            let access = if signed { GcFieldAccess::ReadSigned } else { GcFieldAccess::Read };
-            let word = field_read(&mut HeapStage { vm: &mut *vm }, aggregate, a, index, field, access, None)?;
+            let access = if signed {
+                GcFieldAccess::ReadSigned
+            } else {
+                GcFieldAccess::Read
+            };
+            let word = field_read(
+                &mut HeapStage { vm: &mut *vm },
+                aggregate,
+                a,
+                index,
+                field,
+                access,
+                None,
+            )?;
             Ok(read_bits(field, word))
         }
         GcCall::StructSet | GcCall::ArraySet => {
@@ -134,7 +163,15 @@ fn run(vm: &mut Vm, program: ProgramId, call: GcCall, imm: u32, a: u64, b: u64, 
             } else {
                 (Aggregate::Array, b)
             };
-            field_write(&mut HeapStage { vm: &mut *vm }, aggregate, a, index, field, c, None)?;
+            field_write(
+                &mut HeapStage { vm: &mut *vm },
+                aggregate,
+                a,
+                index,
+                field,
+                c,
+                None,
+            )?;
             Ok(0)
         }
     }

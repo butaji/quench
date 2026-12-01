@@ -51,9 +51,17 @@ fn buckets_of(bits: u64) -> impl Iterator<Item = usize> {
 impl KeyIndex {
     /// The index of slots whose folded hashes are `hashes`.
     pub(super) fn of(hashes: &[u32]) -> Self {
-        let buckets = (hashes.len() * BUCKETS_PER_SLOT).next_power_of_two().max(MIN_BUCKETS);
-        let mut index = Self { tags: vec![EMPTY; buckets].into_boxed_slice(), slots: vec![0; buckets].into_boxed_slice() };
-        hashes.iter().enumerate().for_each(|(slot, &hash)| index.link(hash, slot));
+        let buckets = (hashes.len() * BUCKETS_PER_SLOT)
+            .next_power_of_two()
+            .max(MIN_BUCKETS);
+        let mut index = Self {
+            tags: vec![EMPTY; buckets].into_boxed_slice(),
+            slots: vec![0; buckets].into_boxed_slice(),
+        };
+        hashes
+            .iter()
+            .enumerate()
+            .for_each(|(slot, &hash)| index.link(hash, slot));
         index
     }
 
@@ -63,7 +71,9 @@ impl KeyIndex {
         let mask = self.tags.len() - 1;
         let first = hash as usize & mask & !(GROUP - 1);
         std::iter::successors(Some(first), move |start| Some((start + GROUP) & mask)).map(|start| {
-            let word = self.tags[start..start + GROUP].try_into().map(u64::from_le_bytes);
+            let word = self.tags[start..start + GROUP]
+                .try_into()
+                .map(u64::from_le_bytes);
             (start, word.expect("a group is a whole word"))
         })
     }
@@ -71,7 +81,11 @@ impl KeyIndex {
     fn link(&mut self, hash: u32, slot: usize) {
         let bucket = self
             .probe(hash)
-            .find_map(|(start, group)| buckets_of(group & HIGH_BITS).next().map(|bucket| start + bucket))
+            .find_map(|(start, group)| {
+                buckets_of(group & HIGH_BITS)
+                    .next()
+                    .map(|bucket| start + bucket)
+            })
             .expect("an index keeps empty buckets");
         self.tags[bucket] = tag(hash);
         self.slots[bucket] = u32::try_from(slot).expect("a collection's slots fit its index");
@@ -81,7 +95,9 @@ impl KeyIndex {
     /// their share of the buckets.
     pub(super) fn push(&mut self, hashes: &[u32]) {
         match hashes {
-            [.., last] if hashes.len() * BUCKETS_PER_SLOT <= self.tags.len() => self.link(*last, hashes.len() - 1),
+            [.., last] if hashes.len() * BUCKETS_PER_SLOT <= self.tags.len() => {
+                self.link(*last, hashes.len() - 1)
+            }
             _ => *self = Self::of(hashes),
         }
     }
@@ -126,14 +142,20 @@ mod tests {
     }
 
     /// Finds `n` by identity, with the hash `hash` gives it.
-    fn find(entries: &CollectionEntries<Value>, n: i32, hash: impl Fn(i32) -> u64) -> Option<usize> {
+    fn find(
+        entries: &CollectionEntries<Value>,
+        n: i32,
+        hash: impl Fn(i32) -> u64,
+    ) -> Option<usize> {
         entries.position(key(n), hash(n), |_| false)
     }
 
     #[test]
     fn index_finds_every_key_through_growth_deletes_and_compaction() {
         // A constant hash puts every key in one chain; a spread one exercises the buckets.
-        for hash in [(|_| 7) as fn(i32) -> u64, |n| (n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)] {
+        for hash in [(|_| 7) as fn(i32) -> u64, |n| {
+            (n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        }] {
             let mut entries = CollectionEntries::default();
             for n in 0..200 {
                 assert_eq!(find(&entries, n, hash), None);

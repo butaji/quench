@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use quench_runtime::{HostWeakRoot, RootId};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const DEFAULT_FILE_PATTERN: &str = "node_trace.${rotation}.log";
 #[cfg(target_os = "linux")]
@@ -363,8 +363,11 @@ impl Drop for EnvironmentSpan {
 impl TraceState {
     /// The categories' buffers and handles the bootstrap made; the process's start, options
     /// and output file are its own.
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             started: _,
             cli_categories: _,
@@ -380,7 +383,10 @@ impl TraceState {
         next_handle.write(writer)?;
         category_buffers.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.next_handle = HostSnap::read(reader)?;
         self.category_buffers = HostSnap::read(reader)?;

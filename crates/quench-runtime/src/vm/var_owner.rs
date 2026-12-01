@@ -32,17 +32,23 @@ impl Vm {
     /// `owner` as it stands: a window owner whose activations became frames is the innermost frame.
     fn live_owner(&self, owner: VarOwner) -> VarOwner {
         match owner {
-            VarOwner::Window if self.lane_deferred.is_none() => VarOwner::Frame(self.frames.len() - 1),
+            VarOwner::Window if self.lane_deferred.is_none() => {
+                VarOwner::Frame(self.frames.len() - 1)
+            }
             _ => owner,
         }
     }
 
     fn window(&self) -> &crate::vm::engine_types::WindowScope {
-        self.running_window.as_ref().expect("a window owner names the scope running_owner read")
+        self.running_window
+            .as_ref()
+            .expect("a window owner names the scope running_owner read")
     }
 
     fn window_mut(&mut self) -> &mut crate::vm::engine_types::WindowScope {
-        self.running_window.as_mut().expect("a window owner names the scope running_owner read")
+        self.running_window
+            .as_mut()
+            .expect("a window owner names the scope running_owner read")
     }
 
     /// The view of the activation `owner` names.
@@ -68,7 +74,11 @@ impl Vm {
     /// where `owner` names no frame. The one body of the `this` row both VM frames run (`HostFrame`,
     /// `InterpreterFrame`).
     #[inline(always)]
-    pub(super) fn owner_this(&mut self, program: &ResidualProgram, owner: VarOwner) -> Option<Result<Value, JsError>> {
+    pub(super) fn owner_this(
+        &mut self,
+        program: &ResidualProgram,
+        owner: VarOwner,
+    ) -> Option<Result<Value, JsError>> {
         let frame = self.owner_frame(owner)?;
         Some(self.checked_this_binding(program, frame))
     }
@@ -77,7 +87,12 @@ impl Vm {
     #[inline(always)]
     pub(super) fn owner_callee(&self, owner: VarOwner) -> Option<Value> {
         let frame = self.owner_frame(owner)?;
-        Some(self.frames[frame].context.callee().unwrap_or(Value::UNDEFINED))
+        Some(
+            self.frames[frame]
+                .context
+                .callee()
+                .unwrap_or(Value::UNDEFINED),
+        )
     }
 
     /// The locals of `owner`'s activation.
@@ -110,7 +125,10 @@ impl Vm {
     }
 
     /// The dynamic bindings `owner` holds: its environment's once that holds them, else its own.
-    pub(super) fn owner_bindings_mut(&mut self, owner: VarOwner) -> Option<&mut Vec<(Atom, Value)>> {
+    pub(super) fn owner_bindings_mut(
+        &mut self,
+        owner: VarOwner,
+    ) -> Option<&mut Vec<(Atom, Value)>> {
         let view = self.owner_view(owner);
         if view.owns_environment() {
             let environment = view.environment();
@@ -125,7 +143,9 @@ impl Vm {
         match self.live_owner(owner) {
             VarOwner::Frame(index) => self.read(index, register),
             VarOwner::Window => self.window().register(register),
-            VarOwner::Record(_) => unreachable!("a record's registers are not read while its activation is suspended"),
+            VarOwner::Record(_) => {
+                unreachable!("a record's registers are not read while its activation is suspended")
+            }
         }
     }
 
@@ -133,14 +153,22 @@ impl Vm {
         match self.live_owner(owner) {
             VarOwner::Frame(index) => self.write(index, register, value),
             VarOwner::Window => self.window().set_register(register, value),
-            VarOwner::Record(_) => unreachable!("a record's registers are not written while its activation is suspended"),
+            VarOwner::Record(_) => unreachable!(
+                "a record's registers are not written while its activation is suspended"
+            ),
         }
     }
 
     /// Makes `site` the binding site `owner`'s accesses are at, which `previous` it returns restores.
-    pub(super) fn replace_binding_site(&mut self, owner: VarOwner, site: Option<u32>) -> Option<u32> {
+    pub(super) fn replace_binding_site(
+        &mut self,
+        owner: VarOwner,
+        site: Option<u32>,
+    ) -> Option<u32> {
         match self.live_owner(owner) {
-            VarOwner::Frame(index) => std::mem::replace(&mut self.frames[index].binding_site_pc, site),
+            VarOwner::Frame(index) => {
+                std::mem::replace(&mut self.frames[index].binding_site_pc, site)
+            }
             // SAFETY: as `owner_locals_mut`.
             VarOwner::Record(record) => unsafe { (*record).replace_binding_site_pc(site) },
             VarOwner::Window => self.window_mut().replace_site(site),
@@ -148,11 +176,18 @@ impl Vm {
     }
 
     /// `value` stored to the dynamic binding `atom` `owner` holds; `false` where it holds none.
-    pub(super) fn store_owner_binding(&mut self, owner: VarOwner, atom: Atom, value: Value) -> bool {
-        let Some((_, binding)) = self
-            .owner_bindings_mut(owner)
-            .and_then(|bindings| bindings.iter_mut().rev().find(|(candidate, _)| *candidate == atom))
-        else {
+    pub(super) fn store_owner_binding(
+        &mut self,
+        owner: VarOwner,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        let Some((_, binding)) = self.owner_bindings_mut(owner).and_then(|bindings| {
+            bindings
+                .iter_mut()
+                .rev()
+                .find(|(candidate, _)| *candidate == atom)
+        }) else {
             return false;
         };
         *binding = value;
@@ -160,24 +195,41 @@ impl Vm {
     }
 
     /// Whether `slot` of `owner`'s function lives in its environment, which it has made.
-    pub(super) fn slot_is_environment_owned(&self, p: &ResidualProgram, owner: VarOwner, slot: usize) -> bool {
+    pub(super) fn slot_is_environment_owned(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: usize,
+    ) -> bool {
         let view = self.owner_view(owner);
         view.owns_environment()
-            && p.function_get(view.function() as usize).is_none_or(|function| function.local_slot_uses_environment(slot))
+            && p.function_get(view.function() as usize)
+                .is_none_or(|function| function.local_slot_uses_environment(slot))
     }
 
     /// The binding `owner`'s activation holds for `slot`: its environment's slot once the slot
     /// lives there, else its local. `None` for a slot outside both.
-    pub(super) fn owner_binding(&self, p: &ResidualProgram, owner: VarOwner, slot: usize) -> Option<Value> {
+    pub(super) fn owner_binding(
+        &self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: usize,
+    ) -> Option<Value> {
         if self.slot_is_environment_owned(p, owner, slot) {
-            self.heap.environment_slot(self.owner_view(owner).environment(), slot)
+            self.heap
+                .environment_slot(self.owner_view(owner).environment(), slot)
         } else {
             self.owner_locals(owner).get(slot).copied()
         }
     }
 
     /// `owner_binding`, to write.
-    pub(super) fn owner_binding_mut(&mut self, p: &ResidualProgram, owner: VarOwner, slot: usize) -> Option<&mut Value> {
+    pub(super) fn owner_binding_mut(
+        &mut self,
+        p: &ResidualProgram,
+        owner: VarOwner,
+        slot: usize,
+    ) -> Option<&mut Value> {
         if self.slot_is_environment_owned(p, owner, slot) {
             let environment = self.owner_view(owner).environment();
             self.heap.environment_slot_mut(environment, slot)
@@ -223,7 +275,9 @@ impl Vm {
     /// called it where no frame was pushed since (`eval_callers`), else the innermost frame.
     pub(super) fn eval_owner(&self) -> Option<VarOwner> {
         match self.eval_callers.last() {
-            Some(caller) if caller.frames == self.frames.len() => Some(VarOwner::Record(caller.record)),
+            Some(caller) if caller.frames == self.frames.len() => {
+                Some(VarOwner::Record(caller.record))
+            }
             _ => self.frames.len().checked_sub(1).map(VarOwner::Frame),
         }
     }
@@ -231,7 +285,11 @@ impl Vm {
     /// The record the eval whose root runs in the frame at `frame` was called from, if a lane
     /// activation called it.
     pub(super) fn eval_record_at(&self, frame: usize) -> Option<*mut FrameRecord> {
-        self.eval_callers.iter().rev().find(|caller| caller.frames == frame).map(|caller| caller.record)
+        self.eval_callers
+            .iter()
+            .rev()
+            .find(|caller| caller.frames == frame)
+            .map(|caller| caller.record)
     }
 
     /// The owner of the variable environment the activation `activation` runs in: itself, or,
@@ -240,7 +298,11 @@ impl Vm {
         let VarOwner::Frame(mut frame) = activation else {
             return activation;
         };
-        while self.frames[frame].function == super::ROOT_FUNCTION_ID && self.programs.runs_in_caller_scope(self.frames[frame].program) {
+        while self.frames[frame].function == super::ROOT_FUNCTION_ID
+            && self
+                .programs
+                .runs_in_caller_scope(self.frames[frame].program)
+        {
             if let Some(record) = self.eval_record_at(frame) {
                 return VarOwner::Record(record);
             }
@@ -259,7 +321,9 @@ impl Vm {
         match owner {
             VarOwner::Frame(frame) => self.promote_frame_environment(frame),
             VarOwner::Record(_) => self.owner_view(owner).environment(),
-            VarOwner::Window => unreachable!("a window's environment is made by its closures (`window_environment`)"),
+            VarOwner::Window => unreachable!(
+                "a window's environment is made by its closures (`window_environment`)"
+            ),
         }
     }
 }

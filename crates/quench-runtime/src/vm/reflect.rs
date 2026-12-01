@@ -39,7 +39,10 @@ impl Vm {
                     return Err(self.type_error(p, "Reflect.apply target is not callable".into()));
                 }
                 let this = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-                let list = args.get(ARGUMENTS_LIST_ARGUMENT).copied().unwrap_or(Value::UNDEFINED);
+                let list = args
+                    .get(ARGUMENTS_LIST_ARGUMENT)
+                    .copied()
+                    .unwrap_or(Value::UNDEFINED);
                 let arguments = self.call_argument_list(p, list, false)?;
                 self.call_value(p, target, this, &arguments)
             }
@@ -71,13 +74,17 @@ impl Vm {
                     self.to_property_key(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
                 let receiver = args.get(SET_RECEIVER_ARGUMENT).copied().unwrap_or(target);
                 let strict_super = native == Native::SuperSet
-                    && args.get(SUPER_STRICT_ARGUMENT).is_some_and(|flag| self.truthy(*flag));
+                    && args
+                        .get(SUPER_STRICT_ARGUMENT)
+                        .is_some_and(|flag| self.truthy(*flag));
                 if self.heap.is_symbol(key) {
                     let succeeded = self.set_symbol_property_with_receiver(
                         p,
                         target,
                         key,
-                        args.get(VALUE_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
+                        args.get(VALUE_ARGUMENT)
+                            .copied()
+                            .unwrap_or(Value::UNDEFINED),
                         receiver,
                     )?;
                     if !succeeded && strict_super {
@@ -93,7 +100,9 @@ impl Vm {
                     p,
                     target,
                     atom,
-                    args.get(VALUE_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
+                    args.get(VALUE_ARGUMENT)
+                        .copied()
+                        .unwrap_or(Value::UNDEFINED),
                     receiver,
                 )?;
                 if !succeeded && strict_super {
