@@ -21,3 +21,38 @@ pub(super) fn global_store_flag(instruction: WideInstruction) -> Option<bool> {
         },
     )
 }
+
+/// The by-name global loads of `unit`, each with the read it takes: a constant where the name is
+/// an immutable global, else the slot a store of the unit holds, else the cell it reads now.
+pub(super) fn name_load_reads(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    function: u32,
+    unit: &lane_unit::Unit,
+    stored: &std::collections::HashMap<quench_runtime::bytecode::Atom, GlobalRead>,
+) -> Vec<(usize, GlobalRead)> {
+    let immutable = quench_runtime::vm::builtins::immutable_globals();
+    vm.global_name_loads(program, function, unit)
+        .into_iter()
+        .map(|(pc, atom, site)| {
+            let name = vm.atom_name(atom);
+            let read = match immutable.iter().find(|(global, _)| *global == name) {
+                Some((_, value)) => GlobalRead::Constant(*value),
+                None => match stored.get(&atom) {
+                    Some(slot) => *slot,
+                    None => vm.stable_global_read(program, atom, site),
+                },
+            };
+            (pc, read)
+        })
+        .collect()
+}
+
+/// The instructions of `unit` that name a native method, each with the read the method takes.
+pub(super) fn method_native_reads(vm: &mut Vm, unit: &lane_unit::Unit) -> Vec<(usize, GlobalRead)> {
+    unit.instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(pc, instruction)| Some((pc, vm.method_native(instruction)?)))
+        .collect()
+}
