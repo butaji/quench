@@ -81,40 +81,60 @@ pub(crate) fn loop_strings(
         .iter()
         .filter(|(header, back)| lowered(*header) && lowered(*back))
     {
-        let body = &unit.instructions[header..=back];
-        let written: BTreeSet<Register> = body
-            .iter()
-            .flat_map(|candidate| writes(*candidate))
-            .collect();
-        let receivers = (header..)
-            .zip(body)
-            .filter(|(pc, _)| super::native_calls::reads_string(intrinsics, *pc))
-            .map(|(_, instruction)| (instruction.register_c(), true));
-        let compared = (header..)
-            .zip(body)
-            .flat_map(|(_, instruction)| strict_compared(instruction))
-            .map(|register| (register, false));
-        for (register, reads_units) in receivers.chain(compared) {
-            if written.contains(&register) {
-                continue;
-            }
-            if let Some(string) = held
-                .iter_mut()
-                .find(|string| string.header == header && string.register == register)
-            {
-                string.reads_units |= reads_units;
-                continue;
-            }
-            held.push(LoopString {
-                header,
-                back,
-                register,
-                reads_units,
-                hoisted: false,
-            });
-        }
+        hold_loop_strings(&mut held, unit, (header, back), intrinsics);
     }
-    // A loop inside one that holds the same register reads the facts the outer entry proved.
+    outermost_held_strings(held)
+}
+
+/// Adds the strings loop `(header, back)` holds to `held`: the strings it reads as receivers or compares strictly, in
+/// registers it does not write.
+fn hold_loop_strings(
+    held: &mut Vec<LoopString>,
+    unit: &super::super::lane_unit::Unit,
+    (header, back): (usize, usize),
+    intrinsics: &super::native_calls::Intrinsics,
+) {
+    let body = &unit.instructions[header..=back];
+    let written = loop_body_writes(body);
+    let receivers = (header..)
+        .zip(body)
+        .filter(|(pc, _)| super::native_calls::reads_string(intrinsics, *pc))
+        .map(|(_, instruction)| (instruction.register_c(), true));
+    let compared = (header..)
+        .zip(body)
+        .flat_map(|(_, instruction)| strict_compared(instruction))
+        .map(|register| (register, false));
+    for (register, reads_units) in receivers.chain(compared) {
+        if written.contains(&register) {
+            continue;
+        }
+        if let Some(string) = held
+            .iter_mut()
+            .find(|string| string.header == header && string.register == register)
+        {
+            string.reads_units |= reads_units;
+            continue;
+        }
+        held.push(LoopString {
+            header,
+            back,
+            register,
+            reads_units,
+            hoisted: false,
+        });
+    }
+}
+
+/// The registers a loop's body writes.
+fn loop_body_writes(body: &[WideInstruction]) -> BTreeSet<Register> {
+    body.iter()
+        .flat_map(|candidate| writes(*candidate))
+        .collect()
+}
+
+/// Drops the strings a loop holds when an enclosing loop holds the same register: the inner loop reads the facts the
+/// outer entry proved.
+fn outermost_held_strings(held: Vec<LoopString>) -> Vec<LoopString> {
     let outer = held.clone();
     held.into_iter()
         .filter(|inner| {

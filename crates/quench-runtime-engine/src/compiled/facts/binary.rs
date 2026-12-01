@@ -95,6 +95,28 @@ pub(crate) fn numeric_binary(
     Flow::Next
 }
 
+/// What a relation proves of its operands. An equality decides operands of any type (`lane_region::relation`) and
+/// proves nothing of them; so does a relation with an operand known to hold no Number (a string constant), which the
+/// lane decides by the interpreter's rule. Every other relation compares Numbers.
+fn relation_proves_numbers(types: &mut [Type], instruction: WideInstruction) {
+    let operator = instruction.binary_operator();
+    let operands = [instruction.operand_b(), instruction.operand_c()];
+    let numberless = operands
+        .iter()
+        .filter_map(|operand| operand.register_index())
+        .any(|register| {
+            super::numberless(
+                types
+                    .get(usize::from(register))
+                    .copied()
+                    .unwrap_or(Type::ANY),
+            )
+        });
+    if quench_runtime::vm::operations::equality_operator(operator).is_none() && !numberless {
+        prove_number(types, operands);
+    }
+}
+
 /// The result type of a numeric operator on Numbers, whose operands it proves Numbers
 /// (`prove_number`) where the operator leaves for any other.
 fn number_result(
@@ -125,24 +147,7 @@ fn number_result(
         ));
     }
     if NumberRelation::from_operator(operator).is_some() {
-        // An equality decides operands of any type (`lane_region::relation`) and proves
-        // nothing of them; so does a relation with an operand known to hold no Number (a
-        // string constant), which the lane decides by the interpreter's rule. Every other
-        // relation compares Numbers.
-        let numberless = operands
-            .iter()
-            .filter_map(|operand| operand.register_index())
-            .any(|register| {
-                super::numberless(
-                    types
-                        .get(usize::from(register))
-                        .copied()
-                        .unwrap_or(Type::ANY),
-                )
-            });
-        if quench_runtime::vm::operations::equality_operator(operator).is_none() && !numberless {
-            prove_number(types, operands);
-        }
+        relation_proves_numbers(types, instruction);
         return Some(Type::language(quench_runtime::ValueType::Boolean));
     }
     for register in written(instruction) {
