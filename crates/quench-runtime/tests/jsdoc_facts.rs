@@ -4,6 +4,17 @@
 
 use quench_runtime::{Engine, ResidualProgram};
 
+fn function_name(program: &ResidualProgram, name: Option<u32>) -> String {
+    name.map(|atom| {
+        program
+            .atoms
+            .get(atom as usize)
+            .unwrap_or_default()
+            .to_string()
+    })
+    .unwrap_or_default()
+}
+
 /// Each function's declared facts, in function order: its parameters' language sets, and its
 /// declared return (`DECLARED_ANY`'s bits where none), with every annotated local named in `locals`.
 fn facts(
@@ -14,16 +25,7 @@ fn facts(
     (0..program.functions.len())
         .map(|index| {
             let function = program.function(index);
-            let name = function
-                .name
-                .map(|atom| {
-                    program
-                        .atoms
-                        .get(atom as usize)
-                        .unwrap_or_default()
-                        .to_string()
-                })
-                .unwrap_or_default();
+            let name = function_name(program, function.name);
             let start = function.source_span.map(|span| span.start);
             let returns = declared
                 .zip(start)
