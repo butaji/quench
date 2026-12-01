@@ -90,12 +90,7 @@ pub(crate) fn emit(
         bases: &bases,
         conv: isa.default_call_conv(),
     };
-    let definitions = image
-        .functions
-        .iter()
-        .map(|function| entry_definition(namespace, function, &targets))
-        .collect::<Result<Vec<_>, String>>()?;
-    functions.extend(definitions);
+    functions.extend(entry_definitions(namespace, &targets)?);
     let regexps = regexp_data(namespace, image, &mut functions, targets.conv)?;
     let file = file::to_bytes(image);
     let table = entry_table(
@@ -112,6 +107,19 @@ pub(crate) fn emit(
         regexps,
     ];
     Ok(NativeJsModule::of(functions, data, ENTRY_TABLE_RECORD))
+}
+
+/// The definitions of the image's functions, in order, each under its targets (`entry_definition`).
+fn entry_definitions(
+    namespace: &str,
+    targets: &Targets<'_>,
+) -> Result<Vec<NativeFunction>, String> {
+    targets
+        .image
+        .functions
+        .iter()
+        .map(|function| entry_definition(namespace, function, targets))
+        .collect()
 }
 
 /// The code the object places for an image's function: its base body. A lane body names VM
