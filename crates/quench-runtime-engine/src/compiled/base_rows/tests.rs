@@ -104,55 +104,71 @@ fn frame_payload_offsets() -> Vec<(&'static str, usize, usize)> {
 
 /// The value and narrow-value words the stencils are compiled with are the runtime's own.
 fn value_words_match() {
+    tag_words_match();
+    heap_words_match();
+    narrow_words_match();
+}
+
+fn tag_words_match() {
+    assert_eq!(runtime_tag_words(), stencil_tag_words());
+}
+
+fn runtime_tag_words() -> [u64; 20] {
+    use quench_runtime::value::ValueLayout;
+    [
+        ValueLayout::TAG_MASK,
+        ValueLayout::INT_TAG,
+        ValueLayout::INTERNAL_TAG,
+        ValueLayout::HEAP_TAG,
+        ValueLayout::DIRECT_ARRAY_TAG,
+        ValueLayout::DIRECT_OBJECT_TAG,
+        ValueLayout::DIRECT_FUNCTION_TAG,
+        ValueLayout::DIRECT_PROMISE_TAG,
+        ValueLayout::DIRECT_ITERATOR_TAG,
+        ValueLayout::HEAP_FAMILY_MASK,
+        ValueLayout::DIRECT_STRING_TAG,
+        u64::from(ValueLayout::TAG_SHIFT),
+        ValueLayout::FIRST_TAG_FIELD,
+        ValueLayout::TAG_FIELD_SPAN,
+        ValueLayout::CANONICAL_NAN,
+        quench_runtime::Value::NULL.to_bits(),
+        quench_runtime::Value::UNDEFINED.to_bits(),
+        quench_runtime::Value::DELETED.to_bits(),
+        quench_runtime::Value::FALSE.to_bits(),
+        quench_runtime::Value::TRUE.to_bits(),
+    ]
+}
+
+fn stencil_tag_words() -> [u64; 20] {
     use mirror::words as w;
-    use quench_runtime::value::{NarrowLayout, ValueLayout};
     use stencil_layout as mirror;
-    assert_eq!(
-        [
-            ValueLayout::TAG_MASK,
-            ValueLayout::INT_TAG,
-            ValueLayout::INTERNAL_TAG,
-            ValueLayout::HEAP_TAG,
-            ValueLayout::DIRECT_ARRAY_TAG,
-            ValueLayout::DIRECT_OBJECT_TAG,
-            ValueLayout::DIRECT_FUNCTION_TAG,
-            ValueLayout::DIRECT_PROMISE_TAG,
-            ValueLayout::DIRECT_ITERATOR_TAG,
-            ValueLayout::HEAP_FAMILY_MASK,
-            ValueLayout::DIRECT_STRING_TAG,
-            u64::from(ValueLayout::TAG_SHIFT),
-            ValueLayout::FIRST_TAG_FIELD,
-            ValueLayout::TAG_FIELD_SPAN,
-            ValueLayout::CANONICAL_NAN,
-            quench_runtime::Value::NULL.to_bits(),
-            quench_runtime::Value::UNDEFINED.to_bits(),
-            quench_runtime::Value::DELETED.to_bits(),
-            quench_runtime::Value::FALSE.to_bits(),
-            quench_runtime::Value::TRUE.to_bits()
-        ],
-        [
-            w::TAG_MASK,
-            w::INT_TAG,
-            w::INTERNAL_TAG,
-            w::HEAP_TAG,
-            w::DIRECT_ARRAY_TAG,
-            w::DIRECT_OBJECT_TAG,
-            w::DIRECT_FUNCTION_TAG,
-            w::DIRECT_PROMISE_TAG,
-            w::DIRECT_ITERATOR_TAG,
-            w::HEAP_FAMILY_MASK,
-            w::DIRECT_STRING_TAG,
-            u64::from(w::TAG_SHIFT),
-            w::FIRST_TAG_FIELD,
-            w::TAG_FIELD_SPAN,
-            w::CANONICAL_NAN,
-            w::NULL,
-            w::UNDEFINED,
-            w::DELETED,
-            w::FALSE,
-            w::TRUE
-        ]
-    );
+    [
+        w::TAG_MASK,
+        w::INT_TAG,
+        w::INTERNAL_TAG,
+        w::HEAP_TAG,
+        w::DIRECT_ARRAY_TAG,
+        w::DIRECT_OBJECT_TAG,
+        w::DIRECT_FUNCTION_TAG,
+        w::DIRECT_PROMISE_TAG,
+        w::DIRECT_ITERATOR_TAG,
+        w::HEAP_FAMILY_MASK,
+        w::DIRECT_STRING_TAG,
+        u64::from(w::TAG_SHIFT),
+        w::FIRST_TAG_FIELD,
+        w::TAG_FIELD_SPAN,
+        w::CANONICAL_NAN,
+        w::NULL,
+        w::UNDEFINED,
+        w::DELETED,
+        w::FALSE,
+        w::TRUE,
+    ]
+}
+
+fn heap_words_match() {
+    use mirror::words as w;
+    use stencil_layout as mirror;
     assert_eq!(
         [
             quench_runtime::value::LOWER_WORD,
@@ -175,6 +191,12 @@ fn value_words_match() {
             w::DELETED
         ]
     );
+}
+
+fn narrow_words_match() {
+    use mirror::words as w;
+    use quench_runtime::value::NarrowLayout;
+    use stencil_layout as mirror;
     assert_eq!(
         [
             u64::from(NarrowLayout::INTEGER_FLAG),
