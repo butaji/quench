@@ -7,10 +7,14 @@
 //! nothing to the program: each table entry the function makes already exists at the index
 //! the replay reaches, and each function nested in it already has its id and its range.
 
+#[cfg(feature = "verify-replay")]
+mod method_entries;
 mod recompile;
 mod verify_replay;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
+#[cfg(feature = "verify-replay")]
+use method_entries::method_site_entries;
 #[cfg(feature = "source")]
 pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
@@ -1052,32 +1056,6 @@ fn replay_entries(
         &compiler.superinstructions,
     );
     entries
-}
-
-/// The written method sites of a replay, each with the program's flattened site it loaded (a
-/// replay keeps no method-site table of its own).
-#[cfg(feature = "verify-replay")]
-fn method_site_entries(
-    compiler: &super::Compiler<'_>,
-    program: &crate::bytecode::ResidualProgram,
-    entries: &mut Vec<(&'static str, usize, String, String)>,
-) {
-    for (index, value) in compiler.method_sites.written() {
-        let loaded = program.method_sites.get(index).map_or_else(
-            || "<none>".to_owned(),
-            |site| {
-                let start = site.argument_start as usize;
-                let arguments = program.method_arguments
-                    [start..start + usize::from(site.argument_count)]
-                    .to_vec();
-                format!(
-                    "{:?}",
-                    (site.atom, site.cache, arguments, site.receiver_path.get())
-                )
-            },
-        );
-        entries.push(("method_sites", index, format!("{value:?}"), loaded));
-    }
 }
 
 #[cfg(not(feature = "verify-replay"))]
