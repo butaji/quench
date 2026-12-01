@@ -79,10 +79,20 @@ pub(super) fn parse_program_with<'a>(
             ..ParseOptions::default()
         })
         .parse();
+    admit_clean_parse(allocator, &mut parsed, source_type, declared);
+    parsed
+}
+
+/// Admits the typed declarations of `parsed` when it parsed cleanly, with no stack exhaustion.
+fn admit_clean_parse<'a>(
+    allocator: &'a Allocator,
+    parsed: &mut ParserReturn<'a>,
+    source_type: SourceType,
+    declared: Option<&mut crate::bytecode::DeclaredTypes>,
+) {
     if parsed.diagnostics.is_empty() && !parsed.stack_exhausted {
         admit_typed(allocator, &mut parsed.program, source_type, declared);
     }
-    parsed
 }
 
 /// Whether a parse recognizes its lazy bodies, and whether it skims without checking. A parse
