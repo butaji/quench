@@ -7,7 +7,8 @@
 //! (`magic`), when data is laid out against data-oriented design (`data_layout`), or when
 //! code tests a function's address for identity (`fn_identity`), when a fast path carries its
 //! slow path inline (`fast_paths`), or when statements are packed
-//! onto long lines (`line_packing`, reported by `--packing`, never gating).
+//! onto long lines (`line_packing`, reported by `--packing`, never gating). Every measure runs
+//! on the source as rustfmt lays it out (`normalize`), so reformatting cannot move one.
 //!
 //! usage: quench-lint [--update | --lower] [--packing] [ROOT...]   |   quench-lint --census [--update-census]
 //! (default roots: crates quench-bench/src tools; `--lower` reads the whole tree only)
@@ -27,6 +28,7 @@ mod hot_path;
 mod line_packing;
 mod magic;
 mod native_forms;
+mod normalize;
 mod shape;
 mod test_paths;
 
@@ -92,9 +94,8 @@ fn scan(files: &[PathBuf], packed: &mut shape::Measures) -> Result<(duplicates::
     let mut repeated = duplicates::Duplicates::default();
     let mut oversized = shape::Measures::new();
     let mut trees = decision_trees::DecisionTrees::default();
-    for path in files {
+    for (path, source) in files.iter().zip(normalize::sources(files)?) {
         let file = path.display().to_string();
-        let source = fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
         let syntax =
             syn::parse_file(&source).map_err(|error| format!("{file}:{}: {error}", error.span().start().line))?;
         repeated.scan(&file, &syntax);
