@@ -1297,6 +1297,13 @@ impl ResidualProgram {
     }
 
     fn validate_sites(&self, source_end: Option<usize>) -> Result<(), String> {
+        self.validate_method_sites()?;
+        self.validate_field_sites(source_end)?;
+        self.validate_object_and_literal_sites()?;
+        self.validate_regexp_sites_and_arguments()
+    }
+
+    fn validate_method_sites(&self) -> Result<(), String> {
         for site in &self.method_sites {
             if !atom_in_bounds(site.atom, self.atoms.len())
                 || !cache_in_bounds(site.cache, self.cache_sites.get())
@@ -1311,6 +1318,10 @@ impl ResidualProgram {
                 return Err("invalid method site".into());
             }
         }
+        Ok(())
+    }
+
+    fn validate_field_sites(&self, source_end: Option<usize>) -> Result<(), String> {
         for site in &self.field_sites {
             if site
                 .source_offsets()
@@ -1332,8 +1343,7 @@ impl ResidualProgram {
                 return Err("invalid field site".into());
             }
         }
-        self.validate_object_and_literal_sites()?;
-        self.validate_regexp_sites_and_arguments()
+        Ok(())
     }
 
     fn validate_object_and_literal_sites(&self) -> Result<(), String> {
