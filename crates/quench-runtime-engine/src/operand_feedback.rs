@@ -419,4 +419,5 @@ pub(crate) fn seed_declared_feedback(
 }
 
 #[cfg(all(test, not(quench_profiled)))]
+#[path = "operand_feedback/tests.rs"]
 mod tests;

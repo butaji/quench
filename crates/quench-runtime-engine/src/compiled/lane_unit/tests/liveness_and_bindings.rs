@@ -101,7 +101,7 @@ fn remapped_liveness_covers_synthesized_reads_without_loading_callee_registers_a
         .iter()
         .enumerate()
         .find(|(pc, instruction)| {
-            instruction.op().class().eq(&Class::Move)
+            instruction.op().class() == Class::Move
                 && matches!(unit.origins[*pc], Origin::Inlined { .. })
                 && instruction.result_register() < unit.caller_registers
         })
@@ -137,7 +137,7 @@ fn remapped_unit(
     let body = program.function(caller as usize);
     let call = body
         .instructions()
-        .position(|instruction| instruction.op().class().eq(&Class::Call))
+        .position(|instruction| instruction.op().class() == Class::Call)
         .unwrap();
     let mut targets = vec![None; body.code.len()];
     targets[call] = Some(CallTarget {

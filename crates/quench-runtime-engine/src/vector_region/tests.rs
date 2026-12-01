@@ -196,12 +196,16 @@ const LOAD: u32 = 2;
 const DIVIDE: u32 = 3;
 const COPY: u32 = 4;
 
+/// A fixture function body: its decoded operators, each read without a decode error.
+type FixtureBody =
+    quench_runtime::WasmFunctionBody<Vec<Result<Operator<'static>, wasmparser::BinaryReaderError>>>;
+
 fn wasm_function_body(
     params: usize,
     locals: Vec<ValType>,
     result: bool,
     operators: Vec<Operator<'static>>,
-) -> quench_runtime::WasmFunctionBody {
+) -> FixtureBody {
     quench_runtime::WasmFunctionBody {
         ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
             params: vec![quench_runtime::WasmType::I32; params],
@@ -212,12 +216,12 @@ fn wasm_function_body(
             },
         }),
         locals,
-        operators: operators.into_iter().map(Ok),
+        operators: operators.into_iter().map(Ok).collect(),
     }
 }
 
 /// The five function bodies of the vector-region fixture module, in function-index order.
-fn vector_region_bodies() -> Vec<quench_runtime::WasmFunctionBody> {
+fn vector_region_bodies() -> Vec<FixtureBody> {
     vec![
         wasm_function_body(
             3,

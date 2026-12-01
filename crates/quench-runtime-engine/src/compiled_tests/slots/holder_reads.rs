@@ -52,7 +52,8 @@ fn bound_field_arena_preserves_slot_bounds() {
 #[test]
 fn nullable_slot_observations_keep_checks_across_execution_tiers() {
     quench_runtime::test_support::on_compile_stack(|| {
-        let source = include_str!("../../quench-runtime/tests/fixtures/nullable-slot-writes.js");
+        let source =
+            include_str!("../../../../quench-runtime/tests/fixtures/nullable-slot-writes.js");
         let program =
             quench_runtime::Engine::specialize(source, "nullable-slot-writes.js").unwrap();
         let native = quench_runtime::NativeJsProgram::compile_eager(program.clone()).unwrap();

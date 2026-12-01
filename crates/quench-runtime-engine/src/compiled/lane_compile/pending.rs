@@ -56,7 +56,7 @@ impl LanePlan {
     }
 
     /// Whether a rejection of its code is one planning again with less inlined addresses.
-    fn replans(&self, reason: super::jit_backend::NativeCompileRejection) -> bool {
+    pub(super) fn replans(&self, reason: super::jit_backend::NativeCompileRejection) -> bool {
         reason.exceeds_code_budget() && !self.unit.frames.is_empty() && self.budget > 0
     }
 

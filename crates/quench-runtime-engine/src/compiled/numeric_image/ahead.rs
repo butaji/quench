@@ -1,7 +1,7 @@
 //! A whole lane function compiled for the target "ahead" (`LaneHelpers::Ahead`): every helper
 //! a symbol, linked by relocation into a process that did not compile it.
 use super::super::lane_region::{
-    Completion, Coverage, ElementViews, NO_ENTRY_FIELDS, lower, relocs,
+    Completion, Coverage, ElementViews, NO_ENTRY_FIELDS, lower_request, relocs,
 };
 use super::*;
 #[allow(unused_imports)]
@@ -21,7 +21,7 @@ fn ahead_image(source: &str) -> (RelocatableCode, usize) {
     )
     .unwrap();
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,
@@ -252,7 +252,7 @@ fn field_reads_calls_and_global_reads_compile_ahead_to_helper_symbols_only() {
         )
         .unwrap();
         let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-        let region = lower(
+        let region = lower_request(
             &program,
             id as u32,
             &unit,

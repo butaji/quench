@@ -88,7 +88,7 @@ fn nested_lane_entry_restores_outer_fault_binding() {
     let mut registers = vec![Value::number(7.0); usize::from(method.caller_registers)];
     let result = run_polling(&mut vm, &method, &program, &mut registers);
     assert!(matches!(result, LaneExit::Returned { value, .. } if value == Value::number(7.0)));
-    assert_outer_binding_kept(frame, before, outer_program);
+    assert_outer_binding_kept(frame, before, binding_fields(frame), outer_program);
     set_program_binding(frame, original_program);
     unsafe {
         (*frame).context.entry_stack = original_landing;
@@ -152,16 +152,16 @@ fn outer_program_binding(program: &ResidualProgram) -> (ProgramId, usize) {
     )
 }
 
-/// Checks that a nested entry left the outer frame's native recovery binding and program table as
-/// they were before it ran.
+/// Checks that a nested entry left the outer frame's native recovery binding (`after`, read by
+/// `binding_fields` once it ran) and program table as they were before it ran.
 fn assert_outer_binding_kept<B: PartialEq + std::fmt::Debug>(
     frame: *mut BodyRunContext,
     before: B,
+    after: B,
     outer_program: (ProgramId, usize),
 ) {
     assert_eq!(
-        before,
-        binding_fields(frame),
+        before, after,
         "outer native recovery binding is borrowed, not replaced"
     );
     assert_eq!(

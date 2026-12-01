@@ -82,7 +82,7 @@ fn lowered_observed_region(
     observed: Vec<(u16, IntRange)>,
 ) -> LoweredRegion {
     let addresses = LaneHelper::addresses();
-    let region = lower(
+    let region = lower_request(
         &program,
         caller as u32,
         &unit,

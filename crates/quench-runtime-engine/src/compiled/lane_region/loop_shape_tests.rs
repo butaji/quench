@@ -60,7 +60,7 @@ fn sum_loop_function(
         .collect();
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,
