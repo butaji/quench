@@ -131,7 +131,7 @@ fn own_store_function(
     if name == "updateAlias" {
         return;
     }
-    own_store_accessors(vm, program, body, &method, function, effects);
+    own_store_accessors(vm, program, name, body, &method, function, effects);
     let (object, method) = own_store_collection(vm, program, function, id);
     own_store_numeric(vm, program, object, left);
     own_store_heap_write(vm, program, function, body, &method, object, left);
@@ -173,6 +173,7 @@ fn own_store_packed(
 fn own_store_accessors(
     vm: &mut Vm,
     program: &crate::ResidualProgram,
+    name: &str,
     body: &crate::bytecode::Function,
     method: &crate::vm::engine_types::LaneMethod,
     function: Value,
