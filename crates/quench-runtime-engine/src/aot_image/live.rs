@@ -171,53 +171,92 @@ pub(crate) fn install(image: &AotImage, vm: &mut Vm) -> Result<LiveImage, String
     let code = CodeMemory::assemble(
         layout.length + value_bytes + veneer_bytes(image),
         |pointer, out| {
-            let (code_out, veneer_out) = out.split_at_mut(layout.length + value_bytes);
-            let bases: Box<[u64]> = layout
-                .bases
-                .iter()
-                .map(|at| (pointer.addr() + at) as u64)
-                .collect();
-            let values = pointer.addr() + layout.length;
-            let unresolved = place_values(image, vm, code_out, layout.length)?;
-            // A base body names only what the image itself fixes; a lane body may name a heap value the
-            // program has not made yet, which `place` leaves unplaced until it is published.
-            for function in &image.functions {
-                require_placed(&function.base.code, &unresolved)?;
-            }
-            let places = Places {
-                bases: &bases,
-                helpers: None,
-                invalidation: invalidation.address(),
-                calls: calls.records(),
-                values: values as u64,
-                value_counts: (
-                    image.atoms.len(),
-                    image.heap_values.len(),
-                    image.shapes.len(),
-                ),
-            };
-            let mut veneers = Veneers {
-                base: values as u64 + value_bytes as u64,
-                next: 0,
-                out: veneer_out,
-            };
-            place(
+            fill_code(
                 image,
                 vm,
                 &layout,
-                (pointer.addr(), &places),
-                (code_out, linked.as_mut_slice()),
-                &unresolved,
-                &mut veneers,
+                &invalidation,
+                &calls,
+                &mut linked,
+                value_bytes,
+                pointer,
+                out,
             )
         },
     )?;
+    Ok(live_image(code, &layout, &linked, invalidation, calls))
+}
+
+/// Links every base and lane body of `image` into the block at `pointer`, whose code is `out`:
+/// the code, then the value table, then the veneers.
+fn fill_code(
+    image: &AotImage,
+    vm: &mut Vm,
+    layout: &Layout,
+    invalidation: &Invalidation,
+    calls: &BoundCalls,
+    linked: &mut [bool],
+    value_bytes: usize,
+    pointer: *mut u8,
+    out: &mut [u8],
+) -> Result<(), String> {
+    let (code_out, veneer_out) = out.split_at_mut(layout.length + value_bytes);
+    let bases: Box<[u64]> = layout
+        .bases
+        .iter()
+        .map(|at| (pointer.addr() + at) as u64)
+        .collect();
+    let values = pointer.addr() + layout.length;
+    let unresolved = place_values(image, vm, code_out, layout.length)?;
+    check_bases_placed(image, &unresolved)?;
+    let places = Places {
+        bases: &bases,
+        helpers: None,
+        invalidation: invalidation.address(),
+        calls: calls.records(),
+        values: values as u64,
+        value_counts: value_counts(image),
+    };
+    let mut veneers = Veneers {
+        base: values as u64 + value_bytes as u64,
+        next: 0,
+        out: veneer_out,
+    };
+    place(
+        image,
+        vm,
+        layout,
+        (pointer.addr(), &places),
+        (code_out, linked),
+        &unresolved,
+        &mut veneers,
+    )
+}
+
+/// A base body names only what the image itself fixes; a lane body may name a heap value the
+/// program has not made yet, which `place` leaves unplaced until it is published.
+fn check_bases_placed(image: &AotImage, unresolved: &[(u32, u32)]) -> Result<(), String> {
+    for function in &image.functions {
+        require_placed(&function.base.code, unresolved)?;
+    }
+    Ok(())
+}
+
+/// The live image of the block `code` that `fill_code` placed: the address of each body, and the
+/// entry of each function (its lane body where it linked one, else its base body).
+fn live_image(
+    code: CodeMemory,
+    layout: &Layout,
+    linked: &[bool],
+    invalidation: Invalidation,
+    calls: BoundCalls,
+) -> LiveImage {
     let start = code.pointer().addr();
     let bases: Box<[usize]> = layout.bases.iter().map(|at| start + at).collect();
     let lanes: Box<[Option<usize>]> = layout
         .lanes
         .iter()
-        .zip(&linked)
+        .zip(linked)
         .map(|(lane, linked)| lane.filter(|_| *linked).map(|at| start + at))
         .collect();
     let entries = bases
@@ -225,7 +264,7 @@ pub(crate) fn install(image: &AotImage, vm: &mut Vm) -> Result<LiveImage, String
         .zip(lanes.iter())
         .map(|(base, lane)| lane.unwrap_or(*base))
         .collect();
-    Ok(LiveImage {
+    LiveImage {
         _code: Some(code),
         invalidation,
         calls,
@@ -233,7 +272,7 @@ pub(crate) fn install(image: &AotImage, vm: &mut Vm) -> Result<LiveImage, String
         bases,
         lanes,
         helpers: None,
-    })
+    }
 }
 
 pub(crate) use quench_runtime::vm::engine_types::LinkedTable;
@@ -325,14 +364,7 @@ pub(crate) fn link_lane_at(
         .ok_or_else(|| "no lane body".to_owned())?;
     let code_len = lane.code.code.len();
     let value_bytes = value_words(image) * std::mem::size_of::<u64>();
-    let stubs = lane
-        .code
-        .relocations
-        .iter()
-        .filter(|relocation| relocation.kind == cranelift_codegen::binemit::Reloc::Arm64Call)
-        .count()
-        * VENEER_BYTES;
-    if out.len() < code_len + value_bytes + stubs {
+    if out.len() < code_len + value_bytes + stub_bytes_in_lane(&lane.code) {
         return Err("lane body is larger than its placement".to_owned());
     }
     let (code_out, veneer_out) = out.split_at_mut(code_len + value_bytes);
@@ -347,44 +379,103 @@ pub(crate) fn link_lane_at(
         out: veneer_out,
     };
     let bases: Box<[u64]> = live.bases.iter().map(|base| *base as u64).collect();
-    let places = Places {
-        bases: &bases,
+    let places = lane_places(image, live, &bases, address + code_len as u64);
+    let (code, roots) = link_lane_body(
+        image,
+        vm,
+        &lane.code,
+        &places,
+        &heap_values,
+        address,
+        &mut veneers,
+    )?;
+    code_out[..code_len].copy_from_slice(&code);
+    Ok(roots.settled())
+}
+
+/// The addresses a lane body's symbols resolve to in the live image `live`, whose value table is
+/// at `values`.
+fn lane_places<'a>(
+    image: &AotImage,
+    live: &'a LiveImage,
+    bases: &'a [u64],
+    values: u64,
+) -> Places<'a> {
+    Places {
+        bases,
         helpers: live.helpers,
         invalidation: live.invalidation.address(),
         calls: live.calls.records(),
-        values: address + code_len as u64,
-        value_counts: (
-            image.atoms.len(),
-            image.heap_values.len(),
-            image.shapes.len(),
-        ),
-    };
+        values,
+        value_counts: value_counts(image),
+    }
+}
+
+/// Links one lane body at `address`, returning its linked code and the heap roots it embeds.
+fn link_lane_body(
+    image: &AotImage,
+    vm: &mut Vm,
+    code: &RelocatableCode,
+    places: &Places<'_>,
+    heap_values: &[u64],
+    address: u64,
+    veneers: &mut Veneers<'_>,
+) -> Result<(Vec<u8>, FoldedRoots), String> {
     let mut roots = FoldedRoots::default();
     let mut symbol = None;
-    let code = lane
-        .code
+    let linked = code
         .link_through(
             address,
             |namespace, key| {
-                symbol = SymbolTable::decode(image, namespace, key);
-                let word = resolve(image, vm, &places, namespace, key)?;
-                if let Some(Symbol::HeapValue(heap)) = symbol {
-                    roots.embed_heap_identity(quench_runtime::Value::from_bits(
-                        heap_values[heap as usize],
-                    ));
-                }
-                Some(word)
+                resolve_lane_symbol(
+                    image,
+                    vm,
+                    places,
+                    heap_values,
+                    &mut roots,
+                    &mut symbol,
+                    namespace,
+                    key,
+                )
             },
             |target| veneers.emit(target),
         )
         .map_err(|error| format!("{error} [{symbol:?}]"))?;
-    code_out[..code_len].copy_from_slice(&code);
-    Ok(roots.settled())
+    Ok((linked, roots))
+}
+
+/// Resolves one symbol of a lane body, recording the symbol it names in `symbol` and the identity
+/// of a heap value it embeds in `roots`.
+fn resolve_lane_symbol(
+    image: &AotImage,
+    vm: &mut Vm,
+    places: &Places<'_>,
+    heap_values: &[u64],
+    roots: &mut FoldedRoots,
+    symbol: &mut Option<Symbol>,
+    namespace: u32,
+    key: u32,
+) -> Option<u64> {
+    *symbol = SymbolTable::decode(image, namespace, key);
+    let word = resolve(image, vm, places, namespace, key)?;
+    if let Some(Symbol::HeapValue(heap)) = *symbol {
+        roots.embed_heap_identity(quench_runtime::Value::from_bits(heap_values[heap as usize]));
+    }
+    Some(word)
 }
 
 /// The words the value table holds: one per atom, heap value and shape.
 pub(crate) fn value_words(image: &AotImage) -> usize {
     image.atoms.len() + image.heap_values.len() + image.shapes.len()
+}
+
+/// The counts of the value table's atoms, heap values and shapes (`Places::value_counts`).
+fn value_counts(image: &AotImage) -> (usize, usize, usize) {
+    (
+        image.atoms.len(),
+        image.heap_values.len(),
+        image.shapes.len(),
+    )
 }
 
 /// The slot of value `index` (atom, then heap value, then shape) in `places`' table.
