@@ -1,7 +1,5 @@
 use super::*;
 
-/// Judges one full run: the ratchet and floors, the tier verdicts when `tiered`, the interpreter
-/// over-budget debt and the per-op budgets.
 pub(super) fn judge_full(
     config: &Config,
     ops: &[String],
@@ -10,15 +8,11 @@ pub(super) fn judge_full(
     recorded: &BTreeMap<String, BTreeMap<String, f64>>,
 ) -> Result<Judged, String> {
     let [measured, baseline, optimized] = measure_modes(config, ops, tiered)?;
-    let runs = [
-        measured.as_slice(),
-        baseline.as_slice(),
-        optimized.as_slice(),
-    ];
+    let runs = [&measured[..], &baseline[..], &optimized[..]];
     let (tier_failures, tier_report) = tier_verdicts(config, ops, tiered, rows, runs)?;
     let over_budget = over_budget_ops(&measured, rows);
     let mut grown = ratchet(config, &measured, rows, recorded, ops.is_empty());
-    let jit = tiered.then_some([baseline.as_slice(), optimized.as_slice()]);
+    let jit = tiered.then_some([&baseline[..], &optimized[..]]);
     let (floor_report, floor_grown, floors_before, floors) =
         c_floor(config, ops, &measured, jit, rows);
     let (budget_failures, op_report) = budget_verdicts(config, ops, runs, &over_budget)?;

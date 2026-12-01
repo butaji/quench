@@ -137,26 +137,10 @@ fn tier_debt(
     faults: &[(&String, TierFault)],
 ) -> Result<Vec<String>, String> {
     let write = debt_write(ops);
-    let inversions = fault_set(
-        faults,
-        |fault| fault.b_jit_over_no_jit,
-        |name| format!("{name} b-jit"),
-    );
-    let default_inversions = fault_set(
-        faults,
-        |fault| fault.default_over_b_jit,
-        |name| format!("{name} default"),
-    );
-    let over_budget = fault_set(
-        faults,
-        |fault| fault.default_over_budget,
-        |name| name.to_owned(),
-    );
-    let over_node = fault_set(
-        faults,
-        |fault| fault.default_over_node_jit,
-        |name| name.to_owned(),
-    );
+    let inversions = fault_set(faults, |fault| fault.b_jit_over_no_jit, b_jit_key);
+    let default_inversions = fault_set(faults, |fault| fault.default_over_b_jit, default_key);
+    let over_budget = fault_set(faults, |fault| fault.default_over_budget, same_key);
+    let over_node = fault_set(faults, |fault| fault.default_over_node_jit, same_key);
     let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, measured, write)?;
     failures.extend(hold_debt(
         config,
@@ -180,6 +164,21 @@ fn tier_debt(
         write,
     )?);
     Ok(failures)
+}
+
+/// The debt key of an op's b-jit inversion.
+fn b_jit_key(name: &String) -> String {
+    format!("{name} b-jit")
+}
+
+/// The debt key of an op's default inversion.
+fn default_key(name: &String) -> String {
+    format!("{name} default")
+}
+
+/// The debt key of an op, as it is.
+fn same_key(name: &String) -> String {
+    name.to_owned()
 }
 
 /// The keys of the ops whose fault `has` holds, made by `key`.
