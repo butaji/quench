@@ -142,12 +142,24 @@ fn utf16_excess_scans_match_each_character() {
             })
             .collect::<Vec<_>>()
     };
-    let pieces = ["", "a", "abcdefgh", "\u{e9}", "\u{1F600}", "\u{4e2d}\u{6587}", "0123456789abcdef"];
+    let pieces = [
+        "",
+        "a",
+        "abcdefgh",
+        "\u{e9}",
+        "\u{1F600}",
+        "\u{4e2d}\u{6587}",
+        "0123456789abcdef",
+    ];
     for first in pieces {
         for second in pieces {
             for third in pieces {
                 let text = format!("{first}{second}x{third}{first}");
-                assert_eq!(crate::bytecode::source_utf16_excess(&text), per_character(&text), "{text:?}");
+                assert_eq!(
+                    crate::bytecode::source_utf16_excess(&text),
+                    per_character(&text),
+                    "{text:?}"
+                );
             }
         }
     }
@@ -155,7 +167,8 @@ fn utf16_excess_scans_match_each_character() {
 
 #[test]
 fn loop_invariant_constants_load_before_their_loop() {
-    let source = "function f() { let s = 0; for (let i = 0; i < 10; i++) s = s + 1; return s; }\nf();";
+    let source =
+        "function f() { let s = 0; for (let i = 0; i < 10; i++) s = s + 1; return s; }\nf();";
     let program = Engine::specialize(source, "loop-constants.js").unwrap();
     let mut loops = 0;
     for function in program.functions.iter() {

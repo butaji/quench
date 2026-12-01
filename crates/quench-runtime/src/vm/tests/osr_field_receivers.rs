@@ -177,7 +177,6 @@ fn field_receivers_exit_program() -> crate::ResidualProgram {
     .unwrap();
 }
 
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
@@ -323,7 +322,6 @@ fn field_receivers_native_program() -> crate::ResidualProgram {
     ))
     .unwrap();
 }
-
 
 #[test]
 #[cfg(not(quench_profiled))]

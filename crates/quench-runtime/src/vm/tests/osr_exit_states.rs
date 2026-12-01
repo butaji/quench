@@ -322,7 +322,6 @@ fn effectful_calls_program() -> crate::ResidualProgram {
     .unwrap();
 }
 
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {

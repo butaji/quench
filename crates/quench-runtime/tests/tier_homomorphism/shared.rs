@@ -306,7 +306,13 @@ fn reference_arithmetic(operation: NumberArithmetic, left: NumberWord, right: Nu
 
 /// `a op b` on int32 operands, under the int32 policies: the exact result in range, a negative
 /// zero where the product's operands differ in sign, else the overflow policy's answer.
-fn int32_arithmetic(operation: NumberArithmetic, a: i64, b: i64, overflow: Overflow, zero: NegativeZero) -> Outcome {
+fn int32_arithmetic(
+    operation: NumberArithmetic,
+    a: i64,
+    b: i64,
+    overflow: Overflow,
+    zero: NegativeZero,
+) -> Outcome {
     let exact = match operation {
         NumberArithmetic::Add => a + b,
         NumberArithmetic::Subtract => a - b,

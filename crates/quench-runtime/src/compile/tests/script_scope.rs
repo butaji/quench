@@ -7,8 +7,13 @@ fn completion_capturing_host_scripts_keep_script_declarations() {
     // A strict host script (vm.runInContext, $262.evalScript) declares global bindings; only
     // eval code keeps a strict body's declarations local.
     let source = "'use strict'; function f() {} var v = 1;";
-    let script =
-        Engine::specialize_script_with_atom_prefix(source, "host.js", &NoAtomPrefix, super::ReleasedRecords::Dropped).unwrap();
+    let script = Engine::specialize_script_with_atom_prefix(
+        source,
+        "host.js",
+        &NoAtomPrefix,
+        super::ReleasedRecords::Dropped,
+    )
+    .unwrap();
     assert_eq!(script.kind, crate::bytecode::ProgramKind::Script);
     assert!(!script.root_variables_are_local());
     let eval = Engine::specialize_eval_with_context(
@@ -30,13 +35,20 @@ fn completion_capturing_host_scripts_keep_script_declarations() {
 fn provided_eval_text_is_kept_without_a_copy() {
     use crate::bytecode::SourceText;
     let source: std::rc::Rc<str> = std::rc::Rc::from("var kept = 1; kept + 1;");
-    let text_of = |program: &crate::bytecode::ResidualProgram| match &program.source.as_ref().unwrap().text {
-        SourceText::Local(kept) => kept.clone(),
-        other => panic!("expected local eval text, got {other:?}"),
-    };
+    let text_of =
+        |program: &crate::bytecode::ResidualProgram| match &program.source.as_ref().unwrap().text {
+            SourceText::Local(kept) => kept.clone(),
+            other => panic!("expected local eval text, got {other:?}"),
+        };
     // The text the caller holds is the one the program keeps.
     let shared = Engine::specialize_eval_with_context(
-        &source, "eval-provided.js", &NoAtomPrefix, false, EvalContext::default(), &[], &[],
+        &source,
+        "eval-provided.js",
+        &NoAtomPrefix,
+        false,
+        EvalContext::default(),
+        &[],
+        &[],
         Some(SourceText::Local(source.clone())),
     )
     .unwrap();
@@ -44,7 +56,13 @@ fn provided_eval_text_is_kept_without_a_copy() {
     // Other text is copied as it was without one.
     let other: std::rc::Rc<str> = std::rc::Rc::from("var kept = 2;");
     let copied = Engine::specialize_eval_with_context(
-        &source, "eval-provided.js", &NoAtomPrefix, false, EvalContext::default(), &[], &[],
+        &source,
+        "eval-provided.js",
+        &NoAtomPrefix,
+        false,
+        EvalContext::default(),
+        &[],
+        &[],
         Some(SourceText::Local(other)),
     )
     .unwrap();
@@ -109,11 +127,18 @@ fn records_lowered_on_first_read_match_records_lowered_at_load() {
         let mut compared = 0;
         for index in 0..lazy.functions.len() {
             if eager.functions[index].is_released() {
-                assert!(lazy.functions[index].is_released(), "function {index} of {source}");
+                assert!(
+                    lazy.functions[index].is_released(),
+                    "function {index} of {source}"
+                );
                 continue;
             }
             // The root lowers at load; every other record waits for its first read.
-            assert_eq!(lazy.functions[index].record().is_some(), index == 0, "function {index} of {source}");
+            assert_eq!(
+                lazy.functions[index].record().is_some(),
+                index == 0,
+                "function {index} of {source}"
+            );
             assert_eq!(
                 format!("{:?}", lazy.lowered_function(index)),
                 format!("{:?}", eager.function(index)),
@@ -130,23 +155,39 @@ fn syntax_diagnostics_are_distinct_from_backend_and_resource_rejections() {
     let errors = super::Engine::specialize("var = ;", "invalid.js").unwrap_err();
     assert!(!errors.is_empty());
     assert!(errors.iter().all(super::Diagnostic::is_syntax_error));
-    assert!(!super::Diagnostic::unsupported("backend.js", "unsupported lowering").is_syntax_error());
+    assert!(
+        !super::Diagnostic::unsupported("backend.js", "unsupported lowering").is_syntax_error()
+    );
     assert!(!super::Diagnostic::stack_exhausted("deep.js").is_syntax_error());
 }
 
 #[test]
 fn global_declarations_include_bindings_whose_initializers_never_execute() {
     let source = "'use strict'; throw 1; let laterLet; const laterConst = 1; class LaterClass {} var laterVar; function laterFunction() {}";
-    let program = Engine::specialize_script_with_atom_prefix(source, "declarations.js", &NoAtomPrefix, super::ReleasedRecords::Dropped).unwrap();
+    let program = Engine::specialize_script_with_atom_prefix(
+        source,
+        "declarations.js",
+        &NoAtomPrefix,
+        super::ReleasedRecords::Dropped,
+    )
+    .unwrap();
     let root = &program.functions[0];
     for (names, expected) in [
-        (root.global_lexical_atoms(), &["laterLet", "laterConst", "LaterClass"][..]),
+        (
+            root.global_lexical_atoms(),
+            &["laterLet", "laterConst", "LaterClass"][..],
+        ),
         (root.global_var_atoms(), &["laterVar", "laterFunction"][..]),
         (root.global_immutable_atoms(), &["laterConst"][..]),
         (root.global_function_atoms(), &["laterFunction"][..]),
     ] {
         for name in expected {
-            assert!(names.iter().any(|atom| &program.atoms[*atom as usize] == *name), "missing {name}");
+            assert!(
+                names
+                    .iter()
+                    .any(|atom| &program.atoms[*atom as usize] == *name),
+                "missing {name}"
+            );
         }
     }
 }
@@ -156,14 +197,33 @@ fn strict_for_in_of_head_rejects_eval_and_arguments() {
     // A bare `eval` or `arguments` head is no assignment or update, which OXC's checker
     // judges; the parser rejects it in strict code (expected outcomes from Node).
     let rejects = |source: &str| Engine::specialize(source, "for-head.js").is_err();
-    for head in ["for (eval in {});", "for (arguments of []);", "for ((eval) of []);"] {
+    for head in [
+        "for (eval in {});",
+        "for (arguments of []);",
+        "for ((eval) of []);",
+    ] {
         assert!(rejects(&format!("'use strict'; {head}")), "{head}");
-        assert!(rejects(&format!("function f() {{ 'use strict'; {head} }}")), "{head}");
-        assert!(rejects(&format!("'use strict'; function f() {{ function g() {{ {head} }} }}")), "{head}");
-        assert!(rejects(&format!("(class {{ m() {{ {head} }} }});")), "{head}");
+        assert!(
+            rejects(&format!("function f() {{ 'use strict'; {head} }}")),
+            "{head}"
+        );
+        assert!(
+            rejects(&format!(
+                "'use strict'; function f() {{ function g() {{ {head} }} }}"
+            )),
+            "{head}"
+        );
+        assert!(
+            rejects(&format!("(class {{ m() {{ {head} }} }});")),
+            "{head}"
+        );
         assert!(!rejects(head), "{head}");
     }
-    for head in ["for (eval.x in {});", "for (x of [eval]);", "for (let x in { eval: 1 });"] {
+    for head in [
+        "for (eval.x in {});",
+        "for (x of [eval]);",
+        "for (let x in { eval: 1 });",
+    ] {
         assert!(!rejects(&format!("'use strict'; var x; {head}")), "{head}");
     }
 }
@@ -183,7 +243,11 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
     let listing = script.disassemble();
     let root = listing.split("function 1").next().unwrap();
     assert!(!root.contains("CloneEnv"), "{root}");
-    assert_eq!(root.matches("LoadEnvLocal").count() + root.matches("StoreEnvLocal").count(), 3, "{root}");
+    assert_eq!(
+        root.matches("LoadEnvLocal").count() + root.matches("StoreEnvLocal").count(),
+        3,
+        "{root}"
+    );
     // A loop whose closures capture its binding keeps its copy.
     let capturing = Engine::specialize_script_with_atom_prefix(
         "const fs = []; for (let i = 0; i < 3; i++) { fs.push(() => i) }",
@@ -192,5 +256,12 @@ fn a_script_root_keeps_only_global_declarations_in_its_environment() {
         super::ReleasedRecords::Dropped,
     )
     .unwrap();
-    assert!(capturing.disassemble().split("function 1").next().unwrap().contains("CloneEnv"));
+    assert!(
+        capturing
+            .disassemble()
+            .split("function 1")
+            .next()
+            .unwrap()
+            .contains("CloneEnv")
+    );
 }

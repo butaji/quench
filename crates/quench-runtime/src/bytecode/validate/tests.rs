@@ -114,7 +114,9 @@ fn name_binding_domains_are_validated() {
 }
 
 /// Each binding location outside its frame or environment is rejected.
-fn location_edits_are_rejected(with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)) -> ResidualProgram) {
+fn location_edits_are_rejected(
+    with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)) -> ResidualProgram,
+) {
     use crate::bytecode::EvalBindingLocation;
     for location in [
         EvalBindingLocation::Local(u16::MAX),
@@ -136,7 +138,9 @@ fn location_edits_are_rejected(with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::by
 }
 
 /// Reordered, duplicated and out-of-range bindings are rejected.
-fn order_and_atom_edits_are_rejected(with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)) -> ResidualProgram) {
+fn order_and_atom_edits_are_rejected(
+    with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)) -> ResidualProgram,
+) {
     assert!(
         with_bindings(&|bindings| bindings.reverse())
             .validate()
@@ -174,32 +178,60 @@ fn environment_clone_domains_are_validated() {
 
 fn function(code: Vec<Instr>, registers: u16, root: u32) -> Function {
     Function {
-        parent: None, name: None,
-        inferred_name: None, is_arrow: false,
-        self_binding_slot: None, source_span: None,
-        params: 0, length: 0,
-        parameter_end_pc: 0, parameter_atoms: vec![].into(),
-        rare: None, rest: false,
-        is_async: false, is_generator: false,
-        is_class_constructor: false, derived_constructor: false,
-        constant_fields: Default::default(), super_home_atom: None,
-        constructible: true, class_initializer: false,
-        parameter_eval_arguments_error: false, unaliased_arguments: false, rest_alias: false,
-        prototype_unobservable: false, arguments_slot: None,
-        simple_parameters: true, strict: false,
-        locals: 0, local_atoms: vec![].into(),
-        environment_atoms: vec![].into(), selective_capture_slots: None,
-        declared_functions: Default::default(), declared_captures: Default::default(),
-        local_registers: vec![].into(), inherited_with_scope: false,
-        lexical_atoms: vec![].into(), name_bindings: Default::default(),
-        binding_sites: vec![].into(), source_positions: Default::default(),
-        environment_clones: vec![].into(), code,
-        wide: vec![], registers,
-        dispatch: DispatchClass::General, decoded: Default::default(),
-        plain_locals: Default::default(), caches: Default::default(), lazy_flags: Default::default(),
-        call_plan: Default::default(), handlers: vec![].into(),
-        register_roots: crate::bytecode::RegisterRoots::new(root != u32::MAX), undefined_register: None,
-        parameter_registers: None, initial_register: Default::default(),
+        parent: None,
+        name: None,
+        inferred_name: None,
+        is_arrow: false,
+        self_binding_slot: None,
+        source_span: None,
+        params: 0,
+        length: 0,
+        parameter_end_pc: 0,
+        parameter_atoms: vec![].into(),
+        rare: None,
+        rest: false,
+        is_async: false,
+        is_generator: false,
+        is_class_constructor: false,
+        derived_constructor: false,
+        constant_fields: Default::default(),
+        super_home_atom: None,
+        constructible: true,
+        class_initializer: false,
+        parameter_eval_arguments_error: false,
+        unaliased_arguments: false,
+        rest_alias: false,
+        prototype_unobservable: false,
+        arguments_slot: None,
+        simple_parameters: true,
+        strict: false,
+        locals: 0,
+        local_atoms: vec![].into(),
+        environment_atoms: vec![].into(),
+        selective_capture_slots: None,
+        declared_functions: Default::default(),
+        declared_captures: Default::default(),
+        local_registers: vec![].into(),
+        inherited_with_scope: false,
+        lexical_atoms: vec![].into(),
+        name_bindings: Default::default(),
+        binding_sites: vec![].into(),
+        source_positions: Default::default(),
+        environment_clones: vec![].into(),
+        code,
+        wide: vec![],
+        registers,
+        dispatch: DispatchClass::General,
+        decoded: Default::default(),
+        plain_locals: Default::default(),
+        caches: Default::default(),
+        lazy_flags: Default::default(),
+        call_plan: Default::default(),
+        handlers: vec![].into(),
+        register_roots: crate::bytecode::RegisterRoots::new(root != u32::MAX),
+        undefined_register: None,
+        parameter_registers: None,
+        initial_register: Default::default(),
     }
 }
 

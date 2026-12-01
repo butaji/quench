@@ -86,7 +86,8 @@ fn equal_function_facts_share_one_signature() {
 }
 
 /// A reference-typed declaration matches only the signature it names, and embedded and declared signatures accept each other.
-fn reference_declarations_accept_only_their_own_shape() -> (super::super::WasmTypes, WasmSignatures) {
+fn reference_declarations_accept_only_their_own_shape() -> (super::super::WasmTypes, WasmSignatures)
+{
     let reference_signature = WasmSignature {
         params: vec![WasmType::FUNCREF],
         results: vec![],
@@ -122,7 +123,10 @@ fn reference_declarations_accept_only_their_own_shape() -> (super::super::WasmTy
 }
 
 /// Projected function imports of one declared type share one type index and reference type.
-fn projected_imports_share_one_declared_type(declarations: &super::super::WasmTypes, declared: &WasmSignatures) {
+fn projected_imports_share_one_declared_type(
+    declarations: &super::super::WasmTypes,
+    declared: &WasmSignatures,
+) {
     let imports: Vec<_> = [false, true]
         .into_iter()
         .enumerate()
@@ -156,7 +160,10 @@ fn projected_imports_share_one_declared_type(declarations: &super::super::WasmTy
 
 /// The projected functions of the imports are typed as declared functions, and the embedded declared signature
 /// accepts no unrelated signature.
-fn projected_function_references_are_declared(projected: &WasmSignatures, declared: &WasmSignatures) {
+fn projected_function_references_are_declared(
+    projected: &WasmSignatures,
+    declared: &WasmSignatures,
+) {
     for (function, exact) in [false, true, true].into_iter().enumerate() {
         assert_eq!(
             projected.function_reference_type(function),

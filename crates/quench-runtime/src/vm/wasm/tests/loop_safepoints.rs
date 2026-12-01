@@ -49,7 +49,9 @@ fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
 struct StartHost(std::sync::mpsc::Sender<()>);
 impl crate::Host for StartHost {
     // Its test runs compiled Wasm only (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool { false }
+    fn runs_lane(&self) -> bool {
+        false
+    }
     fn write_line(&mut self, _: &str) {}
     fn clock_millis(&mut self) -> f64 {
         0.0

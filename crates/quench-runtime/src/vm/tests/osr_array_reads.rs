@@ -299,7 +299,6 @@ fn replaced_array_receivers_program() -> crate::ResidualProgram {
     .unwrap();
 }
 
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_guards_replaced_nested_array_receivers() {

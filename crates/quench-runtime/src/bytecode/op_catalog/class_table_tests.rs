@@ -15,7 +15,10 @@ fn catalog_tables_are_compact_and_the_runtime_uses_direct_predicates() {
 
 /// The opcodes whose traits include `role`, in table order.
 fn carriers(role: Traits) -> Vec<Op> {
-    let mut ops: Vec<Op> = (0..Op::COUNT).filter_map(Op::from_index).filter(|op| op.traits().has(role)).collect();
+    let mut ops: Vec<Op> = (0..Op::COUNT)
+        .filter_map(Op::from_index)
+        .filter(|op| op.traits().has(role))
+        .collect();
     ops.sort_by_key(|op| *op as u16);
     ops
 }
@@ -42,7 +45,10 @@ fn frame_and_capture_roles_select_their_ops() {
     expect_carriers(Traits::REGISTER_COPY, &[Op::Move]);
     expect_carriers(Traits::RETURN_VALUE, &[Op::Return]);
     expect_carriers(Traits::FIELD_LEAF, &[Op::GetField]);
-    expect_carriers(Traits::FRAME_LOCAL_LOAD, &[Op::LoadLocal, Op::LoadLocalPlain]);
+    expect_carriers(
+        Traits::FRAME_LOCAL_LOAD,
+        &[Op::LoadLocal, Op::LoadLocalPlain],
+    );
     expect_carriers(Traits::ENVIRONMENT_CLONE, &[Op::CloneEnv]);
     expect_carriers(Traits::ENV_LOCAL_LOAD, &[Op::LoadEnvLocal]);
     expect_carriers(Traits::ENV_LOCAL_STORE, &[Op::StoreEnvLocal]);
@@ -85,22 +91,67 @@ fn call_and_producer_roles_select_their_ops() {
 
 /// The Wasm family roles each select their plain and raw opcodes.
 fn wasm_family_roles_select_their_ops() {
-    expect_carriers(Traits::I64_BINARY_FAMILY, &[Op::WasmI64Binary, Op::WasmI64BinaryRaw]);
-    expect_carriers(Traits::I64_BINARY_IMMEDIATE_FAMILY, &[Op::WasmI64BinaryImmediate, Op::WasmI64BinaryImmediateRaw]);
-    expect_carriers(Traits::I64_UNARY_FAMILY, &[Op::WasmI64Unary, Op::WasmI64UnaryRaw]);
-    expect_carriers(Traits::F64_BINARY_FAMILY, &[Op::WasmF64Binary, Op::WasmF64BinaryRaw]);
-    expect_carriers(Traits::F64_UNARY_FAMILY, &[Op::WasmF64Unary, Op::WasmF64UnaryRaw]);
-    expect_carriers(Traits::RETURN_FAMILY, &[Op::Return, Op::WasmReturn64]);
-    expect_carriers(Traits::STRUCT_GET_FAMILY, &[Op::WasmStructGet, Op::WasmStructGetRaw]);
-    expect_carriers(Traits::STRUCT_SET_FAMILY, &[Op::WasmStructSet, Op::WasmStructSetRaw]);
-    expect_carriers(Traits::ARRAY_GET_FAMILY, &[Op::WasmArrayGet, Op::WasmArrayGetRaw]);
-    expect_carriers(Traits::ARRAY_SET_FAMILY, &[Op::WasmArraySet, Op::WasmArraySetRaw]);
+    wasm_arithmetic_roles_select_their_ops();
+    wasm_storage_roles_select_their_ops();
     expect_carriers(
         Traits::RAW_FORM,
         &[
-            Op::WasmI64BinaryRaw, Op::WasmI64BinaryImmediateRaw, Op::WasmI64UnaryRaw, Op::WasmF64BinaryRaw, Op::WasmF64UnaryRaw, Op::WasmReturn64,
-            Op::WasmStructGetRaw, Op::WasmStructSetRaw, Op::WasmArrayGetRaw, Op::WasmArraySetRaw,
+            Op::WasmI64BinaryRaw,
+            Op::WasmI64BinaryImmediateRaw,
+            Op::WasmI64UnaryRaw,
+            Op::WasmF64BinaryRaw,
+            Op::WasmF64UnaryRaw,
+            Op::WasmReturn64,
+            Op::WasmStructGetRaw,
+            Op::WasmStructSetRaw,
+            Op::WasmArrayGetRaw,
+            Op::WasmArraySetRaw,
         ],
+    );
+}
+
+/// The arithmetic, unary and return families each select their plain and raw opcodes.
+fn wasm_arithmetic_roles_select_their_ops() {
+    expect_carriers(
+        Traits::I64_BINARY_FAMILY,
+        &[Op::WasmI64Binary, Op::WasmI64BinaryRaw],
+    );
+    expect_carriers(
+        Traits::I64_BINARY_IMMEDIATE_FAMILY,
+        &[Op::WasmI64BinaryImmediate, Op::WasmI64BinaryImmediateRaw],
+    );
+    expect_carriers(
+        Traits::I64_UNARY_FAMILY,
+        &[Op::WasmI64Unary, Op::WasmI64UnaryRaw],
+    );
+    expect_carriers(
+        Traits::F64_BINARY_FAMILY,
+        &[Op::WasmF64Binary, Op::WasmF64BinaryRaw],
+    );
+    expect_carriers(
+        Traits::F64_UNARY_FAMILY,
+        &[Op::WasmF64Unary, Op::WasmF64UnaryRaw],
+    );
+    expect_carriers(Traits::RETURN_FAMILY, &[Op::Return, Op::WasmReturn64]);
+}
+
+/// The struct and array families each select their plain and raw opcodes.
+fn wasm_storage_roles_select_their_ops() {
+    expect_carriers(
+        Traits::STRUCT_GET_FAMILY,
+        &[Op::WasmStructGet, Op::WasmStructGetRaw],
+    );
+    expect_carriers(
+        Traits::STRUCT_SET_FAMILY,
+        &[Op::WasmStructSet, Op::WasmStructSetRaw],
+    );
+    expect_carriers(
+        Traits::ARRAY_GET_FAMILY,
+        &[Op::WasmArrayGet, Op::WasmArrayGetRaw],
+    );
+    expect_carriers(
+        Traits::ARRAY_SET_FAMILY,
+        &[Op::WasmArraySet, Op::WasmArraySetRaw],
     );
 }
 

@@ -135,7 +135,10 @@ fn lowering_rejects_stack_depth_outside_result_register_layout() {
 
 #[test]
 fn residual_validation_rejects_unknown_wasm_numeric_selectors() {
-    for (operator, opcode, ty, result_type) in integer_selector_cases().into_iter().chain(float_selector_cases()) {
+    for (operator, opcode, ty, result_type) in integer_selector_cases()
+        .into_iter()
+        .chain(float_selector_cases())
+    {
         residual_selector_is_rejected(operator, opcode, ty, result_type);
     }
 }
@@ -213,9 +216,31 @@ fn selector_operators(opcode: Op, operator: Operator<'static>) -> Vec<Operator<'
     operators
 }
 
+/// Rewrites the first `opcode` row of the function's residual program into a wide row whose
+/// selector is outside the opcode's domain.
+fn plant_unknown_wide_selector(function: &mut WasmFunction, opcode: Op) {
+    let residual = &mut Rc::make_mut(&mut function.module.program).functions[0];
+    let pc = residual.code.iter().position(|i| i.op() == opcode).unwrap();
+    let index = residual.wide.len();
+    let instruction = residual.code[pc];
+    residual.wide.push(WideInstruction::new(
+        opcode,
+        instruction.a(),
+        instruction.b(),
+        instruction.c(),
+        u32::MAX,
+    ));
+    residual.code[pc] = Instr::wide(index).unwrap();
+}
+
 /// Replaces one numeric row of a lowered function with a wide row whose selector is unknown: the
 /// program must fail validation and the runtime must reject it, not trap.
-fn residual_selector_is_rejected(operator: Operator<'static>, opcode: Op, ty: WasmType, result_type: WasmType) {
+fn residual_selector_is_rejected(
+    operator: Operator<'static>,
+    opcode: Op,
+    ty: WasmType,
+    result_type: WasmType,
+) {
     let operators = selector_operators(opcode, operator);
     let mut function = Engine::lower_wasm_module(
         "selector",
@@ -232,20 +257,13 @@ fn residual_selector_is_rejected(operator: Operator<'static>, opcode: Op, ty: Wa
     .unwrap();
     // The mutated program is a clone, which starts unproven (`ValidationProof`).
     let held = Rc::clone(&function.module.program);
-    let residual = &mut Rc::make_mut(&mut function.module.program).functions[0];
-    let pc = residual.code.iter().position(|i| i.op() == opcode).unwrap();
-    let index = residual.wide.len();
-    let instruction = residual.code[pc];
-    residual.wide.push(WideInstruction::new(
-        opcode,
-        instruction.a(),
-        instruction.b(),
-        instruction.c(),
-        u32::MAX,
-    ));
-    residual.code[pc] = Instr::wide(index).unwrap();
-    assert!(function.module.program.validate().is_err() && !Rc::ptr_eq(&held, &function.module.program));
-    let error = crate::Runtime::new(crate::SystemHost).execute_wasm(&function, &[ty.default_value().unwrap()]).unwrap_err();
+    plant_unknown_wide_selector(&mut function, opcode);
+    assert!(
+        function.module.program.validate().is_err() && !Rc::ptr_eq(&held, &function.module.program)
+    );
+    let error = crate::Runtime::new(crate::SystemHost)
+        .execute_wasm(&function, &[ty.default_value().unwrap()])
+        .unwrap_err();
     assert_eq!(error.wasm_trap(), None);
 }
 

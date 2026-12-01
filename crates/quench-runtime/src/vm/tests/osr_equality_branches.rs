@@ -32,7 +32,6 @@ fn strict_inequality_program() -> crate::ResidualProgram {
     .unwrap();
 }
 
-
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {

@@ -3,9 +3,6 @@ use crate::bytecode::Operand;
 use crate::heap::{Cell, Heap, Object};
 use crate::Value;
 mod steps;
-mod decoding;
-mod allocation_and_callouts;
-
 
 /// The registers an allocation row reads from its window.
 fn window_values(allocation: Allocation) -> i32 {

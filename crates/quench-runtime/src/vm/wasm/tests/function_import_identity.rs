@@ -123,14 +123,8 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         ],
         &crate::WasmTypes::from_functions([
             wasmparser::FuncType::new([], [wasmparser::ValType::I64]),
-            wasmparser::FuncType::new(
-                [],
-                [module_zero_reference()],
-            ),
-            wasmparser::FuncType::new(
-                [module_zero_reference()],
-                [wasmparser::ValType::I64],
-            ),
+            wasmparser::FuncType::new([], [module_zero_reference()]),
+            wasmparser::FuncType::new([module_zero_reference()], [wasmparser::ValType::I64]),
         ]),
         &globals,
         &[],

@@ -110,7 +110,7 @@ fn collator_construction_roots_boxed_locale_and_option_views() {
 /// The script that traces one coerced Intl option view: its matcher, its selected value, and an abrupt phase.
 fn coerced_view_source(phase: &str, abrupt: bool, key: &str, expected: &str, kind: &str) -> String {
     format!(
-                        r#"
+        r#"
                     var trace=[];
                     function hit(name){{trace.push(name);if(name==='{phase}'){{$262.gc();if({abrupt})throw {{kind:name}};}}}}
                     function matcher(){{return {{toString(){{hit('convert');return 'lookup';}}}};}}

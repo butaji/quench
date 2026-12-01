@@ -166,18 +166,20 @@ fn private_names_resolve_per_class_across_collections() {
 
 /// Allocates an environment with no program and no bindings, returning its value.
 fn alloc_empty_environment(vm: &mut Vm) -> Value {
-    vm.heap.alloc_environment(
-        crate::Value::NULL,
-        u32::MAX,
-        Vec::<Value>::new().into_boxed_slice().into(),
-        crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: vec![].into(),
-            with_objects: Box::default(),
-        }),
-    ).0
+    vm.heap
+        .alloc_environment(
+            crate::Value::NULL,
+            u32::MAX,
+            Vec::<Value>::new().into_boxed_slice().into(),
+            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                program: None,
+                root_eval_scope: false,
+                binding_site_pc: None,
+                dynamic_bindings: vec![].into(),
+                with_objects: Box::default(),
+            }),
+        )
+        .0
 }
 
 #[test]

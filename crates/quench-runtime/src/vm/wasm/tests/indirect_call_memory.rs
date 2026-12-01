@@ -159,10 +159,14 @@ fn assert_foreign_instance_memory_call(vm: &mut Vm, module: &crate::WasmModule) 
     assert_ne!(first_env, second_env);
     let first_memory = vm.wasm_memory(&first, 0).unwrap();
     let second_memory = vm.wasm_memory(&second, 0).unwrap();
-    vm.wasm_memory_bulk(first_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x11, 4))
-        .unwrap();
-    vm.wasm_memory_bulk(second_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x22, 4))
-        .unwrap();
+    vm.wasm_memory_bulk(first_memory, |stage| {
+        crate::staged::wasm_memory::fill(stage, 0, 0x11, 4)
+    })
+    .unwrap();
+    vm.wasm_memory_bulk(second_memory, |stage| {
+        crate::staged::wasm_memory::fill(stage, 0, 0x22, 4)
+    })
+    .unwrap();
 
     // Point the second instance's table at the first instance's function.
     // It has the same ProgramId and signature, but must retain its own env.
@@ -174,7 +178,6 @@ fn assert_foreign_instance_memory_call(vm: &mut Vm, module: &crate::WasmModule) 
         vm.invoke_wasm(&second, 1, &[]).unwrap(),
         Some(crate::WasmValue::I32(0x1111_1111))
     );
-
 }
 
 /// The indirect caller and its target are compiled: the target has a native entry and no direct reference.
