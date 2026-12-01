@@ -9,44 +9,7 @@ mod materialized_stops;
 const RETAINED_FRAME_VALUES: usize = 256;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn native_cursors_leave_interpreter_decoding_cold() {
-        let program =
-            crate::Engine::specialize("var n = 3; while (n > 0) n--; throw n;", "native-cursor.js")
-                .unwrap();
-        let native = crate::NativeJsProgram::compile_eager(program.clone()).unwrap();
-        let mut vm = Vm::new(crate::test_host::TestHost::default());
-        vm.set_execution_mode(ExecutionMode::NativeOnly);
-        let error = vm.execute_native_program(&native, true).unwrap_err();
-        assert_eq!(error.thrown_value(), Some(Value::number(0.0)));
-        for mode in [ExecutionMode::NativeOnly, ExecutionMode::Compiled] {
-            vm.set_execution_mode(mode);
-            let cursor = vm.general_cursor(ProgramId::MAIN, native.residual(), 0, true);
-            assert!(
-                cursor.decoded.is_null(),
-                "linked code must not expand interpreter instructions"
-            );
-            assert!(
-                cursor.lane.is_null() && cursor.back_edges.is_none(),
-                "linked code must not prepare an interpreter lane"
-            );
-        }
-
-        let mut interpreter = Vm::new(crate::test_host::TestHost::default());
-        interpreter.initialize_for_snapshot(&program).unwrap();
-        program.prime_loop_decoding();
-        let cursor = interpreter.general_cursor(ProgramId::MAIN, &program, 0, false);
-        assert!(
-            !cursor.decoded.is_null(),
-            "an interpreted loop still expands its dispatch cache"
-        );
-        let error = interpreter.execute(&program).unwrap_err();
-        assert_eq!(error.thrown_value(), Some(Value::number(0.0)));
-    }
-}
+mod tests;
 
 #[derive(Clone, Copy)]
 pub struct GeneralCodeCursor {
