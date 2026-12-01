@@ -531,7 +531,7 @@
 ../../quench/src/aot/residual/ops.rs op:Unary 1
 ../../quench/src/aot/residual/union.rs op:GetField 1
 bytecode/validate.rs is:is_call_with_eval_flags 2
-bytecode/validate.rs is:is_relocatable_local_access 2
+bytecode/validate/domains.rs is:is_relocatable_local_access 2
 staged/alias_pins.rs Operation:BranchTable 1
 staged/alias_pins.rs Operation:WasmAccess 3
 staged/alias_pins.rs Operation:WasmFloat 1
