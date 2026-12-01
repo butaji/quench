@@ -195,6 +195,24 @@ impl Found {
         let inverted = ratio > 1.0 + metric.band();
         let key = (name.to_owned(), label.to_owned(), metric);
         let what = format!("{name} {label} {}", metric.name());
+        self.settle(file, debt, key, &what, ratio, inverted);
+        if inverted {
+            self.lines.push(format!("  {what} {ratio:.2}x"));
+        }
+    }
+
+    /// Holds one step's inversion (`ratio`, `inverted`) to the debt list: a new inversion fails,
+    /// a listed one fails once it grew past its record, and a listed one that stopped inverting
+    /// is met (its line to remove).
+    fn settle(
+        &mut self,
+        file: &str,
+        debt: &Debt,
+        key: (String, String, Metric),
+        what: &str,
+        ratio: f64,
+        inverted: bool,
+    ) {
         match (inverted, debt.get(&key)) {
             (false, None) => {}
             (false, Some(_)) => {
@@ -210,16 +228,13 @@ impl Found {
                 self.inversions.insert(key, ratio);
             }
             (true, Some(recorded)) => {
-                if ratio > recorded * (1.0 + metric.band()) {
+                if ratio > recorded * (1.0 + key.2.band()) {
                     self.failures.push(format!(
                         "{what}: {ratio:.3} is worse than the recorded {recorded:.3}"
                     ));
                 }
                 self.inversions.insert(key, ratio);
             }
-        }
-        if inverted {
-            self.lines.push(format!("  {what} {ratio:.2}x"));
         }
     }
 }
