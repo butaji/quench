@@ -699,10 +699,7 @@ impl Lowering<'_, '_> {
         let native_calls = self.analysis.native_calls;
         let mut returned = Type::NEVER;
         for (pc, instruction) in instructions.iter().enumerate() {
-            if !matches!(
-                self.inputs.unit.origins.get(pc),
-                Some(super::super::lane_unit::Origin::Caller(_))
-            ) {
+            if !self.caller_origin(pc) {
                 continue;
             }
             let ty = match crate::compiled::decoded(instruction) {

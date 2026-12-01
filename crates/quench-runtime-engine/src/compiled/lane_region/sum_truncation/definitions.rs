@@ -27,4 +27,12 @@ impl Lowering<'_, '_> {
         );
         defined
     }
+
+    /// Whether the instruction at `pc` is one the caller's own frame runs, not an inlined callee's.
+    pub(super) fn caller_origin(&self, pc: usize) -> bool {
+        matches!(
+            self.inputs.unit.origins.get(pc),
+            Some(super::super::lane_unit::Origin::Caller(_))
+        )
+    }
 }

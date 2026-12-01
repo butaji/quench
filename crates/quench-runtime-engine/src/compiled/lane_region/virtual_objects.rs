@@ -258,12 +258,7 @@ impl Lowering<'_, '_> {
         pc: usize,
         instruction: WideInstruction,
     ) -> bool {
-        let (uses, _) = quench_runtime::compile::liveness::transfer(
-            instruction,
-            self.inputs.program,
-            &self.inputs.program.field_sites,
-            &self.inputs.program.superinstructions,
-        );
+        let uses = self.instruction_uses(instruction);
         let virtual_use = state
             .virtuals
             .iter()
@@ -291,6 +286,20 @@ impl Lowering<'_, '_> {
                 instruction,
                 quench_runtime::staged::meaning::Meaning::NumericUnary,
             )) && numbers()
+    }
+
+    /// The registers the instruction reads (`liveness::transfer`).
+    fn instruction_uses(
+        &self,
+        instruction: WideInstruction,
+    ) -> quench_runtime::compile::liveness::RegisterSet {
+        let (uses, _) = quench_runtime::compile::liveness::transfer(
+            instruction,
+            self.inputs.program,
+            &self.inputs.program.field_sites,
+            &self.inputs.program.superinstructions,
+        );
+        uses
     }
 
     /// Whether the instruction at `pc` ends its block while a kept receiver is live in the next PC.
