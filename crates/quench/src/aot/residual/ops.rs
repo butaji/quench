@@ -1,6 +1,6 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{constant, operand, register, Context, Piece, Val, INT32, RANK_INT32};
+use super::kinds::{constant, operand, register, Context, Intrinsic, Piece, Val, INT32, RANK_INT32};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::{
@@ -360,13 +360,28 @@ pub(super) fn to_number(
     }
 }
 
+/// The global names of the intrinsic constructors (`Val::Constructor`).
+pub(super) const INTRINSICS: [(&str, Intrinsic); 3] = [
+    ("Date", Intrinsic::Date),
+    ("Array", Intrinsic::Array),
+    ("Object", Intrinsic::Object),
+];
+
+/// The intrinsic constructor global `name` binds.
+fn intrinsic(name: &str) -> Option<Intrinsic> {
+    INTRINSICS
+        .iter()
+        .find(|(global, _)| *global == name)
+        .map(|(_, intrinsic)| *intrinsic)
+}
+
 /// The host object a global name reads.
 fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
     match cx.program.atoms.get(instruction.atom_index() as usize) {
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
         Some("Math") => Ok(Val::Math),
-        Some("Date") => Ok(Val::DateClass),
+        Some(name) if intrinsic(name).is_some() => Ok(intrinsic(name).map_or(Val::Top, Val::Constructor)),
         // `typeof` of a global object's name only a web host binds reads it unresolved: `undefined`.
         Some(name)
             if instruction.op().loads_name_for_typeof()
@@ -646,6 +661,10 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
     }
     match (operand, operator) {
         (Val::Unset, _) => Ok(Val::Unset),
+        // `typeof` of a kind that decides it: the text, which the build holds whole.
+        (value, op) if op == U::Typeof as u32 => typeof_name(&value)
+            .map(|name| Val::Text(name.into()))
+            .ok_or_else(|| format!("typeof of {value:?}")),
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
@@ -675,7 +694,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Log
         | Val::MathFunction(_)
         | Val::NumberMethod(_)
-        | Val::DateClass => "function",
+        | Val::Constructor(_) => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null

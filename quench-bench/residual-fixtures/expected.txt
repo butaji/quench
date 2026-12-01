@@ -16,3 +16,4 @@ growing_sum.js 10|0|growing_sum 1|aot
 date.js 10|0|date 1 1 1|aot
 math.js 10|0|math 11 2 1|aot
 number_format.js 10|0|=node|aot
+intrinsics.js 10|0|=node|aot
