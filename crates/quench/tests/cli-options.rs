@@ -160,11 +160,32 @@ fn internal_options_esm_exports_match_node() {
 #[test]
 #[ignore = "explicit execution-only production SDK qualification"]
 fn internal_options_match_node_without_source_in_native_js_and_ts() {
-    use quench::aot::{NativeSupport, SourceManifest};
-    use std::{fs, path::Path};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench-internal-options-{}", std::process::id()));
     fs::create_dir(&directory).unwrap();
+    let support = load_internal_options_support();
+    let arguments = internal_option_arguments();
+    // Exposing private modules is an explicit embedder setting, not an argv
+    // convention added to the production native launcher.
+    let driver = patched_image_driver(&arguments);
+    let driver_path = directory.join("driver.rs");
+    fs::write(&driver_path, driver).unwrap();
+    for extension in ["cjs", "cts"] {
+        let source = directory.join(format!("entry.{extension}"));
+        write_internal_options_source(&source, extension);
+        let expected = run_expected_node(&source, &arguments);
+        let binary =
+            link_internal_options_binary(&support, &driver_path, &source, &directory, extension);
+        fs::remove_file(source).unwrap();
+        assert_internal_options_native(&binary, &expected, extension);
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn load_internal_options_support() -> quench::aot::NativeSupport {
+    use quench::aot::NativeSupport;
+    use std::fs;
     let support = NativeSupport::from_cargo_report(
         &fs::read_to_string(
             std::env::var_os("QUENCH_INTERNAL_OPTIONS_SDK_REPORT")
@@ -173,6 +194,10 @@ fn internal_options_match_node_without_source_in_native_js_and_ts() {
         .unwrap(),
     )
     .unwrap();
+    support
+}
+
+fn internal_option_arguments() -> [&'static str; 7] {
     let arguments = [
         "--expose-internals",
         "--no-warnings",
@@ -182,8 +207,11 @@ fn internal_options_match_node_without_source_in_native_js_and_ts() {
         "--report-compact",
         "--test-random-seed=7",
     ];
-    // Exposing private modules is an explicit embedder setting, not an argv
-    // convention added to the production native launcher.
+    arguments
+}
+
+fn patched_image_driver(arguments: &[&str]) -> String {
+    use std::{fs, path::Path};
     let driver =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/aot/image_driver.rs"))
             .unwrap()
@@ -198,59 +226,81 @@ fn internal_options_match_node_without_source_in_native_js_and_ts() {
                         .join(",")
                 ),
             );
-    let driver_path = directory.join("driver.rs");
-    fs::write(&driver_path, driver).unwrap();
-    for extension in ["cjs", "cts"] {
-        let source = directory.join(format!("entry.{extension}"));
-        fs::write(
-            &source,
-            if extension == "cts" {
-                format!("const typed: number = 1;\n{SOURCE}")
-            } else {
-                SOURCE.to_owned()
-            },
+    driver
+}
+
+fn write_internal_options_source(source: &std::path::PathBuf, extension: &str) {
+    use std::fs;
+    fs::write(
+        &source,
+        if extension == "cts" {
+            format!("const typed: number = 1;\n{SOURCE}")
+        } else {
+            SOURCE.to_owned()
+        },
+    )
+    .unwrap();
+}
+
+fn run_expected_node(source: &std::path::PathBuf, arguments: &[&str]) -> std::process::Output {
+    use std::process::Command;
+    let expected = Command::new("node")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .args(arguments)
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        expected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&expected.stderr)
+    );
+    expected
+}
+
+fn link_internal_options_binary(
+    support: &quench::aot::NativeSupport,
+    driver_path: &std::path::PathBuf,
+    source: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    extension: &str,
+) -> std::path::PathBuf {
+    use quench::aot::SourceManifest;
+    let mut manifest = SourceManifest::default();
+    let graph = manifest.add_module_graph(&source).unwrap();
+    manifest
+        .extend(SourceManifest::capture_for_graph(&graph).unwrap())
+        .unwrap();
+    let inputs = manifest
+        .compile()
+        .unwrap()
+        .emit(
+            &directory.join(extension),
+            &quench_runtime::NativeTarget::default(),
+            quench::aot::ImageHost::Node,
         )
         .unwrap();
-        let expected = Command::new("node")
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .args(arguments)
-            .arg(&source)
-            .output()
-            .unwrap();
-        assert!(
-            expected.status.success(),
-            "{}",
-            String::from_utf8_lossy(&expected.stderr)
-        );
-        let mut manifest = SourceManifest::default();
-        let graph = manifest.add_module_graph(&source).unwrap();
-        manifest
-            .extend(SourceManifest::capture_for_graph(&graph).unwrap())
-            .unwrap();
-        let inputs = manifest
-            .compile()
-            .unwrap()
-            .emit(
-                &directory.join(extension),
-                &quench_runtime::NativeTarget::default(),
-                quench::aot::ImageHost::Node,
-            )
-            .unwrap();
-        let binary = directory.join(format!("native-{extension}"));
-        support
-            .link_audited(&inputs, &driver_path, &binary)
-            .unwrap();
-        fs::remove_file(source).unwrap();
-        let actual = Command::new(&binary).env_clear().output().unwrap();
-        assert_eq!(
-            actual.status.code(),
-            expected.status.code(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stderr, expected.stderr);
-        assert_eq!(actual.stdout, expected.stdout, "native {extension}");
-    }
-    fs::remove_dir_all(directory).unwrap();
+    let binary = directory.join(format!("native-{extension}"));
+    support
+        .link_audited(&inputs, &driver_path, &binary)
+        .unwrap();
+    binary
+}
+
+fn assert_internal_options_native(
+    binary: &std::path::PathBuf,
+    expected: &std::process::Output,
+    extension: &str,
+) {
+    use std::process::Command;
+    let actual = Command::new(&binary).env_clear().output().unwrap();
+    assert_eq!(
+        actual.status.code(),
+        expected.status.code(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    assert_eq!(actual.stderr, expected.stderr);
+    assert_eq!(actual.stdout, expected.stdout, "native {extension}");
 }
