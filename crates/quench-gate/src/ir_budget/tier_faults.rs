@@ -99,10 +99,12 @@ pub(super) fn tiers(
         .iter()
         .filter(|(_, fault)| fault.default_over_node_jit)
         .count();
+    let table = tier_table(&counts, rows, &faults);
     let report = format!(
-        "tiers: {broken} of {} ops out of order, {over_budget} with default past its budget (C parity: max(C + 1, 1.25x C)), {over_node} with default past Node JIT\n{}\n\n{bound_report}",
+        "tiers: {broken} of {} ops out of order, {} with default past its budget (C parity: max(C + 1, 1.25x C)), {} with default past Node JIT\n{table}\n\n{bound_report}",
         counts.len(),
-        tier_table(&counts, rows, &faults)
+        over_budget,
+        over_node
     );
     Ok((failures, report))
 }
@@ -135,10 +137,26 @@ fn tier_debt(
     faults: &[(&String, TierFault)],
 ) -> Result<Vec<String>, String> {
     let write = debt_write(ops);
-    let inversions = fault_set(faults, |fault| fault.b_jit_over_no_jit, " b-jit");
-    let default_inversions = fault_set(faults, |fault| fault.default_over_b_jit, " default");
-    let over_budget = fault_set(faults, |fault| fault.default_over_budget, "");
-    let over_node = fault_set(faults, |fault| fault.default_over_node_jit, "");
+    let inversions = fault_set(
+        faults,
+        |fault| fault.b_jit_over_no_jit,
+        |name| format!("{name} b-jit"),
+    );
+    let default_inversions = fault_set(
+        faults,
+        |fault| fault.default_over_b_jit,
+        |name| format!("{name} default"),
+    );
+    let over_budget = fault_set(
+        faults,
+        |fault| fault.default_over_budget,
+        |name| name.to_owned(),
+    );
+    let over_node = fault_set(
+        faults,
+        |fault| fault.default_over_node_jit,
+        |name| name.to_owned(),
+    );
     let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, measured, write)?;
     failures.extend(hold_debt(
         config,
@@ -164,16 +182,16 @@ fn tier_debt(
     Ok(failures)
 }
 
-/// The ops whose fault `has` holds, each named with `suffix` appended.
+/// The keys of the ops whose fault `has` holds, made by `key`.
 fn fault_set(
     faults: &[(&String, TierFault)],
     has: fn(&TierFault) -> bool,
-    suffix: &str,
+    key: fn(&String) -> String,
 ) -> BTreeSet<String> {
     faults
         .iter()
         .filter(|(_, fault)| has(fault))
-        .map(|(name, _)| format!("{name}{suffix}"))
+        .map(|(name, _)| key(name))
         .collect()
 }
 
