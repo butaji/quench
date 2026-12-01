@@ -43,10 +43,12 @@ use std::{
 
 use crate::{config::Config, step::Verdict, suite_order};
 
+use bench::judge_bench;
 use parse::{
     finished, header, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt,
 };
 
+mod bench;
 mod parse;
 mod shrink;
 #[cfg(test)]
@@ -410,104 +412,6 @@ fn stale(debt: &Debt, scores: &Scores, ir: &IrCounts, debt_file: &str) -> Vec<St
         }
     }
     failures
-}
-
-/// One bench in one mode: its row against its peers (the best score, the lowest RSS), and the
-/// reading of each judged metric (score, RSS, and the Ir count in no-jit).
-fn judge_bench(
-    suite: &Suite,
-    debt: &Debt,
-    ir: &IrCounts,
-    comparators: &Comparators,
-    mode: &str,
-    bench: &str,
-    quench: &Run,
-) -> (Row, Vec<(&'static str, Reading)>) {
-    // A comparator that FAILed is skipped, for both its score and its RSS.
-    let runs: Vec<(&'static str, Run)> = peers(suite, mode)
-        .into_iter()
-        .filter_map(|engine| {
-            comparators
-                .get(&(engine.to_owned(), bench.to_owned()))
-                .map(|run| (engine, *run))
-        })
-        .filter(|(_, run)| run.score.is_some())
-        .collect();
-    let best = runs
-        .iter()
-        .filter_map(|(engine, run)| run.score.map(|score| (*engine, score)))
-        .max_by(|a, b| a.1.total_cmp(&b.1));
-    let best_rss = runs
-        .iter()
-        .filter_map(|(_, run)| run.rss)
-        .min_by(f64::total_cmp);
-    let score_ratio = quench
-        .score
-        .zip(best)
-        .map(|(score, (_, peer))| score / peer);
-    let rss_ratio = quench.rss.zip(best_rss).map(|(rss, peer)| rss / peer);
-
-    let score = match quench.score {
-        None => Reading::hard(format!("{bench} {mode}: Quench FAILed"), "FAIL"),
-        Some(value) => judge_metric(
-            suite.debt,
-            bench,
-            mode,
-            Metric::Score,
-            value,
-            score_ratio.map(|ratio| missed(Metric::Score, ratio)),
-            listed(debt, bench, mode, Metric::Score),
-        ),
-    };
-    let rss = match quench.rss {
-        None => Reading::hard(format!("{bench} {mode}: no peak RSS printed"), "no RSS"),
-        Some(value) => judge_metric(
-            suite.debt,
-            bench,
-            mode,
-            Metric::Rss,
-            value,
-            rss_ratio.map(|ratio| missed(Metric::Rss, ratio)),
-            listed(debt, bench, mode, Metric::Rss),
-        ),
-    };
-    let mut readings = vec![("score", score), ("rss", rss)];
-    let ir_count = if mode == "no-jit" {
-        ir.get(bench).copied().flatten()
-    } else {
-        None
-    };
-    if mode == "no-jit" {
-        readings.push((
-            "ir",
-            judge_ir(
-                suite.debt,
-                bench,
-                ir_count,
-                debt.ceilings.get(bench).copied(),
-            ),
-        ));
-    }
-    let row = Row {
-        bench: bench.to_owned(),
-        mode: mode.to_owned(),
-        score: quench.score,
-        best_peer: best,
-        score_ratio,
-        rss_ratio,
-        ir: ir_count,
-        verdict: readings
-            .iter()
-            .map(|(label, reading)| format!("{label} {}", reading.word))
-            .collect::<Vec<_>>()
-            .join(", "),
-        rank: readings
-            .iter()
-            .map(|(_, reading)| reading.rank)
-            .min()
-            .unwrap_or(RANK_OK),
-    };
-    (row, readings)
 }
 
 fn ratio(value: Option<f64>) -> String {
