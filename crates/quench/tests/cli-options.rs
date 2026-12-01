@@ -29,28 +29,38 @@ fn gc_startup_options_match_node_at_environment_and_invocation_edges() {
             "{environment} {arguments:?}: {}",
             String::from_utf8_lossy(&expected.stderr)
         );
-        for mode in [Some("--no-jit"), None] {
-            let actual = Command::new(env!("CARGO_BIN_EXE_quench"))
-                .env_clear()
-                .env("NODE_OPTIONS", environment)
-                .args(mode)
-                .arg("--expose-internals")
-                .args(&arguments)
-                .args(["-e", source])
-                .output()
-                .unwrap();
-            assert_eq!(
-                actual.status.code(),
-                expected.status.code(),
-                "{mode:?}: {}",
-                String::from_utf8_lossy(&actual.stderr)
-            );
-            assert_eq!(
-                actual.stdout, expected.stdout,
-                "{mode:?} {environment} {arguments:?}"
-            );
-            assert_eq!(actual.stderr, expected.stderr);
-        }
+        assert_gc_modes_match(environment, arguments, source, &expected);
+    }
+}
+
+fn assert_gc_modes_match(
+    environment: &str,
+    arguments: Vec<&str>,
+    source: &str,
+    expected: &std::process::Output,
+) {
+    use std::process::Command;
+    for mode in [Some("--no-jit"), None] {
+        let actual = Command::new(env!("CARGO_BIN_EXE_quench"))
+            .env_clear()
+            .env("NODE_OPTIONS", environment)
+            .args(mode)
+            .arg("--expose-internals")
+            .args(&arguments)
+            .args(["-e", source])
+            .output()
+            .unwrap();
+        assert_eq!(
+            actual.status.code(),
+            expected.status.code(),
+            "{mode:?}: {}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert_eq!(
+            actual.stdout, expected.stdout,
+            "{mode:?} {environment} {arguments:?}"
+        );
+        assert_eq!(actual.stderr, expected.stderr);
     }
 }
 
