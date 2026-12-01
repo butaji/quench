@@ -2558,25 +2558,14 @@ impl<'a> Compiler<'a> {
             .body
             .as_ref()
             .map_or(&[][..], |body| body.statements.as_slice());
+        let options = self.object_method_options(function, &context);
         let id = self.compile_function(
             None,
             &params,
             FunctionBody::Statements(body),
             &context.scopes,
             Some(context.parent),
-            FunctionOptions {
-                defaults: Some(&function.params),
-                source_span: self.source_span(context.property_span),
-                async_function: function.r#async,
-                generator: function.generator,
-                with_depth: context.with_depth,
-                non_constructible: true,
-                prototype_unobservable: false,
-                super_home: true,
-                super_home_atom: Some(context.home_atom),
-                strict: Self::function_is_strict(context.inherited_strict, function),
-                ..FunctionOptions::default()
-            },
+            options,
         );
         context.scopes = context.scopes.into_memo();
         self.record_replay_call(
@@ -2586,6 +2575,28 @@ impl<'a> Compiler<'a> {
             replay::ReplayCall::ObjectMethod(context),
         );
         id
+    }
+
+    /// The options of an object literal's method `function`, compiled in `context`: a method
+    /// that is not constructible, with its `super` home object.
+    fn object_method_options<'f>(
+        &self,
+        function: &'f oxc_ast::ast::Function<'_>,
+        context: &replay::ObjectMethodContext,
+    ) -> FunctionOptions<'f> {
+        FunctionOptions {
+            defaults: Some(&function.params),
+            source_span: self.source_span(context.property_span),
+            async_function: function.r#async,
+            generator: function.generator,
+            with_depth: context.with_depth,
+            non_constructible: true,
+            prototype_unobservable: false,
+            super_home: true,
+            super_home_atom: Some(context.home_atom),
+            strict: Self::function_is_strict(context.inherited_strict, function),
+            ..FunctionOptions::default()
+        }
     }
 
     /// Whether `function` is strict: inherited strict, or its body opens with a `"use strict"` directive.
