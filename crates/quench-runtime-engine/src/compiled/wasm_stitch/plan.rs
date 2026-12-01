@@ -371,24 +371,55 @@ pub(super) fn known_call(
 ) -> Option<Planned> {
     let length = u64::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
     if let Some(cell) = (world.callee)(callee) {
-        let holes = [slot(destination), slot(window), cell];
-        // A callee that may grow the memory makes the row reload the base and length: the length
-        // comes from the context, at hole `HOLE_FOURTH` (`reload_memory`, `wasm_rows.rs`). One that
-        // cannot keeps them (`CALL_KEEP`), and its row reads no length.
-        if world.grows_memory.len() > callee && !world.grows_memory.contains(callee) {
-            return Some(row(
-                (codes::CALL_KEEP, 0, codes::W64, codes::REGISTER),
-                holes,
-                None,
-            ));
-        }
-        let mut call = row((codes::CALL, 0, codes::W64, codes::REGISTER), holes, None);
-        call.holes[EXTRA_HOLE] = length;
-        return Some(call);
+        return Some(direct_call_row(
+            destination,
+            window,
+            cell,
+            length,
+            callee,
+            world,
+        ));
     }
     if !world.memory_stable {
         return None;
     }
+    vm_call_row(destination, window, callee, length, world)
+}
+
+/// The row of a call to a callee whose body is compiled here, at `cell`: it keeps the memory's
+/// base and length where the callee cannot grow the memory, else it reloads them.
+fn direct_call_row(
+    destination: u16,
+    window: u16,
+    cell: u64,
+    length: u64,
+    callee: usize,
+    world: &World<'_>,
+) -> Planned {
+    let holes = [slot(destination), slot(window), cell];
+    // A callee that may grow the memory makes the row reload the base and length: the length
+    // comes from the context, at hole `HOLE_FOURTH` (`reload_memory`, `wasm_rows.rs`). One that
+    // cannot keeps them (`CALL_KEEP`), and its row reads no length.
+    if world.grows_memory.len() > callee && !world.grows_memory.contains(callee) {
+        return row(
+            (codes::CALL_KEEP, 0, codes::W64, codes::REGISTER),
+            holes,
+            None,
+        );
+    }
+    let mut call = row((codes::CALL, 0, codes::W64, codes::REGISTER), holes, None);
+    call.holes[EXTRA_HOLE] = length;
+    call
+}
+
+/// The row of a call through the VM's call helper, for a callee the VM resolves at `callee`.
+fn vm_call_row(
+    destination: u16,
+    window: u16,
+    callee: usize,
+    length: u64,
+    world: &World<'_>,
+) -> Option<Planned> {
     let holes = [
         slot(destination),
         slot(window) | length << HIGH_HALF_SHIFT,
