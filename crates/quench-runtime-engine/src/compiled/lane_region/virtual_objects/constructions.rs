@@ -21,4 +21,36 @@ impl Lowering<'_, '_> {
         }
         callees
     }
+
+    /// Whether a get-field at `pc` keeps the constructions ready: its base is a kept receiver whose
+    /// read the loop leaves alone.
+    pub(super) fn get_field_keeps_ready(
+        &self,
+        state: &State,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> bool {
+        self.field_base(pc, instruction)
+            .and_then(|base| base.register_index())
+            .is_some_and(|base| {
+                state.virtuals.iter().any(|kept| {
+                    kept.register == base
+                        && self.is_live(pc, kept.register)
+                        && self.virtual_reads(instruction, kept)
+                })
+            })
+    }
+}
+
+/// Whether an instruction only moves, loads, does nothing or jumps, and so keeps every construction ready.
+pub(super) fn passes_through(instruction: WideInstruction) -> bool {
+    use quench_runtime::staged::meaning::{Meaning, means};
+    [
+        Meaning::Move,
+        Meaning::LoadConst,
+        Meaning::Nop,
+        Meaning::Jump,
+    ]
+    .into_iter()
+    .any(|meaning| means(instruction, meaning))
 }

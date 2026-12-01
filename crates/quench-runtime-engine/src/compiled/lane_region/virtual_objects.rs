@@ -435,27 +435,9 @@ impl Lowering<'_, '_> {
             return true;
         }
         if crate::compiled::meaning_compiled::is_get_field(instruction) {
-            return self
-                .field_base(pc, instruction)
-                .and_then(|base| base.register_index())
-                .is_some_and(|base| {
-                    state.virtuals.iter().any(|kept| {
-                        kept.register == base
-                            && self.is_live(pc, kept.register)
-                            && self.virtual_reads(instruction, kept)
-                    })
-                });
+            return self.get_field_keeps_ready(state, pc, instruction);
         }
-        use quench_runtime::staged::meaning::{Meaning, means};
-        if [
-            Meaning::Move,
-            Meaning::LoadConst,
-            Meaning::Nop,
-            Meaning::Jump,
-        ]
-        .into_iter()
-        .any(|meaning| means(instruction, meaning))
-        {
+        if constructions::passes_through(instruction) {
             return true;
         }
         let Some(operands) = self.ready_operand_type(state, instruction) else {
