@@ -19,29 +19,14 @@ impl Vm {
         let _ = unit;
         let traced = quench_runtime::trace::Channel::AotLanes.on();
         if entry.is_some() || !generic.is_empty() {
-            if traced {
-                eprintln!(
-                    "aot-lanes: install function {function}: refused, entry {entry:?}, {} generic leaves",
-                    generic.len()
-                );
-            }
+            trace_entry_refusal(traced, function, entry, generic);
             return None;
         }
         let Some(images) = self.programs.ahead_images(self.active_program, program) else {
-            if traced {
-                eprintln!(
-                    "aot-lanes: install function {function}: refused, no image for the program"
-                );
-            }
+            trace_no_image(traced, function);
             return None;
         };
-        // An image's lane bodies test `== null` by the value's word alone (`VmFacts::html_dda` false in
-        // `closed_lane_image`): a host that makes IsHTMLDDA objects (`document.all`) runs none of them.
-        if self.vm_facts().html_dda {
-            refuse_lane(
-                function,
-                "the host makes IsHTMLDDA objects, which the image's nullish tests assume absent",
-            );
+        if self.html_dda_refused(function) {
             return None;
         }
         let lanes_allowed = super::super::admission::within_trace_range(
@@ -61,7 +46,30 @@ impl Vm {
             }
             return None;
         };
-        trace_installed_lane(program, &images, function);
+        self.publish_ahead_method(program, &images, function, method)
+    }
+
+    /// Refuses `function` when the host makes IsHTMLDDA objects: an image's nullish tests assume there are none.
+    fn html_dda_refused(&self, function: u32) -> bool {
+        if !self.vm_facts().html_dda {
+            return false;
+        }
+        refuse_lane(
+            function,
+            "the host makes IsHTMLDDA objects, which the image's nullish tests assume absent",
+        );
+        true
+    }
+
+    /// Publishes the lane method an image supplies, and binds the image's callees to its call records.
+    fn publish_ahead_method(
+        &mut self,
+        program: &ResidualProgram,
+        images: &AheadImages,
+        function: u32,
+        method: LaneMethod,
+    ) -> Option<Rc<PublishedLaneMethod>> {
+        trace_installed_lane(program, images, function);
         let published = {
             let (mut facts, programs) = self.fact_watch();
             programs.publish_lane_method(method, &mut facts)
@@ -116,31 +124,7 @@ impl Vm {
         images: &AheadImages,
         function: u32,
     ) -> Option<LaneMethod> {
-        let refused = |why: &str| refuse_lane(function, why);
-        let Some(linked_live) = images.linked.as_ref() else {
-            refused("the image did not link");
-            return None;
-        };
-        let Some(lane) = images
-            .image
-            .functions
-            .get(function as usize)
-            .and_then(|function| function.lane.as_ref())
-        else {
-            refused("the image holds no lane body for it");
-            return None;
-        };
-        let fault_poll = lane.fault_poll;
-        let Some(unit) = unit_of(
-            program,
-            function,
-            images.facts.get_or_init(|| {
-                quench_runtime::compile::aot_facts::analyze_as(program, images.image.world)
-            }),
-        ) else {
-            refused("no unit");
-            return None;
-        };
+        let (linked_live, lane, unit) = ahead_lane_parts(program, images, function)?;
         // The body is linked where it will run: its page- and displacement-relative fields are its
         // address's, so the placement comes first (`live::link_lane_at`). The value table follows
         // the code in the same block.
@@ -157,31 +141,42 @@ impl Vm {
         // raw doubles (`fields`).
         let slots = guard_dependencies(&images.image, self, &lane.code);
         let holders = holder_dependencies(&images.image, self, &lane.code);
-        // The leaves the image's lowering laid out, each inlined one with the values it stores.
-        let exits = ExitTable {
-            sigs: lane.exits.sigs.clone(),
-            sites: lane.exits.sites.clone(),
-            crossings: (0..lane.exits.sites.len())
-                .map(|_| std::cell::Cell::new(0))
-                .collect(),
-        };
         let closed = closed_body(program, &unit, function, images);
-        let facts = lane_compile::LaneMethodFacts {
+        let stable = lane_region::StableFacts {
+            roots,
+            slots,
+            holders,
+            ..Default::default()
+        };
+        let facts =
+            self.ahead_method_facts(images, linked_live, lane, (unit, function, closed, stable));
+        let method = lane_compile::finish_lane_method(memory, None, None, facts);
+        if method.is_none() {
+            refuse_lane(function, "finish_lane_method");
+        }
+        method
+    }
+
+    /// The facts a lane method of `function` is published with: its unit and stable facts, its image
+    /// lane's exits and fault poll, and what the image lets it call.
+    fn ahead_method_facts(
+        &self,
+        images: &AheadImages,
+        linked_live: &LiveImage,
+        lane: &LaneImage,
+        (unit, function, closed, stable): (lane_unit::Unit, u32, bool, lane_region::StableFacts),
+    ) -> lane_compile::LaneMethodFacts {
+        lane_compile::LaneMethodFacts {
             unit,
-            stable: lane_region::StableFacts {
-                roots,
-                slots,
-                holders,
-                ..Default::default()
-            },
+            stable,
             fields: Vec::new(),
             direct: Box::new([]),
             closed,
             function,
             invalidation: linked_live.invalidation.clone(),
             tiers: self.programs.tiers(),
-            fault_poll,
-            exits,
+            fault_poll: lane.fault_poll,
+            exits: ahead_exit_table(lane),
             summary: None,
             // An image body dumps its linked code like a JIT body (`jit-dump`), for instruction-level profiles.
             clif: super::super::native_dump_directory().map(|_| String::new()),
@@ -190,12 +185,7 @@ impl Vm {
                 .calls
                 .iter()
                 .any(|site| site.function == function),
-        };
-        let method = lane_compile::finish_lane_method(memory, None, None, facts);
-        if method.is_none() {
-            refuse_lane(function, "finish_lane_method");
         }
-        method
     }
 
     /// The callees of `function`'s proven call sites (`AotImage::calls`) that bind now, each by its
@@ -383,4 +373,66 @@ fn closed_body(
     !crosses_bodies(unit, |pc| {
         !proven_sites(program, unit, function, &images.image.calls, pc).is_empty()
     })
+}
+
+/// The linked image, the lane body and the unit a lane method of `function` is made from; a missing
+/// one is refused.
+fn ahead_lane_parts<'a>(
+    program: &ResidualProgram,
+    images: &'a AheadImages,
+    function: u32,
+) -> Option<(&'a LiveImage, &'a LaneImage, lane_unit::Unit)> {
+    let refused = |why: &str| refuse_lane(function, why);
+    let Some(linked_live) = images.linked.as_ref() else {
+        refused("the image did not link");
+        return None;
+    };
+    let Some(lane) = images
+        .image
+        .functions
+        .get(function as usize)
+        .and_then(|function| function.lane.as_ref())
+    else {
+        refused("the image holds no lane body for it");
+        return None;
+    };
+    let Some(unit) = unit_of(
+        program,
+        function,
+        images.facts.get_or_init(|| {
+            quench_runtime::compile::aot_facts::analyze_as(program, images.image.world)
+        }),
+    ) else {
+        refused("no unit");
+        return None;
+    };
+    Some((linked_live, lane, unit))
+}
+
+/// The exit table of an image's lane body: its leaves' signatures and sites, none crossed yet.
+fn ahead_exit_table(lane: &LaneImage) -> ExitTable {
+    ExitTable {
+        sigs: lane.exits.sigs.clone(),
+        sites: lane.exits.sites.clone(),
+        crossings: (0..lane.exits.sites.len())
+            .map(|_| std::cell::Cell::new(0))
+            .collect(),
+    }
+}
+
+/// The trace of an install refused for its entry or its generic leaves.
+fn trace_entry_refusal(traced: bool, function: u32, entry: Option<u32>, generic: &[LaneExit]) {
+    if traced {
+        eprintln!(
+            "aot-lanes: install function {function}: refused, entry {entry:?}, {} generic leaves",
+            generic.len()
+        );
+    }
+}
+
+/// The trace of an install refused for want of the program's image.
+fn trace_no_image(traced: bool, function: u32) {
+    if traced {
+        eprintln!("aot-lanes: install function {function}: refused, no image for the program");
+    }
 }
