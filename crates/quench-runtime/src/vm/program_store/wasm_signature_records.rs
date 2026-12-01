@@ -25,113 +25,7 @@ impl ProgramStore {
         for function in entry.residual.functions.iter().filter_map(crate::bytecode::FunctionSlot::record) {
             for instruction in &function.code {
                 let instruction = function.widened(*instruction);
-                let valid = match crate::staged::wasm_record_check(instruction.op()) {
-                    crate::staged::WasmRecordCheck::RefFunc => {
-                        signatures.get(instruction.imm() as usize).is_some()
-                    }
-                    crate::staged::WasmRecordCheck::IndirectTarget => {
-                        signatures.type_signature(instruction.imm()).is_some()
-                    }
-                    _ if matches!(
-                        crate::staged::wasm_gc::GcStep::of(instruction.op()),
-                        Some(crate::staged::wasm_gc::GcStep::StructNew { .. })
-                    ) => {
-                        let Some(crate::staged::wasm_gc::GcStep::StructNew { default, descriptor }) =
-                            crate::staged::wasm_gc::GcStep::of(instruction.op())
-                        else {
-                            unreachable!("guarded by the struct constructor test")
-                        };
-                        signatures
-                            .declarations
-                            .struct_fields(instruction.imm())
-                            .is_some_and(|fields| {
-                                descriptor
-                                    == signatures
-                                        .declarations
-                                        .descriptor_type(instruction.imm())
-                                        .is_some()
-                                    && fields.iter().all(|field| match field.element_type {
-                                        wasmparser::StorageType::I8
-                                        | wasmparser::StorageType::I16 => true,
-                                        wasmparser::StorageType::Val(ty) => {
-                                            signatures
-                                                .declarations
-                                                .callable_value_type(ty)
-                                                .is_some()
-                                                && (!default || ty.is_defaultable())
-                                        }
-                                    })
-                                    && (default && !descriptor
-                                        || usize::from(instruction.register_window().count)
-                                            == if default {
-                                                1
-                                            } else {
-                                                fields.len() + usize::from(descriptor)
-                                            })
-                            })
-                    }
-                    crate::staged::WasmRecordCheck::RefGetDesc => signatures
-                        .declarations
-                        .descriptor_type(instruction.imm())
-                        .is_some(),
-                    crate::staged::WasmRecordCheck::ArraySegment => {
-                        use crate::wasm::gc::ArraySegmentInput;
-                        instruction.register_window().count == ArraySegmentInput::COUNT
-                            && signatures
-                                .declarations
-                                .array_field(instruction.imm())
-                                .is_some_and(|field| {
-                                    matches!(
-                                        crate::staged::wasm_gc::GcStep::of(instruction.op()),
-                                        Some(crate::staged::wasm_gc::GcStep::ArraySegment { kind, .. })
-                                            if kind.accepts(field.element_type)
-                                    ) && match field.element_type {
-                                            wasmparser::StorageType::Val(ty) => signatures
-                                                .declarations
-                                                .callable_value_type(ty)
-                                                .is_some(),
-                                            _ => true,
-                                        }
-                                })
-                    }
-                    crate::staged::WasmRecordCheck::ArrayNew => signatures
-                        .declarations
-                        .array_field(instruction.imm())
-                        .is_some_and(|field| {
-                            let valid = match field.element_type {
-                                wasmparser::StorageType::I8 | wasmparser::StorageType::I16 => true,
-                                wasmparser::StorageType::Val(ty) => {
-                                    signatures.declarations.callable_value_type(ty).is_some()
-                                        && (!crate::staged::wasm_array_new_defaulted(instruction.op())
-                                            || ty.is_defaultable())
-                                }
-                            };
-                            valid
-                                && (!crate::staged::wasm_array_new_fixed(instruction.op())
-                                    || usize::from(instruction.register_b())
-                                        .checked_add(usize::from(
-                                            instruction.register_window().count,
-                                        ))
-                                        .is_some_and(|end| end <= usize::from(function.registers)))
-                        }),
-                    crate::staged::WasmRecordCheck::DescriptorReference => {
-                        crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
-                            .and_then(|target| target.descriptor_type(&signatures.declarations))
-                            .is_some()
-                    }
-                    crate::staged::WasmRecordCheck::ReferenceTest => {
-                        crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
-                            .and_then(|target| target.reference_type())
-                            .and_then(|ty| {
-                                signatures
-                                    .declarations
-                                    .callable_value_type(wasmparser::ValType::Ref(ty))
-                            })
-                            .is_some()
-                    }
-                    _ => true,
-                };
-                if !valid {
+                if !wasm_record_instruction_valid(signatures, function, instruction) {
                     return false;
                 }
             }
@@ -160,4 +54,135 @@ impl ProgramStore {
     pub fn wasm_signatures_shared(&self, id: ProgramId) -> Option<Rc<crate::wasm::WasmSignatures>> {
         self.entry(id)?.wasm_signatures.clone()
     }
+}
+
+/// Whether one instruction's operands name what the module declares for them.
+fn wasm_record_instruction_valid(
+    signatures: &crate::wasm::WasmSignatures,
+    function: &crate::bytecode::Function,
+    instruction: crate::bytecode::WideInstruction,
+) -> bool {
+    match crate::staged::wasm_record_check(instruction.op()) {
+        crate::staged::WasmRecordCheck::RefFunc => signatures.get(instruction.imm() as usize).is_some(),
+        crate::staged::WasmRecordCheck::IndirectTarget => signatures.type_signature(instruction.imm()).is_some(),
+        _ if matches!(
+            crate::staged::wasm_gc::GcStep::of(instruction.op()),
+            Some(crate::staged::wasm_gc::GcStep::StructNew { .. })
+        ) => wasm_struct_new_valid(signatures, instruction),
+        crate::staged::WasmRecordCheck::RefGetDesc => signatures
+            .declarations
+            .descriptor_type(instruction.imm())
+            .is_some(),
+        crate::staged::WasmRecordCheck::ArraySegment => wasm_array_segment_valid(signatures, instruction),
+        crate::staged::WasmRecordCheck::ArrayNew => wasm_array_new_valid(signatures, function, instruction),
+        crate::staged::WasmRecordCheck::DescriptorReference => {
+            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
+                .and_then(|target| target.descriptor_type(&signatures.declarations))
+                .is_some()
+        }
+        crate::staged::WasmRecordCheck::ReferenceTest => {
+            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm())
+                .and_then(|target| target.reference_type())
+                .and_then(|ty| {
+                    signatures
+                        .declarations
+                        .callable_value_type(wasmparser::ValType::Ref(ty))
+                })
+                .is_some()
+        }
+        _ => true,
+    }
+}
+
+/// The `struct.new` family: its descriptor and field types must be declared and defaultable.
+fn wasm_struct_new_valid(
+    signatures: &crate::wasm::WasmSignatures,
+    instruction: crate::bytecode::WideInstruction,
+) -> bool {
+    let Some(crate::staged::wasm_gc::GcStep::StructNew { default, descriptor }) =
+        crate::staged::wasm_gc::GcStep::of(instruction.op())
+    else {
+        unreachable!("guarded by the struct constructor test")
+    };
+    signatures
+        .declarations
+        .struct_fields(instruction.imm())
+        .is_some_and(|fields| {
+            descriptor
+                == signatures
+                    .declarations
+                    .descriptor_type(instruction.imm())
+                    .is_some()
+                && fields.iter().all(|field| match field.element_type {
+                    wasmparser::StorageType::I8 | wasmparser::StorageType::I16 => true,
+                    wasmparser::StorageType::Val(ty) => {
+                        signatures
+                            .declarations
+                            .callable_value_type(ty)
+                            .is_some()
+                            && (!default || ty.is_defaultable())
+                    }
+                })
+                && (default && !descriptor
+                    || usize::from(instruction.register_window().count)
+                        == if default {
+                            1
+                        } else {
+                            fields.len() + usize::from(descriptor)
+                        })
+        })
+}
+
+/// The `array.segment` family: the window's count and the element kind must match the field.
+fn wasm_array_segment_valid(
+    signatures: &crate::wasm::WasmSignatures,
+    instruction: crate::bytecode::WideInstruction,
+) -> bool {
+    use crate::wasm::gc::ArraySegmentInput;
+    instruction.register_window().count == ArraySegmentInput::COUNT
+        && signatures
+            .declarations
+            .array_field(instruction.imm())
+            .is_some_and(|field| {
+                matches!(
+                    crate::staged::wasm_gc::GcStep::of(instruction.op()),
+                    Some(crate::staged::wasm_gc::GcStep::ArraySegment { kind, .. })
+                        if kind.accepts(field.element_type)
+                ) && match field.element_type {
+                        wasmparser::StorageType::Val(ty) => signatures
+                            .declarations
+                            .callable_value_type(ty)
+                            .is_some(),
+                        _ => true,
+                    }
+            })
+}
+
+/// The `array.new` family: the element type must be declared, and a fixed-length
+/// constructor's operands must lie within the function's registers.
+fn wasm_array_new_valid(
+    signatures: &crate::wasm::WasmSignatures,
+    function: &crate::bytecode::Function,
+    instruction: crate::bytecode::WideInstruction,
+) -> bool {
+    signatures
+        .declarations
+        .array_field(instruction.imm())
+        .is_some_and(|field| {
+            let valid = match field.element_type {
+                wasmparser::StorageType::I8 | wasmparser::StorageType::I16 => true,
+                wasmparser::StorageType::Val(ty) => {
+                    signatures.declarations.callable_value_type(ty).is_some()
+                        && (!crate::staged::wasm_array_new_defaulted(instruction.op())
+                            || ty.is_defaultable())
+                }
+            };
+            valid
+                && (!crate::staged::wasm_array_new_fixed(instruction.op())
+                    || usize::from(instruction.register_b())
+                        .checked_add(usize::from(
+                            instruction.register_window().count,
+                        ))
+                        .is_some_and(|end| end <= usize::from(function.registers)))
+        })
 }
