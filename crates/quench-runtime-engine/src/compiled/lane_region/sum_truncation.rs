@@ -737,6 +737,39 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The returned `value` of `representation`, converted to the `format` of the number result and widened to a word.
+    fn number_return_word(
+        &mut self,
+        format: NativeNumberResult,
+        representation: Representation,
+        value: ir::Value,
+    ) -> ir::Value {
+        match (format, representation) {
+            (NativeNumberResult::Int32, representation) => {
+                let integer = match representation {
+                    Representation::Int32 => value,
+                    Representation::Float64 => {
+                        self.raw_unary(Unary::ToSignedSaturating(Lane::I32), value)
+                    }
+                    Representation::Int64 | Representation::Tagged => {
+                        unreachable!("typed numeric return")
+                    }
+                };
+                self.raw_unary(Unary::ZeroExtend(Lane::I64), integer)
+            }
+            (NativeNumberResult::Float64, Representation::Int32) => {
+                let number = self.raw_unary(Unary::FromSigned(Lane::F64), value);
+                self.raw_unary(Unary::Bitcast(Lane::I64), number)
+            }
+            (NativeNumberResult::Float64, Representation::Float64) => {
+                self.raw_unary(Unary::Bitcast(Lane::I64), value)
+            }
+            (_, Representation::Int64 | Representation::Tagged) => {
+                unreachable!("typed numeric return")
+            }
+        }
+    }
+
     /// The semantic join selects one ABI format for every successful return.
     /// Guards and termination leave without publishing a result.
     pub(super) fn finish_number_returns(&mut self) -> NativeNumberResult {
@@ -753,30 +786,7 @@ impl Lowering<'_, '_> {
         for returned in std::mem::take(&mut self.effects.number_returns) {
             self.builder.switch_to_block(returned.block);
             let value = self.builder.block_params(returned.block)[0];
-            let value = match (format, returned.fact.representation) {
-                (NativeNumberResult::Int32, representation) => {
-                    let integer = match representation {
-                        Representation::Int32 => value,
-                        Representation::Float64 => {
-                            self.raw_unary(Unary::ToSignedSaturating(Lane::I32), value)
-                        }
-                        Representation::Int64 | Representation::Tagged => {
-                            unreachable!("typed numeric return")
-                        }
-                    };
-                    self.raw_unary(Unary::ZeroExtend(Lane::I64), integer)
-                }
-                (NativeNumberResult::Float64, Representation::Int32) => {
-                    let number = self.raw_unary(Unary::FromSigned(Lane::F64), value);
-                    self.raw_unary(Unary::Bitcast(Lane::I64), number)
-                }
-                (NativeNumberResult::Float64, Representation::Float64) => {
-                    self.raw_unary(Unary::Bitcast(Lane::I64), value)
-                }
-                (_, Representation::Int64 | Representation::Tagged) => {
-                    unreachable!("typed numeric return")
-                }
-            };
+            let value = self.number_return_word(format, returned.fact.representation, value);
             let success = self.raw_const(Lane::I32, 0);
             self.leave(&[success, value]);
         }
