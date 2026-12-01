@@ -308,41 +308,64 @@ pub(crate) fn representations(
     while changed {
         changed = false;
         for (k, row) in decoded.iter().enumerate() {
-            if let Some(also) = row
-                .also
-                .filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged))
-            {
-                reprs[usize::from(also)] = Some(Representation::Tagged);
-                changed = true;
-            }
-            let Some(dst) = row.dst else { continue };
-            let numbers = span
-                .number_registers()
-                .contains(&webs.orig[usize::from(dst)])
-                || row.global.is_some_and(Access::numeric);
-            let site = kinds.get(k).and_then(Option::as_ref);
-            let result = if concat_site(row, site) {
-                Some(Representation::Tagged)
-            } else {
-                result_repr(
-                    row,
-                    &reprs,
-                    row_widened(
-                        widened,
-                        header as usize + k,
-                        loads_widened && row.heap.is_some(),
-                        site,
-                    ),
-                    numbers,
-                )
-            };
-            if reprs[usize::from(dst)] < result {
-                reprs[usize::from(dst)] = result;
-                changed = true;
-            }
+            let moved = settle_row(
+                span,
+                webs,
+                (widened, kinds, header, loads_widened),
+                k,
+                row,
+                &mut reprs,
+            );
+            changed |= moved;
         }
     }
     reprs
+}
+
+/// One row's share of a round: its `also` and its destination take the representation their values
+/// need. Whether either moved up is the round's change.
+fn settle_row(
+    span: &Span,
+    webs: &Webs,
+    (widened, kinds, header, loads_widened): (&[usize], &[Option<OperandKinds>], u32, bool),
+    k: usize,
+    row: &Decoded,
+    reprs: &mut Reprs,
+) -> bool {
+    let mut changed = false;
+    if let Some(also) = row
+        .also
+        .filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged))
+    {
+        reprs[usize::from(also)] = Some(Representation::Tagged);
+        changed = true;
+    }
+    let Some(dst) = row.dst else { return changed };
+    let numbers = span
+        .number_registers()
+        .contains(&webs.orig[usize::from(dst)])
+        || row.global.is_some_and(Access::numeric);
+    let site = kinds.get(k).and_then(Option::as_ref);
+    let result = if concat_site(row, site) {
+        Some(Representation::Tagged)
+    } else {
+        result_repr(
+            row,
+            reprs,
+            row_widened(
+                widened,
+                header as usize + k,
+                loads_widened && row.heap.is_some(),
+                site,
+            ),
+            numbers,
+        )
+    };
+    if reprs[usize::from(dst)] < result {
+        reprs[usize::from(dst)] = result;
+        changed = true;
+    }
+    changed
 }
 
 /// Whether `row` is a generic `+` whose site met a string (`Variant::Concat`): its result is a tagged word, a string
