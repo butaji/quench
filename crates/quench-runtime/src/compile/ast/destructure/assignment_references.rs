@@ -26,46 +26,15 @@ impl FunctionCompiler<'_, '_> {
             }
             AssignmentReference::ThisField(atom) => {
                 let object = self.load_this_value();
-                let value = self.reg();
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    value,
-                    FieldBase::register(object).0,
-                    cache,
-                    atom,
-                );
-                value
+                self.load_field(object, atom)
             }
-            AssignmentReference::Field { object, atom, .. } => {
-                let value = self.reg();
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    value,
-                    FieldBase::register(object).0,
-                    cache,
-                    atom,
-                );
-                value
-            }
+            AssignmentReference::Field { object, atom, .. } => self.load_field(object, atom),
             AssignmentReference::SuperField {
                 base,
                 key,
                 receiver,
             } => self.super_get(base, key, receiver),
-            AssignmentReference::PrivateField { object, atom } => {
-                let value = self.reg();
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    value,
-                    FieldBase::register(object).0,
-                    cache,
-                    atom,
-                );
-                value
-            }
+            AssignmentReference::PrivateField { object, atom } => self.load_field(object, atom),
             AssignmentReference::Index { object, key } => {
                 let value = self.reg();
                 self.emit(Op::GetIndex, value, object, key, 0);
@@ -77,6 +46,20 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_get(base, key, receiver),
         }
+    }
+
+    /// Reads the field `atom` of the object in `object` into a fresh register.
+    fn load_field(&mut self, object: Register, atom: Atom) -> Register {
+        let value = self.reg();
+        let cache = self.owner.cache_site();
+        self.emit(
+            Op::GetField,
+            value,
+            FieldBase::register(object).0,
+            cache,
+            atom,
+        );
+        value
     }
 
     pub(super) fn assignment_identifier_name(
