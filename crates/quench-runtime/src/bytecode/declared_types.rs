@@ -382,67 +382,21 @@ impl DeclaredTypes {
         let inside = |position: u32| (start..end).contains(&position);
         DeclaredTypes {
             type_names: None,
-            declared: self
-                .declared
-                .iter()
-                .filter(|entry| inside(entry.start))
-                .cloned()
-                .collect(),
+            declared: items_within(&self.declared, |entry| entry.start, &inside),
             enum_constants: Vec::new(),
-            fields: self
-                .fields
-                .iter()
-                .filter(|field| inside(field.class_start))
-                .cloned()
-                .collect(),
-            signatures: self
-                .signatures
-                .iter()
-                .filter(|signature| inside(signature.start))
-                .cloned()
-                .collect(),
-            locals: self
-                .locals
-                .iter()
-                .filter(|local| inside(local.function))
-                .cloned()
-                .collect(),
-            local_members: self
-                .local_members
-                .iter()
-                .filter(|member| inside(member.function))
-                .cloned()
-                .collect(),
-            members: self
-                .members
-                .iter()
-                .filter(|member| inside(member.function))
-                .cloned()
-                .collect(),
-            parameter_classes: self
-                .parameter_classes
-                .iter()
-                .filter(|entry| inside(entry.function))
-                .copied()
-                .collect(),
-            parameters: self
-                .parameters
-                .iter()
-                .filter(|entry| inside(entry.function))
-                .copied()
-                .collect(),
-            layouts: self
-                .layouts
-                .iter()
-                .filter(|layout| inside(layout.class_start))
-                .cloned()
-                .collect(),
-            docs: self
-                .docs
-                .iter()
-                .filter(|doc| inside(doc.function))
-                .copied()
-                .collect(),
+            fields: items_within(&self.fields, |field| field.class_start, &inside),
+            signatures: items_within(&self.signatures, |signature| signature.start, &inside),
+            locals: items_within(&self.locals, |local| local.function, &inside),
+            local_members: items_within(&self.local_members, |member| member.function, &inside),
+            members: items_within(&self.members, |member| member.function, &inside),
+            parameter_classes: items_within(
+                &self.parameter_classes,
+                |entry| entry.function,
+                &inside,
+            ),
+            parameters: items_within(&self.parameters, |entry| entry.function, &inside),
+            layouts: items_within(&self.layouts, |layout| layout.class_start, &inside),
+            docs: items_within(&self.docs, |doc| doc.function, &inside),
         }
     }
 
@@ -673,4 +627,17 @@ impl DeclaredTypes {
             .find(|entry| entry.function == function && entry.parameter == parameter)
             .map(|entry| entry.languages)
     }
+}
+
+/// The clones of the items whose position (the function or class start they belong to) is `inside`.
+fn items_within<T: Clone>(
+    items: &[T],
+    position: impl Fn(&T) -> u32,
+    inside: impl Fn(u32) -> bool,
+) -> Vec<T> {
+    items
+        .iter()
+        .filter(|item| inside(position(item)))
+        .cloned()
+        .collect()
 }
