@@ -4,6 +4,8 @@ use super::*;
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Class;
 
+use super::lowering_tests::constant_word;
+
 /// The lowering of `source`'s `subject`, whose sites read `names` as own slots of one shape and
 /// type `ty`, under online facts (the invalidation word at `invalidation`) or the static ones.
 fn lowered(source: &str, names: &[&str], ty: Type, invalidation: Option<usize>) -> ir::Function {
@@ -106,19 +108,11 @@ fn lowered_slot_region(
 }
 
 /// The constant `value` is in `native`, where an `iconst` defines it.
-fn constant_of(native: &ir::Function, value: ir::Value) -> Option<i64> {
-    let definition = native.dfg.value_def(value).inst()?;
-    match native.dfg.insts[definition] {
-        ir::InstructionData::UnaryImm { imm, .. } => Some(imm.bits()),
-        _ => None,
-    }
-}
-
 /// The shifts of a word by the tag shift, which a tag test makes.
 fn tag_tests(native: &ir::Function) -> usize {
     native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
         .filter(|&instruction| matches!(native.dfg.insts[instruction], ir::InstructionData::Binary { opcode: ir::Opcode::Ushr, args }
-            if constant_of(native, args[1]) == Some(i64::from(quench_runtime::value::ValueLayout::TAG_SHIFT)))).count()
+            if constant_word(native, args[1]) == Some(i64::from(quench_runtime::value::ValueLayout::TAG_SHIFT)))).count()
 }
 
 /// The loads of the word at `address`.
@@ -129,7 +123,7 @@ fn word_reads(native: &ir::Function, address: usize) -> usize {
         .flat_map(|block| native.layout.block_insts(block))
         .filter(|&instruction| {
             matches!(native.dfg.insts[instruction], ir::InstructionData::Load { arg, .. }
-            if constant_of(native, arg) == Some(address as i64))
+            if constant_word(native, arg) == Some(address as i64))
         })
         .count()
 }

@@ -8,7 +8,7 @@ mod barrier_and_shape_stores;
 mod loop_and_read_lowering;
 
 /// The constant `value` is in `native`, where an `iconst` defines it.
-fn constant_word(native: &ir::Function, value: ir::Value) -> Option<i64> {
+pub(super) fn constant_word(native: &ir::Function, value: ir::Value) -> Option<i64> {
     let definition = native.dfg.value_def(value).inst()?;
     match native.dfg.insts[definition] {
         ir::InstructionData::UnaryImm { imm, .. } => Some(imm.bits()),

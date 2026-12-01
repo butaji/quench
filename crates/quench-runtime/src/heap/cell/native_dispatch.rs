@@ -9,20 +9,6 @@ impl Native {
     /// call-forwarding natives push their target as a frame there (and run under a
     /// forwarding boundary), direct `eval` reads the calling instruction, and `with` entry
     /// and exit change the running frame's object environment.
-    pub(super) const fn derive_runs_from_lane(self) -> bool {
-        !matches!(
-            self,
-            Self::FunctionCall
-                | Self::FunctionApply
-                | Self::FunctionBoundCall
-                | Self::ReflectApply
-                | Self::ReflectConstruct
-                | Self::Eval
-                | Self::WithEnter
-                | Self::WithExit
-        )
-    }
-
     pub(super) const fn derive_host_control_native(self) -> bool {
         matches!(
             self,
