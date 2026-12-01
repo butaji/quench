@@ -227,7 +227,16 @@ impl NativeJsCompiler {
         if parts.first().copied() != Some(expected) {
             return Err("native source specialization does not match compiler".into());
         }
-        match parts.as_slice() {
+        self.compile_parts(key, &parts)
+    }
+
+    /// The compile of a captured source key's parts, by its goal.
+    fn compile_parts(
+        &mut self,
+        key: &NativeSourceKey,
+        parts: &[&str],
+    ) -> Result<ResidualProgram, String> {
+        match parts {
             [_, super::GLOBAL_SCRIPT_GOAL, source] => self
                 .compile_script(
                     source,
