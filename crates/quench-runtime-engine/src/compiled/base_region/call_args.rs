@@ -78,7 +78,7 @@ pub(crate) fn proven_arguments(
     Some(masks.into_boxed_slice())
 }
 
-fn unseeded() -> Seeds<'static> {
+pub(super) fn unseeded() -> Seeds<'static> {
     let seeds = Seeds {
         contracts: &[],
         observed: Observed::NONE,
@@ -91,7 +91,7 @@ fn unseeded() -> Seeds<'static> {
 
 /// Whether the analysis models `function` in full: no handler, generator, async body, dynamic scope access or
 /// `arguments` object.
-fn is_modelled(function: &Function) -> bool {
+pub(super) fn is_modelled(function: &Function) -> bool {
     function.handlers.is_empty()
         && !function.is_generator
         && !function.is_async
