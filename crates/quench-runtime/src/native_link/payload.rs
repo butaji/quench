@@ -115,6 +115,41 @@ fn runtime_segments(file: &object::File<'_>) -> Result<Vec<RuntimeSegment>, Stri
         .collect()
 }
 
+/// The records of a `LC_DYLD_INFO` command: the file ranges of its rebase, bind, weak and lazy
+/// bind tables and its export trie, as (record, offset, size).
+fn dyld_info_ranges<E: object::Endian>(
+    info: &object::macho::DyldInfoCommand<E>,
+    endian: E,
+) -> [(LoaderRecord, u32, u32); 5] {
+    [
+        (
+            LoaderRecord::Rebase,
+            info.rebase_off.get(endian),
+            info.rebase_size.get(endian),
+        ),
+        (
+            LoaderRecord::Bind,
+            info.bind_off.get(endian),
+            info.bind_size.get(endian),
+        ),
+        (
+            LoaderRecord::WeakBind,
+            info.weak_bind_off.get(endian),
+            info.weak_bind_size.get(endian),
+        ),
+        (
+            LoaderRecord::LazyBind,
+            info.lazy_bind_off.get(endian),
+            info.lazy_bind_size.get(endian),
+        ),
+        (
+            LoaderRecord::Export,
+            info.export_off.get(endian),
+            info.export_size.get(endian),
+        ),
+    ]
+}
+
 fn macho_loader_payload<'a, Mach: object::read::macho::MachHeader>(
     file: &object::read::macho::MachOFile<'a, Mach>,
 ) -> Result<LoaderPayload<'a>, String> {
@@ -135,33 +170,7 @@ fn macho_loader_payload<'a, Mach: object::read::macho::MachHeader>(
         .map_err(|error| error.to_string())?;
     while let Some(command) = commands.next().map_err(|error| error.to_string())? {
         if let Some(info) = command.dyld_info().map_err(|error| error.to_string())? {
-            for (kind, offset, size) in [
-                (
-                    LoaderRecord::Rebase,
-                    info.rebase_off.get(endian),
-                    info.rebase_size.get(endian),
-                ),
-                (
-                    LoaderRecord::Bind,
-                    info.bind_off.get(endian),
-                    info.bind_size.get(endian),
-                ),
-                (
-                    LoaderRecord::WeakBind,
-                    info.weak_bind_off.get(endian),
-                    info.weak_bind_size.get(endian),
-                ),
-                (
-                    LoaderRecord::LazyBind,
-                    info.lazy_bind_off.get(endian),
-                    info.lazy_bind_size.get(endian),
-                ),
-                (
-                    LoaderRecord::Export,
-                    info.export_off.get(endian),
-                    info.export_size.get(endian),
-                ),
-            ] {
+            for (kind, offset, size) in dyld_info_ranges(info, endian) {
                 payload.push((kind, range(offset, size)?));
             }
         }
