@@ -176,7 +176,7 @@ fn compile_command_preserves_typescript_esm_after_source_removal() {
 
 #[test]
 fn unscoped_typescript_type_import_does_not_force_module_goal() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!("quench-ts-unscoped-{}", std::process::id()));
     fs::create_dir_all(&directory).unwrap();
     let entry = directory.join("entry.ts");
@@ -190,30 +190,7 @@ fn unscoped_typescript_type_import_does_not_force_module_goal() {
     assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
     assert_eq!(graph.files.len(), 1);
     manifest.compile().unwrap();
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    for jit in [false, true] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-        if !jit {
-            command.arg("--no-jit");
-        }
-        let actual = command.arg(&entry).output().unwrap();
-        assert_eq!(
-            actual.status.code(),
-            oracle.status.code(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stdout, oracle.stdout);
-        assert_eq!(actual.stderr, oracle.stderr);
-    }
+    assert_entry_matches_node(&entry);
     let entry = directory.join("module.ts");
     fs::write(directory.join("side.mts"), "export interface Shape {}\n").unwrap();
     fs::write(
@@ -230,6 +207,12 @@ fn unscoped_typescript_type_import_does_not_force_module_goal() {
     assert!(graph.requirements.is_empty(), "{:?}", graph.requirements);
     assert_eq!(graph.files.len(), 2);
     manifest.compile().unwrap();
+    assert_entry_matches_node(&entry);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn assert_entry_matches_node(entry: &std::path::PathBuf) {
+    use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg(&entry)
         .output()
@@ -254,7 +237,6 @@ fn unscoped_typescript_type_import_does_not_force_module_goal() {
         assert_eq!(actual.stdout, oracle.stdout);
         assert_eq!(actual.stderr, oracle.stderr);
     }
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[cfg(unix)]
