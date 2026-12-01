@@ -48,12 +48,7 @@ fn js_jit_compiles_straight_line_plain_local_temporaries() {
     ));
 }
 
-#[test]
-fn prepared_native_callbacks_keep_call_semantics() {
-    // A native's loop of callback calls (`Vm::with_prepared_callback`) proves the callee once:
-    // receivers, `arguments`, legacy reflection, re-entrancy, throws, collections, mutation
-    // of the array and of the callee's binding, and non-lane callees behave as Node's.
-    let source = r#"// A native's loop of callback calls (array iteration, sort comparators, collection forEach)
+const PREPARED_NATIVE_CALLBACKS_SOURCE: &str = r#"// A native's loop of callback calls (array iteration, sort comparators, collection forEach)
 // runs its callee as Node does: receivers, arguments, legacy reflection, re-entrancy, throws,
 // collections, mutation of the array and of the callee's binding, non-lane callees.
 var gc = typeof $262 !== "undefined" ? $262.gc : typeof globalThis.gc === "function" ? globalThis.gc : function () {};
@@ -127,6 +122,13 @@ run();
 run();
 var result = out.join(",");
 "#;
+
+#[test]
+fn prepared_native_callbacks_keep_call_semantics() {
+    // A native's loop of callback calls (`Vm::with_prepared_callback`) proves the callee once:
+    // receivers, `arguments`, legacy reflection, re-entrancy, throws, collections, mutation
+    // of the array and of the callee's binding, and non-lane callees behave as Node's.
+    let source = PREPARED_NATIVE_CALLBACKS_SOURCE;
     // A callback recursing through `forEach` reaches the guest stack limit, which the worker
     // stack the native stack guard budgets for holds.
     let run = move || {
