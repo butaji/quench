@@ -94,23 +94,28 @@ fn typescript_esm_graph_erases_type_edges_without_assuming_value_types() {
         assert_eq!(output["result"], "text1");
         assert_eq!(output["asserted"], 1);
         assert_eq!(output["effects"], 1);
-        for jit in [false, true] {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-            if !jit {
-                command.arg("--no-jit");
-            }
-            let actual = command.arg(&entry).output().unwrap();
-            assert_eq!(
-                actual.status.code(),
-                oracle.status.code(),
-                "{}",
-                String::from_utf8_lossy(&actual.stderr)
-            );
-            assert_eq!(actual.stdout, oracle.stdout);
-            assert_eq!(actual.stderr, oracle.stderr);
-        }
+        assert_jit_modes_match(&entry, &oracle);
     }
     fs::remove_dir_all(directory).unwrap();
+}
+
+fn assert_jit_modes_match(entry: &std::path::PathBuf, oracle: &std::process::Output) {
+    use std::process::Command;
+    for jit in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
+        if !jit {
+            command.arg("--no-jit");
+        }
+        let actual = command.arg(&entry).output().unwrap();
+        assert_eq!(
+            actual.status.code(),
+            oracle.status.code(),
+            "{}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert_eq!(actual.stdout, oracle.stdout);
+        assert_eq!(actual.stderr, oracle.stderr);
+    }
 }
 
 #[test]
@@ -222,21 +227,7 @@ fn assert_entry_matches_node(entry: &std::path::PathBuf) {
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
-    for jit in [false, true] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-        if !jit {
-            command.arg("--no-jit");
-        }
-        let actual = command.arg(&entry).output().unwrap();
-        assert_eq!(
-            actual.status.code(),
-            oracle.status.code(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stdout, oracle.stdout);
-        assert_eq!(actual.stderr, oracle.stderr);
-    }
+    assert_jit_modes_match(&entry, &oracle);
 }
 
 #[cfg(unix)]
@@ -268,20 +259,6 @@ fn typescript_symlink_uses_real_package_scope() {
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
-    for jit in [false, true] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-        if !jit {
-            command.arg("--no-jit");
-        }
-        let actual = command.arg(&entry).output().unwrap();
-        assert_eq!(
-            actual.status.code(),
-            oracle.status.code(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stdout, oracle.stdout);
-        assert_eq!(actual.stderr, oracle.stderr);
-    }
+    assert_jit_modes_match(&entry, &oracle);
     fs::remove_dir_all(directory).unwrap();
 }
