@@ -110,6 +110,29 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
                 None,
             )
         })),
+        // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
+        Some(Operation::Number(NumberOperation::IncDec {
+            destination,
+            source,
+            decrement,
+            ..
+        })) => Some(plain.then(|| {
+            Decoded::number(
+                if decrement { Kind::Sub } else { Kind::Add },
+                Some(destination),
+                Some(Source::Register(source)),
+                Some(Source::Constant(Value::integer(1).to_bits())),
+                None,
+            )
+        })),
+        _ => int_case_row(op, plain),
+    }
+}
+
+/// The row of an int32 case index: its operand's case slot among the labels from `minimum` to `maximum`.
+fn int_case_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
+    use quench_runtime::staged::NumberOperation;
+    match op {
         // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
         // the row takes as `Decoded::hole` (the stencil's hole 3).
         // A register operand only: the row reads its operand from a frame slot.
@@ -134,21 +157,6 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
                     )
                 }),
         ),
-        // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
-        Some(Operation::Number(NumberOperation::IncDec {
-            destination,
-            source,
-            decrement,
-            ..
-        })) => Some(plain.then(|| {
-            Decoded::number(
-                if decrement { Kind::Sub } else { Kind::Add },
-                Some(destination),
-                Some(Source::Register(source)),
-                Some(Source::Constant(Value::integer(1).to_bits())),
-                None,
-            )
-        })),
         _ => None,
     }
 }

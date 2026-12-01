@@ -332,15 +332,10 @@ fn settle_row(
     row: &Decoded,
     reprs: &mut Reprs,
 ) -> bool {
-    let mut changed = false;
-    if let Some(also) = row
-        .also
-        .filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged))
-    {
-        reprs[usize::from(also)] = Some(Representation::Tagged);
-        changed = true;
-    }
-    let Some(dst) = row.dst else { return changed };
+    let also_moved = settle_also(row, reprs);
+    let Some(dst) = row.dst else {
+        return also_moved;
+    };
     let numbers = span
         .number_registers()
         .contains(&webs.orig[usize::from(dst)])
@@ -361,11 +356,23 @@ fn settle_row(
             numbers,
         )
     };
-    if reprs[usize::from(dst)] < result {
+    let dst_moved = reprs[usize::from(dst)] < result;
+    if dst_moved {
         reprs[usize::from(dst)] = result;
-        changed = true;
     }
-    changed
+    also_moved || dst_moved
+}
+
+/// Raises a row's `also` to a tagged word, where it is not one already. Whether it was raised is the change.
+fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
+    let Some(also) = row
+        .also
+        .filter(|also| reprs[usize::from(*also)] < Some(Representation::Tagged))
+    else {
+        return false;
+    };
+    reprs[usize::from(also)] = Some(Representation::Tagged);
+    true
 }
 
 /// Whether `row` is a generic `+` whose site met a string (`Variant::Concat`): its result is a tagged word, a string
