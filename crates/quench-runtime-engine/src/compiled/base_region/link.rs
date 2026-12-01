@@ -186,33 +186,8 @@ pub(crate) fn leave_chain(
     tail: &'static str,
     leave: [u64; HOLES],
 ) -> Result<Vec<u8>, String> {
-    let mut chain: Vec<(&'static Stencil, [u64; HOLES])> = Vec::new();
-    for (place, register) in spills {
-        let row = numeric::Row {
-            kind: Kind::Spill,
-            dst: Place::Mem,
-            a: *place,
-            b: Place::Mem,
-            speculate: false,
-        };
-        chain.push((
-            numeric::stencil(row)?,
-            padded_holes([u64::from(*register) * SLOT]),
-        ));
-    }
-    for (dst, src) in copies {
-        let row = numeric::Row {
-            kind: Kind::Move,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            speculate: false,
-        };
-        chain.push((
-            numeric::stencil(row)?,
-            padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]),
-        ));
-    }
+    let mut chain = spill_chain(spills)?;
+    chain.extend(copy_chain(copies)?);
     chain.push((routine(tail)?, leave));
     let rows: Vec<Placed> = chain
         .iter()
@@ -229,6 +204,48 @@ pub(crate) fn leave_chain(
     });
     code.truncate(len);
     Ok(code)
+}
+
+/// The spill rows of a leave chain: each place's register written back to its frame slot.
+fn spill_chain(
+    spills: &[(Place, Register)],
+) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, String> {
+    let mut chain = Vec::new();
+    for (place, register) in spills {
+        let row = numeric::Row {
+            kind: Kind::Spill,
+            dst: Place::Mem,
+            a: *place,
+            b: Place::Mem,
+            speculate: false,
+        };
+        chain.push((
+            numeric::stencil(row)?,
+            padded_holes([u64::from(*register) * SLOT]),
+        ));
+    }
+    Ok(chain)
+}
+
+/// The copy rows of a leave chain: each copy's source word moved to its destination's frame slot.
+fn copy_chain(
+    copies: &[(Register, Register)],
+) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, String> {
+    let mut chain = Vec::new();
+    for (dst, src) in copies {
+        let row = numeric::Row {
+            kind: Kind::Move,
+            dst: Place::Mem,
+            a: Place::Mem,
+            b: Place::Mem,
+            speculate: false,
+        };
+        chain.push((
+            numeric::stencil(row)?,
+            padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]),
+        ));
+    }
+    Ok(chain)
 }
 
 /// What the linker needs of the region: its span, the registers live at a row, and the entry
