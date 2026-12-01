@@ -135,35 +135,33 @@ impl Options {
     }
 }
 
-pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
-    if matches!(arguments.as_slice(), [option] if option == "--help" || option == "-h") {
-        println!("{USAGE}");
-        return Ok(ExitCode::SUCCESS);
-    }
-    enum Work {
-        Application(Options),
-        Bootstrap {
-            program: PathBuf,
-            output: PathBuf,
-            builtins: Vec<String>,
-        },
-        Wait {
-            program: PathBuf,
-            output: PathBuf,
-            assumptions: Vec<String>,
-        },
-        Evaluation {
-            entry: PathBuf,
-            journal: PathBuf,
-            assumptions: Vec<String>,
-        },
-        Resumption {
-            entry: PathBuf,
-            rest: PathBuf,
-            arguments: Vec<String>,
-        },
-    }
-    let work = match arguments.as_slice() {
+enum Work {
+    Application(Options),
+    Bootstrap {
+        program: PathBuf,
+        output: PathBuf,
+        builtins: Vec<String>,
+    },
+    Wait {
+        program: PathBuf,
+        output: PathBuf,
+        assumptions: Vec<String>,
+    },
+    Evaluation {
+        entry: PathBuf,
+        journal: PathBuf,
+        assumptions: Vec<String>,
+    },
+    Resumption {
+        entry: PathBuf,
+        rest: PathBuf,
+        arguments: Vec<String>,
+    },
+}
+
+/// The work `arguments` asks for: a worker's job, or the application's options.
+fn parse_work(arguments: Vec<String>) -> Result<Work, String> {
+    Ok(match arguments.as_slice() {
         [option, program, output, builtins @ ..] if option == BOOTSTRAP_WORKER_OPTION => {
             Work::Bootstrap {
                 program: program.into(),
@@ -195,7 +193,15 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
             }
         }
         _ => Work::Application(Options::parse(arguments)?),
-    };
+    })
+}
+
+pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
+    if matches!(arguments.as_slice(), [option] if option == "--help" || option == "-h") {
+        println!("{USAGE}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let work = parse_work(arguments)?;
     std::thread::Builder::new()
         .name("quench-compile".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
