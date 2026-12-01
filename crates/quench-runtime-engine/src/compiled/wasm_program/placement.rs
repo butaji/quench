@@ -106,11 +106,7 @@ fn place_body(
     }
     let body_len = body.len();
     let offset = place_code(&mut layout.bytes, body);
-    layout.offsets[index] = Some(offset);
-    layout.spans.push((offset, body_len, index));
-    layout
-        .calls
-        .extend(function_calls.into_iter().map(|call| (offset, call)));
+    record_placed_body(layout, index, offset, body_len, function_calls);
     let entry_projected_len = projected_code_len(layout.bytes.len(), entry.len())?;
     if let Some(root) = root
         && entry_projected_len > MAX_JIT_ROOT_CODE_BYTES
@@ -125,6 +121,21 @@ fn place_body(
     let entry_offset = place_code(&mut layout.bytes, entry);
     layout.entries[index] = Some(entry_offset);
     Some(())
+}
+
+/// Records a placed body: its offset, its span, and the calls it makes at that offset.
+fn record_placed_body(
+    layout: &mut CodeLayout,
+    index: usize,
+    offset: usize,
+    body_len: usize,
+    function_calls: Vec<Call>,
+) {
+    layout.offsets[index] = Some(offset);
+    layout.spans.push((offset, body_len, index));
+    layout
+        .calls
+        .extend(function_calls.into_iter().map(|call| (offset, call)));
 }
 
 /// Appends one function's code at the next function alignment; returns its offset.
