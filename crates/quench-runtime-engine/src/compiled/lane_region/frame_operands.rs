@@ -188,6 +188,42 @@ fn guard_unless(
     }
 }
 
+/// The int32 of a register whose long home holds it: the narrowed word, or a guard that it fits.
+fn long_home_int(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    index: usize,
+    typed: Option<IntFact>,
+    otherwise: ir::Block,
+) -> Int32<ir::Value> {
+    let variable = register_long(builder, registers, index);
+    let (word, mut stage) = (builder.use_var(variable), emit(builder));
+    match typed {
+        Some(proof) => Int32::by_fact(stage.raw_unary(Unary::Narrow(Lane::I32), word), proof),
+        None => Int32::of_long(&mut stage, word, otherwise).expect("an emitted guard continues"),
+    }
+}
+
+/// The int32 of a register whose tagged word (or float home) holds it: the staged narrowing, or a
+/// guard that the value is an int32.
+fn tagged_home_int(
+    builder: &mut FunctionBuilder<'_>,
+    registers: &mut Registers,
+    state: &mut State,
+    register: Register,
+    typed: Option<IntFact>,
+    otherwise: ir::Block,
+) -> Int32<ir::Value> {
+    let (bits, mut stage) = (
+        register_tagged(builder, registers, state, register),
+        emit(builder),
+    ); // Staged guard, or the type's proof.
+    match typed {
+        Some(proof) => Int32::by_fact(stage.narrow(bits), proof),
+        None => Int32::guard(&mut stage, bits, otherwise).expect("an emitted guard continues"),
+    }
+}
+
 /// `register`'s int32 value: by its fact, or by the staged guard of the representation it holds.
 pub(crate) fn register_int_value(
     builder: &mut FunctionBuilder<'_>,
@@ -208,29 +244,9 @@ pub(crate) fn register_int_value(
         Representation::Float64 if !fact.tagged.current() => {
             float_home_int(builder, registers, index, typed, otherwise)
         }
-        Representation::Int64 => {
-            let variable = register_long(builder, registers, index);
-            let (word, mut stage) = (builder.use_var(variable), emit(builder));
-            match typed {
-                Some(proof) => {
-                    Int32::by_fact(stage.raw_unary(Unary::Narrow(Lane::I32), word), proof)
-                }
-                None => {
-                    Int32::of_long(&mut stage, word, otherwise).expect("an emitted guard continues")
-                }
-            }
-        }
+        Representation::Int64 => long_home_int(builder, registers, index, typed, otherwise),
         Representation::Tagged | Representation::Float64 => {
-            let (bits, mut stage) = (
-                register_tagged(builder, registers, state, register),
-                emit(builder),
-            ); // Staged guard, or the type's proof.
-            match typed {
-                Some(proof) => Int32::by_fact(stage.narrow(bits), proof),
-                None => {
-                    Int32::guard(&mut stage, bits, otherwise).expect("an emitted guard continues")
-                }
-            }
+            tagged_home_int(builder, registers, state, register, typed, otherwise)
         }
     };
     let variable = register_int(builder, registers, index);
