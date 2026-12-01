@@ -2311,12 +2311,7 @@ fn returns_undefined(
     completion: &WideInstruction,
     constants: &[Constant],
 ) -> bool {
-    undefined.op() == Op::LoadConst
-        && has_plain_result(undefined)
-        && matches!(
-            constants.get(undefined.constant_index()),
-            Some(Constant::Undefined)
-        )
+    undefined_const_load(undefined, constants)
         && completion.op() == Op::Return
         && completion.register_a() == undefined.result_register()
 }
