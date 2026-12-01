@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "relations_and_calls/decided.rs"]
+mod decided;
 #[path = "relations_and_calls/helpers.rs"]
 mod helpers;
 
@@ -210,11 +212,7 @@ impl Lowering<'_, '_> {
         else {
             return Some(self.decided_words(left, right, operator, exit));
         };
-        let (left_int, right_int) = (
-            is_int_tagged(&mut self.builder, left),
-            is_int_tagged(&mut self.builder, right),
-        );
-        let ints = self.raw_binary(Binary::And, left_int, right_int);
+        let ints = self.both_int_tagged(left, right);
         let (int_block, other, join) = (
             self.builder.create_block(),
             self.builder.create_block(),
@@ -223,17 +221,7 @@ impl Lowering<'_, '_> {
         let holds = self.builder.append_block_param(join, types::I8);
         self.branch_if(ints, (int_block, &[]), (other, &[]));
         self.builder.switch_to_block(int_block);
-        let (left_bits, right_bits) = (
-            self.raw_unary(Unary::Narrow(Lane::I32), left),
-            self.raw_unary(Unary::Narrow(Lane::I32), right),
-        );
-        let int_holds = quench_runtime::staged::number_machine::number_relation(
-            &mut super::super::object_slots::emit(&mut self.builder),
-            relation,
-            left_bits,
-            right_bits,
-            NumberRelationDomain::Int32,
-        );
+        let int_holds = self.int32_relation(relation, left, right);
         self.goto(join, &[int_holds]);
         self.builder.switch_to_block(other);
         let decided = self.decided_words(left, right, operator, exit);
