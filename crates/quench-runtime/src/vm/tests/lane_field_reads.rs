@@ -102,17 +102,8 @@ fn nested_reads_follow_their_first_steps_hint_across_shapes() {
     assert_eq!(output.borrow().as_slice(), ["18100"]);
 }
 
-#[test]
-fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
-    // A monomorphic prototype read answers from its record's hint (`Vm::holder_hint_hit`), an
-    // own store from its record's entry into packed inline or arena storage
-    // (`Object::exact_storage`), and a constant operand's integer is proved once
-    // (`lane_operator_integer_constant`). Warmed sites then see a prototype value replaced,
-    // `setPrototypeOf`, a shadowing own property, an accessor added to the prototype, a deleted
-    // and re-added holder, values past the narrow range, a non-writable or frozen target, an
-    // accessor on the receiver or its prototype, and a global property redefined, deleted and
-    // made a getter. Expected values are Node's (v22, as a script).
-    let prototype = r#"
+/// The `prototype` text of `monomorphic_field_sites_follow_prototypes_integrity_and_globals`.
+const MONOMORPHIC_FIELD_SITES_FOLLOW_PROTOTYPES_INTEGRITY_AND_GLOBALS_PROTOTYPE: &str = r#"
       var out = [];
       function P() {}
       P.prototype.k = 5;
@@ -146,7 +137,9 @@ fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
       out.push(readK(o));
       print(out.join("|"));
     "#;
-    let stores = r#"
+
+/// The `stores` text of `monomorphic_field_sites_follow_prototypes_integrity_and_globals`.
+const MONOMORPHIC_FIELD_SITES_FOLLOW_PROTOTYPES_INTEGRITY_AND_GLOBALS_STORES: &str = r#"
       var out = [];
       function put(o, x) { o.v = x; return o.w; }
       function C() { this.v = 0; }
@@ -186,7 +179,9 @@ fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
       out.push(f.v, seen.join(","));
       print(out.join("|"));
     "#;
-    let globals = r#"
+
+/// The `globals` text of `monomorphic_field_sites_follow_prototypes_integrity_and_globals`.
+const MONOMORPHIC_FIELD_SITES_FOLLOW_PROTOTYPES_INTEGRITY_AND_GLOBALS_GLOBALS: &str = r#"
       var out = [];
       var g = 5;
       globalThis.h = 6;
@@ -213,6 +208,20 @@ fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
       out.push(readG(), Object.getOwnPropertyDescriptor(globalThis, "g").writable);
       print(out.join("|"));
     "#;
+
+#[test]
+fn monomorphic_field_sites_follow_prototypes_integrity_and_globals() {
+    // A monomorphic prototype read answers from its record's hint (`Vm::holder_hint_hit`), an
+    // own store from its record's entry into packed inline or arena storage
+    // (`Object::exact_storage`), and a constant operand's integer is proved once
+    // (`lane_operator_integer_constant`). Warmed sites then see a prototype value replaced,
+    // `setPrototypeOf`, a shadowing own property, an accessor added to the prototype, a deleted
+    // and re-added holder, values past the narrow range, a non-writable or frozen target, an
+    // accessor on the receiver or its prototype, and a global property redefined, deleted and
+    // made a getter. Expected values are Node's (v22, as a script).
+    let prototype = MONOMORPHIC_FIELD_SITES_FOLLOW_PROTOTYPES_INTEGRITY_AND_GLOBALS_PROTOTYPE;
+    let stores = MONOMORPHIC_FIELD_SITES_FOLLOW_PROTOTYPES_INTEGRITY_AND_GLOBALS_STORES;
+    let globals = MONOMORPHIC_FIELD_SITES_FOLLOW_PROTOTYPES_INTEGRITY_AND_GLOBALS_GLOBALS;
     for (source, expected) in [
         (
             prototype,

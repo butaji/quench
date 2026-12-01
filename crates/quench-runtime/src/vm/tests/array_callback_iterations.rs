@@ -2,15 +2,8 @@
 
 use super::*;
 
-#[test]
-fn lane_array_callback_sites_keep_iteration_semantics() {
-    // A call site of an array's callback method calls the native straight from the lane
-    // (`call_array_callback_miss`), whose callbacks run in that lane from their first call
-    // (`Vm::call_prepared`): the arguments and thisArg passed, holes skipped and the length
-    // read once, a throwing and a non-callable callback, an inherited index seen mid-loop, map
-    // and some, a strict callback's this, a redefined forEach, an array-like receiver, a native
-    // callback and a bound one each keep the generic steps. Expected value is Node's.
-    let source = r#"
+/// The `source` text of `lane_array_callback_sites_keep_iteration_semantics`.
+const LANE_ARRAY_CALLBACK_SITES_KEEP_ITERATION_SEMANTICS_SOURCE: &str = r#"
       var out = [];
       function put() { for (var k = 0; k < arguments.length; k++) out[out.length] = arguments[k]; }
       var sum = 0;
@@ -55,6 +48,16 @@ fn lane_array_callback_sites_keep_iteration_semantics() {
       each([5], function (v) { put(this.base + v); }.bind({ base: 100 }));
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_array_callback_sites_keep_iteration_semantics() {
+    // A call site of an array's callback method calls the native straight from the lane
+    // (`call_array_callback_miss`), whose callbacks run in that lane from their first call
+    // (`Vm::call_prepared`): the arguments and thisArg passed, holes skipped and the length
+    // read once, a throwing and a non-callable callback, an inherited index seen mid-loop, map
+    // and some, a strict callback's this, a redefined forEach, an array-like receiver, a native
+    // callback and a bound one each keep the generic steps. Expected value is Node's.
+    let source = LANE_ARRAY_CALLBACK_SITES_KEEP_ITERATION_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(
@@ -162,9 +165,8 @@ fn for_each_of_one_element_with_a_dead_result_keeps_callback_semantics() {
     );
 }
 
-#[test]
-fn set_iteration_copies_only_while_the_intrinsics_iterate() {
-    let source = r#"
+/// The `source` text of `set_iteration_copies_only_while_the_intrinsics_iterate`.
+const SET_ITERATION_COPIES_ONLY_WHILE_THE_INTRINSICS_ITERATE_SOURCE: &str = r#"
       const check = (actual, expected, label) => { if (actual !== expected) throw Error(label + ': ' + actual); };
       const show = (values) => values.map(String).join(',');
       const set = new Set([1, 2, 3]);
@@ -216,6 +218,10 @@ fn set_iteration_copies_only_while_the_intrinsics_iterate() {
       check(new Map(new Map([[7, 8]])).get(7), 8, 'Map from Map');
       check(new Map(Object.entries({ k: 1 })).get('k'), 1, 'Map from entries');
     "#;
+
+#[test]
+fn set_iteration_copies_only_while_the_intrinsics_iterate() {
+    let source = SET_ITERATION_COPIES_ONLY_WHILE_THE_INTRINSICS_ITERATE_SOURCE;
     for program in [
         Engine::compile(crate::ExecutionRequest {
             source,

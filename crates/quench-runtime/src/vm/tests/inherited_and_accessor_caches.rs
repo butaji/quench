@@ -42,11 +42,8 @@ fn inherited_reads_follow_their_hint_and_the_prototype_values() {
     assert_eq!(output.borrow().as_slice(), ["190500"]);
 }
 
-#[test]
-fn symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions() {
-    // Symbol-keyed reads answered from proofs (`symbol_load_proofs`) see deletes, shadows,
-    // prototype changes, accessors, proxies, many shapes and collections as the walk does.
-    let source = r#"
+/// The `source` text of `symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions`.
+const SYMBOL_KEYED_READS_FOLLOW_SHAPES_PROTOTYPES_AND_REDEFINITIONS_SOURCE: &str = r#"
 const k = Symbol('k'), m = Symbol('m');
 const out = [];
 function read(o, key) { let r; for (let i = 0; i < 4; i++) r = o[key]; return r; }
@@ -92,6 +89,12 @@ let sum = 0; for (let j = 0; j < 3; j++) for (const o of many) sum += o[k]; out.
 const keep = { [k]: 'kept' }; out.push(read(keep, k)); for (let i = 0; i < 200000; i++) ({ i }); out.push(read(keep, k));
 print(JSON.stringify(out));
 "#;
+
+#[test]
+fn symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions() {
+    // Symbol-keyed reads answered from proofs (`symbol_load_proofs`) see deletes, shadows,
+    // prototype changes, accessors, proxies, many shapes and collections as the walk does.
+    let source = SYMBOL_KEYED_READS_FOLLOW_SHAPES_PROTOTYPES_AND_REDEFINITIONS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "symbol-loads.js").unwrap())
@@ -104,12 +107,8 @@ print(JSON.stringify(out));
     );
 }
 
-#[test]
-fn inherited_getters_run_in_loop_and_follow_redefinitions() {
-    // Getters found prototypes above the receiver, by name or symbol, run as in-loop frames
-    // with the receiver as `this`; throws, shadowing, redefinition and deep chains keep the
-    // results of the ordinary [[Get]].
-    let source = r#"
+/// The `source` text of `inherited_getters_run_in_loop_and_follow_redefinitions`.
+const INHERITED_GETTERS_RUN_IN_LOOP_AND_FOLLOW_REDEFINITIONS_SOURCE: &str = r#"
 const k = Symbol('k');
 const out = [];
 function read(o) { let r; for (let i = 0; i < 4; i++) r = o.v; return r; }
@@ -153,6 +152,13 @@ for (let i = 0; i < 6; i++) proto = Object.create(proto);
 out.push(read(proto));
 print(JSON.stringify(out));
 "#;
+
+#[test]
+fn inherited_getters_run_in_loop_and_follow_redefinitions() {
+    // Getters found prototypes above the receiver, by name or symbol, run as in-loop frames
+    // with the receiver as `this`; throws, shadowing, redefinition and deep chains keep the
+    // results of the ordinary [[Get]].
+    let source = INHERITED_GETTERS_RUN_IN_LOOP_AND_FOLLOW_REDEFINITIONS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "inherited-getters.js").unwrap())

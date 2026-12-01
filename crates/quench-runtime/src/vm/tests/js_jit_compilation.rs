@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn js_jit_compiles_hot_numeric_functions_and_guards_polymorphic_inputs() {
-    let source = r#"
+/// The `source` text of `js_jit_compiles_hot_numeric_functions_and_guards_polymorphic_inputs`.
+const JS_JIT_COMPILES_HOT_NUMERIC_FUNCTIONS_AND_GUARDS_POLYMORPHIC_INPUTS_SOURCE: &str = r#"
       function add(left, right) { return left + right; }
       function subtract(left, right) { return left - right; }
       function divide(left, right) { return left / right; }
@@ -31,6 +29,11 @@ fn js_jit_compiles_hot_numeric_functions_and_guards_polymorphic_inputs() {
       if (!Number.isNaN(divide(0, 0))) throw new Error('NaN');
       if (divide(1, 0) !== Infinity) throw new Error('infinity');
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn js_jit_compiles_hot_numeric_functions_and_guards_polymorphic_inputs() {
+    let source = JS_JIT_COMPILES_HOT_NUMERIC_FUNCTIONS_AND_GUARDS_POLYMORPHIC_INPUTS_SOURCE;
     let program = Engine::compile(crate::ExecutionRequest {
         source,
         name: "js-jit-number-guard.js",

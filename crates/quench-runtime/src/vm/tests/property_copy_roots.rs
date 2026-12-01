@@ -233,9 +233,8 @@ fn object_assign_sees_prototype_setters_added_after_a_memoized_copy() {
     }
 }
 
-#[test]
-fn object_templates_copy_constructions_until_a_read_of_them_changes() {
-    let source = r#"
+/// The `source` text of `object_templates_copy_constructions_until_a_read_of_them_changes`.
+const OBJECT_TEMPLATES_COPY_CONSTRUCTIONS_UNTIL_A_READ_OF_THEM_CHANGES_SOURCE: &str = r#"
       var kState = Symbol('state');
       function State() { this.buffer = []; this.length = 0; this[kState] = 1.5; }
       State.prototype.flag = 0;
@@ -258,6 +257,10 @@ fn object_templates_copy_constructions_until_a_read_of_them_changes() {
       function addKey() { Message.prototype.extra = 1; }
       function churn() { for (var k = 0; k < 20000; k++) { var o = {}; o['junk' + k] = k; } }
     "#;
+
+#[test]
+fn object_templates_copy_constructions_until_a_read_of_them_changes() {
+    let source = OBJECT_TEMPLATES_COPY_CONSTRUCTIONS_UNTIL_A_READ_OF_THEM_CHANGES_SOURCE;
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize(source, "object-templates.js").unwrap();
     vm.execute(&program).unwrap();

@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
-    let source = r#"
+/// The `source` text of `lane_body_returns_ssa_values_from_a_vm_owned_frame`.
+const LANE_BODY_RETURNS_SSA_VALUES_FROM_A_VM_OWNED_FRAME_SOURCE: &str = r#"
         function sum(first, second, limit) {
             let total = 0;
             for (let index = 0; index < limit; index++) {
@@ -21,6 +20,10 @@ fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
         }
         globalThis.answer = item.value;
     "#;
+
+#[test]
+fn lane_body_returns_ssa_values_from_a_vm_owned_frame() {
+    let source = LANE_BODY_RETURNS_SSA_VALUES_FROM_A_VM_OWNED_FRAME_SOURCE;
     let program = Engine::specialize(
         &format!("(function(){{{source}}})();"),
         "osr-frame-return.js",

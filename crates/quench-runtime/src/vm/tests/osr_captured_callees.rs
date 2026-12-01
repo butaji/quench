@@ -73,12 +73,8 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_nested_captured_store_loop_reaches_native_body() {
-    for global in [false, true] {
-        for deep in [false, true] {
-            let source = r#"
+/// The `source` text of `shared_nested_captured_store_loop_reaches_native_body`.
+const SHARED_NESTED_CAPTURED_STORE_LOOP_REACHES_NATIVE_BODY_SOURCE: &str = r#"
         let mask=4;
         function Link(next,state){this.next=next;this.state=state;}
         Link.prototype.mark=function(){'use strict';this.state=this.state|mask;};
@@ -102,6 +98,13 @@ fn shared_nested_captured_store_loop_reaches_native_body() {
         walk(owner,2);
         print(owner.count+' '+a.state+' '+b.state+' '+(owner.current===b));
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_nested_captured_store_loop_reaches_native_body() {
+    for global in [false, true] {
+        for deep in [false, true] {
+            let source = SHARED_NESTED_CAPTURED_STORE_LOOP_REACHES_NATIVE_BODY_SOURCE;
             let source = if deep {
                 source.replace(
         "Link.prototype.mark=function(){'use strict';this.state=this.state|mask;};",

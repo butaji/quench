@@ -296,12 +296,8 @@ fn lane_callers_continue_after_a_callee_returns() {
     );
 }
 
-#[test]
-fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
-    // Calls of functions that need a frame are pushed and returned from the lane: closures,
-    // `arguments`, `this` modes, throws, recursion, tail returns, generators, async functions
-    // and `eval` keep the general loop's results.
-    let source = r#"
+/// The `source` text of `lane_framed_calls_and_returns_keep_frames_and_their_semantics`.
+const LANE_FRAMED_CALLS_AND_RETURNS_KEEP_FRAMES_AND_THEIR_SEMANTICS_SOURCE: &str = r#"
       const out = [];
       function counter() { let n = 0; return { inc: () => ++n, get: () => n }; }
       function withArgs() { return arguments.length + ":" + [].join.call(arguments, "-"); }
@@ -328,6 +324,13 @@ fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
       run();
       print(out.join(","));
     "#;
+
+#[test]
+fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
+    // Calls of functions that need a frame are pushed and returned from the lane: closures,
+    // `arguments`, `this` modes, throws, recursion, tail returns, generators, async functions
+    // and `eval` keep the general loop's results.
+    let source = LANE_FRAMED_CALLS_AND_RETURNS_KEEP_FRAMES_AND_THEIR_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-framed-calls.js").unwrap())

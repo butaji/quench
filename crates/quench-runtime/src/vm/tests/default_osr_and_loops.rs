@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn default_osr_keeps_self_contained_loop_regions() {
-    let source = r#"
+/// The `source` text of `default_osr_keeps_self_contained_loop_regions`.
+const DEFAULT_OSR_KEEPS_SELF_CONTAINED_LOOP_REGIONS_SOURCE: &str = r#"
         const invocations=96;
         globalThis.effects=0;
         function pipe(){
@@ -19,6 +18,10 @@ fn default_osr_keeps_self_contained_loop_regions() {
         globalThis.answer=result;
         globalThis.expectedEffects=2*invocations;
     "#;
+
+#[test]
+fn default_osr_keeps_self_contained_loop_regions() {
+    let source = DEFAULT_OSR_KEEPS_SELF_CONTAINED_LOOP_REGIONS_SOURCE;
     let program = Engine::specialize(source, "default-osr-region-priority.js").unwrap();
     #[cfg(not(quench_profiled))]
     let id = program
@@ -75,9 +78,8 @@ fn default_osr_keeps_self_contained_loop_regions() {
     assert_eq!(answers[0], answers[1]);
 }
 
-#[test]
-fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
-    let source = r#"
+/// The `source` text of `native_countdown_keeps_dynamic_starts_and_exit_values_exact`.
+const NATIVE_COUNTDOWN_KEEPS_DYNAMIC_STARTS_AND_EXIT_VALUES_EXACT_SOURCE: &str = r#"
         function count(start,bound){
             start=start|0;bound=bound|0;
             let i=start,total=0;
@@ -88,6 +90,10 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
         for(const pair of [[-2147483648,-2147483645],[-2,2],[2147483644,2147483647],
             [7,7],[8,7]])print(count(pair[0],pair[1]));
     "#;
+
+#[test]
+fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
+    let source = NATIVE_COUNTDOWN_KEEPS_DYNAMIC_STARTS_AND_EXIT_VALUES_EXACT_SOURCE;
     let program = Engine::specialize(source, "dynamic-countdown.js").unwrap();
     let mut results = Vec::new();
     for mode in [

@@ -2,15 +2,8 @@
 
 use super::*;
 
-#[test]
-fn double_constant_operator_pairs_keep_two_roundings() {
-    // An operator with a double constant runs without an integer step
-    // (`lane_operator_double_constant`), and with the operator after it as one record
-    // (`lane_operator_constant_pair`) that rounds each result as the two records do: signed
-    // zero, NaN, the infinities, subnormals, the largest double, coercible and BigInt operands,
-    // and a sum no fused multiply-add would give keep Number semantics. Expected value is
-    // Node's (v22).
-    let source = r#"
+/// The `source` text of `double_constant_operator_pairs_keep_two_roundings`.
+const DOUBLE_CONSTANT_OPERATOR_PAIRS_KEEP_TWO_ROUNDINGS_SOURCE: &str = r#"
       var out = [];
       function show(x) { return Object.is(x, -0) ? "-0" : String(x); }
       function mulAdd(x, y) { return x * 0.999 + y; }
@@ -38,6 +31,16 @@ fn double_constant_operator_pairs_keep_two_roundings() {
       out.push(loop(1000).toFixed(6), loop(10));
       print(out.join("|"));
     "#;
+
+#[test]
+fn double_constant_operator_pairs_keep_two_roundings() {
+    // An operator with a double constant runs without an integer step
+    // (`lane_operator_double_constant`), and with the operator after it as one record
+    // (`lane_operator_constant_pair`) that rounds each result as the two records do: signed
+    // zero, NaN, the infinities, subnormals, the largest double, coercible and BigInt operands,
+    // and a sum no fused multiply-add would give keep Number semantics. Expected value is
+    // Node's (v22).
+    let source = DOUBLE_CONSTANT_OPERATOR_PAIRS_KEEP_TWO_ROUNDINGS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(

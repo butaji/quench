@@ -79,9 +79,8 @@ fn retired_callee_bindings_do_not_survive_function_record_reuse() {
     );
 }
 
-#[test]
-fn strict_assignment_retains_unresolvable_references_through_rhs_effects() {
-    let source = r#"
+/// The `source` text of `strict_assignment_retains_unresolvable_references_through_rhs_effects`.
+const STRICT_ASSIGNMENT_RETAINS_UNRESOLVABLE_REFERENCES_THROUGH_RHS_EFFECTS_SOURCE: &str = r#"
       function exercise() {
         'use strict';
         const effects = [];
@@ -109,6 +108,10 @@ fn strict_assignment_retains_unresolvable_references_through_rhs_effects() {
       }
       for (let index = 0; index < 40; index++) exercise();
     "#;
+
+#[test]
+fn strict_assignment_retains_unresolvable_references_through_rhs_effects() {
+    let source = STRICT_ASSIGNMENT_RETAINS_UNRESOLVABLE_REFERENCES_THROUGH_RHS_EFFECTS_SOURCE;
     for program in [
         Engine::compile(crate::ExecutionRequest {
             source,

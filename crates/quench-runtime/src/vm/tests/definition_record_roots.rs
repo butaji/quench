@@ -231,12 +231,8 @@ fn descriptor_record_roots_release_after_field_completion() {
     }
 }
 
-#[test]
-fn lane_in_place_steps_keep_property_definition_records() {
-    // Class methods and accessors and object-literal accessors define their descriptors in
-    // place; computed keys coerce in source order, setters and private methods stay exact, a
-    // throwing key conversion raises there, and repeated definitions keep their attributes.
-    let source = r#"
+/// The `source` text of `lane_in_place_steps_keep_property_definition_records`.
+const LANE_IN_PLACE_STEPS_KEEP_PROPERTY_DEFINITION_RECORDS_SOURCE: &str = r#"
       const out = [];
       function desc(o, key) {
         const d = Object.getOwnPropertyDescriptor(o, key);
@@ -285,6 +281,13 @@ fn lane_in_place_steps_keep_property_definition_records() {
       for (let round = 0; round < 3; round++) run(round);
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_in_place_steps_keep_property_definition_records() {
+    // Class methods and accessors and object-literal accessors define their descriptors in
+    // place; computed keys coerce in source order, setters and private methods stay exact, a
+    // throwing key conversion raises there, and repeated definitions keep their attributes.
+    let source = LANE_IN_PLACE_STEPS_KEEP_PROPERTY_DEFINITION_RECORDS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-property-records.js").unwrap())

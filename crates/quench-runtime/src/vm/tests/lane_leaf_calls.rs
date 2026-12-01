@@ -171,14 +171,8 @@ fn lane_leaf_call_sites_meeting_other_callees_call_each() {
     assert_eq!(leaf_call_output(source, "leaf-polymorphic.js").0, ["51944"]);
 }
 
-#[test]
-fn lane_leaf_calls_store_fields_as_activations() {
-    // A leaf's field store (`SetField`, `SetThisField`) past its caches makes the leaf an
-    // activation first (`lane_set_field_in_place`): a setter runs above it, a frozen or
-    // non-writable target ignores a sloppy store and throws for a strict one, a proxy's trap
-    // sees its receiver, an accessor defined after warm-up runs, and a store to `undefined`
-    // throws from the leaf's frame (expected values from Node).
-    let source = r#"
+/// The `source` text of `lane_leaf_calls_store_fields_as_activations`.
+const LANE_LEAF_CALLS_STORE_FIELDS_AS_ACTIVATIONS_SOURCE: &str = r#"
       function frames(e) {
         return e.stack.split("\n").slice(1, 3).map(function (l) { return l.trim().split(" ")[1].split(".").pop(); }).join(",");
       }
@@ -216,6 +210,15 @@ fn lane_leaf_calls_store_fields_as_activations() {
       print(run(3000));
       print(log.join("|"));
     "#;
+
+#[test]
+fn lane_leaf_calls_store_fields_as_activations() {
+    // A leaf's field store (`SetField`, `SetThisField`) past its caches makes the leaf an
+    // activation first (`lane_set_field_in_place`): a setter runs above it, a frozen or
+    // non-writable target ignores a sloppy store and throws for a strict one, a proxy's trap
+    // sees its receiver, an accessor defined after warm-up runs, and a store to `undefined`
+    // throws from the leaf's frame (expected values from Node).
+    let source = LANE_LEAF_CALLS_STORE_FIELDS_AS_ACTIVATIONS_SOURCE;
     assert_eq!(
         leaf_call_output(source, "leaf-stores.js").0,
         [
@@ -268,12 +271,8 @@ fn lane_leaf_calls_read_globals_as_they_change() {
     );
 }
 
-#[test]
-fn lane_leaf_calls_return_field_reads_as_activations() {
-    // A leaf's returning field read (`returning_miss`) keeps its leaf form through every kind
-    // its site takes, and a getter, a proxy or a throw it meets after warm-up makes the leaf an
-    // activation first (expected values from Node).
-    let source = r#"
+/// The `source` text of `lane_leaf_calls_return_field_reads_as_activations`.
+const LANE_LEAF_CALLS_RETURN_FIELD_READS_AS_ACTIVATIONS_SOURCE: &str = r#"
       function frames(e) {
         return e.stack.split("\n").slice(1, 3).map(function (l) { return l.trim().split(" ")[1].split(".").pop(); }).join(",");
       }
@@ -308,6 +307,13 @@ fn lane_leaf_calls_return_field_reads_as_activations() {
       print(run(3000));
       print(log.join("|"));
     "#;
+
+#[test]
+fn lane_leaf_calls_return_field_reads_as_activations() {
+    // A leaf's returning field read (`returning_miss`) keeps its leaf form through every kind
+    // its site takes, and a getter, a proxy or a throw it meets after warm-up makes the leaf an
+    // activation first (expected values from Node).
+    let source = LANE_LEAF_CALLS_RETURN_FIELD_READS_AS_ACTIVATIONS_SOURCE;
     assert_eq!(
         leaf_call_output(source, "leaf-returning-reads.js").0,
         [

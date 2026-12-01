@@ -133,14 +133,8 @@ fn lane_rejected_numeric_candidates_keep_frames() {
     );
 }
 
-#[test]
-fn lane_fused_loop_records_fall_back_to_each_step() {
-    // A captured loop bound read with its branch, an update with its back edge, a store
-    // with the copy of its value and two chained operators each run as one record; a
-    // non-number bound, a BigInt counter, a hole, a frozen or typed array, an accessor
-    // element, a string or BigInt operand and an int32 overflow each leave a step to its
-    // own record, with Node's results.
-    let source = r#"
+/// The `source` text of `lane_fused_loop_records_fall_back_to_each_step`.
+const LANE_FUSED_LOOP_RECORDS_FALL_BACK_TO_EACH_STEP_SOURCE: &str = r#"
       function make() {
         let limit = 4;
         const seen = [];
@@ -168,6 +162,15 @@ fn lane_fused_loop_records_fall_back_to_each_step() {
       }
       print(make().join(','));
     "#;
+
+#[test]
+fn lane_fused_loop_records_fall_back_to_each_step() {
+    // A captured loop bound read with its branch, an update with its back edge, a store
+    // with the copy of its value and two chained operators each run as one record; a
+    // non-number bound, a BigInt counter, a hole, a frozen or typed array, an accessor
+    // element, a string or BigInt operand and an int32 overflow each leave a step to its
+    // own record, with Node's results.
+    let source = LANE_FUSED_LOOP_RECORDS_FALL_BACK_TO_EACH_STEP_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-fused-loop-records.js").unwrap())

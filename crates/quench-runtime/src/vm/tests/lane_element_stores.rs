@@ -2,14 +2,8 @@
 
 use super::*;
 
-#[test]
-fn proved_element_records_keep_semantics_when_array_storage_changes() {
-    // Loop element reads and stores of a base the loop does not redefine run through the
-    // lane's array storage proofs (`specialize_proved_arrays`). A `valueOf` mid-loop that
-    // truncates, grows, freezes, shares, punches a hole in, splices or gives an accessor
-    // to the array, an in-lane append or truncation, another array or a non-array in the
-    // same register each retire the proof or miss it, with Node's results.
-    let source = r#"
+/// The `source` text of `proved_element_records_keep_semantics_when_array_storage_changes`.
+const PROVED_ELEMENT_RECORDS_KEEP_SEMANTICS_WHEN_ARRAY_STORAGE_CHANGES_SOURCE: &str = r#"
       function scan(x, n, hook) {
         let t = 0, last;
         for (let i = 0; i < n; i++) { t = t + x[i]; last = x[i] = t * hook; }
@@ -70,6 +64,15 @@ fn proved_element_records_keep_semantics_when_array_storage_changes() {
       }
       print(seen.join(','));
     "#;
+
+#[test]
+fn proved_element_records_keep_semantics_when_array_storage_changes() {
+    // Loop element reads and stores of a base the loop does not redefine run through the
+    // lane's array storage proofs (`specialize_proved_arrays`). A `valueOf` mid-loop that
+    // truncates, grows, freezes, shares, punches a hole in, splices or gives an accessor
+    // to the array, an in-lane append or truncation, another array or a non-array in the
+    // same register each retire the proof or miss it, with Node's results.
+    let source = PROVED_ELEMENT_RECORDS_KEEP_SEMANTICS_WHEN_ARRAY_STORAGE_CHANGES_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "proved-element-records.js").unwrap())

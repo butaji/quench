@@ -68,11 +68,8 @@ print(dataW.join("+"));"##,
     assert_eq!(output.borrow().as_slice(), expected);
 }
 
-#[test]
-fn plain_data_equality_proves_only_plain_data() {
-    // Each row: [left, right, proved]. A proof needs plain data on both sides; anything else
-    // stays unproved, even when a structural comparison would call it equal.
-    let source = r#"
+/// The `source` text of `plain_data_equality_proves_only_plain_data`.
+const PLAIN_DATA_EQUALITY_PROVES_ONLY_PLAIN_DATA_SOURCE: &str = r#"
       const sym = Symbol('s');
       const holey = [1, , 3];
       const extra = [1]; extra.foo = 1;
@@ -95,6 +92,12 @@ fn plain_data_equality_proves_only_plain_data() {
         [cycle, cycle2, false], [[1], { 0: 1 }, false],
       ];
     "#;
+
+#[test]
+fn plain_data_equality_proves_only_plain_data() {
+    // Each row: [left, right, proved]. A proof needs plain data on both sides; anything else
+    // stays unproved, even when a structural comparison would call it equal.
+    let source = PLAIN_DATA_EQUALITY_PROVES_ONLY_PLAIN_DATA_SOURCE;
     let program = Engine::specialize(source, "plain-equality.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
@@ -170,15 +173,18 @@ fn lane_blocks_keep_the_object_proofs_all_their_edges_share_like_the_interpreter
     assert_eq!(run.outcome.answer_number(), Some(40930.0));
 }
 
+/// The `source` text of `an_own_constant_hint_answers_for_its_object_until_the_object_is_written`.
+const AN_OWN_CONSTANT_HINT_ANSWERS_FOR_ITS_OBJECT_UNTIL_THE_OBJECT_IS_WRITTEN_SOURCE: &str = r#"
+      globalThis.Color = { Red: 0, Green: 1, Blue: 2 };
+      globalThis.Twin = { Red: 0, Green: 1, Blue: 2 };
+    "#;
+
 #[test]
 fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     // `Vm::own_constant_hint_hit`: an enum-like object's member read as the value it held,
     // for that object only (another object of its layout misses) and until a write to any of
     // its values or a layout change retires the hint's watch.
-    let source = r#"
-      globalThis.Color = { Red: 0, Green: 1, Blue: 2 };
-      globalThis.Twin = { Red: 0, Green: 1, Blue: 2 };
-    "#;
+    let source = AN_OWN_CONSTANT_HINT_ANSWERS_FOR_ITS_OBJECT_UNTIL_THE_OBJECT_IS_WRITTEN_SOURCE;
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize(source, "own-constant.js").unwrap();
     vm.execute(&program).unwrap();

@@ -77,9 +77,8 @@ fn array_index_stores_respect_inherited_read_only_properties() {
     );
 }
 
-#[test]
-fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
-    let source = r#"
+/// The `source` text of `array_fill_stores_plainly_only_where_no_prototype_claims_the_index`.
+const ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE: &str = r#"
       const check = (actual, expected, label) => { if (actual !== expected) throw Error(label + ': ' + actual); };
       check(Array(5).fill(7).join(), '7,7,7,7,7', 'holes');
       check([1, 2, 3, 4].fill(0, 1, -1).join(), '1,0,0,4', 'range');
@@ -108,6 +107,10 @@ fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
       check(Object.seal([1, 2]).fill(3).join(), '3,3', 'sealed present');
       check(Array.prototype.fill.call({ length: 2 }, 1)[1], 1, 'array-like');
     "#;
+
+#[test]
+fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
+    let source = ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE;
     for program in [
         Engine::compile(crate::ExecutionRequest {
             source,

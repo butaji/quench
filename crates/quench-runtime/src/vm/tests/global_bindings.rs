@@ -64,9 +64,9 @@ fn lane_static_global_name_loads_keep_exact_fallbacks() {
     );
 }
 
-#[test]
-fn lexical_slots_read_only_after_initialization_become_plain_and_keep_their_dead_zone() {
-    let source = r#"
+/// The `source` text of `lexical_slots_read_only_after_initialization_become_plain_and_keep_their_dead_zone`.
+const LEXICAL_SLOTS_READ_ONLY_AFTER_INITIALIZATION_BECOME_PLAIN_AND_KEEP_THEIR_DEAD_ZONE_SOURCE:
+    &str = r#"
       'use strict';
       const out = [];
       function t(f) { try { out.push(String(f())); } catch (e) { out.push(e.constructor.name + ':' + e.message); } }
@@ -81,6 +81,11 @@ fn lexical_slots_read_only_after_initialization_become_plain_and_keep_their_dead
       t(() => { for (let x of [x]) {} });
       print(out.join('|'));
     "#;
+
+#[test]
+fn lexical_slots_read_only_after_initialization_become_plain_and_keep_their_dead_zone() {
+    let source =
+        LEXICAL_SLOTS_READ_ONLY_AFTER_INITIALIZATION_BECOME_PLAIN_AND_KEEP_THEIR_DEAD_ZONE_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "lexical-initialization.js").unwrap();
@@ -137,12 +142,9 @@ print(JSON.stringify(out));
     );
 }
 
-#[cfg(not(quench_profiled))]
-#[test]
-fn global_reads_follow_redefinition_deletion_accessors_and_later_lexical_declarations() {
-    // Hot reads of global bindings (`name_row`) across every change of what the
-    // name resolves to; the expectations are Node's, each script run as its own global Script.
-    let first = r#"
+/// The `first` text of `global_reads_follow_redefinition_deletion_accessors_and_later_lexical_declarations`.
+const GLOBAL_READS_FOLLOW_REDEFINITION_DELETION_ACCESSORS_AND_LATER_LEXICAL_DECLARATIONS_FIRST:
+    &str = r#"
 function hot(read) { var s = 0; for (var i = 0; i < 2000; i++) s = (s + read()) | 0; return s; }
 function check(got, want, what) { if (got !== want) throw Error(what + ': ' + got + ' !== ' + want); }
 function thrown(f) { try { f(); return 'none'; } catch (e) { return e.constructor.name; } }
@@ -195,6 +197,14 @@ function withRead(o) { with (o) { return W; } }
 check(hot(function () { return withRead({}); }), 2000, 'with misses');
 check(hot(function () { return withRead({ W: 2 }); }), 4000, 'with shadows');
 "#;
+
+#[cfg(not(quench_profiled))]
+#[test]
+fn global_reads_follow_redefinition_deletion_accessors_and_later_lexical_declarations() {
+    // Hot reads of global bindings (`name_row`) across every change of what the
+    // name resolves to; the expectations are Node's, each script run as its own global Script.
+    let first =
+        GLOBAL_READS_FOLLOW_REDEFINITION_DELETION_ACCESSORS_AND_LATER_LEXICAL_DECLARATIONS_FIRST;
     let later = r#"
 check(thrown(function () { hot(readL); }), 'ReferenceError', 'lexical in TDZ');
 const K = 40;

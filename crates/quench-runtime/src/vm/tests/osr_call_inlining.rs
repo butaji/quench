@@ -91,11 +91,8 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
-    for strict in [false, true] {
-        let source = r#"
+/// The `source` text of `shared_osr_inlines_plain_captured_callee_with_identity_guard`.
+const SHARED_OSR_INLINES_PLAIN_CAPTURED_CALLEE_WITH_IDENTITY_GUARD_SOURCE: &str = r#"
           (function scope() {
             let identity = function identity(x) { 'use strict'; return x; };
             function callShape(n, value) {
@@ -127,6 +124,12 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
             print(callShape(20, 2));
           })();
         "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
+    for strict in [false, true] {
+        let source = SHARED_OSR_INLINES_PLAIN_CAPTURED_CALLEE_WITH_IDENTITY_GUARD_SOURCE;
         let source = source.replace("'use strict';", if strict { "'use strict';" } else { "" });
         let program = Engine::specialize(&source, "captured-inline-identity.js").unwrap();
         let function = program

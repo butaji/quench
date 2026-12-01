@@ -2,14 +2,8 @@
 
 use super::*;
 
-#[test]
-fn lane_math_sites_keep_math_semantics() {
-    // A call site of a Math function computes Number arguments in place (`number::math_inline_call`):
-    // NaN, signed zeros, infinities and int32 bounds, conversions whose valueOf runs once per
-    // argument in order, Symbol and BigInt errors, and a Math.max replaced by a user function,
-    // by another native, and by a shadowing global Math each keep Math's semantics. Expected
-    // value is Node's.
-    let source = r#"
+/// The `source` text of `lane_math_sites_keep_math_semantics`.
+const LANE_MATH_SITES_KEEP_MATH_SEMANTICS_SOURCE: &str = r#"
       var out = [];
       function max2(x, y) { return Math.max(x, y); }
       function min2(x, y) { return Math.min(x, y); }
@@ -54,6 +48,15 @@ fn lane_math_sites_keep_math_semantics() {
       out.push(max2(1, 2));
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_math_sites_keep_math_semantics() {
+    // A call site of a Math function computes Number arguments in place (`number::math_inline_call`):
+    // NaN, signed zeros, infinities and int32 bounds, conversions whose valueOf runs once per
+    // argument in order, Symbol and BigInt errors, and a Math.max replaced by a user function,
+    // by another native, and by a shadowing global Math each keep Math's semantics. Expected
+    // value is Node's.
+    let source = LANE_MATH_SITES_KEEP_MATH_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "lane_math_sites_keep_math_semantics.js").unwrap();

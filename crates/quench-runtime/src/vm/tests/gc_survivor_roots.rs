@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn promoted_locals_preserve_order_and_survive_collection() {
-    let source = r#"
+/// The `source` text of `promoted_locals_preserve_order_and_survive_collection`.
+const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
       function read(value) {
         var index = 0;
         while (index < 5000) {
@@ -36,6 +35,10 @@ fn promoted_locals_preserve_order_and_survive_collection() {
       dirty();
       print(unset({}));
     "#;
+
+#[test]
+fn promoted_locals_preserve_order_and_survive_collection() {
+    let source = PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "promoted-parameter.js").unwrap();

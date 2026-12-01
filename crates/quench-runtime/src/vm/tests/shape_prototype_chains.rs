@@ -2,11 +2,8 @@
 
 use super::*;
 
-#[test]
-fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
-    // Two receivers share a shape while their prototypes differ and then swap: every
-    // cached load, store, add and method call must follow each receiver's actual chain.
-    let source = r#"
+/// The `source` text of `prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound`.
+const PROTOTYPE_CHANGE_ON_A_NON_PROTOTYPE_KEEPS_SHAPE_AND_CACHES_SOUND_SOURCE: &str = r#"
       function A() {} A.prototype.kind = "a"; A.prototype.who = function() { return "A" + this.n; };
       function B() {} B.prototype.kind = "b"; B.prototype.who = function() { return "B" + this.n; };
       Object.defineProperty(B.prototype, "late", { set(v) { this.seen = v; }, configurable: true });
@@ -28,6 +25,12 @@ fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
       print(out.join(","));
       function read2(o) { return o.length; }
     "#;
+
+#[test]
+fn prototype_change_on_a_non_prototype_keeps_shape_and_caches_sound() {
+    // Two receivers share a shape while their prototypes differ and then swap: every
+    // cached load, store, add and method call must follow each receiver's actual chain.
+    let source = PROTOTYPE_CHANGE_ON_A_NON_PROTOTYPE_KEEPS_SHAPE_AND_CACHES_SOUND_SOURCE;
     let expected = (0..3)
         .map(|i| format!("aA{i}{i},bB{i}{i},true,false,bB{i}{i},aA{i}{i}"))
         .chain(["0".to_owned()])
