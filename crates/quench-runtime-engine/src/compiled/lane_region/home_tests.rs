@@ -5,6 +5,25 @@ use super::*;
 use crate::ext_traits::*;
 
 /// `run` of `source`, lowered as a lane region from its first loop header.
+fn loop_unit_and_header(
+    program: &quench_runtime::ResidualProgram,
+    caller: usize,
+) -> (super::super::lane_unit::Unit, usize) {
+    let unit = super::super::lane_unit::unit(
+        program,
+        caller as u32,
+        program.function(caller),
+        &|_, _| Vec::new(),
+        &|id| program.function_get(id as usize),
+    )
+    .unwrap();
+    let header = quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied())
+        .map(|(_, header)| header)
+        .min()
+        .unwrap();
+    (unit, header)
+}
+
 pub(crate) fn lower_loop(source: &str, file: &str) -> ir::Function {
     let program = quench_runtime::Engine::specialize(source, file).unwrap();
     let caller = program
@@ -16,18 +35,7 @@ pub(crate) fn lower_loop(source: &str, file: &str) -> ir::Function {
                 .is_some_and(|atom| &program.atoms[atom as usize] == "run")
         })
         .unwrap();
-    let unit = super::super::lane_unit::unit(
-        &program,
-        caller as u32,
-        program.function(caller),
-        &|_, _| Vec::new(),
-        &|id| program.function_get(id as usize),
-    )
-    .unwrap();
-    let header = quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied())
-        .map(|(_, header)| header)
-        .min()
-        .unwrap();
+    let (unit, header) = loop_unit_and_header(&program, caller);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     let region = lower(
