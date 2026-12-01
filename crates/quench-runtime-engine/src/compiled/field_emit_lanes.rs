@@ -122,6 +122,29 @@ fn cache_word(
     stage.raw_binary(Binary::Xor, stored, complement)
 }
 
+/// The field cache entries of the dispatch payload.
+fn field_entries(builder: &mut FunctionBuilder<'_>, payload: ir::Value) -> ir::Value {
+    emit_js_payload_word(
+        builder,
+        payload,
+        std::mem::offset_of!(JsStepDispatch, head.field_entries),
+    )
+}
+
+/// Guards that each of the field binding's `bases` is present, else leaves to `miss`. ObjectHeader owns record-base
+/// admission, including reused region proofs.
+fn guard_field_bases(
+    stage: &mut object_slots::Emit<'_, '_>,
+    bases: [ir::Value; 2],
+    miss: ir::Block,
+) {
+    use quench_runtime::staged::machine::Relation;
+    for base in bases {
+        let present = stage.raw_compare_imm(Relation::NotEqual, base, 0);
+        stage.guard(present, miss);
+    }
+}
+
 pub(super) fn emit_js_field_binding(
     builder: &mut FunctionBuilder<'_>,
     payload: ir::Value,
@@ -129,21 +152,12 @@ pub(super) fn emit_js_field_binding(
     miss: ir::Block,
     table: Option<object_slots::CheckedObjectTable>,
 ) -> FieldSlotBinding {
-    use quench_runtime::staged::machine::Relation;
     use quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT as CACHE;
-    let entries = emit_js_payload_word(
-        builder,
-        payload,
-        std::mem::offset_of!(JsStepDispatch, head.field_entries),
-    );
+    let entries = field_entries(builder, payload);
     let records = field_records(builder, payload, table);
     let (values, length) = emit_js_property_values(builder, payload);
     let mut stage = object_slots::emit(builder);
-    // ObjectHeader owns record-base admission, including reused region proofs.
-    for base in [entries, values] {
-        let present = stage.raw_compare_imm(Relation::NotEqual, base, 0);
-        stage.guard(present, miss);
-    }
+    guard_field_bases(&mut stage, [entries, values], miss);
     let entry = stage.add_imm(entries, (usize::from(site) * CACHE.entry_size) as u64);
     let receiver = cache_word(
         &mut stage,

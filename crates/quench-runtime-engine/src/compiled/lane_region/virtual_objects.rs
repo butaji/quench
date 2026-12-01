@@ -84,6 +84,17 @@ impl Lowering<'_, '_> {
         plans(function, at)
     }
 
+    /// Whether the instruction at `pc` ends its block. The register must be read as an object by nothing before its
+    /// first field read: a construction whose result is live into its own next instruction as anything else allocates
+    /// there anyway. A construction that ends its block (`inner = new P(..)` as a branch's last instruction) would carry
+    /// the kept receiver into a join, where no state keeps it.
+    fn ends_block(&self, pc: usize) -> bool {
+        self.analysis
+            .blocks
+            .get(pc + 1)
+            .is_some_and(Option::is_some)
+    }
+
     /// The plan the construction at `pc` would build its receiver by, where the body may keep
     /// that receiver as its field values: a plain construction of registers whose site named one
     /// callee with such a plan (`OnlineFacts::construct_plans`).
@@ -110,17 +121,7 @@ impl Lowering<'_, '_> {
             return None;
         }
         let plan = self.construct_plan_at(pc)?;
-        // The register must be read as an object by nothing before its first field read: a
-        // construction whose result is live into its own next instruction as anything else
-        // allocates there anyway.
-        // A construction that ends its block (`inner = new P(..)` as a branch's last
-        // instruction) would carry the kept receiver into a join, where no state keeps it.
-        if self
-            .analysis
-            .blocks
-            .get(pc + 1)
-            .is_some_and(Option::is_some)
-        {
+        if self.ends_block(pc) {
             return None;
         }
         let result = instruction.result_register();
