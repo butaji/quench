@@ -19,7 +19,7 @@ inputs=$(for b in base richards deltablue crypto raytrace earley-boyer regexp sp
 key() { echo "$CACHE/$(git -C "$ROOT" rev-parse "$1")-$tools-$inputs-$MODE.ir"; }
 # Freshness (R-af): a binary older than any source cargo built it from (its dep-info, QUENCH.d) measures other code.
 [ -s "$Q.d" ] || { echo "STALE BINARY: no dep-info $Q.d; rebuild with cargo quench"; exit 9; }
-stale=$(cut -d: -f2- "$Q.d" | tr ' ' '\n' | grep -v '^$' | while read -r dep; do [ -e "$dep" ] && [ "$dep" -nt "$Q" ] && { echo "$dep"; break; }; done)
+stale=$(cut -d: -f2- "$Q.d" | tr ' ' '\n' | grep -v '^$' | while read -r dep; do if [ -e "$dep" ] && [ "$dep" -nt "$Q" ]; then echo "$dep"; break; fi; done)
 [ -z "$stale" ] || { echo "STALE BINARY: $stale is newer than $Q; rebuild with cargo quench"; exit 9; }
 # AOT support (R-ab): the feature set a residual image's support builds with must compile; the measured fixtures reuse
 # a cached support artifact, so nothing else here rebuilds it.
