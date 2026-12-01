@@ -9,22 +9,7 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
     vm.execute(&script).unwrap();
     let value = vm.heap.alloc_string("host-owned".into());
     let root = vm.root(value);
-    let module = crate::Engine::lower_wasm_i32_module(
-        "shared-entries",
-        0,
-        [
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 42 }, Operator::End],
-            ),
-            (0, 0, true, vec![Operator::Unreachable, Operator::End]),
-        ]
-        .into_iter()
-        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-    )
-    .unwrap();
+    let module = trapping_i32_module();
     let trap = module.select_function(1).unwrap();
     assert!(module.select_function(2).is_none());
     assert!(Rc::ptr_eq(&module.module.program, &trap.module.program));
@@ -51,6 +36,27 @@ fn wasm_entry_views_preserve_js_roots_and_restore_program_after_traps() {
     assert_eq!(vm.programs.len(), 1);
     assert_eq!(vm.execute_wasm_i32(&module, &[]).unwrap(), Some(42));
     assert_eq!(vm.programs.len(), 2);
+}
+
+/// The i32 module the shared-root test runs, with its functions looked up by index.
+fn trapping_i32_module() -> crate::wasm::WasmI32Function {
+    let module = crate::Engine::lower_wasm_i32_module(
+        "shared-entries",
+        0,
+        [
+            (
+                0,
+                0,
+                true,
+                vec![Operator::I32Const { value: 42 }, Operator::End],
+            ),
+            (0, 0, true, vec![Operator::Unreachable, Operator::End]),
+        ]
+        .into_iter()
+        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
+    )
+    .unwrap();
+    module
 }
 
 #[test]
