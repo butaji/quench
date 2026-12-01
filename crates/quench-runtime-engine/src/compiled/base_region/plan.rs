@@ -406,15 +406,38 @@ fn ic_plan(
         }
         return Ok(site);
     }
-    // A typed object read's destination is proved a direct object on the site row's path as well (`proofs::typed_object`):
-    // the fast row delivers a word the slot's dependency holds to be one, but the site row delivers any word, so the
-    // proof leaves unless it is a direct object. The destination is a frame slot (`repr::keep_typed_reads`).
-    let delivered = (heap == Heap::Site
+    let delivered = typed_object_proof(decoded, heap, dst_hole, pc)?;
+    let fast = ic_fast_run(decoded, homes, heap, pc, [(dst, dst_hole), (a, a_hole)])?;
+    site.post.extend(proof);
+    site.post.extend(delivered);
+    Ok(super::steps::behind(fast, site))
+}
+
+/// The proof a typed object read's destination takes on the site row's path as well (`proofs::typed_object`):
+/// the fast row delivers a word the slot's dependency holds to be a direct object, but the site row delivers any
+/// word, so the proof leaves unless it is one. The destination is a frame slot (`repr::keep_typed_reads`).
+fn typed_object_proof(
+    decoded: &Decoded,
+    heap: Heap,
+    dst_hole: u64,
+    pc: u32,
+) -> Result<Option<Planned>, String> {
+    (heap == Heap::Site
         && decoded.typed.is_some_and(|dependency| {
             dependency.ty == quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY
         }))
     .then(|| proof_row(dst_hole, pc))
-    .transpose()?;
+    .transpose()
+}
+
+/// The inline-cache row of a site's fast arm, which hops past the site row when it hits.
+fn ic_fast_run(
+    decoded: &Decoded,
+    homes: &Homes,
+    heap: Heap,
+    pc: u32,
+    [(dst, dst_hole), (a, a_hole)]: [(Place, u64); 2],
+) -> Result<Planned, String> {
     let ic = ic_heap(decoded, heap);
     let row = HeapRow {
         heap: ic,
@@ -426,9 +449,7 @@ fn ic_plan(
     let holes = heap_holes(decoded, homes, ic, false, [dst_hole, a_hole, 0]);
     let mut fast = Planned::single(base_rows::stencil(row)?, holes, Some(pc + 1), None);
     fast.exits = vec![Exit::Ahead(1)];
-    site.post.extend(proof);
-    site.post.extend(delivered);
-    Ok(super::steps::behind(fast, site))
+    Ok(fast)
 }
 
 /// The inline-cache row a site's heap row takes (`Heap::IcGet` and the other `Ic` rows), by whether the site is a get or a set,
