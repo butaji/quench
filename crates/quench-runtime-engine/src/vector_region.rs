@@ -464,6 +464,7 @@ pub(crate) fn region_handler() -> Handler {
 
 #[path = "vector_region/plan.rs"]
 mod plan;
+#[cfg(feature = "jit")]
 pub(crate) use plan::vector_regions;
 
 #[cfg(test)]

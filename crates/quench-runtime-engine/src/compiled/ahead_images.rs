@@ -333,6 +333,7 @@ fn lower_closed_lane(
 
 #[path = "ahead_images/call_sites.rs"]
 mod call_sites;
+#[cfg(feature = "jit")]
 use self::call_sites::*;
 
 #[cfg(not(feature = "jit"))]

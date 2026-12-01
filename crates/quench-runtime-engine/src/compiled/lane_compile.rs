@@ -370,7 +370,9 @@ pub use pending::PendingLaneMethodOps1;
 pub use planning::CompiledLanePlanningVm;
 
 use super::admission::CompiledUnit;
+#[cfg(feature = "jit")]
 use super::jit_backend::CompileLevel;
+#[cfg(feature = "jit")]
 use super::tier_model::Pick;
 
 /// The arguments of one lane method start (`Vm::start_lane_method_compiled`).
