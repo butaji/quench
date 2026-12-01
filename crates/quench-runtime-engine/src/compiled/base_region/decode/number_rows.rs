@@ -78,7 +78,8 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
     };
     let plain = instruction.result_flags() == 0;
     // The moves and jumps by the staged operation the instruction denotes (`Operation::decode`).
-    match Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY) {
+    let op = Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY);
+    match op {
         Some(Operation::Move { .. }) => Some(plain.then(copy)),
         // A Number operand is its own numeric value: the loop's entry guards and its own rows prove
         // it, and a function's row proves it itself (`checked`).
@@ -119,6 +120,14 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
                 None,
             )
         })),
+        _ => number_op_row(op, plain),
+    }
+}
+
+/// The row of a Number operation over a register that its loop takes: an int32 case, an increment or decrement.
+fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
+    use quench_runtime::staged::NumberOperation;
+    match op {
         // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
         // the row takes as `Decoded::hole` (the stencil's hole 3).
         // A register operand only: the row reads its operand from a frame slot.
