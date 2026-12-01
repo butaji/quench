@@ -257,35 +257,7 @@ pub(crate) fn heap_holes(
         .or_else(|| global_holes(decoded, heap, holes))
         .or_else(|| slot_holes(heap, dst_hole, a_hole))
         .or_else(|| test_holes(decoded, heap, dst_hole, a_hole))
-        .unwrap_or_else(|| {
-            padded_holes(match heap {
-                Heap::Store | Heap::TypedStore(_) => [base, a_hole, b_hole],
-                Heap::This => [dst_hole, 0, 0],
-                Heap::Index | Heap::TypedIndex(_) if entry => [dst_hole, decoded.hole, b_hole],
-                // A narrow element decodes through the upper-word table (`elements::record_element`).
-                Heap::Index => {
-                    return padded_holes([
-                        dst_hole,
-                        a_hole,
-                        b_hole,
-                        0,
-                        quench_runtime::value::NarrowLayout::upper_words() as u64,
-                    ]);
-                }
-                Heap::Field | Heap::TypedLength => [dst_hole, decoded.hole, 0],
-                Heap::Instanceof => {
-                    let link = decoded
-                        .instanceof
-                        .map_or(0, |(_, fact)| u64::from(fact.link));
-                    [
-                        dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT,
-                        b_hole | link << numeric::site_bits::HELD_LINK_AT,
-                        decoded.hole,
-                    ]
-                }
-                _ => [dst_hole, a_hole, b_hole],
-            })
-        })
+        .unwrap_or_else(|| fallback_holes(decoded, heap, base, entry, dst_hole, a_hole, b_hole))
 }
 
 /// The holes of a heap row that tests a value: its type, identity or liveness.
@@ -679,8 +651,11 @@ fn stores_guard(pc: u32) -> Result<Planned, String> {
     ))
 }
 
+#[path = "plan/fallback.rs"]
+mod fallback;
 #[path = "plan/numbers.rs"]
 mod numbers;
+use self::fallback::*;
 use self::numbers::*;
 #[path = "plan/ic.rs"]
 mod ic;
